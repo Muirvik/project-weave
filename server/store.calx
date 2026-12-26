@@ -181,6 +181,9 @@ CREATE INDEX IF NOT EXISTS main_chats_by_conversation ON main_chats (conversatio
 -- a thread beside its agent's chat, never the chat.
 CREATE TABLE IF NOT EXISTS made_threads (
     conversation TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(id), by TEXT NOT NULL);
+-- A thread put away in the archive (docs/chat.md, "Threads"), until it's written in again.
+CREATE TABLE IF NOT EXISTS archived_threads (
+    conversation TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(id), at INTEGER NOT NULL);
 -- A group chat (docs/chat.md, "Group chats"): the conversation, and its room as JSON: name,
 -- members, colour, default agent and corrections. `everyone` marks Everyone, the one loom
 -- once made itself, which it puts away (`drop_everyone` in instance.calx).
@@ -316,7 +319,8 @@ CREATE TABLE IF NOT EXISTS plugin_data (
     value TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (user, plugin, key));
 CREATE TABLE IF NOT EXISTS memories (
     id INTEGER PRIMARY KEY, user TEXT NOT NULL REFERENCES users(id), agent TEXT NOT NULL,
-    text TEXT NOT NULL, by TEXT NOT NULL, at INTEGER NOT NULL, site TEXT NOT NULL DEFAULT '');
+    text TEXT NOT NULL, by TEXT NOT NULL, at INTEGER NOT NULL, site TEXT NOT NULL DEFAULT '',
+    essential INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS recordings (
     id TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(id), agent TEXT NOT NULL,
     steps TEXT NOT NULL, proposal TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL);
@@ -486,6 +490,12 @@ fn field(j: Json, key: str) -> String {
     return (j.get(String(key)) ?? Json.Null).as_str() ?? String()
 }
 
+// A note from its row: id, agent, text, by, at, site and essential.
+fn note_of(r: List<Value>) -> Json {
+    let owner = text(r[1].copy())
+    return Obj.new().i("id", int(r[0].copy())).s("agent", owner.copy()).b("shared", owner.len() == 0).s("text", text(r[2].copy())).s("by", text(r[3].copy())).i("at", int(r[4].copy())).s("site", text(r[5].copy())).b("essential", int(r[6].copy()) != 0).done()
+}
+
 // A conversation from its row: id, agent, title, at, and the task it is, if any.
 fn conversation_of(r: List<Value>) -> Json {
     var o = Obj.new().s("id", text(r[0].copy())).s("agent", text(r[1].copy())).s("title", text(r[2].copy())).i("at", int(r[3].copy()))
@@ -526,6 +536,9 @@ fn conversation_of(r: List<Value>) -> Json {
     if model_now.len() > 0 {
         if let ok(j) = parse(model_now) { o = o.j("model_now", j) }
     }
+    // A thread in the archive: since when.
+    let archived = int(r[24].copy())
+    if archived > 0 { o = o.i("archived", archived) }
     return o.done()
 }
 
@@ -648,10 +661,14 @@ impl Store {
         // kept for good, so it adds up.
         try s.db.execute_script(String("CREATE INDEX IF NOT EXISTS activity_started ON activity (id) WHERE status = 'started';"))
         // Notes from before a note could be tied to a site get the column.
+        // Those from before a note could be essential, the same.
         var sited = false
+        var weighed = false
         for r in try s.db.query(String("PRAGMA table_info(memories)")) {
             if text(r[1].copy()) == "site" { sited = true }
+            if text(r[1].copy()) == "essential" { weighed = true }
         }
+        if not weighed { try s.db.execute_script(String("ALTER TABLE memories ADD COLUMN essential INTEGER NOT NULL DEFAULT 0;")) }
         if not sited { try s.db.execute_script(String("ALTER TABLE memories ADD COLUMN site TEXT NOT NULL DEFAULT '';")) }
         // Phones registered before a phone could name the loom get the column, empty
         // for none.
@@ -1792,7 +1809,7 @@ impl Store {
     }
 
     pub fn conversation(self, user: String, id: String) -> Json? ! Error {
-        let row = try self.db.query_one("SELECT c.id, c.agent, c.title, c.at, k.id, s.agent, b.from_conversation, b.from_message, rt.routine, cp.program, ak.by, rm.json, cx.used, cx.size, cx.compacted, cx.compacts, cx.agent, CAST(COALESCE(mt.value, '0') AS INTEGER), COALESCE(d.day, 0), {MAIN_COLUMNS}, c.read, (SELECT now FROM model_fallbacks WHERE conversation = c.id), cx.fill FROM conversations c LEFT JOIN tasks k ON k.conversation = c.id LEFT JOIN sides s ON s.conversation = c.id LEFT JOIN branches b ON b.conversation = c.id LEFT JOIN routine_threads rt ON rt.conversation = c.id LEFT JOIN conversation_programs cp ON cp.conversation = c.id LEFT JOIN asks ak ON ak.conversation = c.id LEFT JOIN rooms rm ON rm.conversation = c.id LEFT JOIN contexts cx ON cx.user = c.user AND cx.conversation = c.id {COSTS} {MAIN_JOINS} WHERE c.id = ? AND c.user = ? AND c.deleted = 0", [t(user.copy()), Value.Int(now() - DAY_MS), t(id), t(user)])
+        let row = try self.db.query_one("SELECT c.id, c.agent, c.title, c.at, k.id, s.agent, b.from_conversation, b.from_message, rt.routine, cp.program, ak.by, rm.json, cx.used, cx.size, cx.compacted, cx.compacts, cx.agent, CAST(COALESCE(mt.value, '0') AS INTEGER), COALESCE(d.day, 0), {MAIN_COLUMNS}, c.read, (SELECT now FROM model_fallbacks WHERE conversation = c.id), cx.fill, (SELECT at FROM archived_threads WHERE conversation = c.id) FROM conversations c LEFT JOIN tasks k ON k.conversation = c.id LEFT JOIN sides s ON s.conversation = c.id LEFT JOIN branches b ON b.conversation = c.id LEFT JOIN routine_threads rt ON rt.conversation = c.id LEFT JOIN conversation_programs cp ON cp.conversation = c.id LEFT JOIN asks ak ON ak.conversation = c.id LEFT JOIN rooms rm ON rm.conversation = c.id LEFT JOIN contexts cx ON cx.user = c.user AND cx.conversation = c.id {COSTS} {MAIN_JOINS} WHERE c.id = ? AND c.user = ? AND c.deleted = 0", [t(user.copy()), Value.Int(now() - DAY_MS), t(id), t(user)])
         let r = row else return none
         return some(conversation_of(r))
     }
@@ -1800,7 +1817,7 @@ impl Store {
     // `agent`'s chat with the person, as every app shows it (`main_chats`): never
     // merely its newest conversation. None until it has one.
     pub fn main_chat(self, user: String, agent: String) -> Json? ! Error {
-        let r = try self.db.query_one(String("SELECT c.id, c.agent, c.title, c.at, NULL, NULL, NULL, NULL, NULL, (SELECT program FROM conversation_programs WHERE conversation = c.id), NULL, NULL, (SELECT used FROM contexts WHERE user = c.user AND conversation = c.id), (SELECT size FROM contexts WHERE user = c.user AND conversation = c.id), (SELECT compacted FROM contexts WHERE user = c.user AND conversation = c.id), (SELECT compacts FROM contexts WHERE user = c.user AND conversation = c.id), (SELECT agent FROM contexts WHERE user = c.user AND conversation = c.id), (SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'turn_tokens/' || c.user || '/' || c.id), (SELECT COALESCE(SUM(u.total), 0) FROM usage u JOIN runs r ON r.id = u.run WHERE u.user = c.user AND r.conversation = c.id AND u.at >= ?), 1, NULL, c.read, (SELECT now FROM model_fallbacks WHERE conversation = c.id), (SELECT fill FROM contexts WHERE user = c.user AND conversation = c.id) FROM main_chats mc JOIN conversations c ON c.id = mc.conversation AND c.user = mc.user WHERE mc.user = ? AND mc.agent = ? AND c.deleted = 0"), [Value.Int(now() - DAY_MS), t(user), t(agent)]) else return none
+        let r = try self.db.query_one(String("SELECT c.id, c.agent, c.title, c.at, NULL, NULL, NULL, NULL, NULL, (SELECT program FROM conversation_programs WHERE conversation = c.id), NULL, NULL, (SELECT used FROM contexts WHERE user = c.user AND conversation = c.id), (SELECT size FROM contexts WHERE user = c.user AND conversation = c.id), (SELECT compacted FROM contexts WHERE user = c.user AND conversation = c.id), (SELECT compacts FROM contexts WHERE user = c.user AND conversation = c.id), (SELECT agent FROM contexts WHERE user = c.user AND conversation = c.id), (SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'turn_tokens/' || c.user || '/' || c.id), (SELECT COALESCE(SUM(u.total), 0) FROM usage u JOIN runs r ON r.id = u.run WHERE u.user = c.user AND r.conversation = c.id AND u.at >= ?), 1, NULL, c.read, (SELECT now FROM model_fallbacks WHERE conversation = c.id), (SELECT fill FROM contexts WHERE user = c.user AND conversation = c.id), NULL FROM main_chats mc JOIN conversations c ON c.id = mc.conversation AND c.user = mc.user WHERE mc.user = ? AND mc.agent = ? AND c.deleted = 0"), [Value.Int(now() - DAY_MS), t(user), t(agent)]) else return none
         return some(conversation_of(r))
     }
 
@@ -1841,6 +1858,25 @@ impl Store {
         _ = try self.db.execute(String("INSERT OR IGNORE INTO made_threads (conversation, user, by) VALUES (?, ?, ?)"), [t(conversation), t(user), t(by)])
     }
 
+    // Puts a thread in the archive, or takes it out. Whether that changed anything.
+    pub fn archive_thread(self, user: String, conversation: String, archived: bool) -> bool ! Error {
+        if archived {
+            return try self.db.execute(String("INSERT OR IGNORE INTO archived_threads (conversation, user, at) VALUES (?, ?, ?)"), [t(conversation), t(user), Value.Int(now())]) > 0
+        }
+        return try self.db.execute(String("DELETE FROM archived_threads WHERE conversation = ? AND user = ?"), [t(conversation), t(user)]) > 0
+    }
+
+    // The threads agents made that aren't in the archive and aren't at work: the
+    // person, the thread, its agent, and when its newest message is from. Never an
+    // agent's chat, a room, a task or another agent's thread.
+    pub fn quiet_threads(self) -> List<(String, String, String, i64)> ! Error {
+        var out = List<(String, String, String, i64)>()
+        for r in try self.db.query("SELECT c.user, c.id, c.agent, max(c.at, coalesce((SELECT max(m.at) FROM messages m WHERE m.user = c.user AND m.conversation = c.id), 0)) FROM conversations c JOIN made_threads mk ON mk.conversation = c.id WHERE c.deleted = 0 AND c.agent != '' AND c.id NOT IN (SELECT conversation FROM archived_threads) AND c.id NOT IN (SELECT conversation FROM main_chats) AND c.id NOT IN (SELECT conversation FROM tasks) AND c.id NOT IN (SELECT conversation FROM rooms) AND c.id NOT IN (SELECT conversation FROM asks) AND c.id NOT IN (SELECT conversation FROM queue) AND c.id NOT IN (SELECT conversation FROM runs WHERE status = 'running')", []) {
+            out.push((text(r[0].copy()), text(r[1].copy()), text(r[2].copy()), int(r[3].copy())))
+        }
+        return out
+    }
+
     // The conversations agents made with conversation.create before made_threads kept
     // them, found once, from the activity log: each `run_command conversation.create`
     // an agent ran, and the conversation with the agent and title it asked for, made
@@ -1873,7 +1909,7 @@ impl Store {
 
     pub fn conversations(self, user: String) -> List<Json> ! Error {
         var out = List<Json>()
-        for r in try self.db.query("SELECT c.id, c.agent, c.title, c.at, k.id, s.agent, b.from_conversation, b.from_message, rt.routine, cp.program, ak.by, rm.json, cx.used, cx.size, cx.compacted, cx.compacts, cx.agent, CAST(COALESCE(mt.value, '0') AS INTEGER), COALESCE(d.day, 0), {MAIN_COLUMNS}, c.read, (SELECT now FROM model_fallbacks WHERE conversation = c.id), cx.fill FROM conversations c LEFT JOIN tasks k ON k.conversation = c.id LEFT JOIN sides s ON s.conversation = c.id LEFT JOIN branches b ON b.conversation = c.id LEFT JOIN routine_threads rt ON rt.conversation = c.id LEFT JOIN conversation_programs cp ON cp.conversation = c.id LEFT JOIN asks ak ON ak.conversation = c.id LEFT JOIN rooms rm ON rm.conversation = c.id LEFT JOIN contexts cx ON cx.user = c.user AND cx.conversation = c.id {COSTS} {MAIN_JOINS} WHERE c.user = ? AND c.deleted = 0 ORDER BY c.at", [t(user.copy()), Value.Int(now() - DAY_MS), t(user)]) {
+        for r in try self.db.query("SELECT c.id, c.agent, c.title, c.at, k.id, s.agent, b.from_conversation, b.from_message, rt.routine, cp.program, ak.by, rm.json, cx.used, cx.size, cx.compacted, cx.compacts, cx.agent, CAST(COALESCE(mt.value, '0') AS INTEGER), COALESCE(d.day, 0), {MAIN_COLUMNS}, c.read, (SELECT now FROM model_fallbacks WHERE conversation = c.id), cx.fill, (SELECT at FROM archived_threads WHERE conversation = c.id) FROM conversations c LEFT JOIN tasks k ON k.conversation = c.id LEFT JOIN sides s ON s.conversation = c.id LEFT JOIN branches b ON b.conversation = c.id LEFT JOIN routine_threads rt ON rt.conversation = c.id LEFT JOIN conversation_programs cp ON cp.conversation = c.id LEFT JOIN asks ak ON ak.conversation = c.id LEFT JOIN rooms rm ON rm.conversation = c.id LEFT JOIN contexts cx ON cx.user = c.user AND cx.conversation = c.id {COSTS} {MAIN_JOINS} WHERE c.user = ? AND c.deleted = 0 ORDER BY c.at", [t(user.copy()), Value.Int(now() - DAY_MS), t(user)]) {
             out.push(conversation_of(r))
         }
         return out
@@ -1900,6 +1936,7 @@ impl Store {
         _ = try self.db.execute(String("DELETE FROM routine_threads WHERE conversation = ? AND user = ?"), [t(id.copy()), t(user.copy())])
         _ = try self.db.execute(String("DELETE FROM asks WHERE conversation = ? AND user = ?"), [t(id.copy()), t(user.copy())])
         _ = try self.db.execute(String("DELETE FROM made_threads WHERE conversation = ? AND user = ?"), [t(id.copy()), t(user.copy())])
+        _ = try self.db.execute(String("DELETE FROM archived_threads WHERE conversation = ? AND user = ?"), [t(id.copy()), t(user.copy())])
         _ = try self.db.execute(String("DELETE FROM main_chats WHERE conversation = ? AND user = ?"), [t(id.copy()), t(user.copy())])
         _ = try self.db.execute(String("DELETE FROM conversation_programs WHERE conversation = ? AND user = ?"), [t(id.copy()), t(user.copy())])
         _ = try self.db.execute(String("DELETE FROM conversation_programs WHERE substr(conversation, 1, length(?) + 1) = ? || '/' AND user = ?"), [t(id.copy()), t(id.copy()), t(user.copy())])
@@ -2908,6 +2945,54 @@ impl Store {
         return id
     }
 
+    // The note with exactly this text that `agent` has already (or that every agent
+    // has, with `agent` ""), so the same thing isn't kept twice.
+    pub fn same_note(self, user: String, agent: String, what: String) -> i64? ! Error {
+        let r = try self.db.query_one(String("SELECT id FROM memories WHERE user = ? AND agent = ? AND lower(trim(text)) = lower(trim(?)) LIMIT 1"), [t(user), t(agent), t(what)]) else return none
+        return some(int(r[0].copy()))
+    }
+
+    // A note of the person's by its id, or with `agent`, one that agent may change:
+    // its own, or with `shared`, a shared one. As memories gives it.
+    pub fn note(self, user: String, id: i64, agent: String?, shared: bool) -> Json? ! Error {
+        let r = try self.db.query_one(String("SELECT id, agent, text, by, at, site, essential FROM memories WHERE id = ? AND user = ?"), [Value.Int(id), t(user)]) else return none
+        let owner = text(r[1].copy())
+        if let a = agent {
+            if owner != a and not (shared and owner.len() == 0) { return none }
+        }
+        return some(note_of(r))
+    }
+
+    // Writes a note over in place, so what changed isn't kept beside what it was.
+    pub fn rewrite_note(self, user: String, id: i64, what: String, by: String, site: String) ! Error {
+        let began = try self.begin()
+        match self.write_note(user, id, what, by, site) {
+            ok => try self.commit(began),
+            err(e) => {
+                self.rollback(began)
+                fail e
+            },
+        }
+    }
+
+    fn write_note(self, user: String, id: i64, what: String, by: String, site: String) ! Error {
+        _ = try self.db.execute(String("UPDATE memories SET text = ?, by = ?, at = ?, site = ? WHERE id = ? AND user = ?"), [t(what.copy()), t(by), Value.Int(now()), t(site), Value.Int(id), t(user.copy())])
+        _ = try self.db.execute(String("UPDATE memories_fts SET text = ? WHERE rowid = ? AND user = ?"), [t(what), Value.Int(id), t(user)])
+    }
+
+    // Makes a note essential, told at the start of every session, or searchable only.
+    pub fn weigh_note(self, user: String, id: i64, essential: bool) ! Error {
+        _ = try self.db.execute(String("UPDATE memories SET essential = ? WHERE id = ? AND user = ?"), [Value.Int(if essential { 1 } else { 0 }), Value.Int(id), t(user)])
+    }
+
+    // `agent`'s essential notes, oldest first, with the shared ones unless `shared`
+    // is false. With `agent` "", only the shared ones.
+    pub fn essential_notes(self, user: String, agent: String, shared: bool) -> List<Json> ! Error {
+        var out = List<Json>()
+        for r in try self.db.query(if shared { String("SELECT id, agent, text, by, at, site, essential FROM memories WHERE user = ? AND essential = 1 AND (agent = ? OR agent = '') ORDER BY id") } else { String("SELECT id, agent, text, by, at, site, essential FROM memories WHERE user = ? AND essential = 1 AND agent = ? ORDER BY id") }, [t(user), t(agent)]) { out.push(note_of(r)) }
+        return out
+    }
+
     // Writes `new` for `old` in each of the person's memories that has it, as a
     // folder that moved.
     pub fn repath_memories(self, user: String, old: String, new: String) ! Error {
@@ -2931,10 +3016,10 @@ impl Store {
         var sql = String()
         var args = List<Value>()
         if let fts = fts_any(query) {
-            sql = String("SELECT m.id, m.agent, m.text, m.by, m.at, m.site FROM memories_fts f JOIN memories m ON m.id = f.rowid WHERE memories_fts MATCH ? AND m.user = ?")
+            sql = String("SELECT m.id, m.agent, m.text, m.by, m.at, m.site, m.essential FROM memories_fts f JOIN memories m ON m.id = f.rowid WHERE memories_fts MATCH ? AND m.user = ?")
             args = [t(fts), t(user)]
         } else {
-            sql = String("SELECT m.id, m.agent, m.text, m.by, m.at, m.site FROM memories m WHERE m.user = ?")
+            sql = String("SELECT m.id, m.agent, m.text, m.by, m.at, m.site, m.essential FROM memories m WHERE m.user = ?")
             args = [t(user)]
         }
         if let a = agent {
@@ -2944,8 +3029,7 @@ impl Store {
         sql.push_str(if query.trim().len() > 0 { " ORDER BY rank LIMIT ?" } else { " ORDER BY m.id DESC LIMIT ?" })
         args.push(Value.Int(i64.wrap(u64(limit))))
         for r in try self.db.query(sql, args) {
-            let owner = text(r[1].copy())
-            out.push(Obj.new().i("id", int(r[0].copy())).s("agent", owner.copy()).b("shared", owner.len() == 0).s("text", text(r[2].copy())).s("by", text(r[3].copy())).i("at", int(r[4].copy())).s("site", text(r[5].copy())).done())
+            out.push(note_of(r))
         }
         return out
     }
@@ -3764,7 +3848,7 @@ impl Store {
 
     fn remove_rows(self, user: String) ! Error {
         _ = try self.db.execute(String("DELETE FROM sent WHERE device IN (SELECT id FROM devices WHERE user = ?)"), [t(user.copy())])
-        for table in ["push_tokens", "link_codes", "script_grants", "resets", "agent_revisions", "agents", "activity", "secrets", "mcp_auth", "mcp_icons", "mcp_servers", "skills", "messages", "conversations", "runs", "queue", "tasks", "sides", "branches", "deleted_untold", "posts_untold", "routine_threads", "asks", "main_chats", "made_threads", "rooms", "events", "acp_sessions", "contexts", "plan_limits", "files", "profiles", "defaults", "agent_groups", "rules", "routine_runs", "routine_revisions", "routines", "flows", "watches", "chat_apps", "chat_connections", "status_checks", "plugin_data", "plugin_revisions", "plugins", "usage", "memories", "memories_fts", "messages_fts", "shared_rows", "shared_tables", "script_tokens", "status_tokens", "imported", "recordings", "proposals", "skill_failures", "code_runs", "code_tools", "emoji", "whatsnew", "star", "view_reminders", "devices"] {
+        for table in ["push_tokens", "link_codes", "script_grants", "resets", "agent_revisions", "agents", "activity", "secrets", "mcp_auth", "mcp_icons", "mcp_servers", "skills", "messages", "conversations", "runs", "queue", "tasks", "sides", "branches", "deleted_untold", "posts_untold", "routine_threads", "asks", "main_chats", "made_threads", "archived_threads", "rooms", "events", "acp_sessions", "contexts", "plan_limits", "files", "profiles", "defaults", "agent_groups", "rules", "routine_runs", "routine_revisions", "routines", "flows", "watches", "chat_apps", "chat_connections", "status_checks", "plugin_data", "plugin_revisions", "plugins", "usage", "memories", "memories_fts", "messages_fts", "shared_rows", "shared_tables", "script_tokens", "status_tokens", "imported", "recordings", "proposals", "skill_failures", "code_runs", "code_tools", "emoji", "whatsnew", "star", "view_reminders", "devices"] {
             _ = try self.db.execute("DELETE FROM {table} WHERE user = ?", [t(user.copy())])
         }
         _ = try self.db.execute(String("DELETE FROM invites WHERE by = ?"), [t(user.copy())])
@@ -5501,6 +5585,44 @@ fn memory_is_kept_per_agent_and_shared() {
     assert(not s.forget(a.id.copy(), id, some(String("a_2")))!)
     assert(s.forget(a.id.copy(), id, some(String("a_1")))!)
     assert(s.memories(a.id.copy(), some(String("a_1")), String("1Password"), 10)!.len() == 0)
+}
+
+@test
+fn a_note_is_rewritten_in_place_and_may_be_essential() {
+    let s = test_store()
+    let a = s.add_user(String("ann"), String("pw"), "owner")!
+    let b = s.add_user(String("bob"), String("pw"), "member")!
+    let id = s.remember(a.id.copy(), String("a_1"), String("Ann lives in Oslo."), String("a_1"))!
+    let all = s.remember(a.id.copy(), String(""), String("Short answers."), String("d_1"))!
+    assert(s.same_note(a.id.copy(), String("a_1"), String(" ann lives in oslo. "))! == some(id))
+    assert(s.same_note(a.id.copy(), String("a_2"), String("Ann lives in Oslo."))! == none and s.same_note(b.id.copy(), String("a_1"), String("Ann lives in Oslo."))! == none)
+    s.rewrite_note(a.id.copy(), id, String("Ann lives in Bergen."), String("a_1"), String())!
+    assert(s.memories(a.id.copy(), some(String("a_1")), String("Oslo"), 10)!.len() == 0)
+    assert("{s.memories(a.id.copy(), some(String("a_1")), String("Bergen"), 10)!}".contains(#""essential":false"#))
+    assert(s.note(a.id.copy(), id, some(String("a_2")), true)! == none and s.note(b.id.copy(), id, none, true)! == none)
+    assert(s.note(a.id.copy(), all, some(String("a_2")), true)! != none and s.note(a.id.copy(), all, some(String("a_2")), false)! == none)
+    assert(s.essential_notes(a.id.copy(), String("a_1"), true)!.len() == 0)
+    s.weigh_note(a.id.copy(), id, true)!
+    s.weigh_note(a.id.copy(), all, true)!
+    s.weigh_note(b.id.copy(), all, false)!
+    assert(s.essential_notes(a.id.copy(), String("a_1"), true)!.len() == 2 and s.essential_notes(a.id.copy(), String("a_1"), false)!.len() == 1)
+    assert(s.essential_notes(a.id.copy(), String("a_2"), true)!.len() == 1 and s.essential_notes(a.id.copy(), String(), true)!.len() == 1)
+}
+
+@test
+fn a_thread_an_agent_made_goes_to_the_archive_and_back() {
+    let s = test_store()
+    let a = s.add_user(String("ann"), String("pw"), "owner")!
+    let chat = str_at(s.add_conversation(a.id.copy(), String("a_1"), String("Chat"))!, "id") ?? String()
+    let thread = str_at(s.add_conversation(a.id.copy(), String("a_1"), String("Boats"))!, "id") ?? String()
+    _ = s.set_main_chat(a.id.copy(), String("a_1"), chat)!
+    s.mark_made(a.id.copy(), thread.copy(), String("a_1"))!
+    let quiet = s.quiet_threads()!
+    assert(quiet.len() == 1 and quiet[0].1 == thread and quiet[0].2 == "a_1")
+    assert(s.archive_thread(a.id.copy(), thread.copy(), true)! and not s.archive_thread(a.id.copy(), thread.copy(), true)!)
+    assert("{s.conversation(a.id.copy(), thread.copy())!}".contains(#""archived":"#) and "{s.conversations(a.id.copy())!}".contains(#""archived":"#))
+    assert(s.quiet_threads()!.len() == 0)
+    assert(s.archive_thread(a.id.copy(), thread.copy(), false)! and not "{s.conversation(a.id.copy(), thread)!}".contains(#""archived":"#))
 }
 
 @test

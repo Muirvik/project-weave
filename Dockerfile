@@ -44,6 +44,17 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir /data \
     && chown node:node /data
+# Memory apps people can add in Weave (docs/agents.md, "Memory apps"): Mnemosyne, at a
+# pinned version and without its large language models, and uv, which starts other
+# MCP servers written in Python.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 python3-venv \
+    && rm -rf /var/lib/apt/lists/* \
+    && python3 -m venv /opt/mnemosyne \
+    && /opt/mnemosyne/bin/pip install --no-cache-dir --disable-pip-version-check "mnemosyne-memory[mcp]==4.2.5" \
+    && MNEMOSYNE_DATA_DIR=/tmp/m /opt/mnemosyne/bin/mnemosyne --help > /dev/null \
+    && rm -rf /tmp/m
+COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /uvx /usr/local/bin/
 COPY --from=build /opt/calx /opt/calx
 COPY --from=build /out/loom /usr/local/bin/loom
 # loom's updater (`loom updater`, a second container of this image beside loom's, with the

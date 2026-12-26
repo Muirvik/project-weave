@@ -12,6 +12,7 @@ import { MemorySkillsView } from './components/MemorySkillsView';
 import { PeopleDevicesView } from './components/PeopleDevicesView';
 import { RoutinesView } from './components/RoutinesView';
 import { SecretsView } from './components/SecretsView';
+import { SettingsView } from './components/SettingsView';
 import { Sidebar } from './components/Sidebar';
 import { t } from './i18n';
 
@@ -123,6 +124,7 @@ export const App: React.FC = () => {
         {section === 'memory' && <MemorySkillsView onOpenMenu={() => setDrawerOpen(true)} />}
         {section === 'brains' && <BrainsMcpView onOpenMenu={() => setDrawerOpen(true)} />}
         {section === 'people' && <PeopleDevicesView onOpenMenu={() => setDrawerOpen(true)} />}
+        {section === 'settings' && <SettingsView onOpenMenu={() => setDrawerOpen(true)} />}
         {section === 'activity' && <ActivityView onOpenMenu={() => setDrawerOpen(true)} />}
       </div>
 

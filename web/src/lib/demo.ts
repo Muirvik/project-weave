@@ -128,6 +128,19 @@ export function createDemoDataset(worstCase = false): DemoDataset {
       context: { used: 14200, size: 200000, compacts: true },
     },
     {
+      id: 'c_4',
+      agent: 'a_1',
+      title: worstCase ? 'Vergelijking van back-upstrategieen voor de databaseservers in Amsterdam' : t('Backup plan'),
+      at: now - 5400000,
+    },
+    {
+      id: 'c_5',
+      agent: 'a_1',
+      title: t('Router replaced'),
+      at: now - 86400000 * 40,
+      archived: now - 86400000 * 10,
+    },
+    {
       id: 'c_3',
       agent: '',
       title: t('Project team'),
@@ -180,6 +193,33 @@ export function createDemoDataset(worstCase = false): DemoDataset {
         sources: [
           { url: 'https://example.com/server-checklist', title: t('Server checklist'), site: 'example.com' },
         ],
+      },
+      {
+        id: 'msg_7',
+        conversation: 'c_1',
+        role: 'loom',
+        at: now - 170000,
+        blocks: [{ kind: 'mark', mark: 'thread', conversation: 'c_4', title: t('Backup plan') }],
+      },
+    ],
+    c_4: [
+      {
+        id: 'msg_8',
+        conversation: 'c_4',
+        role: 'person',
+        from: 'd_1',
+        at: now - 170000,
+        blocks: [{ kind: 'text', text: t('Something else: how often should we make backups?') }],
+      },
+      {
+        id: 'msg_9',
+        conversation: 'c_4',
+        role: 'agent',
+        agent: 'a_1',
+        run: 'run_4',
+        at: now - 160000,
+        status: 'done',
+        blocks: [{ kind: 'text', text: t('Every night, with one copy on another server. I can set that up as a routine.') }],
       },
     ],
     c_2: [
@@ -333,15 +373,16 @@ export function createDemoDataset(worstCase = false): DemoDataset {
 
   const memories: MemoryItem[] = [
     {
-      id: 'mem_1',
+      id: 1,
       agent: '',
       shared: true,
       text: t('Prefers short answers with the conclusion first.'),
+      essential: true,
       by: 'd_1',
       at: now - 172800000,
     },
     {
-      id: 'mem_2',
+      id: 2,
       agent: 'a_1',
       shared: false,
       text: t('The shop asks for a 6-digit code after the password.'),
@@ -382,8 +423,8 @@ export function createDemoDataset(worstCase = false): DemoDataset {
   ];
 
   const mcpServers: McpServerItem[] = [
-    { name: 'notes', url: 'http://127.0.0.1:8765/mcp', status: 'connected', tools: ['notes_search', 'notes_add'] },
-    { name: 'web-search', url: 'http://127.0.0.1:8770/mcp', status: 'untested', tools: [] },
+    { name: 'notes', url: 'http://127.0.0.1:8765/mcp', status: 'connected', tools: ['notes_search', 'notes_add'], agents: ['a_1', 'a_2', 'a_3'] },
+    { name: 'web-search', url: 'http://127.0.0.1:8770/mcp', status: 'untested', tools: [], agents: ['a_1'] },
   ];
 
   const users: UserItem[] = [

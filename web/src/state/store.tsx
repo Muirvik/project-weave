@@ -7,6 +7,7 @@ import type {
   ApprovalRequest,
   BrowserState,
   Conversation,
+  Defaults,
   DeviceItem,
   GroupFolder,
   InviteItem,
@@ -27,6 +28,7 @@ import { fetchServerInfo, logoutDevice, uploadFile } from '../lib/api';
 import { createDemoDataset } from '../lib/demo';
 import { clearDrafts, draftPrint, getDraft, patchDraft } from '../lib/drafts';
 import { browserTimeZone, errorText, randomId } from '../lib/format';
+import { takeReturn } from '../lib/mcpSignIn';
 import { clearFrame, clearFrames, setFrame } from '../lib/frames';
 import { followMoved, readMoved } from '../lib/moved';
 import { safeHttpUrl } from '../lib/url';
@@ -42,7 +44,7 @@ import {
 } from './chat';
 import { serverText, t, useLang, type Lang } from '../i18n';
 
-export type NavSection = 'chat' | 'secrets' | 'routines' | 'memory' | 'brains' | 'people' | 'activity';
+export type NavSection = 'chat' | 'secrets' | 'routines' | 'memory' | 'brains' | 'people' | 'activity' | 'settings';
 
 export interface ToastNotice {
   id: string;
@@ -98,8 +100,12 @@ interface WeaveContextValue {
 
   section: NavSection;
   setSection: (s: NavSection) => void;
+  /** Whose settings the settings page shows. Empty is every agent. */
+  settingsAgent: string;
+  openSettings: (agent: string) => void;
 
   agents: Agent[];
+  defaults: Defaults;
   groups: GroupFolder[];
   conversations: Conversation[];
   activeConversationId: string | null;
@@ -142,6 +148,7 @@ interface WeaveContextValue {
   ) => Promise<boolean>;
   loadConversationMessages: (conversationId: string, beforeId?: string) => Promise<boolean>;
 
+  refreshDefaults: () => Promise<void>;
   refreshSecrets: () => Promise<void>;
   refreshRoutines: () => Promise<void>;
   refreshMemories: () => Promise<void>;
@@ -157,6 +164,16 @@ export const SESSION_KEY = 'weave.session.v1';
 const THEME_KEY = 'weave.theme.v1';
 const ACTIVITY_PAGE = 100;
 
+/** What a new account starts with, until the server says. */
+const FIRST_DEFAULTS: Defaults = {
+  memory: true,
+  memory_review: true,
+  auto_title: true,
+  auto_threads: true,
+  archive_days: 30,
+  skills_off: [],
+};
+
 /** Commands that download, start programs or ask other servers take longer than a normal answer. */
 const SLOW_COMMANDS: Record<string, number> = {
   'acp.install': 15 * 60_000,
@@ -164,6 +181,8 @@ const SLOW_COMMANDS: Record<string, number> = {
   'acp.registry': 2 * 60_000,
   'acp.check': 3 * 60_000,
   'mcp.test': 3 * 60_000,
+  'mcp.sign_in': 60_000,
+  'mcp.signed_in': 3 * 60_000,
   'activity.export': 2 * 60_000,
   'browser.watch': 90_000,
 };
@@ -220,7 +239,9 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [sandboxesAvailable, setSandboxesAvailable] = useState(false);
 
   const [section, setSection] = useState<NavSection>('chat');
+  const [settingsAgent, setSettingsAgent] = useState('');
   const [agents, setAgents] = useState<Agent[]>([]);
+  const [defaults, setDefaults] = useState<Defaults>(FIRST_DEFAULTS);
   const [groups, setGroups] = useState<GroupFolder[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
@@ -282,7 +303,9 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setCanManagePeople(false);
     setSandboxesAvailable(false);
     setSection('chat');
+    setSettingsAgent('');
     setAgents([]);
+    setDefaults(FIRST_DEFAULTS);
     setGroups([]);
     setConversations([]);
     setActiveConversationId(null);
@@ -313,6 +336,11 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (wsStatus !== 'connected') return;
     socketRef.current?.sendRaw({ t: 'device', active: !document.hidden, front: activeConversationId || '' });
   }, [activeConversationId, wsStatus]);
+
+  const openSettings = useCallback((agent: string) => {
+    setSettingsAgent(agent);
+    setSection('settings');
+  }, []);
 
   const toggleTheme = useCallback(() => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
@@ -475,15 +503,42 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
         if (name === 'memory.put') {
           const m: MemoryItem = {
-            id: randomId('mem'),
+            id: typeof args.id === 'number' ? args.id : Date.now(),
             agent: String(args.agent || ''),
             shared: !args.agent,
             text: String(args.text || ''),
             site: typeof args.site === 'string' ? args.site : '',
+            essential: Boolean(args.essential),
             at: Date.now(),
           };
-          setMemories((prev) => [m, ...prev]);
-          return { id: m.id } as T;
+          setMemories((prev) =>
+            prev.some((x) => x.id === m.id)
+              ? prev.map((x) => (x.id === m.id ? { ...m, agent: x.agent, shared: x.shared, at: x.at } : x))
+              : [m, ...prev]
+          );
+          return { id: m.id, essential: m.essential, full: false } as T;
+        }
+        if (name === 'defaults.put') {
+          setDefaults((prev) => ({ ...prev, ...(args as Partial<Defaults>) }));
+          return {} as T;
+        }
+        if (name === 'conversation.rename' || name === 'conversation.archive') {
+          const patch =
+            name === 'conversation.rename'
+              ? { title: String(args.title) }
+              : { archived: args.archived === false ? null : Date.now() };
+          setConversations((prev) => prev.map((c) => (c.id === args.conversation ? { ...c, ...patch } : c)));
+          return {} as T;
+        }
+        if (name === 'mcp.put') {
+          const server = { ...args, status: 'untested', agents: agentsRef.current.map((a) => a.id) } as McpServerItem;
+          setMcpServers((prev) => [...prev.filter((m) => m.name !== server.name), server]);
+          return { server } as T;
+        }
+        if (name === 'mcp.agents') {
+          const ids = args.everyone ? agentsRef.current.filter((a) => !a.private).map((a) => a.id) : (args.agents as string[]);
+          setMcpServers((prev) => prev.map((m) => (m.name === args.name ? { ...m, agents: ids } : m)));
+          return {} as T;
         }
         if (name === 'memory.delete') {
           setMemories((prev) => prev.filter((m) => m.id !== args.id));
@@ -556,7 +611,7 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           const conv: Conversation = {
             id: randomId('c'),
             agent: name === 'conversation.create' ? String(args.agent || '') : '',
-            title: typeof args.title === 'string' ? args.title : String(args.name || ''),
+            title: typeof args.title === 'string' ? args.title : String(args.name || 'New conversation'),
             at: Date.now(),
             ...(name === 'room.create'
               ? { room: { name: String(args.name), members: args.members as string[], default: args.default as string } }
@@ -635,6 +690,12 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [cmd, pushToast]
   );
 
+  const refreshDefaults = useCallback(async () => {
+    if (demoRef.current) return;
+    const res = await cmd<{ defaults?: Defaults }>('defaults.get');
+    if (res?.defaults) setDefaults({ ...FIRST_DEFAULTS, ...res.defaults });
+  }, [cmd]);
+
   const refreshSecrets = useCallback(async () => {
     if (demoRef.current) return;
     const res = await cmd<{ secrets?: SecretItem[] }>('secret.list');
@@ -649,7 +710,7 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const refreshMemories = useCallback(async () => {
     if (demoRef.current) return;
-    const res = await cmd<{ memories?: MemoryItem[] }>('memory.list', { limit: 200 });
+    const res = await cmd<{ memories?: MemoryItem[] }>('memory.list', { limit: 500 });
     setMemories(res?.memories || []);
   }, [cmd]);
 
@@ -785,6 +846,14 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const quiet = (what: string) => (err: unknown) => console.warn(`Weave: ${what} could not be read.`, err);
         refreshBrains().catch(quiet('the brains'));
         refreshPeople().catch(quiet('the people here'));
+        refreshDefaults().catch(quiet('the settings'));
+        const back = takeReturn();
+        if (back) {
+          cmd('mcp.signed_in', { query: back.query })
+            .then(() => pushToast(t('Signed in'), back.name, 'ok'))
+            .catch((err) => pushToast(t('Could not sign in'), errorText(err), 'bad'))
+            .finally(() => refreshMcp().catch(quiet('the MCP servers')));
+        }
         return;
       }
 
@@ -802,6 +871,8 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           const id = String(frame.agent || '');
           setAgents((prev) => prev.filter((a) => a.id !== id));
           clearFrame(id);
+        } else if (kind === 'defaults.updated') {
+          if (frame.defaults) setDefaults({ ...FIRST_DEFAULTS, ...(frame.defaults as Defaults) });
         } else if (kind === 'conversation.created') {
           const conv = frame.conversation as Conversation;
           if (conv?.id) {
@@ -879,7 +950,7 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         pushToast(t('The server refused something'), serverText(String(frame.message || frame.code || '')) || t('Request failed'), 'bad');
       }
     },
-    [amendSession, commitChat, dropSession, pushToast, refreshBrains, refreshPeople]
+    [amendSession, commitChat, dropSession, pushToast, refreshBrains, refreshDefaults, refreshPeople]
   );
 
   const handleBinaryFrame = useCallback((head: WsFrame, bytes: Uint8Array) => {
@@ -1141,7 +1212,10 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       sandboxesAvailable,
       section,
       setSection,
+      settingsAgent,
+      openSettings,
       agents,
+      defaults,
       groups,
       conversations,
       activeConversationId,
@@ -1175,6 +1249,7 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       cancelRun,
       approveCall,
       loadConversationMessages,
+      refreshDefaults,
       refreshSecrets,
       refreshRoutines,
       refreshMemories,
@@ -1204,7 +1279,10 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       canManagePeople,
       sandboxesAvailable,
       section,
+      settingsAgent,
+      openSettings,
       agents,
+      defaults,
       groups,
       conversations,
       activeConversationId,
@@ -1233,6 +1311,7 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       cancelRun,
       approveCall,
       loadConversationMessages,
+      refreshDefaults,
       refreshSecrets,
       refreshRoutines,
       refreshMemories,

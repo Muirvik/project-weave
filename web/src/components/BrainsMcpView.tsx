@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Cpu, Download, Menu, Plug, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { Cpu, Download, KeyRound, Menu, Plug, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { parseSettings, splitArgs } from '../lib/args';
 import { errorText, formatNumber } from '../lib/format';
+import { startMcpSignIn } from '../lib/mcpSignIn';
 import { useWeave } from '../state/store';
 import type { RegistryAgent } from '../types/protocol';
 import { BrainLogin, loginBadge } from './BrainLogin';
@@ -105,6 +106,16 @@ export const BrainsMcpView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu
     } catch (err) {
       setMcpError(errorText(err, t('Could not save the MCP server.')));
     } finally {
+      setMcpBusy('');
+    }
+  };
+
+  const signInMcp = async (name: string) => {
+    setMcpBusy(name);
+    try {
+      await startMcpSignIn(cmd, name);
+    } catch (err) {
+      pushToast(t('Could not start signing in'), errorText(err), 'bad');
       setMcpBusy('');
     }
   };
@@ -368,6 +379,17 @@ export const BrainsMcpView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu
                         <td className="tabular">{s.tools?.length ?? 0}</td>
                         <td>
                           <div style={{ display: 'flex', gap: 6 }}>
+                            {s.status === 'sign_in' && !demoMode && (
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-primary"
+                                disabled={mcpBusy === s.name}
+                                onClick={() => signInMcp(s.name)}
+                              >
+                                <KeyRound size={12} />
+                                <span>{t('Sign in')}</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               className="btn btn-sm"

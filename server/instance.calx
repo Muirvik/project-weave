@@ -140,6 +140,7 @@ import server.watches
 import server.whatsnew
 import server.star
 import shared.release.{newer}
+import server.chat_titles
 import server.totp
 import server.vault
 import server.walls
@@ -793,6 +794,15 @@ struct RoomWait {
     handed: List<String>
 }
 
+// A note as put_note kept it: whether it was there already, whether it's essential
+// now, and whether there was no room for it among the essential ones.
+struct NotePut {
+    id: i64
+    had: bool
+    essential: bool
+    full: bool
+}
+
 // A person's message in a group chat, waiting for the router's pick.
 struct Pick {
     run: String    // the run it starts once its agent is picked, which the send's ack named
@@ -815,6 +825,7 @@ struct Pick {
     said: String    // what the router has said so far
     at: i64
     chat: bool    // an ask from a chat app for whoever fits, with its ask in `chat.waiting`, not a group chat's message
+    title: String    // the conversation it asks a title for (server/chat_titles.calx), not a member, or ""
 }
 
 // A screenshot an agent took, with browser_screenshot or a device's screenshot, kept
@@ -1231,6 +1242,17 @@ pub struct Instance {
     topic_moves: List<String>
     topic_fresh: List<String>
     topic_resends: List<(String, String, String, String)>
+    // Threads agents open for a new subject in their main chat (docs/chat.md,
+    // "Threads"): a run -> the title it gave, and those to make from the loop, each a
+    // person, their chat, its agent, the message, where it came from and the title.
+    topic_opens: Map<String, String>
+    topic_openings: List<(String, String, String, String, String, String)>
+    // Titles loom makes (server/chat_titles.calx): a conversation -> its title for now, from
+    // its first message, and those to ask the small model for, each a person, the
+    // conversation, the message and the reply.
+    titling: Map<String, String>
+    title_asks: List<(String, String, String, String)>
+    next_archive: i64    // when quiet threads are next put in the archive
     next_browser_sweep: i64
     browser_pages: Map<String, String>    // "user/agent" -> the page its browser was last on, to open again
     browsers_to_check: List<String>    // browsers that may have nothing using them now, to close from the loop
@@ -2457,6 +2479,10 @@ const BRAIN_LOOK_MS: i64 = 60000
 const BRAIN_WAIT_MS: i64 = 1000
 // How long the person's profile may be: it goes into every session.
 const PROFILE_MOST: usize = 4000
+
+// How much of its essential notes, its own and the shared ones, every session of an
+// agent starts with, in characters: past that a note is found with recall only.
+const ESSENTIAL_MOST: usize = 4000
 // How many bytes of a message's words name it on an ask (`Instance.named`).
 const MESSAGE_NAME_MOST: usize = 48
 // Side questions: how long one may be, and how much of the chat the agent is given.
@@ -2514,6 +2540,7 @@ fn swap_tokens() -> i64 {
 }
 
 // What new_topic answers an agent whose turn's message moves to a fresh session.
+const TOPIC_OPENED: str = "Loom carries your person's message on in a new thread with you. End your turn now, without a word."
 const TOPIC_MOVED: str = "Loom carries your person's message on in a fresh session, which starts from your summary of this chat. End your turn now, without a word."
 
 // Idle sessions (docs/acp.md, "Idle sessions"). Claude's adapter compacts a session
@@ -3088,6 +3115,13 @@ fn rate_limited(seconds: i64) -> Response {
 
 fn json_response(status: u16, body: Json) -> Response {
     return Response.new(status, String("application/json"), "{body}".to_bytes())
+}
+
+// Whether `c` is a chat between its person and one agent: not a group chat, an
+// aside, a task's, a routine's or another agent's.
+fn plain_chat(c: Json) -> bool {
+    if at(c.copy(), "room") != Json.Null or bool_at(c.copy(), "side") == some(true) { return false }
+    return str_at(c.copy(), "task") == none and str_at(c.copy(), "routine") == none and str_at(c, "asked_by") == none
 }
 
 // A tool's result: text for the agent to read.
@@ -4904,7 +4938,7 @@ impl Instance {
         let browser_done = Receiver<browser.Back>()
         let browser_to = browser_done.sender()
         let (picture_to, picture_done) = files.start_pictures(waker)
-        var i = Instance { release: config.release.copy(), host: update.host(config.in_app), exe: current_exe(), mcp_exe: config.mcp.copy(), program_stamp: program_stamp(current_exe()), program_replaced: false, next_program_check: 0, update_to: update_to, update_back: update_back, space_back: Receiver<space.Back>(), space_waits: Map<i64, Waiter>(), next_space: 0, space_due: now() + SPACE_FIRST_MINUTES * config.minute_ms, counts_site: if config.counts.len() > 0 { config.counts.trim_suffix("/").copy() } else { String(daily.SITE) }, counts_back: Receiver<daily.Back>(), counts_due: now() + config.minute_ms, counts_sending: false, notes: notes, notes_back: notes_back, updating: no_update(), backup_back: Receiver<updater.Backed>(), next_container_look: 0, newest: String(), next_look: now() + LOOK_FIRST_MS, newest_asked: false, next_update_check: 0, last_busy: now(), restart_stops: List<String>(), restart: false, told_update: Json.Null, told_update_at: 0, picks: LinkedMap<String, Pick>(), room_waits: List<RoomWait>(), route_counts: Map<String, i64>(), handoffs: Map<String, (String, String)>(), fallback_cards: Map<String, (String, String, Json)>(), backup_cards: Map<String, (String, String, String, String)>(), computers: computer.fleet(config.version.copy()), browsers: LinkedMap<String, Browser>(), watchers: Map<u32, String>(), followers: List<u32>(), browser_pages: Map<String, String>(), browsers_to_check: List<String>(), browser_done: browser_done, browser_to: browser_to, stopped_browsers: Map<u64, Thread>(), closing_browsers: Map<String, u64>(), next_browser: 0, browser_calls: LinkedMap<String, BrowserCall>(), cancelling: List<String>(), client_calls: Map<String, String>(), call_clients: Map<String, String>(), call_client: String(), fills: Map<String, Fill>(), secret_runs: Map<String, SecretRun>(), secret_news: Map<String, Json>(), gate_tests: Map<String, (String, Json, i64)>(), access_asks: Map<String, Json>(), computer_asks: Map<String, Json>(), worker_card_msgs: Map<String, WorkerCard>(), person_asks: Map<String, PersonAsk>(), files_once: Map<String, List<String>>(), clip_waits: Map<String, Waiter>(), open_forms: Map<String, List<String>>(), page_shots: Map<String, PageShot>(), turns_ended: List<(String, String, String)>(), handed: Map<String, String>(), hand_skip: List<String>(), inbox_due: Map<String, (i64, i64)>(), inbox_runs: Map<String, String>(), worker_tells: List<(String, String, String)>(), next_worker_tick: 0, hand_now: List<String>(), tell_stops: List<String>(), next_browser_sweep: 0, task_stops: Map<String, String>(), resumes: List<(String, String, String)>(), push_to: push_to, push_gone: push_gone, move_to: move_to, move_done: move_done, lan: config.lan, bridge: none, stop_bridge: none, lan_port: 0, announcer: none, stop_announcer: none, to_close: List<ServerSocket>(), boxes: none, boxes_pulled: Receiver<String>(), stale_boxes: List<String>(), gate: none, stop_gate: none, checkpointer: some(checkpointer), stop_checkpoints: stop_checkpoints, wal_big: wal_big, search_to: search_to, search_done: search_done, searches: Map<String, Waiter>(), next_search: 0, disk_used: Map<String, (i64, i64)>(), doors: LinkedMap<String, egress.Door>(), guards: LinkedMap<String, egress.Door>(), file_moves: Map<String, FileMove>(), files_moved: Receiver<sandbox.Moved>(), update_waiter: none, moving: String(), move_waiters: List<Waiter>(), moved: moved, version: config.version.copy(), store: store, server: server, waker: waker, data: config.data.copy(), sessions: Map<u32, Session>(), runs: LinkedMap<String, Run>(), procs: LinkedMap<String, Proc>(), approvals: LinkedMap<String, Approval>(), lines: lines, lines_to: to, stopped_to: stopped_to, stopped: stopped, stopping: 0, hash_to: hash_to, hash_done: hash_done, next_job: 0, auths: Map<i64, Auth>(), dummy_hash: dummy, ready_now: String(), open_secrets: Map<String, List<(String, String)>>(), failures: LinkedMap<String, List<i64>>(), link_asks: LinkedMap<String, LinkAsk>(), thumbs: files.start(), picture_to: picture_to, picture_done: picture_done, picture_thumbs: Map<String, String>(), shots: Map<String, List<Shot>>(), next_shot: 0, events: config.events, next_prune: 0, next_proc_sweep: 0, grants: Map<String, Grant>(), calls: Map<String, Request>(), asks: LinkedMap<String, AgentAsk>(), context: Map<String, (i64, i64)>(), registry_at: config.registry.copy(), registry: Json.Null, registry_time: 0, registry_fetching: false, install_to: install_to, install_done: install_done, mcp_test_to: mcp_test_to, mcp_test_done: mcp_test_done, mcp_tests: Map<i64, McpTest>(), link_to: link_to, link_done: link_done, link_pages: Map<String, Json>(), site_icons: Map<String, List<u8>>(), mark_to: mark_to, mark_done: mark_done, marks_found: Map<String, String>(), mark_waits: Map<String, List<String>>(), link_waiting: Map<String, List<(String, String)>>(), link_pictures: Map<String, List<u8>>(), link_previews: Map<String, List<(String, Waiter)>>(), acta_at: config.acta.copy(), call_to: call_to, call_done: call_done, calls_out: Map<i64, OutCall>(), acta_boards: Map<String, ActaBoards>(), acta_cards: Map<String, Json>(), card_asks: Map<String, CardAsk>(), acta_single: Map<String, i64>(), acta_waits: Map<i64, ActaWait>(), watch: new_watches(), t3: t3_state(), chat: chat_state(config.discord.copy(), config.telegram.copy(), config.voice.copy()), t3finds: t3_finds(), in_app: config.in_app, t3_home: config.t3_home.copy(), composio_at: config.composio.copy(), oauth_to: oauth_to, oauth_done: oauth_done, oauth_jobs: Map<i64, OauthJob>(), sign_ins: Map<String, SignIn>(), renewing: Map<String, i64>(), next_renewal: 0, fetching: List<Waiter>(), installs: Map<i64, Install>(), deno_job: 0, deno_waiters: List<Request>(), tools_body: String(), follows: Map<i64, (String, String)>(), next_follow: 0, brain_updates: LinkedMap<String, BrainUpdate>(), told_brains: String(), next_brain_look: 0, code_acts: Map<i64, String>(), leftovers: List<String>(), next_sweep: 0, device_calls: Map<String, DeviceCall>(), pc_controls: Map<String, PcControl>(), control_runs: Map<String, (String, String)>(), setups: Map<String, Setup>(), mcp_adds: LinkedMap<String, McpAdd>(), drafts_due: List<DraftDue>(), accounts_asks: Map<String, AccountsAsk>(), draft_said: String(), connects: LinkedMap<String, Connect>(), spool_asks: Map<String, SpoolAsk>(), composio_asks: Map<String, ComposioAsk>(), composio_apps: Map<String, Json>(), signed_waits: Map<String, SignedWait>(), sign_in_waits: Map<String, List<Json>>(), mcp_registry_at: config.mcp_registry.copy(), mcp_registry_to: mcp_registry_to, mcp_registry_done: mcp_registry_done, pool_to: pool_to, pool_done: pool_done, pool_reads: Map<String, PoolRead>(), login_said: Receiver<logins.Said>(), signing: Map<String, Signing>(), mcp_registry_kept: Map<String, RegistryAnswer>(), mcp_registry_asks: Map<String, List<RegistryAsk>>(), shop_at: (variable(String("LOOM_SHOP")) ?? String(shop.SHOP)).trim_suffix("/").copy(), shop_keys: wpkg.shop_keys(variable(String("LOOM_SHOP_KEYS")) ?? String()), shop_to: shop_to, shop_done: shop_done, shop_asks: Map<String, ShopAsk>(), shop_links: Map<String, ShopLink>(), next_shop_check: now() + 5 * 60000, minute_ms: config.minute_ms, private_unconfined: config.private_unconfined, test_panic: config.test_panic.copy(), local_gates: Map<String, (Thread, Stop)>(), next_due: 0, routine_runs: Map<String, RoutineRun>(), routine_work: RoutineWork { gates: Map<String, GateWait>(), done: Receiver<routine_gate.Done>(), closing: List<(String, String)>(), closed: List<String>(), held: List<HeldPost>() }, routine_marks: Map<String, (String, String)>(), routine_stops: List<String>(), quiet_turns: Map<String, QuietTurn>(), looking_back: Map<String, String>(), pause_turns: Map<String, (String, bool, bool)>(), compacting: List<String>(), spoken: Map<String, bool>(), live_steers: List<String>(), paused: LinkedMap<String, Paused>(), run_chains: Map<String, List<String>>(), panel_calls: Map<String, Waiter>(), script_calls: Map<String, Request>(), running_flows: LinkedMap<String, flows.Flow>(), flow_steps: Map<String, (String, usize)>(), advancing: List<String>(), flow_results: List<(String, usize, bool, String)>(), flows_due: List<String>(), slow_calls: Map<String, String>(), briefs: Map<String, (String, Json)>(), acting: 0, call_actions: Map<String, i64>(), tool_actions: Map<String, i64>(), emojis: emoji.load(), view_pictures: Map<String, Json>(), view_picture_whys: Map<String, String>(), view_fetches: Map<String, List<ViewWait>>(), preview_fetches: Map<String, List<String>>(), live_fetches: Map<String, List<String>>(), folder_reads: Map<String, FolderRead>(), folder_stamps: Map<String, String>(), views_prepared: Map<String, (i64, Prepared)>(), weft_saved_gen: 0, app_fetches: Map<String, List<(String, String)>>(), preview_waits: Map<String, PreviewWait>(), view_inlined: LinkedMap<String, String>(), view_inlining: List<String>(), page_waits: List<PageWait>(), view_shots: Map<String, ViewShot>(), view_exports: Map<String, Export>(), views_host: none, views_live: LinkedMap<String, view_host.Live>(), view_watching: Map<u32, List<String>>(), views_said: Map<u32, List<String>>(), apps_open: Map<u32, List<String>>(), app_views: Map<String, (String, String, String)>(), view_starts: Map<String, ViewStart>(), view_lines: List<String>(), view_deno: false, view_restarting: false, next_view_try: 0, next_view_event: 0, view_tick_at: 0, view_binds: Map<String, Json>(), tables_due: Map<String, i64>(), tables_read: Map<String, i64>(), data_shots: Map<String, ViewWait>(), data_shot_at: Map<String, i64>(), outside_to: outside_to, outside_done: outside_done, outside_at: config.outside.copy(), feeds: LinkedMap<String, Feed>(), outside_seen: Map<u32, List<String>>(), feeds_tick_at: 0, script_fetches: List<ScriptFetch>(), fetch_times: Map<String, List<i64>>(), tool_times: Map<String, List<i64>>(), view_tools: Map<i64, ViewTool>(), view_asks: Map<String, ViewTool>(), view_calls: Map<i64, ViewCall>(), next_view_call: 0, view_plays: List<String>(), view_played: Map<String, i64>(), file_reads: Map<String, (String, i64)>(), files_clean: Map<String, String>(), reminded: Map<String, i64>(), topic_moves: List<String>(), topic_fresh: List<String>(), topic_resends: List<(String, String, String, String)>(), places: Map<String, Json>(), place_asks: Map<String, PlaceAsk>(), tiles_at: maptiles.address(variable(String("LOOM_TILES"))), tile_gets: Map<String, TileGet>(), sealer: try secret_key(config.data.copy()) }
+        var i = Instance { release: config.release.copy(), host: update.host(config.in_app), exe: current_exe(), mcp_exe: config.mcp.copy(), program_stamp: program_stamp(current_exe()), program_replaced: false, next_program_check: 0, update_to: update_to, update_back: update_back, space_back: Receiver<space.Back>(), space_waits: Map<i64, Waiter>(), next_space: 0, space_due: now() + SPACE_FIRST_MINUTES * config.minute_ms, counts_site: if config.counts.len() > 0 { config.counts.trim_suffix("/").copy() } else { String(daily.SITE) }, counts_back: Receiver<daily.Back>(), counts_due: now() + config.minute_ms, counts_sending: false, notes: notes, notes_back: notes_back, updating: no_update(), backup_back: Receiver<updater.Backed>(), next_container_look: 0, newest: String(), next_look: now() + LOOK_FIRST_MS, newest_asked: false, next_update_check: 0, last_busy: now(), restart_stops: List<String>(), restart: false, told_update: Json.Null, told_update_at: 0, picks: LinkedMap<String, Pick>(), room_waits: List<RoomWait>(), route_counts: Map<String, i64>(), handoffs: Map<String, (String, String)>(), fallback_cards: Map<String, (String, String, Json)>(), backup_cards: Map<String, (String, String, String, String)>(), computers: computer.fleet(config.version.copy()), browsers: LinkedMap<String, Browser>(), watchers: Map<u32, String>(), followers: List<u32>(), browser_pages: Map<String, String>(), browsers_to_check: List<String>(), browser_done: browser_done, browser_to: browser_to, stopped_browsers: Map<u64, Thread>(), closing_browsers: Map<String, u64>(), next_browser: 0, browser_calls: LinkedMap<String, BrowserCall>(), cancelling: List<String>(), client_calls: Map<String, String>(), call_clients: Map<String, String>(), call_client: String(), fills: Map<String, Fill>(), secret_runs: Map<String, SecretRun>(), secret_news: Map<String, Json>(), gate_tests: Map<String, (String, Json, i64)>(), access_asks: Map<String, Json>(), computer_asks: Map<String, Json>(), worker_card_msgs: Map<String, WorkerCard>(), person_asks: Map<String, PersonAsk>(), files_once: Map<String, List<String>>(), clip_waits: Map<String, Waiter>(), open_forms: Map<String, List<String>>(), page_shots: Map<String, PageShot>(), turns_ended: List<(String, String, String)>(), handed: Map<String, String>(), hand_skip: List<String>(), inbox_due: Map<String, (i64, i64)>(), inbox_runs: Map<String, String>(), worker_tells: List<(String, String, String)>(), next_worker_tick: 0, hand_now: List<String>(), tell_stops: List<String>(), topic_opens: Map<String, String>(), topic_openings: List<(String, String, String, String, String, String)>(), titling: Map<String, String>(), title_asks: List<(String, String, String, String)>(), next_archive: 0, next_browser_sweep: 0, task_stops: Map<String, String>(), resumes: List<(String, String, String)>(), push_to: push_to, push_gone: push_gone, move_to: move_to, move_done: move_done, lan: config.lan, bridge: none, stop_bridge: none, lan_port: 0, announcer: none, stop_announcer: none, to_close: List<ServerSocket>(), boxes: none, boxes_pulled: Receiver<String>(), stale_boxes: List<String>(), gate: none, stop_gate: none, checkpointer: some(checkpointer), stop_checkpoints: stop_checkpoints, wal_big: wal_big, search_to: search_to, search_done: search_done, searches: Map<String, Waiter>(), next_search: 0, disk_used: Map<String, (i64, i64)>(), doors: LinkedMap<String, egress.Door>(), guards: LinkedMap<String, egress.Door>(), file_moves: Map<String, FileMove>(), files_moved: Receiver<sandbox.Moved>(), update_waiter: none, moving: String(), move_waiters: List<Waiter>(), moved: moved, version: config.version.copy(), store: store, server: server, waker: waker, data: config.data.copy(), sessions: Map<u32, Session>(), runs: LinkedMap<String, Run>(), procs: LinkedMap<String, Proc>(), approvals: LinkedMap<String, Approval>(), lines: lines, lines_to: to, stopped_to: stopped_to, stopped: stopped, stopping: 0, hash_to: hash_to, hash_done: hash_done, next_job: 0, auths: Map<i64, Auth>(), dummy_hash: dummy, ready_now: String(), open_secrets: Map<String, List<(String, String)>>(), failures: LinkedMap<String, List<i64>>(), link_asks: LinkedMap<String, LinkAsk>(), thumbs: files.start(), picture_to: picture_to, picture_done: picture_done, picture_thumbs: Map<String, String>(), shots: Map<String, List<Shot>>(), next_shot: 0, events: config.events, next_prune: 0, next_proc_sweep: 0, grants: Map<String, Grant>(), calls: Map<String, Request>(), asks: LinkedMap<String, AgentAsk>(), context: Map<String, (i64, i64)>(), registry_at: config.registry.copy(), registry: Json.Null, registry_time: 0, registry_fetching: false, install_to: install_to, install_done: install_done, mcp_test_to: mcp_test_to, mcp_test_done: mcp_test_done, mcp_tests: Map<i64, McpTest>(), link_to: link_to, link_done: link_done, link_pages: Map<String, Json>(), site_icons: Map<String, List<u8>>(), mark_to: mark_to, mark_done: mark_done, marks_found: Map<String, String>(), mark_waits: Map<String, List<String>>(), link_waiting: Map<String, List<(String, String)>>(), link_pictures: Map<String, List<u8>>(), link_previews: Map<String, List<(String, Waiter)>>(), acta_at: config.acta.copy(), call_to: call_to, call_done: call_done, calls_out: Map<i64, OutCall>(), acta_boards: Map<String, ActaBoards>(), acta_cards: Map<String, Json>(), card_asks: Map<String, CardAsk>(), acta_single: Map<String, i64>(), acta_waits: Map<i64, ActaWait>(), watch: new_watches(), t3: t3_state(), chat: chat_state(config.discord.copy(), config.telegram.copy(), config.voice.copy()), t3finds: t3_finds(), in_app: config.in_app, t3_home: config.t3_home.copy(), composio_at: config.composio.copy(), oauth_to: oauth_to, oauth_done: oauth_done, oauth_jobs: Map<i64, OauthJob>(), sign_ins: Map<String, SignIn>(), renewing: Map<String, i64>(), next_renewal: 0, fetching: List<Waiter>(), installs: Map<i64, Install>(), deno_job: 0, deno_waiters: List<Request>(), tools_body: String(), follows: Map<i64, (String, String)>(), next_follow: 0, brain_updates: LinkedMap<String, BrainUpdate>(), told_brains: String(), next_brain_look: 0, code_acts: Map<i64, String>(), leftovers: List<String>(), next_sweep: 0, device_calls: Map<String, DeviceCall>(), pc_controls: Map<String, PcControl>(), control_runs: Map<String, (String, String)>(), setups: Map<String, Setup>(), mcp_adds: LinkedMap<String, McpAdd>(), drafts_due: List<DraftDue>(), accounts_asks: Map<String, AccountsAsk>(), draft_said: String(), connects: LinkedMap<String, Connect>(), spool_asks: Map<String, SpoolAsk>(), composio_asks: Map<String, ComposioAsk>(), composio_apps: Map<String, Json>(), signed_waits: Map<String, SignedWait>(), sign_in_waits: Map<String, List<Json>>(), mcp_registry_at: config.mcp_registry.copy(), mcp_registry_to: mcp_registry_to, mcp_registry_done: mcp_registry_done, pool_to: pool_to, pool_done: pool_done, pool_reads: Map<String, PoolRead>(), login_said: Receiver<logins.Said>(), signing: Map<String, Signing>(), mcp_registry_kept: Map<String, RegistryAnswer>(), mcp_registry_asks: Map<String, List<RegistryAsk>>(), shop_at: (variable(String("LOOM_SHOP")) ?? String(shop.SHOP)).trim_suffix("/").copy(), shop_keys: wpkg.shop_keys(variable(String("LOOM_SHOP_KEYS")) ?? String()), shop_to: shop_to, shop_done: shop_done, shop_asks: Map<String, ShopAsk>(), shop_links: Map<String, ShopLink>(), next_shop_check: now() + 5 * 60000, minute_ms: config.minute_ms, private_unconfined: config.private_unconfined, test_panic: config.test_panic.copy(), local_gates: Map<String, (Thread, Stop)>(), next_due: 0, routine_runs: Map<String, RoutineRun>(), routine_work: RoutineWork { gates: Map<String, GateWait>(), done: Receiver<routine_gate.Done>(), closing: List<(String, String)>(), closed: List<String>(), held: List<HeldPost>() }, routine_marks: Map<String, (String, String)>(), routine_stops: List<String>(), quiet_turns: Map<String, QuietTurn>(), looking_back: Map<String, String>(), pause_turns: Map<String, (String, bool, bool)>(), compacting: List<String>(), spoken: Map<String, bool>(), live_steers: List<String>(), paused: LinkedMap<String, Paused>(), run_chains: Map<String, List<String>>(), panel_calls: Map<String, Waiter>(), script_calls: Map<String, Request>(), running_flows: LinkedMap<String, flows.Flow>(), flow_steps: Map<String, (String, usize)>(), advancing: List<String>(), flow_results: List<(String, usize, bool, String)>(), flows_due: List<String>(), slow_calls: Map<String, String>(), briefs: Map<String, (String, Json)>(), acting: 0, call_actions: Map<String, i64>(), tool_actions: Map<String, i64>(), emojis: emoji.load(), view_pictures: Map<String, Json>(), view_picture_whys: Map<String, String>(), view_fetches: Map<String, List<ViewWait>>(), preview_fetches: Map<String, List<String>>(), live_fetches: Map<String, List<String>>(), folder_reads: Map<String, FolderRead>(), folder_stamps: Map<String, String>(), views_prepared: Map<String, (i64, Prepared)>(), weft_saved_gen: 0, app_fetches: Map<String, List<(String, String)>>(), preview_waits: Map<String, PreviewWait>(), view_inlined: LinkedMap<String, String>(), view_inlining: List<String>(), page_waits: List<PageWait>(), view_shots: Map<String, ViewShot>(), view_exports: Map<String, Export>(), views_host: none, views_live: LinkedMap<String, view_host.Live>(), view_watching: Map<u32, List<String>>(), views_said: Map<u32, List<String>>(), apps_open: Map<u32, List<String>>(), app_views: Map<String, (String, String, String)>(), view_starts: Map<String, ViewStart>(), view_lines: List<String>(), view_deno: false, view_restarting: false, next_view_try: 0, next_view_event: 0, view_tick_at: 0, view_binds: Map<String, Json>(), tables_due: Map<String, i64>(), tables_read: Map<String, i64>(), data_shots: Map<String, ViewWait>(), data_shot_at: Map<String, i64>(), outside_to: outside_to, outside_done: outside_done, outside_at: config.outside.copy(), feeds: LinkedMap<String, Feed>(), outside_seen: Map<u32, List<String>>(), feeds_tick_at: 0, script_fetches: List<ScriptFetch>(), fetch_times: Map<String, List<i64>>(), tool_times: Map<String, List<i64>>(), view_tools: Map<i64, ViewTool>(), view_asks: Map<String, ViewTool>(), view_calls: Map<i64, ViewCall>(), next_view_call: 0, view_plays: List<String>(), view_played: Map<String, i64>(), file_reads: Map<String, (String, i64)>(), files_clean: Map<String, String>(), reminded: Map<String, i64>(), topic_moves: List<String>(), topic_fresh: List<String>(), topic_resends: List<(String, String, String, String)>(), places: Map<String, Json>(), place_asks: Map<String, PlaceAsk>(), tiles_at: maptiles.address(variable(String("LOOM_TILES"))), tile_gets: Map<String, TileGet>(), sealer: try secret_key(config.data.copy()) }
         if config.sandboxes.len() > 0 and not i.lan { try i.sandboxes_on(config.sandboxes.copy(), config.sandbox_image.copy()) }
         // An action the last run of the instance left started, it never finished.
         try i.store.settle_cut_short()
@@ -5603,6 +5637,8 @@ impl Instance {
             i.stop_programs(user.copy(), id.copy())
             if was_private { i.unconfine(user.copy(), id.copy()) }
         }
+        // Other skills off for it: its folder has the ones that are on.
+        if at(agent.copy(), "skills_off") != at(old.copy(), "skills_off") { i.write_skills(user.copy(), agent.copy()) }
         // Another window for compacting holds from its programs' next start
         // (acp.compact_env): they stop now unless it's answering, so its next
         // message starts them with it.
@@ -6621,6 +6657,15 @@ impl Instance {
             while i.topic_resends.len() > 0 and not holding {
                 let (user, conversation, message, from) = i.topic_resends.remove(0)
                 if let err(e) = i.resend_topic(user, conversation, message, from) { eprintln("loom: carrying a new topic on in a fresh session: {e}") }
+            }
+            // A new subject in an agent's main chat goes on in the thread it opened.
+            while i.topic_openings.len() > 0 and not holding {
+                let (user, conversation, agent, message, from, title) = i.topic_openings.remove(0)
+                if let err(e) = i.open_thread(user, conversation, agent, message, from, title) { eprintln("loom: opening a thread for a new subject: {e}") }
+            }
+            while i.title_asks.len() > 0 and not holding {
+                let (user, conversation, message, reply) = i.title_asks.remove(0)
+                if let err(e) = i.ask_title(user, conversation, message, reply) { eprintln("loom: a chat's title: {e}") }
             }
             // A routine's run loom stops: one that would have waited for its
             // person's yes (#532), said it was quiet, or went past its cap (#586).
@@ -9818,6 +9863,7 @@ impl Instance {
         if not fresh { return plain }
         let (user, agent) = key.split_once("/") ?? (String(), String())
         // A secluded agent is shown only its own (docs/agents.md, "Secluded agents").
+        if not i.switched_on(user.copy(), agent.copy(), "memory") { return plain }
         let mine = i.is_private(user.copy(), agent.copy())
         let notes = match i.store.site_notes(user, agent, here.copy()) {
             ok(n) => n,
@@ -10001,11 +10047,82 @@ impl Instance {
         if what.len() == 0 { return String("The note is empty.") }
         let shared = bool_at(data.copy(), "shared") ?? false
         let site = site_of(str_at(data.copy(), "site") ?? String())
-        let memory = try i.store.remember_on(user.copy(), if shared { String() } else { agent.copy() }, what.copy(), agent.copy(), site.copy())
-        let kept = merge(data, Obj.new().s("text", what).s("site", site).b("shared", shared).i("memory", memory).done())
+        // One that puts right a note it has is written over it, which undoing puts back.
+        var was = Json.Null
+        if let old = int_at(data.copy(), "replaces") { was = try i.store.note(user.copy(), old, some(agent.copy()), not i.is_private(user.copy(), agent.copy())) ?? Json.Null }
+        let put = try i.put_note(user.copy(), if shared { String() } else { agent.copy() }, what.copy(), agent.copy(), site.copy(), bool_at(data.copy(), "essential"), int_at(was.copy(), "id"))
+        var kept = merge(data, Obj.new().s("text", what).s("site", site).b("shared", shared).b("essential", put.essential).i("memory", put.id).done())
+        if was != Json.Null { kept = merge(kept, Obj.new().j("was", was).done()) }
         if not try i.store.decide_proposal(user.copy(), id.copy(), "kept", kept.copy(), by.copy()) { return String("That proposal was decided already.") }
         i.log_kept(user, agent, learn.kept_line(String("note"), kept, by == "auto"), by, id)
         return String()
+    }
+
+    // Whether `agent` keeps and reads notes: its own `memory` switch, or the defaults'.
+    fn switched_on(i: Instance, user: String, agent: String, key: str) -> bool {
+        let a = match i.store.agent(user.copy(), agent) {
+            ok(some(a)) => a,
+            _ => return false,
+        }
+        let d = match i.store.defaults(user) {
+            ok(d) => d,
+            err(_) => Json.Null,
+        }
+        return defaults.on_for(a, d, key)
+    }
+
+    // Keeps a note for `owner` ("" for every agent), or writes note `id` over in
+    // place; the same words again are the note there already. With `essential`
+    // true it's told at the start of every session, while there's room
+    // (ESSENTIAL_MOST), and is otherwise found with recall only; none leaves it as
+    // it was.
+    fn put_note(i: Instance, user: String, owner: String, what: String, by: String, site: String, essential: bool?, id: i64?) -> NotePut ! Error {
+        var note: i64 = 0
+        var had = false
+        var weight = false
+        var whose = owner.copy()
+        if let n = id {
+            let old = try i.store.note(user.copy(), n, none, true) else fail "There's no note {n}."
+            whose = str_at(old.copy(), "agent") ?? String()
+            weight = bool_at(old.copy(), "essential") ?? false
+            if str_at(old.copy(), "text") != some(what.copy()) or str_at(old, "site") != some(site.copy()) { try i.store.rewrite_note(user.copy(), n, what.copy(), by, site) }
+            note = n
+        } else if let n = try i.store.same_note(user.copy(), owner.copy(), what.copy()) {
+            had = true
+            note = n
+            weight = bool_at(try i.store.note(user.copy(), n, none, true) ?? Json.Null, "essential") ?? false
+            if site.len() > 0 { try i.store.rewrite_note(user.copy(), n, what.copy(), by, site) }
+        } else {
+            note = try i.store.remember_on(user.copy(), owner, what.copy(), by, site)
+        }
+        let wanted = essential ?? weight
+        var full = false
+        if wanted {
+            var held = what.len()
+            for n in try i.store.essential_notes(user.copy(), whose, true) {
+                if int_at(n.copy(), "id") != some(note) { held += (str_at(n, "text") ?? String()).len() }
+            }
+            full = held > ESSENTIAL_MOST
+        }
+        if (wanted and not full) != weight { try i.store.weigh_note(user, note, wanted and not full) }
+        return NotePut { id: note, had: had, essential: wanted and not full, full: full }
+    }
+
+    // What a session is told of `agent`'s essential notes, or "" with none, or with
+    // its memory off. A secluded agent is told only its own.
+    fn essentials_told(i: Instance, user: String, agent: String) -> String {
+        if not i.switched_on(user.copy(), agent.copy(), "memory") { return String() }
+        let notes = match i.store.essential_notes(user.copy(), agent.copy(), not i.is_private(user, agent)) {
+            ok(n) => n,
+            err(_) => return String(),
+        }
+        if notes.is_empty() { return String() }
+        var lines = List<String>()
+        for n in notes {
+            let shared = if bool_at(n.copy(), "shared") == some(true) { " (shared)" } else { "" }
+            lines.push("- {int_at(n.copy(), "id") ?? 0}{shared}: {str_at(n, "text") ?? String()}")
+        }
+        return "[loom: Your essential notes, by number, as they are now. recall finds the rest. When one is out of date, put it right with remember and its id, not a second note.\n{lines.join("\n")}]"
     }
 
     // Puts in the fix of proposal `id` to a skill, as `by` said, keeping the
@@ -10129,7 +10246,10 @@ impl Instance {
         }
         let (lately, _) = if summed > 0 { try i.said_since(p.user.copy(), p.conversation.copy(), p.agent.copy(), summed) } else { (learn.LOOK_BACK_LEAST, String()) }
         let summing = used >= swap_tokens() and lately >= learn.LOOK_BACK_LEAST and not try i.store.fresh_asked(p.user.copy(), seat.copy())
-        let looking = learn.worth_looking_back(words, summing, failures.len() > 0)
+        // The person may turn looking back off, for all or for one agent, and with
+        // it off for its memory there's nothing to keep; a failed skill is still fixed.
+        let keeps = i.switched_on(p.user.copy(), p.agent.copy(), "memory") and i.switched_on(p.user.copy(), p.agent.copy(), "memory_review")
+        let looking = learn.worth_looking_back(if keeps { words } else { 0 }, summing and keeps, failures.len() > 0)
         if not looking and not summing { return }
         let run_id = try i.store.new_id("run")
         i.looking_back.insert(run_id.copy(), p.message.copy())
@@ -12531,10 +12651,17 @@ impl Instance {
             return some(command_text(String("agent.update"), changes.copy(), try i.command(g.user, g.agent, String("agent.update"), changes)))
         }
         if name == "list_skills" {
-            return some(answer_text(try i.command(g.user, g.agent, String("skill.list"), Obj.new().done())))
+            // Those turned off for it are left out.
+            let off = i.skills_off(g.user.copy(), g.agent.copy())
+            var on_list = List<Json>()
+            for s in try i.store.skills(g.user, false) {
+                if not off.contains(str_at(s.copy(), "name") ?? String()) { on_list.push(s.copy()) }
+            }
+            return some(tool_text("{Obj.new().j("skills", Json.Array(on_list)).done()}"))
         }
         if name == "read_skill" {
             let skill_name = str_at(args, "name") ?? String()
+            if i.skills_off(g.user.copy(), g.agent.copy()).contains(skill_name.copy()) { return some(tool_error("Your person turned the skill {skill_name} off for you, in Settings.")) }
             let skill = try i.store.skill(g.user, skill_name.copy()) else return some(tool_error("There's no skill {skill_name}. list_skills gives their names."))
             return some(tool_text(str_at(skill, "body") ?? String()))
         }
@@ -12566,11 +12693,27 @@ impl Instance {
             return some(tool_text("Proposed the skill {skill_name}. Your person reads it and keeps or drops it in their app; it isn't saved until they keep it, so don't save it again meanwhile."))
         }
         if name == "new_topic" { return try i.new_topic(req.copy(), g.copy()) }
+        if name == "open_topic" { return some(i.open_topic(g.copy(), str_at(args.copy(), "title") ?? String())) }
+        if (name == "propose_note" or name == "remember" or name == "recall" or name == "forget") and not i.switched_on(g.user.copy(), g.agent.copy(), "memory") {
+            return some(tool_error(String("Your person turned your memory off, in Settings, so there are no notes to keep or read. Carry on without them, and don't try again in this chat.")))
+        }
         if name == "propose_note" {
             let what = (str_at(args.copy(), "text") ?? String()).trim().copy()
             if what.len() == 0 { return some(tool_error(String("text is empty."))) }
-            let site = site_of(str_at(args.copy(), "site") ?? String())
-            let note = Obj.new().s("text", what).s("site", site).b("shared", (bool_at(args.copy(), "shared") ?? false) and not mine).done()
+            var shared = (bool_at(args.copy(), "shared") ?? false) and not mine
+            var site = site_of(str_at(args.copy(), "site") ?? String())
+            var o = Obj.new()
+            if let id = int_at(args.copy(), "id") {
+                // Putting a note right: it stays whose it is, and at its site.
+                let old = try i.store.note(g.user.copy(), id, some(g.agent.copy()), not mine) else return some(tool_error("There's no note {id} of yours. recall gives their numbers."))
+                shared = bool_at(old.copy(), "shared") ?? false
+                if site.len() == 0 { site = str_at(old, "site") ?? String() }
+                o = o.i("replaces", id)
+            } else if let id = try i.store.same_note(g.user.copy(), if shared { String() } else { g.agent.copy() }, what.copy()) {
+                return some(tool_text("You have that already, as note {id}."))
+            }
+            if let e = bool_at(args.copy(), "essential") { o = o.b("essential", e) }
+            let note = o.s("text", what).s("site", site).b("shared", shared).done()
             let p = try i.propose(g.copy(), "note", note, (str_at(args, "why") ?? String()).trim().copy(), String())
             let whose = if bool_at(at(p.copy(), "note"), "shared") == some(true) { "every agent of your person's reads" } else { "of yours" }
             let status = str_at(p.copy(), "status") ?? String()
@@ -12882,10 +13025,20 @@ impl Instance {
             // A secluded agent's notes are its own, even one it asks to share.
             let asked_shared = bool_at(args.copy(), "shared") ?? false
             let shared = asked_shared and not mine
-            let site = site_of(str_at(args, "site") ?? String())
-            let id = try i.store.remember_on(g.user.copy(), if shared { String() } else { g.agent.copy() }, what.copy(), g.agent.copy(), site.copy())
-            i.log(g.user, g.agent.copy(), "memory", "Remembered: {cut_short(what, 120)}", g.agent)
-            let kept = if asked_shared and mine { " It's yours alone: you're secluded, so you don't share notes." } else { "" }
+            var site = site_of(str_at(args.copy(), "site") ?? String())
+            let replaces = int_at(args.copy(), "id")
+            if let id = replaces {
+                let old = try i.store.note(g.user.copy(), id, some(g.agent.copy()), not mine) else return some(tool_error("There's no note {id} of yours. recall gives their numbers."))
+                if site.len() == 0 { site = str_at(old, "site") ?? String() }
+            }
+            let put = try i.put_note(g.user.copy(), if shared { String() } else { g.agent.copy() }, what.copy(), g.agent.copy(), site.copy(), bool_at(args, "essential"), replaces)
+            let id = put.id
+            i.log(g.user, g.agent.copy(), "memory", "{if replaces != none { "Changed a note" } else { "Remembered" }}: {cut_short(what, 120)}", g.agent)
+            var kept = if asked_shared and mine { String(" It's yours alone: you're secluded, so you don't share notes.") } else { String() }
+            if put.essential { kept.push_str(" Every session of yours starts with it.") }
+            if put.full { kept.push_str(" The essential notes are full ({ESSENTIAL_MOST} characters), so it's found with recall only.") }
+            if put.had { return some(tool_text("You had that already, as note {id}.{kept}")) }
+            if replaces != none { return some(tool_text("Changed note {id}.{kept}")) }
             return some(tool_text(if site.len() > 0 { "Remembered, as note {id}, for {site}: you're shown it when your browser's there.{kept}" } else { "Remembered, as note {id}.{kept}" }))
         }
         if name == "update_profile" {
@@ -13004,7 +13157,8 @@ impl Instance {
             var lines = List<String>()
             for n in notes {
                 let shared = if bool_at(n.copy(), "shared") == some(true) { " (shared)" } else { "" }
-                lines.push("{int_at(n.copy(), "id") ?? 0}{shared}: {str_at(n, "text") ?? String()}")
+                let essential = if bool_at(n.copy(), "essential") == some(true) { " (essential)" } else { "" }
+                lines.push("{int_at(n.copy(), "id") ?? 0}{shared}{essential}: {str_at(n, "text") ?? String()}")
             }
             return some(tool_text(lines.join("\n")))
         }
@@ -16235,6 +16389,10 @@ impl Instance {
         i.paused_now(t)
         // Drafts whose time has come.
         i.drafts_now(t)
+        if t >= i.next_archive {
+            i.next_archive = t + 60 * i.minute_ms
+            if let err(e) = i.archive_quiet(t) { eprintln("loom: archiving quiet threads: {e}") }
+        }
         // Routines' runs past their cap stop (#586).
         i.routine_caps(t)
         // Views' reminders whose time has come.
@@ -29382,7 +29540,7 @@ impl Instance {
         }
         let prompt = rooms.route_prompt(str_at(room, "name") ?? String(), told.copy(), last_name, recent, examples, said.copy())
         let key = proc_key("router-{user}", program.copy())
-        i.picks.insert(run_id.copy(), Pick { run: run_id.copy(), user: user.copy(), conversation: conversation_id, message: message_id.copy(), text: said.copy(), files: sent_files.copy(), from: from.copy(), note: note.copy(), starter: starter.copy(), members: members, fallback: fallback, told: told, prompt: prompt, program: program.copy(), proc: key.copy(), model: model, session: String(), said: String(), at: now(), chat: false })
+        i.picks.insert(run_id.copy(), Pick { run: run_id.copy(), user: user.copy(), conversation: conversation_id, message: message_id.copy(), text: said.copy(), files: sent_files.copy(), from: from.copy(), note: note.copy(), starter: starter.copy(), members: members, fallback: fallback, told: told, prompt: prompt, program: program.copy(), proc: key.copy(), model: model, session: String(), said: String(), at: now(), chat: false, title: String() })
         try i.ask_router(user, run_id)
     }
 
@@ -29632,6 +29790,10 @@ impl Instance {
     // chat's fallback. A run starts with each member (go_picks).
     fn picked(i: mut Instance, run: String, chosen: List<(String, String)>) ! Error {
         let k = i.picks.remove(run.copy()) else return
+        if k.title.len() > 0 {
+            try i.titled(k.user, k.title, k.text, k.said)
+            return
+        }
         // An ask from a chat app goes to the one picked, or to the place's first agent.
         if k.chat {
             let agent = if chosen.len() > 0 { chosen[0].0.copy() } else { k.fallback.copy() }
@@ -29750,6 +29912,8 @@ impl Instance {
                 }
                 if let k = p.routes.position(|r| r == run) { _ = p.routes.remove(k) }
             }
+            // A title it was still saying isn't one.
+            if let k = mut i.picks.find(run.copy()) { k.said = String() }
             if let err(e) = i.picked(run, List<(String, String)>()) { eprintln("loom: a group chat's message: {e}") }
             var p = i.procs.remove(key.copy()) else continue
             if p.ready { i.route_next(mut p) }
@@ -30816,6 +30980,12 @@ impl Instance {
         }
         let reply = try i.store.new_id("msg")
         try i.store.add_run(user.copy(), run_id.copy(), conversation_id.copy(), agent_id.copy())
+        if not looks_back and not own_session {
+            // Something is said in it again, so it's out of the archive, and a new
+            // chat has a title from its first message.
+            try i.out_of_archive(user.copy(), conversation_id.copy())
+            if starter == "person" and answering.len() > 0 { try i.first_title(user.copy(), conversation.copy(), agent_id.copy(), text.copy()) }
+        }
         // A compaction the person asked for is its program's `/compact` alone, which
         // the program reads as a command only when nothing comes before it: what the
         // agent is to be told waits for its next turn.
@@ -31297,7 +31467,7 @@ impl Instance {
         // are taken away (LOO-462).
         var skill_names: List<String>? = if private { some(List<String>()) } else { none }
         if not id.starts_with("router-") and not private {
-            match i.skill_files(user.copy(), folder.copy()) {
+            match i.skill_files(user.copy(), agent.copy(), folder.copy()) {
                 ok((written, names)) => {
                     writes.extend(written)
                     skill_names = some(names)
@@ -31762,7 +31932,7 @@ impl Instance {
     fn write_skills(i: Instance, user: String, agent: Json) {
         let folder = i.agent_folder(user.copy(), agent.copy())
         let place = i.place(user.copy(), agent)
-        let (writes, names) = match i.skill_files(user.copy(), folder.copy()) {
+        let (writes, names) = match i.skill_files(user.copy(), agent.copy(), folder.copy()) {
             ok(s) => s,
             err(e) => {
                 eprintln("loom: skills: {e}")
@@ -31773,15 +31943,17 @@ impl Instance {
         i.drop_old_skills(place, folder, names)
     }
 
-    // The files of `user`'s skills in the agent folder `folder` that aren't there as
-    // they should be already, each a path and what goes there, and every skill's name.
-    fn skill_files(i: Instance, user: String, folder: String) -> (List<(String, List<u8>)>, List<String>) ! Error {
+    // The files of `user`'s skills in the folder `folder` of `agent` that aren't there
+    // as they should be already, each a path and what goes there, and the names of its
+    // skills: all but those turned off for it (server/defaults.calx, `skills_off`).
+    fn skill_files(i: Instance, user: String, agent: Json, folder: String) -> (List<(String, List<u8>)>, List<String>) ! Error {
         let root = "{folder}/.claude/skills"
         var writes = List<(String, List<u8>)>()
         var names = List<String>()
+        let off = defaults.skills_off_of(agent, try i.store.defaults(user.copy()))
         for s in try i.store.skills(user.copy(), true) {
             let name = str_at(s.copy(), "name") ?? String()
-            if not valid_skill(name.copy()) { continue }
+            if not valid_skill(name.copy()) or off.contains(name.copy()) { continue }
             names.push(name.copy())
             let dir = "{root}/{name}"
             keep_file(mut writes, "{dir}/.loom", "Written by loom from its skills. Changes here are overwritten.\n".to_bytes())
@@ -31809,6 +31981,18 @@ impl Instance {
                 if let err(e) = i.drop_file(place.copy(), "{dir}/{f}") { eprintln("loom: skill {name}: {e}") }
             }
             if let err(e) = i.drop_dir(place.copy(), dir) { eprintln("loom: skill {name}'s folder stays: {e}") }
+        }
+    }
+
+    // The names of the skills turned off for `agent`.
+    fn skills_off(i: Instance, user: String, agent: String) -> List<String> {
+        let a = match i.store.agent(user.copy(), agent) {
+            ok(some(found)) => found,
+            _ => Json.Null,
+        }
+        return match i.store.defaults(user) {
+            ok(d) => defaults.skills_off_of(a, d),
+            err(_) => List<String>(),
         }
     }
 
@@ -32027,11 +32211,26 @@ impl Instance {
             prompt.push(Obj.new().s("type", String("text")).s("text", "[loom: About the person, as they and their agents keep it. update_profile changes it.\n{str_at(profile, "text") ?? String()}]").done())
             told = merge(told, Obj.new().s("profile", "{revision}").done())
         }
+        // Its essential notes (docs/agents.md, "Memory"), when the session hasn't had
+        // them as they are now.
+        let essential = i.essentials_told(user.copy(), agent.copy())
+        if essential != (str_at(told.copy(), "essential") ?? String()) {
+            let said = if essential.len() > 0 { essential.copy() } else { String("[loom: You have no essential notes any more: don't go by the ones you were given.]") }
+            prompt.push(Obj.new().s("type", String("text")).s("text", said).done())
+            told = merge(told, Obj.new().s("essential", essential).done())
+        }
         // In a group chat, where it is and who's there (room_intro), when the
         // session hasn't been told it as it is now.
         if room_intro.len() > 0 and str_at(told.copy(), "room") != some(room_intro.copy()) {
             prompt.push(Obj.new().s("type", String("text")).s("text", room_intro.copy()).done())
             told = merge(told, Obj.new().s("room", room_intro).done())
+        }
+        // In its main chat, that a new subject gets a thread of its own, which open_topic
+        // opens (docs/chat.md, "Threads"), once a session.
+        let may_open = i.may_open(run_id.copy())
+        if may_open and str_at(told.copy(), "opens") == none {
+            prompt.push(Obj.new().s("type", String("text")).s("text", chat_titles.open_note()).done())
+            told = merge(told, Obj.new().s("opens", String("1")).done())
         }
         if told != had {
             if let err(e) = i.store.put_acp_session_told(user.copy(), seat.copy(), session.copy(), told) { eprintln("loom: keeping what a session was told: {e}") }
@@ -32039,7 +32238,9 @@ impl Instance {
         if note.len() > 0 { prompt.push(Obj.new().s("type", String("text")).s("text", note).done()) }
         // In a long session, that the message may start something new (docs/acp.md, "One
         // endless chat"), which new_topic says, first.
-        if let said = i.topic_note(run_id.copy(), session.copy()) { prompt.push(Obj.new().s("type", String("text")).s("text", said).done()) }
+        if not may_open {
+            if let said = i.topic_note(run_id.copy(), session.copy()) { prompt.push(Obj.new().s("type", String("text")).s("text", said).done()) }
+        }
         if text.len() > 0 {
             prompt.push(Obj.new().s("type", String("text")).s("text", text).done())
         }
@@ -32116,6 +32317,11 @@ impl Instance {
     // session (finish marked its seat for one): as the person sent it, with its files.
     fn resend_topic(i: mut Instance, user: String, conversation: String, asked: String, from: String) ! Error {
         let c = try i.store.conversation(user.copy(), conversation) else return
+        try i.say_again(user, c, asked, from, String())
+    }
+
+    // The person's message `asked` in `c`, answered there with `note` told first.
+    fn say_again(i: mut Instance, user: String, c: Json, asked: String, from: String, note: String) ! Error {
         let message = try i.store.message(user.copy(), asked.copy()) else return
         let (said, _) = mentions_in(rooms.words_of(message.copy()))
         var sent_files = List<Json>()
@@ -32125,7 +32331,123 @@ impl Instance {
             }
         }
         let run_id = try i.store.new_id("run")
-        try i.start_run(user, c, run_id, asked, said, sent_files, from, String(), "person")
+        try i.start_run(user, c, run_id, asked, said, sent_files, from, note, "person")
+    }
+
+    // --- Threads for new subjects, and titles (docs/chat.md, "Threads") ---
+
+    // Whether `run_id`'s message may open a thread: its person's, in its agent's
+    // main chat, with threads for new subjects on. Never one said in live mode,
+    // which goes on where it's heard.
+    fn may_open(i: Instance, run_id: String) -> bool {
+        let r = i.runs.find(run_id.copy()) else return false
+        if r.starter != "person" or r.seat != r.conversation or r.answering.len() == 0 { return false }
+        if i.compacting.contains(run_id.copy()) or i.looking_back.contains(run_id.copy()) or i.quiet_turns.contains(run_id.copy()) or i.spoken.contains(run_id) { return false }
+        let c = match i.store.conversation(r.user.copy(), r.conversation.copy()) {
+            ok(some(c)) => c,
+            _ => return false,
+        }
+        if bool_at(c.copy(), "main") != some(true) or not plain_chat(c) { return false }
+        return i.switched_on(r.user.copy(), r.agent.copy(), "auto_threads")
+    }
+
+    // open_topic, from `g`'s agent: its turn's message goes on in a new thread
+    // named `given`. Where its agent wasn't told it may, it carries on.
+    fn open_topic(i: mut Instance, g: Grant, given: String) -> Json {
+        let run_id = i.calling_run(g)
+        if not i.may_open(run_id.copy()) { return tool_text(String("Carry on here: this message stays in this chat.")) }
+        if i.topic_moves.contains(run_id.copy()) { return tool_text(String(TOPIC_OPENED)) }
+        let title = chat_titles.thread_name(given)
+        if title.len() == 0 { return tool_error(String("Give the thread a title of 2 to 4 words.")) }
+        i.topic_moves.push(run_id.copy())
+        i.topic_opens.insert(run_id, title)
+        return tool_text(String(TOPIC_OPENED))
+    }
+
+    // The thread an agent opened for a new subject: a line in its chat links to
+    // it, and the person's message goes there, where the agent answers it.
+    fn open_thread(i: mut Instance, user: String, conversation: String, agent: String, asked: String, from: String, title: String) ! Error {
+        let message = try i.store.message(user.copy(), asked) else return
+        let made = try i.store.add_conversation(user.copy(), agent.copy(), title.copy())
+        let id = str_at(made.copy(), "id") ?? String()
+        try i.store.mark_made(user.copy(), id.copy(), agent)
+        let c = try i.store.conversation(user.copy(), id.copy()) ?? made
+        try i.event(user.copy(), "conversation.created", Obj.new().j("conversation", c.copy()).done())
+        _ = try i.chat_line(user.copy(), conversation, Obj.new().s("kind", String("mark")).s("mark", String("thread")).s("conversation", id.copy()).s("title", title.copy()).done())
+        let copied = try i.store.new_id("msg")
+        let blocks = at(message.copy(), "blocks")
+        let said = Obj.new().s("id", copied.copy()).s("conversation", id.copy()).s("role", String("person")).s("from", str_at(message, "from") ?? String()).i("at", now()).j("blocks", blocks).done()
+        try i.store.put_message(user.copy(), said.copy())
+        try i.event(user.copy(), "message.created", Obj.new().s("conversation", id.copy()).j("message", said).done())
+        try i.say_again(user, c, copied, from, chat_titles.opened_note(title))
+    }
+
+    // A new chat's title from its person's first message there, until the model
+    // gives one. An agent's main chat, where new subjects get threads, has none.
+    fn first_title(i: mut Instance, user: String, c: Json, agent: String, text: String) ! Error {
+        let id = str_at(c.copy(), "id") ?? String()
+        if not chat_titles.unnamed(str_at(c.copy(), "title") ?? String()) or not plain_chat(c.copy()) { return }
+        if not i.switched_on(user.copy(), agent.copy(), "auto_title") { return }
+        if bool_at(c, "main") == some(true) and i.switched_on(user.copy(), agent, "auto_threads") { return }
+        let title = chat_titles.derived(text)
+        if title.len() == 0 { return }
+        try i.name_chat(user, id.copy(), title.copy())
+        i.titling.insert(id, title)
+    }
+
+    fn name_chat(i: Instance, user: String, conversation: String, title: String) ! Error {
+        try i.store.rename_conversation(user.copy(), conversation.copy(), title.copy())
+        try i.event(user, "conversation.updated", Obj.new().j("conversation", Obj.new().s("id", conversation).s("title", title).done()).done())
+    }
+
+    // Asks the small model that picks for group chats for `conversation`'s title,
+    // from its first message and reply. With no program for it, or its tokens
+    // used up, the title from the message stays.
+    fn ask_title(i: mut Instance, user: String, conversation: String, asked: String, reply: String) ! Error {
+        let had = i.titling.remove(conversation.copy()) else return
+        let c = try i.store.conversation(user.copy(), conversation.copy()) else return
+        if str_at(c, "title") != some(had.copy()) { return }
+        let (program, model) = try i.router_of(user.copy())
+        if program.len() == 0 { return }
+        if let (left, _) = try i.budget_left(user.copy(), program.copy()) {
+            if left <= 0 { return }
+        }
+        let first = rooms.words_of(try i.store.message(user.copy(), asked) ?? Json.Null)
+        let answer = rooms.words_of(try i.store.message(user.copy(), reply) ?? Json.Null)
+        let key = "title-{conversation}"
+        let proc = proc_key("router-{user}", program.copy())
+        i.picks.insert(key.copy(), Pick { run: key.copy(), user: user.copy(), conversation: String(), message: String(), text: had, files: List<Json>(), from: String(), note: String(), starter: String(), members: List<String>(), fallback: String(), told: List<rooms.Member>(), prompt: chat_titles.prompt(first, answer), program: program, proc: proc, model: model, session: String(), said: String(), at: now(), chat: false, title: conversation.copy() })
+        try i.ask_router(user, key)
+    }
+
+    // What the model said for `conversation`'s title takes the place of `had`,
+    // unless its person named it meanwhile.
+    fn titled(i: Instance, user: String, conversation: String, had: String, said: String) ! Error {
+        let title = chat_titles.cleaned(said)
+        if title.len() == 0 or title == had { return }
+        let c = try i.store.conversation(user.copy(), conversation.copy()) else return
+        if str_at(c, "title") != some(had.copy()) { return }
+        try i.name_chat(user, conversation, title)
+    }
+
+    // A thread something is said in again leaves the archive.
+    fn out_of_archive(i: Instance, user: String, conversation: String) ! Error {
+        if try i.store.archive_thread(user.copy(), conversation.copy(), false) { try i.show_archived(user, conversation, false) }
+    }
+
+    fn show_archived(i: Instance, user: String, conversation: String, archived: bool) ! Error {
+        try i.event(user, "conversation.updated", Obj.new().j("conversation", Obj.new().s("id", conversation).j("archived", if archived { Json.Int(now()) } else { Json.Null }).done()).done())
+    }
+
+    // Threads agents opened that have been quiet for as long as their agent's
+    // settings say go in the archive.
+    fn archive_quiet(i: Instance, t: i64) ! Error {
+        for (user, conversation, agent, last) in try i.store.quiet_threads() {
+            let a = try i.store.agent(user.copy(), agent) else continue
+            let days = defaults.archive_days_of(a, try i.store.defaults(user.copy()))
+            if days <= 0 or t - last < days * 1440 * i.minute_ms { continue }
+            if try i.store.archive_thread(user.copy(), conversation.copy(), true) { try i.show_archived(user, conversation, true) }
+        }
     }
 
     // A file sent to an agent, as ACP's content: a link to a copy in its folder.
@@ -34646,6 +34968,13 @@ impl Instance {
         // The message goes again, from the loop, before anything that waited for
         // this turn: in a fresh session, which proceed starts for its seat.
         if moving {
+            // Or in a thread of its own, and what waited here goes on here.
+            if let title = i.topic_opens.remove(run_id.copy()) {
+                if status != "cancelled" { i.topic_openings.push((r.user.copy(), r.conversation.copy(), r.agent.copy(), r.answering.copy(), r.from.copy(), title)) }
+                i.turns_ended.push((r.user.copy(), r.conversation.copy(), status.copy()))
+                i.check_browser("{r.user}/{r.agent}")
+                return
+            }
             i.topic_fresh.push(r.seat.copy())
             i.topic_resends.push((r.user.copy(), r.conversation.copy(), r.answering.copy(), r.from.copy()))
             i.check_browser("{r.user}/{r.agent}")
@@ -34655,6 +34984,7 @@ impl Instance {
         // something more is said, and then its agent looks back over it.
         if r.starter == "person" and status == "done" and not looked_back {
             if let err(e) = i.pause_after(r.user.copy(), r.conversation.copy(), r.agent.copy(), r.message.copy()) { eprintln("loom: ending run {run_id}: {e}") }
+            if i.titling.contains(r.conversation.copy()) { i.title_asks.push((r.user.copy(), r.conversation.copy(), r.answering.copy(), r.message.copy())) }
         }
         // A message its agent handed on in a group chat goes to the next member now.
         if let (to, why) = i.handoffs.remove(r.id.copy()) {
@@ -36217,7 +36547,7 @@ impl Instance {
         let prompt = rooms.route_prompt("{chats.place_name(p)} on {chats.app_name(w.ask.app.copy())}", told.copy(), String(), recent, List<(String, String)>(), said.copy())
         let key = try i.store.new_id("run")
         let proc = proc_key("router-{user}", program.copy())
-        i.picks.insert(key.copy(), Pick { run: key.copy(), user: user.copy(), conversation: String(), message: String(), text: said, files: List<Json>(), from: String(), note: String(), starter: String("chat"), members: members, fallback: fallback, told: told, prompt: prompt, program: program, proc: proc, model: model, session: String(), said: String(), at: now(), chat: true })
+        i.picks.insert(key.copy(), Pick { run: key.copy(), user: user.copy(), conversation: String(), message: String(), text: said, files: List<Json>(), from: String(), note: String(), starter: String("chat"), members: members, fallback: fallback, told: told, prompt: prompt, program: program, proc: proc, model: model, session: String(), said: String(), at: now(), chat: true, title: String() })
         i.chat.waiting.insert(key.copy(), w.copy())
         try i.ask_router(user, key)
     }
@@ -38697,7 +39027,12 @@ impl Instance {
                 i.sync_skills(user.copy())
             }
         } else if let memory = int_at(data.copy(), "memory") {
-            _ = try i.store.forget(user.copy(), memory, none)
+            let was = at(data.copy(), "was")
+            if was != Json.Null {
+                if try i.store.note(user.copy(), memory, none, true) != none { _ = try i.put_note(user.copy(), String(), str_at(was.copy(), "text") ?? String(), str_at(was.copy(), "by") ?? String(), str_at(was.copy(), "site") ?? String(), bool_at(was, "essential"), some(memory)) }
+            } else {
+                _ = try i.store.forget(user.copy(), memory, none)
+            }
         }
         if not try i.store.undo_proposal(user.copy(), id, device.copy()) { return some(Answer.Refused(String("not_now"), String("That was undone already."))) }
         i.log(user, str_at(p, "agent") ?? String(), "memory", learn.undone_line(kind, data), device)
@@ -38934,9 +39269,9 @@ impl Instance {
             let id = str_at(made.copy(), "id") ?? String()
             // The person's new chat, from their app, is the agent's chat from now on.
             // One an agent, a plugin or a script makes is a thread beside it, and never
-            // takes its place.
+            // takes its place, as is one the person asks to have beside it.
             var before: String? = none
-            if device.starts_with("d_") {
+            if device.starts_with("d_") and bool_at(args.copy(), "beside") != some(true) {
                 before = try i.store.set_main_chat(user.copy(), agent, id.copy())
             } else {
                 try i.store.mark_made(user.copy(), id.copy(), device.copy())
@@ -39086,6 +39421,14 @@ impl Instance {
             if read != had { try i.event(user, "conversation.updated", Obj.new().j("conversation", Obj.new().s("id", id).i("read", read).done()).done()) }
             return Answer.Value(Obj.new().i("read", read).done())
         }
+        if name == "conversation.archive" {
+            let id = str_at(args.copy(), "conversation") ?? String()
+            let archived = bool_at(args, "archived") ?? true
+            let c = try i.store.conversation(user.copy(), id.copy()) else return Answer.Refused(String("not_found"), "There's no conversation {id}.")
+            if archived and bool_at(c, "main") == some(true) { return Answer.Refused(String("bad_request"), String("An agent's main chat can't go in the archive.")) }
+            if try i.store.archive_thread(user.copy(), id.copy(), archived) { try i.show_archived(user, id, archived) }
+            return Answer.Value(empty)
+        }
         if name == "conversation.rename" or name == "conversation.delete" {
             let id = str_at(args.copy(), "conversation") ?? String()
             let had = try i.store.conversation(user.copy(), id.copy()) ?? Json.Null
@@ -39213,6 +39556,11 @@ impl Instance {
             if group.len() > 0 { agent = merge(agent, Obj.new().s("group", group).done()) }
             if let w = window { agent = merge(agent, Obj.new().i("compact_at", w).done()) }
             agent = with_shape(agent, new_shape, drawing)
+            // Its own memory, titles and threads switches; left out, they follow the defaults.
+            agent = match defaults.with_switches(agent.copy(), args.copy()) {
+                ok(a) => a,
+                err(e) => return Answer.Refused(String("bad_request"), "{e}"),
+            }
             // Its computer is on unless it's made with it off (docs/computers.md, "Agent computers").
             if bool_at(args.copy(), "computer") == some(false) { agent = merge(agent, Obj.new().b("computer", false).done()) }
             // What its program offers, as the person's other agents on it learned it.
@@ -39349,6 +39697,13 @@ impl Instance {
             } else if defaults.has(args.copy(), "suggest") {
                 let on = bool_at(args.copy(), "suggest") else return Answer.Refused(String("bad_request"), String("suggest is true, false, or null to follow the default."))
                 o.m.insert(String("suggest"), Json.Bool(on))
+            }
+            // Its memory, titles and threads switches (server/defaults.calx, SWITCHES);
+            // null follows the default.
+            match defaults.with_switches(o.copy().done(), args.copy()) {
+                ok(Json.Object(m)) => o.m = m,
+                ok(_) => {},
+                err(e) => return Answer.Refused(String("bad_request"), "{e}"),
             }
             // Its backup program, "none" for none whatever the default is; null
             // (or "") goes back to the default's.
@@ -40073,6 +40428,8 @@ impl Instance {
                 let id = str_at(a.copy(), "id") ?? String()
                 try i.system_changed(user.copy(), id, defaults.system_of(a.copy(), old.copy()), defaults.system_of(a, kept.copy()), device.copy())
             }
+            // Other skills off: the folders of the agents that follow it have the ones that are on.
+            if at(kept.copy(), "skills_off") != at(defaults.filled(old.copy()), "skills_off") { i.sync_skills(user.copy()) }
             // A new screen size: their computers are made again at it, and their browsers' pages take it.
             let screen = defaults.screen_of(kept.copy())
             if screen != defaults.screen_of(old.copy()) { i.screen_changed(user.copy(), screen, device.copy()) }
@@ -40092,11 +40449,18 @@ impl Instance {
             return Answer.Value(Obj.new().j("memories", Json.Array(notes)).done())
         }
         if name == "memory.put" {
-            let what = (str_at(args.copy(), "text") ?? String()).trim().copy()
+            var what = (str_at(args.copy(), "text") ?? String()).trim().copy()
+            var site = site_of(str_at(args.copy(), "site") ?? String())
+            let id = int_at(args.copy(), "id")
+            if let n = id {
+                // A note changed in place: what's left out stays.
+                let old = try i.store.note(user.copy(), n, none, true) else return Answer.Refused(String("not_found"), "There's no note {n}.")
+                if str_at(args.copy(), "text") == none { what = str_at(old.copy(), "text") ?? String() }
+                if str_at(args.copy(), "site") == none { site = str_at(old, "site") ?? String() }
+            }
             if what.len() == 0 { return Answer.Refused(String("bad_request"), String("The note is empty.")) }
-            let agent = str_at(args.copy(), "agent") ?? String()
-            let id = try i.store.remember_on(user, agent, what, device, site_of(str_at(args, "site") ?? String()))
-            return Answer.Value(Obj.new().i("id", id).done())
+            let put = try i.put_note(user.copy(), str_at(args.copy(), "agent") ?? String(), what, device, site, bool_at(args, "essential"), id)
+            return Answer.Value(Obj.new().i("id", put.id).b("essential", put.essential).b("full", put.full).done())
         }
         if name.starts_with("proposal.") {
             return try i.proposal_command(user, device, name, args)

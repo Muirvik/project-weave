@@ -94,6 +94,24 @@ export interface Agent {
   config?: Record<string, string>;
   options?: AgentOption[];
   for?: string;
+  /** These six follow the person's defaults when the agent has none of its own. */
+  memory?: boolean;
+  memory_review?: boolean;
+  auto_title?: boolean;
+  auto_threads?: boolean;
+  archive_days?: number;
+  skills_off?: string[];
+}
+
+/** What every agent follows until it has its own (`defaults.get`). */
+export interface Defaults {
+  memory: boolean;
+  memory_review: boolean;
+  auto_title: boolean;
+  auto_threads: boolean;
+  /** Days without a message until a thread is archived. 0 is never. */
+  archive_days: number;
+  skills_off: string[];
 }
 
 export interface GroupFolder {
@@ -135,6 +153,8 @@ export interface Conversation {
   context?: ConversationContext;
   model_now?: string | null;
   read?: number;
+  /** When this thread went to the archive, in ms. */
+  archived?: number | null;
   partial?: boolean;
   suggestion?: string;
 }
@@ -153,6 +173,9 @@ export interface MessageBlock {
   height?: number;
   card?: Record<string, unknown>;
   mark?: string;
+  /** For a `thread` mark: the thread a subject went on in, and its title. */
+  conversation?: string;
+  title?: string;
   before?: number;
   after?: number;
   why?: string;
@@ -303,13 +326,15 @@ export interface RoutineItem {
 }
 
 export interface MemoryItem {
-  id: string;
+  id: number;
   agent: string;
   shared?: boolean;
   text: string;
   by?: string;
   at: number;
   site?: string;
+  /** In the agent's context at every start. The rest it searches for. */
+  essential?: boolean;
 }
 
 export interface SkillItem {
@@ -370,6 +395,7 @@ export interface McpServerItem {
   signed_in_as?: string;
   why?: string;
   tools?: string[];
+  /** The agents that have it. */
   agents?: string[];
 }
 

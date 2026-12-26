@@ -1,0 +1,159 @@
+module tests.protocol.subjects
+
+// Threads and titles without their person (docs/chat.md, "Threads"): a new chat is
+// named from its first message at once, and then by the small model; one its
+// person named keeps its name. In an agent's main chat, a new subject goes on in
+// a thread the agent opens with open_topic, with a line in the chat that links
+// to it. A quiet thread goes in the archive after the days its agent's settings
+// give, and comes out when something is said in it. Each has a switch, for every
+// agent and for one. The fake agent calls open_topic with /mcp, and names a chat
+// as a TITLE:WORDS in its first message says.
+//
+//     calx tests/protocol/subjects.calx
+import std.json.{Json}
+import std.process.{exit}
+import shared.obj.{Obj, at, bool_at, int_at, str_at}
+import shared.client.{Session, reply_text}
+import tests.kit.{Instance, check}
+
+// Two milliseconds a minute: a day of quiet takes three seconds.
+const MINUTE_MS: str = "2"
+
+fn say(app: mut Session, chat: String, cid: str, text: String) -> String ! Error {
+    try app.send(Obj.new().s("t", String("send")).s("cid", String(cid)).s("conversation", chat.copy()).s("text", text).done())
+    loop {
+        let m = at(try app.until("event", "message.created"), "message")
+        if str_at(m.copy(), "role") == some(String("agent")) and str_at(m.copy(), "conversation") == some(chat.copy()) { return reply_text(m) }
+    }
+}
+
+// The next conversation.updated of `chat` that has `key`.
+fn updated(app: mut Session, chat: String, key: str) -> Json ! Error {
+    loop {
+        let c = at(try app.until("event", "conversation.updated"), "conversation")
+        if str_at(c.copy(), "id") != some(chat.copy()) { continue }
+        if let Json.Object(m) = c.copy() {
+            if m.contains(String(key)) { return c }
+        }
+    }
+}
+
+fn title(app: mut Session, chat: String) -> String ! Error {
+    return str_at(try updated(mut app, chat, "title"), "title") ?? String()
+}
+
+fn new_chat(app: mut Session, id: str, agent: String) -> String ! Error {
+    let c = try app.cmd(id, "conversation.create", Obj.new().s("agent", agent).done())
+    return str_at(at(c, "value"), "conversation") ?? String()
+}
+
+fn put(app: mut Session, id: str, name: str, args: Json) ! Error {
+    let r = try app.cmd(id, name, args)
+    if bool_at(r.copy(), "ok") != some(true) { fail "{name}: {r}" }
+}
+
+fn see(passed: bool, what: str, got: String) ! Error {
+    if not passed { fail "failed: {what}, from:\n{got}" }
+    println("ok    {what}")
+}
+
+fn run(i: Instance) ! Error {
+    var app = try Session.connect(i.base.copy(), i.token.copy(), 0)
+    let made = try app.cmd("q_1", "agent.create", Obj.new().s("name", String("Juniper")).s("acp_agent", String("fake")).s("instructions", String("A test.")).done())
+    let agent = str_at(at(at(made, "value"), "agent"), "id") ?? String()
+
+    // Titles, with threads for new subjects off for this agent, so its chat has one.
+    try put(mut app, "q_2", "agent.update", Obj.new().s("agent", agent.copy()).b("auto_threads", false).done())
+    let first = try new_chat(mut app, "q_3", agent.copy())
+    let told = try say(mut app, first.copy(), "m_1", String("/context"))
+    try see(not told.contains("open_topic"), "with threads off, the agent isn't told to open one", told)
+    try app.send(Obj.new().s("t", String("send")).s("cid", String("m_2")).s("conversation", first.copy()).s("text", String("please look at the garden plan for spring TITLE:Garden_in_spring")).done())
+    let quick = try title(mut app, first.copy())
+    try see(quick == "Please look at the garden plan for…", "a new chat is named from its first message at once", quick)
+    let named = try title(mut app, first.copy())
+    try see(named == "Garden in spring", "and then by the small model, once it's answered", named)
+
+    // Its person's own name stays.
+    let second = try new_chat(mut app, "q_4", agent.copy())
+    try put(mut app, "q_5", "conversation.rename", Obj.new().s("conversation", second.copy()).s("title", String("Mine")).done())
+    _ = try say(mut app, second.copy(), "m_3", String("what do we do about the shed roof TITLE:Shed_roof"))
+    try put(mut app, "q_6", "agent.update", Obj.new().s("agent", agent.copy()).b("auto_title", false).done())
+    let third = try new_chat(mut app, "q_7", agent.copy())
+    _ = try say(mut app, third.copy(), "m_4", String("what do we do about the fence TITLE:Fence"))
+    var others = String()
+    for f in app.frames {
+        let c = at(f.copy(), "conversation")
+        if str_at(f, "kind") != some(String("conversation.updated")) { continue }
+        let t = str_at(c.copy(), "title") ?? String()
+        if t.len() > 0 and (str_at(c.copy(), "id") == some(third.copy()) or (str_at(c, "id") == some(second.copy()) and t != "Mine")) { others = t }
+    }
+    try see(others.len() == 0, "a chat its person named, or with titles off, keeps its name", others)
+
+    // A new subject in the main chat: a thread of its own.
+    try put(mut app, "q_8", "agent.update", Obj.new().s("agent", agent.copy()).j("auto_threads", Json.Null).j("auto_title", Json.Null).i("archive_days", 1).done())
+    let context = try say(mut app, third.copy(), "m_5", String("/context"))
+    try see(context.contains("call open_topic first"), "in its main chat, the agent is told a new subject gets a thread", context)
+    try app.send(Obj.new().s("t", String("send")).s("cid", String("m_6")).s("conversation", third.copy()).s("text", String(#"/mcp open_topic {"title":"jellyfin updates."}"#)).done())
+    let thread = at(try app.until("event", "conversation.created"), "conversation")
+    let id = str_at(thread.copy(), "id") ?? String()
+    try see(str_at(thread.copy(), "title") == some(String("Jellyfin updates")) and str_at(thread.copy(), "agent") == some(agent.copy()) and bool_at(thread.copy(), "main") != some(true), "open_topic makes a thread with the title the agent gave", "{thread}")
+    let line = at(try app.until("event", "message.created"), "message")
+    let marked = "{at(line.copy(), "blocks")}"
+    try see(str_at(line.copy(), "conversation") == some(third.copy()) and marked.contains(#""mark":"thread""#) and marked.contains(id.copy()) and marked.contains("Jellyfin updates"), "a line in the chat links to it", marked)
+    let copied = at(try app.until("event", "message.created"), "message")
+    try see(str_at(copied.copy(), "conversation") == some(id.copy()) and str_at(copied.copy(), "role") == some(String("person")) and "{copied}".contains("jellyfin updates."), "the person's message goes on there", "{copied}")
+    let answer = at(try app.until("event", "message.created"), "message")
+    let words = reply_text(answer.copy())
+    try see(str_at(answer, "conversation") == some(id.copy()) and words.contains("Carry on here: this message stays in this chat."), "and the agent answers it there, where no thread opens another", words)
+
+    // One the person asks for beside it leaves the main chat as it is, and gets its title from what's said.
+    let aside = try app.cmd("q_13", "conversation.create", Obj.new().s("agent", agent.copy()).b("beside", true).done())
+    let beside = str_at(at(aside, "value"), "conversation") ?? String()
+    var shown = Json.Null
+    for f in app.frames {
+        let c = at(f.copy(), "conversation")
+        if str_at(f, "kind") == some(String("conversation.created")) and str_at(c.copy(), "id") == some(beside.copy()) { shown = c.copy() }
+    }
+    try see(str_at(shown.copy(), "agent") == some(agent.copy()) and bool_at(shown.copy(), "main") != some(true), "a chat made beside the main chat is a thread", "{shown}")
+    try app.send(Obj.new().s("t", String("send")).s("cid", String("m_9")).s("conversation", beside.copy()).s("text", String("which paint for the door TITLE:Door_paint")).done())
+    _ = try title(mut app, beside.copy())
+    let painted = try title(mut app, beside)
+    try see(painted == "Door paint", "and is named like any other", painted)
+
+    // The archive.
+    let refused = try app.cmd("q_9", "conversation.archive", Obj.new().s("conversation", third.copy()).done())
+    try see("{refused}".contains("main chat can't go in the archive"), "an agent's main chat can't go in the archive", "{refused}")
+    let gone = try updated(mut app, id.copy(), "archived")
+    try see((int_at(gone.copy(), "archived") ?? 0) > 0, "a thread quiet for the days its agent gives goes in the archive", "{gone.copy()}")
+    try app.send(Obj.new().s("t", String("send")).s("cid", String("m_7")).s("conversation", id.copy()).s("text", String("and now?")).done())
+    let back = try updated(mut app, id.copy(), "archived")
+    try see(at(back.copy(), "archived") == Json.Null, "and comes out once something is said in it", "{back}")
+    try put(mut app, "q_10", "agent.update", Obj.new().s("agent", agent.copy()).i("archive_days", 0).done())
+    try put(mut app, "q_11", "conversation.archive", Obj.new().s("conversation", id.copy()).done())
+    var by_hand = Json.Null
+    for f in app.frames {
+        let c = at(f.copy(), "conversation")
+        if str_at(f, "kind") == some(String("conversation.updated")) and str_at(c.copy(), "id") == some(id.copy()) and int_at(c.copy(), "archived") != none { by_hand = c.copy() }
+    }
+    try check((int_at(by_hand, "archived") ?? 0) > (int_at(gone, "archived") ?? 0), "its person archives one by hand")
+
+    // Off for every agent.
+    try put(mut app, "q_12", "defaults.put", Obj.new().b("auto_threads", false).done())
+    let quiet = try say(mut app, third, "m_8", String("/context"))
+    try see(not quiet.contains("open_topic"), "off in the defaults, no agent is told", quiet)
+    app.close()
+}
+
+fn main() ! Error {
+    let inst = try Instance.start_with([String("--test-minute-ms"), String(MINUTE_MS)])
+    let failure: String? = match run(inst.copy()) {
+        ok => none,
+        err(e) => some("{e}"),
+    }
+    inst.stop()
+    if let f = failure {
+        eprintln("\n{f}")
+        exit(1)
+    }
+    println("\nsubjects: all good")
+}

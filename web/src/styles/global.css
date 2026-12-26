@@ -821,6 +821,20 @@ a:hover {
   flex-shrink: 0;
 }
 
+/* Threads under the open agent */
+.nav-threads {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 4px 14px;
+  padding-left: 6px;
+  border-left: 1px solid var(--border);
+}
+
+.nav-threads .nav-item {
+  min-height: 28px;
+  font-size: 12.5px;
+}
+
 .thread-pill {
   display: inline-flex;
   align-items: center;
@@ -1423,6 +1437,12 @@ a:hover {
   flex-wrap: wrap;
 }
 
+.panel-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
 .page-title {
   margin: 0;
   font-size: 20px;
@@ -1491,6 +1511,44 @@ a:hover {
 
 .library-bar .select {
   flex: 0 1 200px;
+}
+
+/* Settings: what it does on the left, its switch on the right */
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.setting-row > div:first-child {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.setting-row strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.setting-row .select {
+  flex: 0 0 auto;
+  width: auto;
+  max-width: 52%;
+}
+
+.setting-row input[type='checkbox'] {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+}
+
+.setting-list {
+  max-height: 420px;
+  overflow-y: auto;
 }
 
 .library-card strong {
@@ -1570,6 +1628,12 @@ a:hover {
   color: var(--ink-3);
   background: var(--surface-raised);
   white-space: nowrap;
+}
+
+/* A long word or address in a note wraps, so the row never needs a sideways scroll. */
+.note-text {
+  overflow-wrap: anywhere;
+  min-width: 180px;
 }
 
 .data-table tr:last-child td {

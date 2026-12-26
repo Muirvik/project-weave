@@ -124,6 +124,15 @@ On the desktop. On a Mac, Ctrl is ⌘ and Alt is ⌥. They work with the compose
 - **The whole chat.** It finds in the whole chat on the instance, not only what's loaded: `messages.search` with the chat's `conversation` gives its messages that have every word, the last as a prefix, in the chat's order ([protocol.md](../protocol/protocol.md#commands)), and each place the words come in what a message shows is a match, the newest last.
 - **Marks.** Every match in the messages is marked with a soft yellow, and the one it's on is solid. Enter and Shift+Enter, or the arrows, step through them, scrolling to each and reaching back for older messages when it's further back than the chat has loaded. It starts on the newest. Esc, or ×, closes it and clears the marks.
 
+## Threads
+
+An agent has one main chat, and threads beside it, one for each subject.
+
+- **New subject, new thread.** When the person starts about something else in the main chat, the agent calls `open_topic` with a short title. The person's message goes on in a new thread, and a line in the main chat links to it. Small talk and a question that follows on stay where they are.
+- **Titles.** A chat is named from its first message at once, and then better by a small model once the agent has answered. A title the person gave is never changed.
+- **The archive.** A thread nothing is said in for 30 days goes in the archive. Nothing is deleted: its person opens it there, and a new message takes it out again. A thread also goes in and out by hand. The main chat never does.
+- **Switches.** Each of these has one in **Settings**, for every agent and for one ([Agent defaults](agents.md#agent-defaults)).
+
 ## Side questions
 
 Ask an agent about its chat without adding to it: "what did we decide about the deadline?", "what was that link?". The agent's menu has **Ask on the side**, which opens beside the chat. The agent answers in a conversation of its own for side questions, which no chat shows, with the chat's newest messages to go on, and with no tools that ask: any it tries are refused, without asking the person. The question and the answer are shown beside the chat, and neither goes in it.

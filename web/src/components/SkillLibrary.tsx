@@ -16,6 +16,8 @@ import { t } from '../i18n';
 import { Dialog, useConfirm } from './ui';
 
 const PAGE = 24;
+/** A collection up to this size can be added in one go. */
+const ALL_AT_ONCE = 60;
 
 /** Skills others wrote, to search, read and add. Nothing is added before its text can be read. */
 export const SkillLibrary: React.FC<{ onAdded: () => void }> = ({ onAdded }) => {
@@ -77,6 +79,36 @@ export const SkillLibrary: React.FC<{ onAdded: () => void }> = ({ onAdded }) => 
       </p>
     );
   }
+
+  const picked = source === '' ? null : library.sources[Number(source)];
+  const missing =
+    picked && !query.trim() && found.length <= ALL_AT_ONCE ? found.filter((s) => standing(s, picked, skills) === 'new') : [];
+
+  const addAll = async () => {
+    if (!picked) return;
+    const yes = await confirm({
+      title: t('Add {count} skills?', { count: missing.length }),
+      body: t('All skills of {name} that you do not have yet are added. Skills of yours with the same name stay as they are.', { name: picked.name }),
+      action: t('Add all'),
+    });
+    if (!yes) return;
+    let done = 0;
+    const failed: string[] = [];
+    for (const skill of missing) {
+      setAdding(t('{done} of {count}', { done: done + 1, count: missing.length }));
+      try {
+        const body = await readSkill(skill, picked);
+        await cmd('skill.put', { name: skill.name, description: skill.description, body: bodyToSave(body, skill, picked) });
+        done += 1;
+      } catch (err) {
+        failed.push(`${skill.name}: ${errorText(err)}`);
+      }
+    }
+    setAdding('');
+    onAdded();
+    if (done) pushToast(t('Skills added'), t('{done} of {count}', { done, count: missing.length }), 'ok');
+    if (failed.length) pushToast(t('Could not add {count} skills', { count: failed.length }), failed.slice(0, 3).join('. '), 'bad');
+  };
 
   const add = async (skill: LibrarySkill) => {
     const from = library.sources[skill.source];
@@ -150,11 +182,17 @@ export const SkillLibrary: React.FC<{ onAdded: () => void }> = ({ onAdded }) => 
         >
           <option value="">{t('All collections')}</option>
           {library.sources.map((s, n) => (
-            <option key={s.repo} value={n}>
+            <option key={s.name} value={n}>
               {s.name}
             </option>
           ))}
         </select>
+        {missing.length > 1 && (
+          <button type="button" className="btn" disabled={Boolean(adding)} onClick={addAll}>
+            <Plus size={14} />
+            <span>{adding ? t('Adding...') : t('Add all {count}', { count: missing.length })}</span>
+          </button>
+        )}
       </div>
       <p className="field-hint" style={{ margin: 0 }} role="status">
         {found.length === 1 ? t('1 skill') : t('{count} skills', { count: found.length })}
@@ -169,7 +207,7 @@ export const SkillLibrary: React.FC<{ onAdded: () => void }> = ({ onAdded }) => 
       )}
       <div className="grid-2">
         {found.slice(0, shown).map((skill) => (
-          <div key={`${skill.source}/${skill.name}`} className="panel-card library-card">
+          <div key={`${skill.source}/${skill.path ?? skill.name}`} className="panel-card library-card">
             <div>
               <strong className="mono">{skill.name}</strong>
               <div className="field-hint">{library.sources[skill.source].name}</div>
@@ -202,7 +240,7 @@ export const SkillLibrary: React.FC<{ onAdded: () => void }> = ({ onAdded }) => 
           ) : null}
           {textError ? (
             <div className="alert-box" role="alert">
-              {t('Could not read this skill from GitHub: {error}', { error: textError })}
+              {t('Could not read this skill: {error}', { error: textError })}
             </div>
           ) : (
             <pre className="action-card-code library-text" tabIndex={0}>
@@ -210,10 +248,14 @@ export const SkillLibrary: React.FC<{ onAdded: () => void }> = ({ onAdded }) => 
             </pre>
           )}
           <div className="library-actions">
-            <a className="btn btn-sm" href={pageOf(open, library.sources[open.source])} target="_blank" rel="noopener noreferrer">
-              <ExternalLink size={13} />
-              <span>{t('View on GitHub')}</span>
-            </a>
+            {pageOf(open, library.sources[open.source]) ? (
+              <a className="btn btn-sm" href={pageOf(open, library.sources[open.source])} target="_blank" rel="noopener noreferrer">
+                <ExternalLink size={13} />
+                <span>{t('View on GitHub')}</span>
+              </a>
+            ) : (
+              <span className="field-hint">{library.sources[open.source].name}</span>
+            )}
             {addButton(open, true)}
           </div>
         </Dialog>

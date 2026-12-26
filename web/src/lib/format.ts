@@ -34,6 +34,10 @@ export function threadTitle(title?: string): string {
   return title;
 }
 
+/** What a chat with one agent is called: its main chat has no subject of its own. */
+export const threadName = (c: { title?: string; main?: boolean }): string =>
+  c.main ? t('Main chat') : threadTitle(c.title) || t('Thread');
+
 export function formatTime(ms?: number): string {
   if (!ms) return '';
   const d = new Date(ms);

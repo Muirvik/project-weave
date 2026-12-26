@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { SlidersHorizontal, Trash2 } from 'lucide-react';
 import { errorText } from '../lib/format';
 import { useWeave } from '../state/store';
 import type { Agent } from '../types/protocol';
@@ -56,7 +56,7 @@ export function changedAgentFields(before: AgentForm, now: AgentForm): Record<st
 }
 
 export const AgentModal: React.FC<AgentModalProps> = ({ agent, onClose }) => {
-  const { programs, sandboxesAvailable, isOwner, cmd, pushToast, setActiveConversationId, setSection } = useWeave();
+  const { programs, sandboxesAvailable, isOwner, cmd, pushToast, setActiveConversationId, setSection, openSettings } = useWeave();
   const [before] = useState(() => agentForm(agent));
   const [form, setForm] = useState(before);
   const [saving, setSaving] = useState(false);
@@ -244,6 +244,24 @@ export const AgentModal: React.FC<AgentModalProps> = ({ agent, onClose }) => {
               <span>{t('Secluded (cut off from shared memory, secrets, and other agents)')}</span>
             </label>
           </div>
+
+          {agent && (
+            <div>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={dirty || saving}
+                onClick={() => {
+                  onClose();
+                  openSettings(agent.id);
+                }}
+              >
+                <SlidersHorizontal size={14} />
+                <span>{t('Memory, threads, skills and tools')}</span>
+              </button>
+              {dirty && <span className="field-hint"> {t('Save your changes first.')}</span>}
+            </div>
+          )}
 
           {error && (
             <div className="alert-box" role="alert">

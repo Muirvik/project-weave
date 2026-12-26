@@ -1,0 +1,99 @@
+module tests.protocol.essentials
+
+// Memory as its person sets it (docs/agents.md, "Memory"): an essential note is told
+// at the start of every session, another only once recall finds it; a note is put
+// right in place, by its id; the same words twice are one note; and with memory
+// off, for every agent or for one, nothing is told, kept or found.
+//
+//     calx tests/protocol/essentials.calx
+import std.fs
+import std.json.{Json}
+import std.process.{exit}
+import shared.obj.{Obj, at, bool_at, int_at, str_at}
+import shared.client.{Session, reply_text}
+import tests.kit.{Instance}
+
+fn say(app: mut Session, chat: String, cid: str, text: String) -> String ! Error {
+    try app.send(Obj.new().s("t", String("send")).s("cid", String(cid)).s("conversation", chat.copy()).s("text", text).done())
+    loop {
+        let m = at(try app.until("event", "message.created"), "message")
+        if str_at(m.copy(), "role") == some(String("agent")) and str_at(m.copy(), "conversation") == some(chat.copy()) { return reply_text(m) }
+    }
+}
+
+fn new_chat(app: mut Session, id: str, agent: String) -> String ! Error {
+    let c = try app.cmd(id, "conversation.create", Obj.new().s("agent", agent).done())
+    return str_at(at(c, "value"), "conversation") ?? String()
+}
+
+fn put(app: mut Session, id: str, name: str, args: Json) -> Json ! Error {
+    let r = try app.cmd(id, name, args)
+    if bool_at(r.copy(), "ok") != some(true) { fail "{name}: {r}" }
+    return at(r, "value")
+}
+
+fn see(passed: bool, what: str, got: String) ! Error {
+    if not passed { fail "failed: {what}, from:\n{got}" }
+    println("ok    {what}")
+}
+
+fn run(i: Instance) ! Error {
+    var app = try Session.connect(i.base.copy(), i.token.copy(), 0)
+    let made = try put(mut app, "q_1", "agent.create", Obj.new().s("name", String("Juniper")).s("acp_agent", String("fake")).s("instructions", String("A test.")).done())
+    let agent = str_at(at(made, "agent"), "id") ?? String()
+    let kept = try put(mut app, "q_2", "memory.put", Obj.new().s("text", String("Ann writes Dutch.")).b("essential", true).done())
+    let id = int_at(kept.copy(), "id") ?? 0
+    try see(id > 0 and bool_at(kept.copy(), "essential") == some(true), "a note is kept as essential", "{kept}")
+    _ = try put(mut app, "q_3", "memory.put", Obj.new().s("text", String("Ann's bike is green.")).done())
+
+    let chat = try new_chat(mut app, "q_4", agent.copy())
+    let told = try say(mut app, chat.copy(), "m_1", String("/context"))
+    try see(told.contains("Ann writes Dutch.") and not told.contains("bike is green"), "a session is told the essential note, and not the other", told)
+    let found = try say(mut app, chat.copy(), "m_2", String(#"/mcp recall {"query":"bike"}"#))
+    try see(found.contains("Ann's bike is green."), "which recall finds", found)
+
+    // Put right in place, and never twice.
+    let again = try put(mut app, "q_5", "memory.put", Obj.new().s("text", String("Ann's bike is green.")).done())
+    let fixed = try put(mut app, "q_6", "memory.put", Obj.new().i("id", id).s("text", String("Ann writes Dutch and English.")).b("essential", true).done())
+    let list = "{try app.cmd("q_7", "memory.list", Obj.new().done())}"
+    try see(int_at(fixed, "id") == some(id) and list.contains("Dutch and English") and not list.contains("Ann writes Dutch.") and list.split("bike is green").len() == 2, "a note is written over in place, and the same words are one note", "{list}\n{again}")
+
+    // Off for one agent, then for every one.
+    _ = try put(mut app, "q_8", "agent.update", Obj.new().s("agent", agent.copy()).b("memory", false).done())
+    let off = try new_chat(mut app, "q_9", agent.copy())
+    let quiet = try say(mut app, off.copy(), "m_3", String("/context"))
+    try see(not quiet.contains("Ann writes Dutch"), "with memory off for the agent, a session is told no note", quiet)
+    let refused = try say(mut app, off.copy(), "m_4", String(#"/mcp remember {"text":"Ann likes tea."}"#))
+    try see(refused.contains("turned your memory off"), "and the agent keeps none", refused)
+    _ = try put(mut app, "q_10", "agent.update", Obj.new().s("agent", agent.copy()).j("memory", Json.Null).done())
+    _ = try put(mut app, "q_11", "defaults.put", Obj.new().b("memory", false).done())
+    let all_off = try say(mut app, off, "m_5", String(#"/mcp recall {"query":"bike"}"#))
+    try see(all_off.contains("turned your memory off"), "nor with it off for every agent", all_off)
+
+    // A skill off for every agent isn't in its list; its own list wins over that.
+    _ = try put(mut app, "q_12", "skill.put", Obj.new().s("name", String("tidy")).s("description", String("When asked to tidy.")).s("body", String("Put things back.")).done())
+    let has_tidy = "{i.data}/agents/{agent}/.claude/skills/tidy/SKILL.md"
+    try see(fs.exists(has_tidy.copy()), "a skill is in the agent's folder", String())
+    _ = try put(mut app, "q_13", "defaults.put", Obj.new().j("skills_off", Json.Array([Json.Str(String("tidy"))])).done())
+    let without_tidy = try say(mut app, chat.copy(), "m_6", String(#"/mcp list_skills {}"#))
+    let unread = try say(mut app, chat.copy(), "m_7", String(#"/mcp read_skill {"name":"tidy"}"#))
+    try see(not fs.exists(has_tidy.copy()) and not without_tidy.contains("Put things back") and not without_tidy.contains("When asked to tidy") and unread.contains("turned the skill tidy off"), "off for every agent, it has it no more", "{without_tidy}\n{unread}")
+    _ = try put(mut app, "q_14", "agent.update", Obj.new().s("agent", agent.copy()).j("skills_off", Json.Array(List<Json>())).done())
+    let with_tidy = try say(mut app, chat, "m_8", String(#"/mcp list_skills {}"#))
+    try see(fs.exists(has_tidy) and with_tidy.contains("When asked to tidy"), "unless the agent has a list of its own", with_tidy)
+    app.close()
+}
+
+fn main() ! Error {
+    let inst = try Instance.start()
+    let failure: String? = match run(inst.copy()) {
+        ok => none,
+        err(e) => some("{e}"),
+    }
+    inst.stop()
+    if let f = failure {
+        eprintln("\n{f}")
+        exit(1)
+    }
+    println("\nessentials: all good")
+}

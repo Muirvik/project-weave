@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
+  Archive,
+  ArchiveRestore,
   ArrowUp,
   ChevronDown,
   ChevronRight,
@@ -8,6 +10,7 @@ import {
   Globe,
   Menu,
   Paperclip,
+  Pencil,
   Pin,
   Plus,
   RefreshCw,
@@ -23,13 +26,13 @@ import {
 } from 'lucide-react';
 import { fetchAuthBlobUrl } from '../lib/api';
 import { patchDraft, useDraft } from '../lib/drafts';
-import { errorText, formatBytes, formatNumber, formatTime, threadColorCss, threadTitle } from '../lib/format';
+import { errorText, formatBytes, formatNumber, formatTime, threadColorCss, threadName, threadTitle } from '../lib/format';
 import { safeHttpUrl } from '../lib/url';
 import { useWeave } from '../state/store';
 import type { Agent, ApprovalRequest, Message, MessageBlock } from '../types/protocol';
 import { BrowserPanel } from './BrowserPanel';
 import { Markdown } from './Markdown';
-import { HoldButton, useConfirm } from './ui';
+import { Dialog, HoldButton, useConfirm } from './ui';
 import { msg, serverText, t } from '../i18n';
 import { word } from '../i18n/words';
 
@@ -500,6 +503,8 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState('');
   const [retrying, setRetrying] = useState('');
+  const [showArchive, setShowArchive] = useState(false);
+  const [renaming, setRenaming] = useState<string | null>(null);
   const { confirm, node: confirmNode } = useConfirm();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -525,6 +530,10 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
       .filter((c) => c.agent === activeAgent.id && !c.room && !c.side)
       .sort((a, b) => (b.main ? 1 : 0) - (a.main ? 1 : 0) || (b.at || 0) - (a.at || 0));
   }, [conversations, activeAgent]);
+
+  const archivedThreads = agentThreads.filter((c) => c.archived);
+  // The open thread stays in the row, also from the archive.
+  const shownThreads = agentThreads.filter((c) => showArchive || !c.archived || c.id === activeConv?.id);
 
   const messages = useMemo(
     () => (activeConv ? messagesByConv[activeConv.id] || [] : []),
@@ -657,13 +666,35 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
     try {
       const res = await cmd<{ conversation?: { id: string } | string }>('conversation.create', {
         agent: activeAgent.id,
-        title: t('Thread {time}', { time: formatTime(Date.now()) }),
+        // A thread next to the main chat, not in its place. It gets its title from the first message.
+        beside: true,
       });
       const id = typeof res?.conversation === 'string' ? res.conversation : res?.conversation?.id;
       if (id) setActiveConversationId(id);
     } catch (err) {
       pushToast(t('New chat failed'), errorText(err), 'bad');
     }
+  };
+
+  const saveTitle = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeConv || !renaming?.trim()) return;
+    if (await act('conversation.rename', { conversation: activeConv.id, title: renaming.trim() }, t('Could not rename the thread'))) {
+      setRenaming(null);
+    }
+  };
+
+  const setArchived = async (archived: boolean) => {
+    if (!activeConv) return;
+    const done = await act(
+      'conversation.archive',
+      { conversation: activeConv.id, archived },
+      archived ? t('Could not archive the thread') : t('Could not take the thread out of the archive')
+    );
+    if (!done || !archived) return;
+    pushToast(t('Thread archived'), t('Say something in it and it comes back.'), 'ok');
+    const main = agentThreads.find((c) => c.main);
+    if (main) setActiveConversationId(main.id);
   };
 
   const handleFreshSession = async () => {
@@ -766,6 +797,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
   }
 
   const title = activeConv.room ? activeConv.room.name : activeAgent?.name || threadTitle(activeConv.title) || t('Chat');
+  const isThread = Boolean(activeAgent && !activeConv.main && !activeConv.side);
   const accentColor = activeConv.room
     ? threadColorCss(activeConv.room.color)
     : threadColorCss(activeAgent?.color);
@@ -796,11 +828,12 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
           </button>
           <span className="thread-bar" style={{ background: accentColor, height: 22 }} aria-hidden="true" />
           <div className="topbar-title-wrap">
-            <h1 className="topbar-title">{title}</h1>
+            <h1 className="topbar-title">{isThread ? threadName(activeConv) : title}</h1>
             <span className="topbar-sub tabular">
               {activeConv.room
                 ? t('{members} agents in group chat', { members: activeConv.room.members.length })
                 : [
+                    isThread ? title : '',
                     activeConv.program || activeAgent?.acp_agent || t('default brain'),
                     activeConv.model_now ? t('model: {model_now}', { model_now: activeConv.model_now }) : '',
                     ctxSize > 0 ? t('context {ctxPct}% ({ctxUsed})', { ctxPct, ctxUsed: formatNumber(ctxUsed) }) : '',
@@ -824,6 +857,28 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                 <Globe size={14} />
                 <span>{browserOpen ? t('Browser (live)') : t('Browser')}</span>
               </button>
+              {isThread && (
+                <>
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    onClick={() => setRenaming(threadTitle(activeConv.title))}
+                    title={t('Rename thread')}
+                    aria-label={t('Rename thread')}
+                  >
+                    <Pencil size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    onClick={() => setArchived(!activeConv.archived)}
+                    title={activeConv.archived ? t('Take out of the archive') : t('Archive thread')}
+                    aria-label={activeConv.archived ? t('Take out of the archive') : t('Archive thread')}
+                  >
+                    {activeConv.archived ? <ArchiveRestore size={15} /> : <Archive size={15} />}
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 className="btn-icon"
@@ -849,22 +904,31 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
 
       {activeAgent && agentThreads.length > 0 && (
         <div className="thread-strip" role="group" aria-label={t('Threads')}>
-          {agentThreads.map((thread) => (
+          {shownThreads.map((thread) => (
             <button
               key={thread.id}
               type="button"
               className={`thread-pill ${thread.id === activeConv.id ? 'active' : ''}`}
               aria-current={thread.id === activeConv.id ? 'true' : undefined}
               onClick={() => setActiveConversationId(thread.id)}
-              title={threadTitle(thread.title) || (thread.main ? t('Main chat') : t('Thread'))}
+              title={threadName(thread)}
             >
-              <span>{threadTitle(thread.title) || (thread.main ? t('Main chat') : t('Branch'))}</span>
+              {thread.archived ? <Archive size={12} aria-label={t('Archived')} /> : null}
+              <span>{threadName(thread)}</span>
             </button>
           ))}
           <button type="button" className="thread-pill" onClick={handleNewChat}>
             <Plus size={12} />
             <span>{t('New thread')}</span>
           </button>
+          {archivedThreads.length > 0 && (
+            <button type="button" className="thread-pill" aria-pressed={showArchive} onClick={() => setShowArchive((s) => !s)}>
+              <Archive size={12} />
+              <span>
+                {showArchive ? t('Hide archive') : t('Archive ({count})', { count: archivedThreads.length })}
+              </span>
+            </button>
+          )}
         </div>
       )}
 
@@ -929,6 +993,26 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
 
                 if (msg.role === 'loom') {
                   const first = msg.blocks[0];
+                  if (first?.kind === 'mark' && first.mark === 'thread') {
+                    const there = conversations.find((c) => c.id === first.conversation);
+                    return (
+                      <div key={msg.id} className="msg-mark">
+                        <button
+                          type="button"
+                          className="thread-pill"
+                          disabled={!there}
+                          onClick={() => there && setActiveConversationId(there.id)}
+                        >
+                          <GitBranch size={12} />
+                          <span>
+                            {there
+                              ? t('Goes on in {title}', { title: threadName(there) })
+                              : t('Went on in {title}, which is deleted', { title: first.title || t('Thread') })}
+                          </span>
+                        </button>
+                      </div>
+                    );
+                  }
                   if (first?.kind === 'mark') {
                     return (
                       <div key={msg.id} className="msg-mark">
@@ -1232,6 +1316,35 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
         )}
       </div>
       {confirmNode}
+      {renaming !== null && (
+        <Dialog title={t('Rename thread')} onClose={() => setRenaming(null)} width={420}>
+          <form className="modal-form" onSubmit={saveTitle}>
+            <div className="field">
+              <label className="field-label" htmlFor="thread-title">
+                {t('Title')}
+              </label>
+              <input
+                id="thread-title"
+                className="input"
+                data-autofocus
+                required
+                maxLength={120}
+                value={renaming}
+                onChange={(e) => setRenaming(e.target.value)}
+              />
+              <span className="field-hint">{t('A title of your own is never changed automatically.')}</span>
+            </div>
+            <div className="modal-foot">
+              <button type="button" className="btn" onClick={() => setRenaming(null)}>
+                {t('Cancel')}
+              </button>
+              <button type="submit" className="btn btn-primary" disabled={!renaming.trim()}>
+                {t('Save')}
+              </button>
+            </div>
+          </form>
+        </Dialog>
+      )}
     </div>
   );
 };

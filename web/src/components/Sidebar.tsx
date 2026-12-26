@@ -14,11 +14,12 @@ import {
   Pin,
   Plus,
   Search,
+  Settings,
   Sun,
   Users,
   X,
 } from 'lucide-react';
-import { errorText, threadColorCss } from '../lib/format';
+import { errorText, threadColorCss, threadName } from '../lib/format';
 import { useWeave, type NavSection } from '../state/store';
 import { WeaveLogo } from './WeaveLogo';
 import { LanguageSwitch, t } from '../i18n';
@@ -30,6 +31,9 @@ interface SidebarProps {
   onOpenNewAgent: () => void;
   onOpenNewRoom: () => void;
 }
+
+/** How many threads show under an agent before "more". */
+const THREADS = 6;
 
 export const Sidebar: React.FC<SidebarProps> = ({
   open,
@@ -49,6 +53,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     demoMode,
     section,
     setSection,
+    openSettings,
     agents,
     groups,
     conversations,
@@ -64,6 +69,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   } = useWeave();
 
   const [query, setQuery] = useState('');
+  const [allThreads, setAllThreads] = useState(false);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const wantSearch = useRef(false);
 
@@ -103,7 +109,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }, [runs]);
 
   const rooms = useMemo(
-    () => conversations.filter((c) => Boolean(c.room)),
+    () => conversations.filter((c) => Boolean(c.room) && !c.archived),
     [conversations]
   );
 
@@ -149,7 +155,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   const goSection = (next: NavSection) => {
-    setSection(next);
+    if (next === 'settings') openSettings('');
+    else setSection(next);
     onClose();
   };
 
@@ -165,14 +172,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'brains', label: t('Brains & MCP'), icon: <Cpu size={15} /> },
     { id: 'people', label: canManagePeople ? t('People & Devices') : t('Devices'), icon: <Users size={15} />, badge: linkAsks.length },
     { id: 'activity', label: t('Activity Log'), icon: <Activity size={15} /> },
+    { id: 'settings', label: t('Settings'), icon: <Settings size={15} /> },
   ];
 
   const renderAgentRow = (agent: typeof agents[number]) => {
     const isActive = section === 'chat' && activeConv && !activeConv.room && activeConv.agent === agent.id;
     const isWorking = runningAgentIds.has(agent.id);
+    // The threads of the agent that is open: the newest, and the one that is read now.
+    const threads = isActive
+      ? conversations
+          .filter((c) => c.agent === agent.id && !c.room && !c.side && !c.main && !c.archived)
+          .sort((a, b) => (b.at || 0) - (a.at || 0))
+      : [];
+    const shown = threads.filter((c, n) => allThreads || n < THREADS || c.id === activeConversationId);
     return (
+      <React.Fragment key={agent.id}>
       <button
-        key={agent.id}
         type="button"
         className={`nav-item ${isActive ? 'active' : ''}`}
         aria-current={isActive ? 'page' : undefined}
@@ -187,6 +202,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <span className="nav-item-label">{agent.name}</span>
         {agent.pinned ? <Pin size={12} style={{ color: 'var(--ink-3)', flexShrink: 0 }} /> : null}
       </button>
+      {threads.length > 0 && (
+        <div className="nav-threads" role="group" aria-label={t('Threads of {name}', { name: agent.name })}>
+          {shown.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              className={`nav-item ${c.id === activeConversationId ? 'active' : ''}`}
+              aria-current={c.id === activeConversationId ? 'page' : undefined}
+              onClick={() => openRoom(c.id)}
+              title={threadName(c)}
+            >
+              <span className="nav-item-label">{threadName(c)}</span>
+            </button>
+          ))}
+          {threads.length > THREADS && (
+            <button type="button" className="nav-item" aria-expanded={allThreads} onClick={() => setAllThreads((s) => !s)}>
+              <span className="nav-item-label">
+                {allThreads ? t('Show fewer') : t('{count} more', { count: threads.length - shown.length })}
+              </span>
+            </button>
+          )}
+        </div>
+      )}
+      </React.Fragment>
     );
   };
 

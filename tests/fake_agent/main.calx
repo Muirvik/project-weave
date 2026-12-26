@@ -1318,6 +1318,9 @@ impl Agent {
         }
         // Asked to pick for a group chat, it answers as a router would.
         if context.contains("[loom: route]") { text = route_pick(context.copy(), "up {unsafe { Instant.now() }.nanos_since(a.born) / 1000000} ms") }
+        // Asked for a chat's title, it says the one a "TITLE:WORDS_LIKE_THIS" in the
+        // person's message gives, or nothing.
+        if context.contains("[loom: title]") { text = title_said(context.copy()) }
         // Given its workers' notes in Background mode with nothing else to do, it
         // tells them in one message, a line each: "Done: NOTE".
         if text.len() == 0 and context.contains("[loom: From your workers:") { text = workers_said(context.copy()) }
@@ -1973,6 +1976,17 @@ fn moved_worker(context: String) -> String {
         id.push(r)
     }
     return id
+}
+
+fn title_said(context: String) -> String {
+    let at = context.find("TITLE:") else return String("/tokens 7")
+    let after = context[at + 6..].copy()
+    var name = String()
+    for r in after.runes() {
+        if r == ' ' or r == '"' or r == '\\' { break }
+        name.push(if r == '_' { ' ' } else { r })
+    }
+    return "/say {name}\n/tokens 7"
 }
 
 fn route_pick(context: String, up: String) -> String {

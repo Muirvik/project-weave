@@ -1,18 +1,25 @@
-import React, { useState } from 'react';
-import { BookOpen, Menu, Plus, Trash2 } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { BookOpen, Menu, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { errorText, formatDateShort } from '../lib/format';
 import { useWeave } from '../state/store';
+import type { MemoryItem } from '../types/protocol';
 import { LoadNote, TabPanel, Tabs, useConfirm, useLoad } from './ui';
 import { msg, t } from '../i18n';
+import { MemoryApps } from './MemoryApps';
 import { SkillLibrary } from './SkillLibrary';
 
 export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu }) => {
   const { memories, skills, agents, refreshMemories, refreshSkills, cmd, act, pushToast } = useWeave();
-  const [tab, setTab] = useState<'memory' | 'skills' | 'library'>('memory');
+  const [tab, setTab] = useState<'memory' | 'apps' | 'skills' | 'library'>('memory');
 
   const [memText, setMemText] = useState('');
   const [memAgent, setMemAgent] = useState('');
   const [memSite, setMemSite] = useState('');
+  const [memEssential, setMemEssential] = useState(false);
+  /** The note the form changes, or none for a new one. */
+  const [memId, setMemId] = useState<number | null>(null);
+  const [memQuery, setMemQuery] = useState('');
+  const memForm = useRef<HTMLTextAreaElement>(null);
 
   const [skName, setSkName] = useState('');
   const [skDesc, setSkDesc] = useState('');
@@ -23,20 +30,50 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
   const skillLoad = useLoad(refreshSkills);
   const { confirm, node } = useConfirm();
 
+  const found = useMemo(() => {
+    const words = memQuery.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length) return memories;
+    return memories.filter((m) => {
+      const text = `${m.text} ${m.site || ''} ${agents.find((a) => a.id === m.agent)?.name || ''}`.toLowerCase();
+      return words.every((w) => text.includes(w));
+    });
+  }, [memories, agents, memQuery]);
+
+  const clearMemory = () => {
+    setMemId(null);
+    setMemText('');
+    setMemSite('');
+    setMemEssential(false);
+  };
+
+  const editMemory = (m: MemoryItem) => {
+    setMemId(m.id);
+    setMemText(m.text);
+    setMemSite(m.site || '');
+    setMemAgent(m.shared ? '' : m.agent || '');
+    setMemEssential(Boolean(m.essential));
+    memForm.current?.focus();
+  };
+
   const addMemory = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!memText.trim() || saving) return;
     setSaving(true);
     try {
-      await cmd('memory.put', {
+      const res = await cmd<{ full?: boolean }>('memory.put', {
         text: memText.trim(),
-        agent: memAgent || undefined,
+        id: memId ?? undefined,
+        agent: memId === null ? memAgent || undefined : undefined,
         site: memSite.trim() || undefined,
+        essential: memEssential,
       });
-      setMemText('');
-      setMemSite('');
+      clearMemory();
       memoryLoad.reload();
-      pushToast(t('Memory saved'), t('Agents will recall this note.'), 'ok');
+      if (res?.full) {
+        pushToast(t('Saved, but not as essential'), t('There is no room for more essential notes. Agents still find this one by searching.'), 'info');
+      } else {
+        pushToast(t('Memory saved'), t('Agents will recall this note.'), 'ok');
+      }
     } catch (err) {
       pushToast(t('Could not save the note'), errorText(err), 'bad');
     } finally {
@@ -91,6 +128,7 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
             onChange={setTab}
             tabs={[
               { id: 'memory', label: t('Memories ({memories})', { memories: memories.length }) },
+              { id: 'apps', label: t('Memory apps') },
               { id: 'skills', label: t('Skills ({skills})', { skills: skills.length }) },
               { id: 'library', label: t('Skill library') },
             ]}
@@ -100,7 +138,7 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
           {tab === 'memory' ? (
             <>
               <form className="panel-card" onSubmit={addMemory}>
-                <strong style={{ fontSize: 14 }}>{t('Add a note')}</strong>
+                <strong style={{ fontSize: 14 }}>{memId === null ? t('Add a note') : t('Change the note')}</strong>
                 <div className="grid-2">
                   <div className="field">
                     <label className="field-label" htmlFor="mem-agent">
@@ -110,6 +148,7 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
                       id="mem-agent"
                       className="select"
                       value={memAgent}
+                      disabled={memId !== null}
                       onChange={(e) => setMemAgent(e.target.value)}
                     >
                       <option value="">{t('Shared across all your agents')}</option>
@@ -139,6 +178,7 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
                   </label>
                   <textarea
                     id="mem-text"
+                    ref={memForm}
                     className="textarea"
                     style={{ minHeight: 68 }}
                     value={memText}
@@ -146,15 +186,37 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
                     placeholder={t('A lasting preference, decision or fact')}
                   />
                 </div>
-                <div>
+                <label className="check-row">
+                  <input type="checkbox" checked={memEssential} onChange={(e) => setMemEssential(e.target.checked)} />
+                  <span>{t('Essential: agents always know this. Other notes they look up when needed.')}</span>
+                </label>
+                <div style={{ display: 'flex', gap: 8 }}>
                   <button type="submit" className="btn btn-primary btn-sm" disabled={saving || !memText.trim()}>
                     <Plus size={14} />
                     <span>{t('Save note')}</span>
                   </button>
+                  {memId !== null && (
+                    <button type="button" className="btn btn-sm" onClick={clearMemory}>
+                      {t('Cancel')}
+                    </button>
+                  )}
                 </div>
               </form>
 
               <LoadNote load={memoryLoad} empty={memories.length === 0} what={msg('memories')} />
+              {memories.length > 5 && (
+                <div className="search-wrap">
+                  <Search size={14} />
+                  <input
+                    type="search"
+                    className="search-input"
+                    aria-label={t('Search notes')}
+                    placeholder={t('Search notes')}
+                    value={memQuery}
+                    onChange={(e) => setMemQuery(e.target.value)}
+                  />
+                </div>
+              )}
               <div className="data-table-wrap">
                 <table className="data-table">
                   <thead>
@@ -168,17 +230,22 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
                     </tr>
                   </thead>
                   <tbody>
-                    {memories.map((m) => {
+                    {found.map((m) => {
                       const ag = agents.find((a) => a.id === m.agent);
                       return (
                         <tr key={m.id}>
                           <td>
-                            <div>{m.text}</div>
+                            <div className="note-text">{m.text}</div>
+                            {m.essential && <span className="badge badge-accent" style={{ marginTop: 4, marginRight: 4 }}>{t('Essential')}</span>}
                             {m.site && <span className="badge mono" style={{ marginTop: 4 }}>{m.site}</span>}
                           </td>
                           <td>{m.shared || !m.agent ? t('Shared') : ag?.name || m.agent}</td>
                           <td className="tabular">{formatDateShort(m.at)}</td>
                           <td>
+                            <div style={{ display: 'flex', gap: 4 }}>
+                            <button type="button" className="btn-icon" aria-label={t('Edit note')} onClick={() => editMemory(m)}>
+                              <Pencil size={14} />
+                            </button>
                             <button
                               type="button"
                               className="btn-icon"
@@ -190,20 +257,22 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
                                   action: t('Delete note'),
                                 });
                                 if (yes && (await act('memory.delete', { id: m.id }, t('Could not delete the note')))) {
+                                  if (memId === m.id) clearMemory();
                                   memoryLoad.reload();
                                 }
                               }}
                             >
                               <Trash2 size={14} />
                             </button>
+                            </div>
                           </td>
                         </tr>
                       );
                     })}
-                    {memories.length === 0 && !memoryLoad.loading && !memoryLoad.error && (
+                    {found.length === 0 && !memoryLoad.loading && !memoryLoad.error && (
                       <tr>
                         <td colSpan={4} style={{ textAlign: 'center', color: 'var(--ink-3)', padding: 24 }}>
-                          {t('No saved memories yet.')}
+                          {memories.length === 0 ? t('No saved memories yet.') : t('No note matches your search')}
                         </td>
                       </tr>
                     )}
@@ -211,6 +280,8 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
                 </table>
               </div>
             </>
+          ) : tab === 'apps' ? (
+            <MemoryApps />
           ) : tab === 'library' ? (
             <SkillLibrary onAdded={skillLoad.reload} />
           ) : (

@@ -38,6 +38,17 @@ module server.defaults
 // - `report_bugs`: whether agents offer to report a bug they hit in loom itself, on
 //   a card the person files on GitHub (docs/agents-that-do-things.md, "Diagnosis and bug reports"); on
 //   until the person says Don't ask again on one, or turns it off in Settings.
+// - `memory`: whether agents keep and read notes (docs/agents.md, "Memory"), on;
+// - `memory_review`: whether an agent looks back over a paused chat for what's
+//   worth keeping, on;
+// - `auto_title`: whether a new chat gets a title from its first messages, on;
+// - `auto_threads`: whether a message in an agent's chat that starts a subject of
+//   its own goes on in a titled thread beside it (docs/chat.md, "Threads"), on;
+// - `archive_days`: after how many days without a message a thread goes to the
+//   archive, 0 for never;
+// - `skills_off`: the names of the skills agents don't get (docs/agents.md,
+//   "Skills"), none at first. Each of the six follows the default until an agent
+//   sets its own.
 //
 // The instance does the rest, with the store. What's here only reads and
 // checks JSON.
@@ -57,11 +68,21 @@ pub const NO_LIMIT: str = "none"
 pub const WORKER_BUDGET_LEAST: i64 = 10000
 pub const WORKER_BUDGET_MOST: i64 = 1000000000
 
-const FIELDS: str = "brain backup config permission instructions busy workers worker_budget router_brain router_model computer_system computer_screen new_topic suggest report_bugs"
+// After how many quiet days a thread is archived, unless the person sets another.
+pub const ARCHIVE_DAYS: i64 = 30
+pub const ARCHIVE_DAYS_MOST: i64 = 3650
+
+// How many skills may be turned off, at most.
+const SKILLS_OFF_MOST: usize = 5000
+
+// The switches an agent may set for itself, which follow the defaults otherwise.
+pub const SWITCHES: str = "memory memory_review auto_title auto_threads"
+
+const FIELDS: str = "brain backup config permission instructions busy workers worker_budget router_brain router_model computer_system computer_screen new_topic suggest report_bugs memory memory_review auto_title auto_threads archive_days skills_off"
 
 // The defaults a person has before they change any.
 pub fn blank() -> Json {
-    return Obj.new().s("brain", String()).s("backup", String()).j("config", Obj.new().done()).s("permission", String("auto")).s("instructions", String()).s("busy", String("steer")).i("workers", WORKERS).s("worker_budget", String(NO_LIMIT)).s("router_brain", String()).s("router_model", String("haiku")).s("computer_system", String()).s("computer_screen", String()).s("new_topic", String("fresh")).b("suggest", false).b("report_bugs", true).i("revision", 0).s("by", String()).i("at", 0).done()
+    return Obj.new().s("brain", String()).s("backup", String()).j("config", Obj.new().done()).s("permission", String("auto")).s("instructions", String()).s("busy", String("steer")).i("workers", WORKERS).s("worker_budget", String(NO_LIMIT)).s("router_brain", String()).s("router_model", String("haiku")).s("computer_system", String()).s("computer_screen", String()).s("new_topic", String("fresh")).b("suggest", false).b("report_bugs", true).i("revision", 0).s("by", String()).i("at", 0).b("memory", true).b("memory_review", true).b("auto_title", true).b("auto_threads", true).i("archive_days", ARCHIVE_DAYS).j("skills_off", Json.Array(List<Json>())).done()
 }
 
 // The defaults as kept, with each field there, its blank where it's missing.
@@ -209,6 +230,19 @@ pub fn apply(old: Json, args: Json) -> Json ! Error {
         let on = if v == Json.Null { true } else if let b = v.as_bool() { b } else { fail "report_bugs is true or false." }
         o.m.insert(String("report_bugs"), Json.Bool(on))
     }
+    for key in SWITCHES.split(" ") {
+        let v = args.get(key.copy()) else continue
+        let on = if v == Json.Null { true } else if let b = v.as_bool() { b } else { fail "{key} is true or false." }
+        o.m.insert(key.copy(), Json.Bool(on))
+    }
+    if has(args.copy(), "archive_days") {
+        let n = days_given(at(args.copy(), "archive_days"), ARCHIVE_DAYS) else fail "archive_days is 0 for never, to {ARCHIVE_DAYS_MOST}."
+        o.m.insert(String("archive_days"), Json.Int(n))
+    }
+    if has(args.copy(), "skills_off") {
+        let names = names_given(at(args.copy(), "skills_off")) else fail "skills_off is a list of skills' names."
+        o.m.insert(String("skills_off"), names)
+    }
     if has(args.copy(), "config") {
         let changes = at(args.copy(), "config")
         var config = LinkedMap<String, Json>()
@@ -329,6 +363,91 @@ pub fn reports_bugs(defaults: Json) -> bool {
 pub fn suggests_of(agent: Json, defaults: Json) -> bool {
     if let on = bool_at(agent, "suggest") { return on }
     return bool_at(defaults, "suggest") ?? false
+}
+
+// Whether switch `key` (one of SWITCHES) is on for the agent: its own, or the
+// default's, which is on until the person turns it off.
+pub fn on_for(agent: Json, defaults: Json, key: str) -> bool {
+    if let on = bool_at(agent, key) { return on }
+    return bool_at(defaults, key) ?? true
+}
+
+// Days as given: null for `fallback`, or 0 to ARCHIVE_DAYS_MOST.
+pub fn days_given(v: Json, fallback: i64) -> i64? {
+    if v == Json.Null { return some(fallback) }
+    let n = v.as_i64() else return none
+    if n < 0 or n > ARCHIVE_DAYS_MOST { return none }
+    return some(n)
+}
+
+// After how many quiet days the agent's threads are archived, 0 for never: its
+// own `archive_days`, or the default's.
+pub fn archive_days_of(agent: Json, defaults: Json) -> i64 {
+    let mine = at(agent, "archive_days")
+    if mine != Json.Null {
+        if let n = days_given(mine, ARCHIVE_DAYS) { return n }
+    }
+    return days_given(at(defaults, "archive_days"), ARCHIVE_DAYS) ?? ARCHIVE_DAYS
+}
+
+// The skills off for `agent`, by name: its own `skills_off`, or the default's.
+pub fn skills_off_of(agent: Json, defaults: Json) -> List<String> {
+    let mine = at(agent, "skills_off")
+    var out = List<String>()
+    let Json.Array(names) = if mine != Json.Null { mine } else { at(defaults, "skills_off") } else return out
+    for n in names {
+        if let name = n.as_str() { out.push(name) }
+    }
+    return out
+}
+
+// A list of names as given, each once and in order; null is none. none for what isn't one.
+fn names_given(v: Json) -> Json? {
+    if v == Json.Null { return some(Json.Array(List<Json>())) }
+    let Json.Array(given) = v else return none
+    if given.len() > SKILLS_OFF_MOST { return none }
+    var out = List<Json>()
+    for n in given {
+        let name = n.as_str() else return none
+        if name.len() == 0 or name.len() > 64 { return none }
+        if not out.contains(Json.Str(name.copy())) { out.push(Json.Str(name)) }
+    }
+    return some(Json.Array(out))
+}
+
+// The agent `o` with the switches, archive_days and skills_off `args` give it: null goes
+// back to following the default. Fails with why when one is refused.
+pub fn with_switches(o: Json, args: Json) -> Json ! Error {
+    var m = LinkedMap<String, Json>()
+    if let Json.Object(had) = o { m = had.copy() }
+    for key in SWITCHES.split(" ") {
+        let v = args.get(key.copy()) else continue
+        if v == Json.Null {
+            _ = m.remove(key.copy())
+            continue
+        }
+        let on = v.as_bool() else fail "{key} is true, false, or null to follow the default."
+        m.insert(key.copy(), Json.Bool(on))
+    }
+    if has(args.copy(), "archive_days") {
+        let v = at(args, "archive_days")
+        if v == Json.Null {
+            _ = m.remove(String("archive_days"))
+        } else {
+            let n = days_given(v, ARCHIVE_DAYS) else fail "archive_days is 0 for never, to {ARCHIVE_DAYS_MOST}, or null to follow the default."
+            m.insert(String("archive_days"), Json.Int(n))
+        }
+    }
+    if has(args.copy(), "skills_off") {
+        let v = at(args, "skills_off")
+        if v == Json.Null {
+            _ = m.remove(String("skills_off"))
+        } else {
+            let names = names_given(v) else fail "skills_off is a list of skills' names, or null to follow the default."
+            m.insert(String("skills_off"), names)
+        }
+    }
+    return Json.Object(m)
 }
 
 // The system an agent's computer is made on: its own `computer_system`, or the
@@ -505,6 +624,29 @@ fn suggesting_is_off_until_turned_on() {
     // Kept from before there was a `suggest`, it's off.
     assert(bool_at(filled(Obj.new().s("busy", String("queue")).done()), "suggest") == some(false))
     assert(not suggests_of(Obj.new().done(), Obj.new().done()))
+}
+
+@test
+fn switches_are_on_until_turned_off_for_all_or_for_one_agent() {
+    for key in ["memory", "memory_review", "auto_title", "auto_threads"] {
+        assert(on_for(Obj.new().done(), blank(), key) and on_for(Obj.new().done(), Obj.new().done(), key))
+        let off = apply(blank(), Obj.new().b(key, false).done())!
+        assert(not on_for(Obj.new().done(), off.copy(), key))
+        assert(on_for(Obj.new().b(key, true).done(), off.copy(), key))
+        assert(on_for(Obj.new().done(), apply(off, Obj.new().j(key, Json.Null).done())!, key))
+        assert(refused(Obj.new().s(key, String("yes")).done()))
+    }
+    let kept = with_switches(Obj.new().s("id", String("a")).done(), Obj.new().b("memory", false).i("archive_days", 7).done())!
+    assert(not on_for(kept.copy(), blank(), "memory") and archive_days_of(kept.copy(), blank()) == 7)
+    let back = with_switches(kept, Obj.new().j("memory", Json.Null).j("archive_days", Json.Null).done())!
+    assert("{back}" == #"{"id":"a"}"# and archive_days_of(back, blank()) == ARCHIVE_DAYS)
+    assert(archive_days_of(Obj.new().done(), apply(blank(), Obj.new().i("archive_days", 0).done())!) == 0)
+    assert(refused(Obj.new().i("archive_days", -1).done()))
+    // Skills off for every agent, until one has a list of its own.
+    let less = apply(blank(), Obj.new().j("skills_off", Json.Array([Json.Str(String("a")), Json.Str(String("a"))])).done())!
+    assert(skills_off_of(Obj.new().done(), less.copy()) == [String("a")])
+    let own_list = with_switches(Obj.new().done(), Obj.new().j("skills_off", Json.Array(List<Json>())).done())!
+    assert(skills_off_of(own_list, less).is_empty() and refused(Obj.new().b("skills_off", true).done()))
 }
 
 @test
