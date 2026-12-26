@@ -3,7 +3,8 @@ import { Cpu, Download, Menu, Plug, Plus, RefreshCw, Trash2 } from 'lucide-react
 import { parseSettings, splitArgs } from '../lib/args';
 import { errorText, formatNumber } from '../lib/format';
 import { useWeave } from '../state/store';
-import type { AcpProgram, RegistryAgent } from '../types/protocol';
+import type { RegistryAgent } from '../types/protocol';
+import { BrainLogin, loginBadge } from './BrainLogin';
 import { LoadNote, TabPanel, Tabs, useConfirm, useLoad } from './ui';
 import { msg, serverText, t } from '../i18n';
 import { word } from '../i18n/words';
@@ -16,13 +17,6 @@ const MCP_STATUS: Record<string, { label: string; badge: string }> = {
   sign_in: { label: msg('Sign-in needed'), badge: 'badge-warn' },
   untested: { label: msg('Not tested'), badge: '' },
 };
-
-/** What is known about the sign-in. The server can also know nothing, and then this says only that. */
-function loginBadge(p: AcpProgram): { label: string; badge: string } {
-  if (p.login?.signed_in) return { label: p.login.who || msg('Signed in'), badge: 'badge-ok' };
-  if (p.login?.signed_in === false) return { label: msg('Not signed in'), badge: 'badge-warn' };
-  return { label: msg('Installed'), badge: '' };
-}
 
 export const BrainsMcpView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu }) => {
   const { programs, mcpServers, isOwner, refreshBrains, refreshMcp, cmd, act, pushToast, demoMode } = useWeave();
@@ -67,7 +61,7 @@ export const BrainsMcpView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu
     try {
       await cmd('acp.install', { id });
       brainLoad.reload();
-      pushToast(t('Brain installed'), id, 'ok');
+      pushToast(t('Brain installed'), t('Sign in to {name} next.', { name: id }), 'ok');
     } catch (err) {
       pushToast(t('Install failed'), errorText(err), 'bad');
     } finally {
@@ -191,7 +185,7 @@ export const BrainsMcpView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu
                               {p.name} {p.version ? `v${p.version}` : ''}
                             </div>
                           </div>
-                          <span className={`badge ${loginBadge(p).badge}`}>{t(loginBadge(p).label)}</span>
+                          <span className={`badge ${loginBadge(p.login).badge}`}>{loginBadge(p.login).label}</span>
                         </div>
                         {p.share && (
                           <div className="field-hint tabular">
@@ -201,6 +195,7 @@ export const BrainsMcpView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu
                             })}
                           </div>
                         )}
+                        {isOwner && <BrainLogin program={p} />}
                         {isOwner && (
                           <div style={{ display: 'flex', gap: 8 }}>
                             <button

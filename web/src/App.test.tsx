@@ -213,6 +213,62 @@ describe('agent settings', () => {
   });
 });
 
+describe('signing a brain in', () => {
+  const login = { state: 'signed_out', api_key: true, profiles: [] };
+  async function brains(extra: Record<string, unknown> = {}) {
+    const s = await open();
+    fireEvent.click(screen.getByRole('button', { name: /Brains & MCP/ }));
+    await act(async () => s.answerAll({ 'acp.list': { owner: true, programs: [{ name: 'claude-acp', title: 'Claude', login: { ...login, ...extra } }] } }));
+    return s;
+  }
+  const signing = (now: Record<string, unknown>) =>
+    say({ t: 'event', seq: 2, kind: 'login.updated', program: 'claude-acp', login: { ...login, signing: now } });
+  const last = (s: FakeSocket) => s.of('cmd').at(-1);
+
+  it('opens the page the brain names and sends the pasted code', async () => {
+    const s = await brains();
+    expect(screen.getByText('Not signed in')).toBeTruthy();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Sign in' })));
+    expect(last(s)).toMatchObject({ name: 'acp.sign_in', args: { name: 'claude-acp' } });
+    await act(async () => s.answerAll());
+    await signing({ url: 'https://claude.example/authorize', message: '' });
+    expect(screen.getByRole('link', { name: 'Open sign-in page' }).getAttribute('href')).toBe('https://claude.example/authorize');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Code from the sign-in page' }), { target: { value: ' abc#1 ' } });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Continue' })));
+    expect(last(s)).toMatchObject({ name: 'acp.sign_in_code', args: { name: 'claude-acp', code: 'abc#1' } });
+    await say({ t: 'event', seq: 3, kind: 'login.updated', program: 'claude-acp', login: { state: 'signed_in', account: 'me@example.com', profiles: [] } });
+    expect(screen.getByText('me@example.com')).toBeTruthy();
+  });
+
+  it('shows a code to enter there, and never links to anything but a web page', async () => {
+    await brains();
+    await signing({ url: 'https://chat.example/device', message: 'Sign in to ChatGPT and enter this code: ABCD-1234' });
+    expect(screen.getByText('ABCD-1234')).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Code from the sign-in page' })).toBeNull();
+    await signing({ url: 'javascript:alert(1)', message: '' });
+    expect(screen.queryByRole('link', { name: 'Open sign-in page' })).toBeNull();
+  });
+
+  it('says why it failed and lets the owner try again', async () => {
+    await brains();
+    await signing({ error: "Opening browser...\nPaste code here >\nIt isn't signed in.", url: '' });
+    expect(screen.getByRole('alert').textContent).toBe("That did not work: It isn't signed in.");
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
+  });
+
+  it('saves a key for the chosen provider and does not keep it on screen', async () => {
+    const s = await brains({ api_key: false, providers: [{ id: 'anthropic', name: 'Anthropic' }, { id: 'openai', name: 'OpenAI' }] });
+    expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Use an API key' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Provider' }), { target: { value: 'openai' } });
+    fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'k-1' } });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save key' })));
+    expect(last(s)).toMatchObject({ name: 'acp.api_key', args: { name: 'claude-acp', key: 'k-1', provider: 'openai' } });
+    await act(async () => s.answerAll());
+    expect(screen.queryByLabelText('API key')).toBeNull();
+  });
+});
+
 describe('keyboard', () => {
   it('goes to the agent filter on Ctrl+K', async () => {
     await open();

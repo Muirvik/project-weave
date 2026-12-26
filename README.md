@@ -51,6 +51,17 @@ The Compose stack has no sandboxes by default: the `weave` service gets no Docke
 
 `weave-web` waits for the `weave` service's healthcheck (`service_healthy`) before starting, so the first request does not hit a 502.
 
+### Your first agents
+
+1. **Install a brain.** Open **Brains & MCP**, choose **Browse ACP Registry** and install Claude Agent or Codex.
+2. **Sign in.** Choose **Sign in** on its card and open the page it shows. Claude gives you a code to paste back, Codex gives you a code to enter there. An API key works too.
+3. **Create your agents** with **+** at the top of the menu, one per role, each with its own instructions.
+4. **Put them together** in a group chat. `@Name` asks one of them, `@everyone` asks all of them, and without an `@` Weave picks who answers.
+
+Codex signs in with a device code. If ChatGPT refuses it, turn on device code sign-in in your ChatGPT security settings.
+
+The `weave-data` volume holds your data. The `weave-home` volume holds the sign-ins and sessions of the brains, so they survive an update.
+
 ### Behind a reverse proxy
 
 Set `WEAVE_PROXY` to the address the proxy connects from (one IP address or CIDR range), next to `WEAVE_BIND` and `WEAVE_PORT` in `.env`. Weave then takes the client address and https from that proxy only, so visitors do not share one sign-in limit. The proxy must pass the original `Host` header, send `X-Forwarded-For` and `X-Forwarded-Proto`, support WebSockets and allow uploads of 64 MB.

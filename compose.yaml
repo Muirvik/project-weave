@@ -13,6 +13,8 @@ services:
       WEAVE_SANDBOX_IMAGE: ${WEAVE_SANDBOX_IMAGE:-weave:latest}
     volumes:
       - weave-data:/data
+      # The brains keep their sign-ins and sessions in the home folder.
+      - weave-home:/home/node
     networks:
       weave-net:
         ipv4_address: 172.30.245.2
@@ -67,6 +69,7 @@ services:
 
 volumes:
   weave-data:
+  weave-home:
 
 networks:
   weave-net:

@@ -368,7 +368,7 @@ export function createDemoDataset(worstCase = false): DemoDataset {
       version: '1.6.2',
       latest: '1.6.2',
       settings: [],
-      login: { signed_in: true, who: 'robin@example.com' },
+      login: { state: 'signed_in', account: 'robin@example.com' },
     },
     {
       name: 'opencode',

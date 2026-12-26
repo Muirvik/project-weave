@@ -329,7 +329,24 @@ export interface AcpProgram {
   settings?: string[];
   members?: string[];
   share?: { tokens: number; per: string; left?: number; members?: string[] };
-  login?: { signed_in?: boolean; who?: string; status?: string };
+  /** Only the owner gets this. */
+  login?: BrainLogin;
+}
+
+export interface BrainLogin {
+  state?: 'signed_in' | 'signed_out' | 'api_key' | 'choose' | 'unknown';
+  account?: string;
+  /** The folder of the account it runs on. */
+  profile?: string;
+  picked?: boolean;
+  profiles?: { dir: string; account?: string; default?: boolean }[];
+  kind?: string;
+  /** Whether this kind of program takes one key. */
+  api_key?: boolean;
+  /** For a program of many providers, each with a key of its own. `kept`: the key is stored here. */
+  providers?: { id: string; name: string; connected?: boolean; kept?: boolean }[];
+  /** A sign-in or check under way, or why the last one failed. */
+  signing?: { url?: string; message?: string; checking?: boolean; check_only?: boolean; error?: string };
 }
 
 export interface RegistryAgent {

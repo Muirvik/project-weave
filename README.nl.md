@@ -23,7 +23,16 @@ Wacht tot de diensten `weave` en `weave-web` allebei `healthy` zijn. Standaard i
 2. Open [Weave op deze computer](http://127.0.0.1:8790) of het beveiligde webadres dat je voor de server hebt ingesteld.
 3. Kies **NL** voor Nederlands. Plak bij **Eerste installatie** alleen de code, kies een gebruikersnaam en wachtwoord en maak je eigenaarsaccount aan.
 
-Weave bewaart je gegevens in het Docker-volume `weave-data`. Met de standaardinstellingen kunnen alleen de agents van de eigenaar draaien. Voor agents van andere gebruikers heb je aparte, afgeschermde omgevingen nodig. Zie de [Engelse installatiehandleiding](README.md#quick-start-docker-compose).
+Weave bewaart je gegevens in het Docker-volume `weave-data`. De logins en sessies van de breinen staan in `weave-home`. Met de standaardinstellingen kunnen alleen de agents van de eigenaar draaien. Voor agents van andere gebruikers heb je aparte, afgeschermde omgevingen nodig. Zie de [Engelse installatiehandleiding](README.md#quick-start-docker-compose).
+
+## Je eerste agents
+
+1. **Installeer een brein.** Open **Breinen & MCP**, kies **ACP-catalogus bekijken** en installeer Claude Agent of Codex.
+2. **Log in.** Kies **Inloggen** op de kaart van het brein en open de pagina die verschijnt. Claude geeft je een code die je in Weave plakt. Bij Codex vul je de code uit Weave in op de pagina. Een API-sleutel kan ook.
+3. **Maak je agents** met **+** bovenaan het menu. Geef elke agent een eigen rol en instructies.
+4. **Zet ze samen** in een groepschat. Met `@Naam` vraag je één agent iets, met `@everyone` allemaal. Zonder `@` kiest Weave wie antwoordt.
+
+Codex logt in met een apparaatcode. Weigert ChatGPT die, zet inloggen met een apparaatcode dan aan in de beveiligingsinstellingen van ChatGPT.
 
 ## Taal kiezen
 
@@ -66,7 +75,7 @@ Voer dit uit vanuit de projectmap. De diensten zijn tijdens het kopiëren kort o
 docker compose ps
 ```
 
-Controleer of beide diensten weer gezond zijn. Test regelmatig of je een kopie in een aparte omgeving kunt terugzetten. Met `docker compose down -v` wis je ook het gegevensvolume.
+Controleer of beide diensten weer gezond zijn. Test regelmatig of je een kopie in een aparte omgeving kunt terugzetten. De logins van de breinen zitten niet in deze kopie. Na terugzetten op een andere server log je daar opnieuw in. Met `docker compose down -v` wis je beide volumes.
 
 ## Bijwerken
 

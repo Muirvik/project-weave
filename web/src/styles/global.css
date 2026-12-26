@@ -440,6 +440,31 @@ a:hover {
   color: var(--ok);
 }
 
+.brain-login {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.brain-login-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.brain-login-row .input {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.brain-login-code {
+  font-size: 18px;
+  letter-spacing: 0.06em;
+  user-select: all;
+}
+
 /* Main App Shell */
 .app-shell {
   display: grid;

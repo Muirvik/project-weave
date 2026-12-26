@@ -834,6 +834,9 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           }
         } else if (kind === 'routine.deleted') {
           setRoutines((prev) => prev.filter((r) => r.id !== frame.routine));
+        } else if (kind === 'login.updated') {
+          const login = frame.login as AcpProgram['login'];
+          setPrograms((prev) => prev.map((p) => (p.name === frame.program ? { ...p, login } : p)));
         } else if (kind === 'link.asked') {
           const ask = frame.ask as LinkAsk;
           if (ask?.id && (!ask.expires || ask.expires > Date.now())) {

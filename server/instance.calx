@@ -445,6 +445,7 @@ struct Signing {
     user: String    // the owner who started it, told how it goes
     dir: String    // the folder it signs in to, picked once it's in, or ""
     url: String    // the sign-in page, once the program names it
+    message: String    // what to do there, such as a code to enter
     checking: bool
     check_only: bool
     error: String    // why it didn't work, once it's done
@@ -5737,7 +5738,7 @@ impl Instance {
             m.insert(String("kind"), Json.Str(String(kind)))
             m.insert(String("api_key"), Json.Bool(key_name.len() > 0))
             if let s = i.signing.find(a.name.copy()) {
-                m.insert(String("signing"), Obj.new().s("url", s.url.copy()).b("checking", s.checking).b("check_only", s.check_only).s("error", s.error.copy()).done())
+                m.insert(String("signing"), Obj.new().s("url", s.url.copy()).s("message", s.message.copy()).b("checking", s.checking).b("check_only", s.check_only).s("error", s.error.copy()).done())
             }
         }
         return login
@@ -5784,9 +5785,9 @@ impl Instance {
                 env = merge(env, logins.profile_env(kind, dir.copy()))
             }
         }
-        let job = logins.Job { program: name.copy(), model: String(), command: a.command.copy(), args: a.args.copy(), env: env, method: method.copy(), check_only: check_only }
+        let job = logins.Job { program: name.copy(), model: String(), command: a.command.copy(), args: a.args.copy(), env: env, method: method.copy(), away: reach.in_docker(), check_only: check_only }
         let to = logins.start(job, i.login_said.sender(), i.waker)
-        i.signing.insert(name.copy(), Signing { preview: none, program: name.copy(), to: to, user: user.copy(), dir: dir, url: String(), checking: check_only, check_only: check_only, error: String() })
+        i.signing.insert(name.copy(), Signing { preview: none, program: name.copy(), to: to, user: user.copy(), dir: dir, url: String(), message: String(), checking: check_only, check_only: check_only, error: String() })
         try i.login_changed(user, name)
     }
 
@@ -5808,6 +5809,7 @@ impl Instance {
             return
         }
         sign.url = s.url.copy()
+        sign.message = s.message.copy()
         sign.checking = s.checking or (sign.check_only and not s.done)
         let user = sign.user.copy()
         if not s.done {
@@ -37815,9 +37817,9 @@ impl Instance {
         }
         i.next_job += 1
         let tag = "{key}{i.next_job}"
-        let job = logins.Job { program: tag.copy(), model: model, command: a.command.copy(), args: a.args.copy(), env: env, method: String(), check_only: true }
+        let job = logins.Job { program: tag.copy(), model: model, command: a.command.copy(), args: a.args.copy(), env: env, method: String(), away: false, check_only: true }
         let to = logins.start(job, i.login_said.sender(), i.waker)
-        i.signing.insert(tag, Signing { preview: some(w), program: program.copy(), to: to, user: user.copy(), dir: String(), url: String(), checking: true, check_only: true, error: String() })
+        i.signing.insert(tag, Signing { preview: some(w), program: program.copy(), to: to, user: user.copy(), dir: String(), url: String(), message: String(), checking: true, check_only: true, error: String() })
     }
 
     fn cmd(i: mut Instance, s: ServerSocket, user: String, device: String, f: Json) ! Error {
