@@ -304,7 +304,7 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
                     <p className="field-hint" style={{ margin: 0 }}>
                       {s.description}
                     </p>
-                    {s.body && <pre className="action-card-code">{s.body}</pre>}
+                    {s.body && <pre className="action-card-code skill-text" tabIndex={0}>{s.body}</pre>}
                   </div>
                 ))}
               </div>

@@ -1522,6 +1522,20 @@ a:hover {
   overflow-y: auto;
 }
 
+/* Some descriptions are longer than a phone's screen: they scroll, so the text keeps its place. */
+.library-lead {
+  margin: 0;
+  flex-shrink: 0;
+  max-height: 8em;
+  overflow-y: auto;
+}
+
+/* A skill can be thousands of lines. */
+.skill-text {
+  max-height: 320px;
+  overflow-y: auto;
+}
+
 .grid-3 {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

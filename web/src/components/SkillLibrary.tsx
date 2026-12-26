@@ -194,7 +194,7 @@ export const SkillLibrary: React.FC<{ onAdded: () => void }> = ({ onAdded }) => 
 
       {open && (
         <Dialog title={open.name} onClose={() => setOpen(null)} busy={Boolean(adding)} width={720}>
-          <p style={{ margin: 0 }}>{open.description}</p>
+          <p className="library-lead" tabIndex={0}>{open.description}</p>
           {open.extra ? (
             <p className="field-hint" style={{ margin: 0 }}>
               {t('This skill has more files on GitHub. Only its text is added, with the address where an agent finds the rest.')}
