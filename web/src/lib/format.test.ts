@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { applyDeltaText, utf8ByteLength } from './format';
+import { setLang } from '../i18n';
+import { applyDeltaText, threadTitle, utf8ByteLength } from './format';
 
 describe('applyDeltaText', () => {
   it('appends at the end', () => {
@@ -15,5 +16,16 @@ describe('applyDeltaText', () => {
   });
   it('reports a gap instead of gluing over it', () => {
     expect(applyDeltaText('Hel', 9, 'x')).toBeNull();
+  });
+});
+
+describe('threadTitle', () => {
+  it('translates only the names the server gives', () => {
+    setLang('nl');
+    expect(threadTitle('New conversation')).toBe('Nieuw gesprek');
+    expect(threadTitle('Branch: Holiday')).toBe('Aftakking: Holiday');
+    expect(threadTitle('Holiday')).toBe('Holiday');
+    setLang('en');
+    expect(threadTitle('New conversation')).toBe('New conversation');
   });
 });

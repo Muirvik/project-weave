@@ -56,7 +56,7 @@ export function changedAgentFields(before: AgentForm, now: AgentForm): Record<st
 }
 
 export const AgentModal: React.FC<AgentModalProps> = ({ agent, onClose }) => {
-  const { programs, sandboxesAvailable, isOwner, cmd, pushToast } = useWeave();
+  const { programs, sandboxesAvailable, isOwner, cmd, pushToast, setActiveConversationId, setSection } = useWeave();
   const [before] = useState(() => agentForm(agent));
   const [form, setForm] = useState(before);
   const [saving, setSaving] = useState(false);
@@ -68,6 +68,21 @@ export const AgentModal: React.FC<AgentModalProps> = ({ agent, onClose }) => {
   const changes = changedAgentFields(before, form);
   const dirty = Object.keys(changes).length > 0;
   const customPermission = before.permission && !PERMISSIONS.some((p) => p.value === before.permission);
+
+  // A new agent opens in its chat. The agent exists by now, so a failure here isn't the form's.
+  const openNewChat = async (id: string, existing?: string) => {
+    try {
+      const res = existing
+        ? { conversation: existing }
+        : await cmd<{ conversation?: string | { id: string } }>('conversation.create', { agent: id });
+      const chat = typeof res?.conversation === 'string' ? res.conversation : res?.conversation?.id;
+      if (!chat) return;
+      setActiveConversationId(chat);
+      setSection('chat');
+    } catch (err) {
+      pushToast(t('Could not open the chat'), errorText(err), 'bad');
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -82,7 +97,8 @@ export const AgentModal: React.FC<AgentModalProps> = ({ agent, onClose }) => {
         await cmd('agent.update', { agent: agent.id, ...changes });
       } else {
         // Null has no meaning for a new agent: what is left out follows the default.
-        await cmd('agent.create', { name: form.name.trim(), color: form.color, ...changes });
+        const made = await cmd<{ agent?: { id?: string }; conversation?: string }>('agent.create', { name: form.name.trim(), color: form.color, ...changes });
+        if (made?.agent?.id) await openNewChat(made.agent.id, made.conversation);
       }
       pushToast(agent ? t('Agent updated') : t('Agent created'), form.name.trim(), 'ok');
       onClose();

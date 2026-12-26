@@ -450,7 +450,7 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           setAgents((prev) => [...prev, newAgent]);
           setConversations((prev) => [newConv, ...prev]);
           setActiveConversationId(newConv.id);
-          return { agent: newAgent } as T;
+          return { agent: newAgent, conversation: newConv.id } as T;
         }
         if (name === 'secret.put') {
           const item: SecretItem = {

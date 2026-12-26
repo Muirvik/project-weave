@@ -25,6 +25,15 @@ export function threadColorCss(color?: string): string {
   return 'var(--accent)';
 }
 
+/** Names the server gives a chat itself, in the reader's language. A name from a person stays as it is. */
+export function threadTitle(title?: string): string {
+  if (!title) return '';
+  if (title === 'New conversation') return t('New conversation');
+  if (title === 'Branch') return t('Branch');
+  if (title.startsWith('Branch: ')) return t('Branch: {title}', { title: title.slice('Branch: '.length) });
+  return title;
+}
+
 export function formatTime(ms?: number): string {
   if (!ms) return '';
   const d = new Date(ms);

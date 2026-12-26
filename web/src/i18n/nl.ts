@@ -347,6 +347,8 @@ export const nl: Record<string, string> = {
   'Main chat': 'Hoofdchat',
   'Thread': 'Draad',
   'Branch': 'Aftakking',
+  'Branch: {title}': 'Aftakking: {title}',
+  'New conversation': 'Nieuw gesprek',
   'New thread': 'Nieuwe draad',
   'Messages': 'Berichten',
   'Load earlier messages': 'Eerdere berichten laden',

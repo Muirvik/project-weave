@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { fetchAuthBlobUrl } from '../lib/api';
 import { patchDraft, useDraft } from '../lib/drafts';
-import { errorText, formatBytes, formatNumber, formatTime, threadColorCss } from '../lib/format';
+import { errorText, formatBytes, formatNumber, formatTime, threadColorCss, threadTitle } from '../lib/format';
 import { safeHttpUrl } from '../lib/url';
 import { useWeave } from '../state/store';
 import type { Agent, ApprovalRequest, Message, MessageBlock } from '../types/protocol';
@@ -765,7 +765,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
     );
   }
 
-  const title = activeConv.room ? activeConv.room.name : activeAgent?.name || activeConv.title || t('Chat');
+  const title = activeConv.room ? activeConv.room.name : activeAgent?.name || threadTitle(activeConv.title) || t('Chat');
   const accentColor = activeConv.room
     ? threadColorCss(activeConv.room.color)
     : threadColorCss(activeAgent?.color);
@@ -856,9 +856,9 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
               className={`thread-pill ${thread.id === activeConv.id ? 'active' : ''}`}
               aria-current={thread.id === activeConv.id ? 'true' : undefined}
               onClick={() => setActiveConversationId(thread.id)}
-              title={thread.title || (thread.main ? t('Main chat') : t('Thread'))}
+              title={threadTitle(thread.title) || (thread.main ? t('Main chat') : t('Thread'))}
             >
-              <span>{thread.main ? thread.title || t('Main chat') : thread.title || t('Branch')}</span>
+              <span>{threadTitle(thread.title) || (thread.main ? t('Main chat') : t('Branch'))}</span>
             </button>
           ))}
           <button type="button" className="thread-pill" onClick={handleNewChat}>
