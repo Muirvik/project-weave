@@ -62,8 +62,8 @@ export async function fetchServerInfo(baseUrl: string): Promise<ServerInfo> {
   return requestJson<ServerInfo>(baseUrl, '/api/info', { method: 'GET' });
 }
 
-// The server only takes lowercase usernames, so "Robin" means "robin" everywhere.
-export const cleanUsername = (name: string) => name.trim().toLowerCase();
+// Capitals stay as typed: the server shows them, and signs "robin" in as "Robin" too.
+export const cleanUsername = (name: string) => name.trim();
 
 export async function setupOwner(
   baseUrl: string,

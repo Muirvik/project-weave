@@ -128,6 +128,8 @@ fn run() ! Error {
     try check(bad == 403 and code_of(bad_body) == "bad_code", "a wrong invite code is refused")
     let (taken, taken_body) = try join(inst.base.copy(), code.copy(), "elliot", "a good password")
     try check(taken == 409 and code_of(taken_body) == "username_taken", "a username someone has is refused")
+    let (capitals, capitals_body) = try join(inst.base.copy(), code.copy(), "Elliot", "a good password")
+    try check(capitals == 409 and code_of(capitals_body) == "username_taken", "and so is the same one with a capital")
     let (weak, weak_body) = try join(inst.base.copy(), code.copy(), "ann", "short")
     try check(weak == 400 and code_of(weak_body) == "weak_password", "a weak password is refused")
     let (ok_status, joined) = try join(inst.base.copy(), code.copy(), "ann", "a good password")

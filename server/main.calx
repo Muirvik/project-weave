@@ -800,6 +800,7 @@ fn run(a: Args) -> Said ! Error {
         var lines = io.Lines()
         let password = lines.next() ?? String()
         if password.len() < 8 { fail "a password needs at least 8 characters" }
+        if try store.find_username(a.words[2].copy()) != none { fail "someone here is called {a.words[2]} already" }
         let role = if try store.user_count() == 0 { "owner" } else { "member" }
         let u = try store.add_user(a.words[2].copy(), password, role)
         try store.log_people("joined", "{u.username} was added from the command line, as {if role == "owner" { "the owner" } else { "a member" }}", String())

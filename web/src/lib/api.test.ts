@@ -45,12 +45,12 @@ describe('uploadFile', () => {
 describe('usernames', () => {
   it.each([
     ['first setup', () => setupOwner('https://weave.example', 'c', ' Robin ', 'Secret-Pw')],
-    ['invite', () => joinWithInvite('https://weave.example', 'c', 'ROBIN', 'Secret-Pw')],
-    ['sign-in', () => loginUser('https://weave.example', 'Robin', 'Secret-Pw')],
-  ])('sends lowercase on %s and leaves the password alone', async (_name, send) => {
+    ['invite', () => joinWithInvite('https://weave.example', 'c', 'Robin ', 'Secret-Pw')],
+    ['sign-in', () => loginUser('https://weave.example', ' Robin', 'Secret-Pw')],
+  ])('keeps capitals on %s and leaves the password alone', async (_name, send) => {
     const fetcher = answer('{}', 200, 'application/json');
     await send();
     const [, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
-    expect(JSON.parse(String(init.body))).toMatchObject({ username: 'robin', password: 'Secret-Pw' });
+    expect(JSON.parse(String(init.body))).toMatchObject({ username: 'Robin', password: 'Secret-Pw' });
   });
 });

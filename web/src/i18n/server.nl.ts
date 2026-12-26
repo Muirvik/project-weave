@@ -280,7 +280,7 @@ export const serverNl: Record<string, string> = {
   "That invite isn't this instance's.": "Deze uitnodiging hoort niet bij deze server.",
   "That invite has expired. Ask for a new one.": "Deze uitnodiging is verlopen. Vraag een nieuwe aan.",
   "That invite has been used as many times as it could be. Ask for a new one.": "Deze uitnodiging is al het maximale aantal keren gebruikt. Vraag een nieuwe aan.",
-  "A username is 1 to 32 of a-z, 0-9, _ and -.": "Gebruik voor je gebruikersnaam 1 tot 32 tekens uit a-z, 0-9, _ en -.",
+  "A username is 1 to 32 of a-z, A-Z, 0-9, _ and -.": "Gebruik voor je gebruikersnaam 1 tot 32 tekens uit a-z, A-Z, 0-9, _ en -.",
   "Someone here has the username {username} already. Pick another.": "De gebruikersnaam {username} is al in gebruik. Kies een andere.",
   "This instance has its owner already.": "Deze server heeft al een eigenaar.",
   "That setup code isn't this instance's.": "Deze installatiecode hoort niet bij deze server.",

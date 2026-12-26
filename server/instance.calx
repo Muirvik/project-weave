@@ -4704,10 +4704,12 @@ fn sized(o: own Obj, shown: (u32, u32)?) -> Obj {
     return o
 }
 
+// Capitals are kept as typed and shown that way, but don't tell two people apart:
+// the store finds "Robin" by "robin" too.
 fn valid_username(name: String) -> bool {
     if name.len() == 0 or name.len() > 32 { return false }
     for r in name.runes() {
-        let fine = (r >= 'a' and r <= 'z') or (r >= '0' and r <= '9') or r == '_' or r == '-'
+        let fine = (r >= 'a' and r <= 'z') or (r >= 'A' and r <= 'Z') or (r >= '0' and r <= '9') or r == '_' or r == '-'
         if not fine { return false }
     }
     return true
@@ -28038,7 +28040,7 @@ impl Instance {
         let username = str_at(body.copy(), "username") ?? String()
         let password = str_at(body.copy(), "password") ?? String()
         if not valid_username(username.copy()) {
-            return some(http_error(400, "bad_username", String("A username is 1 to 32 of a-z, 0-9, _ and -.")))
+            return some(http_error(400, "bad_username", String("A username is 1 to 32 of a-z, A-Z, 0-9, _ and -.")))
         }
         if password.len() < 8 {
             return some(http_error(400, "weak_password", String("A password needs at least 8 characters.")))
@@ -28095,7 +28097,7 @@ impl Instance {
         let username = str_at(body.copy(), "username") ?? String()
         let password = str_at(body.copy(), "password") ?? String()
         if not valid_username(username.copy()) {
-            return some(http_error(400, "bad_username", String("A username is 1 to 32 of a-z, 0-9, _ and -.")))
+            return some(http_error(400, "bad_username", String("A username is 1 to 32 of a-z, A-Z, 0-9, _ and -.")))
         }
         if password.len() < 8 {
             return some(http_error(400, "weak_password", String("A password needs at least 8 characters.")))
@@ -28355,7 +28357,7 @@ impl Instance {
         if expires <= now() { return http_error(403, "expired", String("That code has expired. Ask for a new one.")) }
         let username = str_at(body.copy(), "username") ?? String("owner")
         if not valid_username(username.copy()) {
-            return http_error(400, "bad_username", String("A username is 1 to 32 of a-z, 0-9, _ and -."))
+            return http_error(400, "bad_username", String("A username is 1 to 32 of a-z, A-Z, 0-9, _ and -."))
         }
         let user = try i.store.add_user_hashed(username, String(), "owner")
         try i.store.drop_owner_codes()
@@ -28451,7 +28453,7 @@ impl Instance {
     fn limited(i: Instance, address: String, username: String) -> i64? {
         var keys = List<String>()
         keys.push("a:{address}")
-        if username.len() > 0 { keys.push("u:{username}") }
+        if username.len() > 0 { keys.push("u:{username.to_lower_root()}") }
         var wait: i64 = 0
         for k in keys {
             let times = i.recent(k)
@@ -28468,7 +28470,7 @@ impl Instance {
     fn failed(i: mut Instance, address: String, username: String) {
         var keys = List<String>()
         keys.push("a:{address}")
-        if username.len() > 0 { keys.push("u:{username}") }
+        if username.len() > 0 { keys.push("u:{username.to_lower_root()}") }
         for k in keys {
             var times = i.recent(k.copy())
             times.push(now())
@@ -40965,7 +40967,8 @@ fn usernames() {
     assert(valid_username(String("elliot")))
     assert(valid_username(String("a_b-9")))
     assert(not valid_username(String("")))
-    assert(not valid_username(String("Elliot")))
+    assert(valid_username(String("Elliot")))
+    assert(not valid_username(String("Éliot")))
     assert(not valid_username(String("a b")))
 }
 

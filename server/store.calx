@@ -1264,9 +1264,10 @@ impl Store {
         return User { id: id, username: username.copy(), role: String(role) }
     }
 
-    // The account and its stored hash, for checking a login elsewhere.
+    // The account and its stored hash, for checking a login elsewhere. Capitals in a
+    // username don't count here, nor in find_username and check_password.
     pub fn login_record(self, username: String) -> (User, String)? ! Error {
-        let row = try self.db.query_one(String("SELECT id, username, role, password FROM users WHERE username = ?"), [t(username)])
+        let row = try self.db.query_one(String("SELECT id, username, role, password FROM users WHERE username = ? COLLATE NOCASE"), [t(username)])
         let r = row else return none
         return some((User { id: text(r[0].copy()), username: text(r[1].copy()), role: text(r[2].copy()) }, text(r[3].copy())))
     }
@@ -1280,7 +1281,7 @@ impl Store {
     }
 
     pub fn find_username(self, username: String) -> User? ! Error {
-        let row = try self.db.query_one(String("SELECT id, username, role FROM users WHERE username = ?"), [t(username)])
+        let row = try self.db.query_one(String("SELECT id, username, role FROM users WHERE username = ? COLLATE NOCASE"), [t(username)])
         let r = row else return none
         return some(User { id: text(r[0].copy()), username: text(r[1].copy()), role: text(r[2].copy()) })
     }
@@ -1288,7 +1289,7 @@ impl Store {
     // The user, if the password is theirs. A username that doesn't exist
     // still costs a hash, so the two can't be told apart by time.
     pub fn check_password(self, username: String, password: String) -> User? ! Error {
-        let row = try self.db.query_one(String("SELECT id, username, role, password FROM users WHERE username = ?"), [t(username)])
+        let row = try self.db.query_one(String("SELECT id, username, role, password FROM users WHERE username = ? COLLATE NOCASE"), [t(username)])
         let r = row else {
             _ = self.hasher.hash(password)
             return none
@@ -4602,6 +4603,23 @@ pub fn search_answer_in(db: Database, user: String, args: Json) -> Json ! Error 
 
 fn test_store() -> Store {
     return Store.open(String(":memory:"), PasswordHasher { memory_kib: 64, iterations: 1, parallelism: 1 })!
+}
+
+@test
+fn a_username_keeps_its_capitals() {
+    let s = test_store()
+    let u = s.add_user(String("Robin"), String("password1"), "owner")!
+    for typed in ["Robin", "robin", "ROBIN"] {
+        let found = s.find_username(String(typed))!
+        assert(found != none)
+        if let f = found { assert(f.username == "Robin") }
+        assert(s.login_record(String(typed))! != none)
+        let signed = s.check_password(String(typed), String("password1"))!
+        assert(signed != none)
+        if let f = signed { assert(f.id == u.id) }
+    }
+    assert(s.check_password(String("robin"), String("Password1"))! == none)
+    assert(s.find_username(String("robi"))! == none)
 }
 
 @test

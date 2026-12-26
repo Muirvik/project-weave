@@ -125,6 +125,8 @@ No login. Makes the owner account, once, with the code from the one-time setup l
 ← { "user": "u_1", "device": "d_1", "token": "<device token>" }
 ```
 
+A username is 1 to 32 of a-z, A-Z, 0-9, _ and -. It's kept and shown as typed, and capitals don't tell two apart: `Elliot` signs in as `elliot` too, and no one else can take either.
+
 Errors: `bad_code`, `already_set_up`, `weak_password`, `bad_username`.
 
 ### `POST /api/login`
