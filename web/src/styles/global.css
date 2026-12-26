@@ -1479,6 +1479,49 @@ a:hover {
   gap: 14px;
 }
 
+.library-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.library-bar .search-wrap {
+  flex: 1 1 240px;
+}
+
+.library-bar .select {
+  flex: 0 1 200px;
+}
+
+.library-card strong {
+  overflow-wrap: anywhere;
+}
+
+.library-about {
+  margin: 0;
+  flex: 1;
+  font-size: 13px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}
+
+.library-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.library-text {
+  max-height: 46vh;
+  overflow-y: auto;
+}
+
 .grid-3 {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

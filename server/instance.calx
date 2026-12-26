@@ -5787,6 +5787,9 @@ impl Instance {
                 env = merge(env, logins.profile_env(kind, dir.copy()))
             }
         }
+        if kind == "copilot" and not check_only and reach.in_docker() {
+            if let err(e) = logins.copilot_keeps_login(logins.copilot_home()) { eprintln("loom: Copilot may not keep its login: {e}") }
+        }
         let job = logins.Job { program: name.copy(), model: String(), command: a.command.copy(), args: a.args.copy(), env: env, method: method.copy(), away: reach.in_docker(), check_only: check_only }
         let to = logins.start(job, i.login_said.sender(), i.waker)
         i.signing.insert(name.copy(), Signing { preview: none, program: name.copy(), to: to, user: user.copy(), dir: dir, url: String(), message: String(), checking: check_only, check_only: check_only, error: String() })

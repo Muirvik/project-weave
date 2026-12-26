@@ -4,10 +4,11 @@ import { errorText, formatDateShort } from '../lib/format';
 import { useWeave } from '../state/store';
 import { LoadNote, TabPanel, Tabs, useConfirm, useLoad } from './ui';
 import { msg, t } from '../i18n';
+import { SkillLibrary } from './SkillLibrary';
 
 export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu }) => {
   const { memories, skills, agents, refreshMemories, refreshSkills, cmd, act, pushToast } = useWeave();
-  const [tab, setTab] = useState<'memory' | 'skills'>('memory');
+  const [tab, setTab] = useState<'memory' | 'skills' | 'library'>('memory');
 
   const [memText, setMemText] = useState('');
   const [memAgent, setMemAgent] = useState('');
@@ -91,6 +92,7 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
             tabs={[
               { id: 'memory', label: t('Memories ({memories})', { memories: memories.length }) },
               { id: 'skills', label: t('Skills ({skills})', { skills: skills.length }) },
+              { id: 'library', label: t('Skill library') },
             ]}
           />
 
@@ -209,6 +211,8 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
                 </table>
               </div>
             </>
+          ) : tab === 'library' ? (
+            <SkillLibrary onAdded={skillLoad.reload} />
           ) : (
             <>
               <form className="panel-card" onSubmit={addSkill}>
@@ -269,6 +273,9 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
                   <span className="field-hint">
                     {t('A skill is a written procedure that any of your agents can follow when it fits the task.')}
                   </span>
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => setTab('library')}>
+                    {t('Open the skill library')}
+                  </button>
                 </div>
               )}
               <div className="grid-2">
