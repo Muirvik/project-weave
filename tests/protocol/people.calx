@@ -116,6 +116,10 @@ fn computers_most(owner: mut Session, ann: mut Session, ann_id: String) ! Error 
 
 fn run() ! Error {
     let inst = try Instance.start()
+    for name in ["Bad Name", "ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567", "ELLIOT"] {
+        let result = try loom(inst.data.copy(), [String("user"), String("add"), String(name)]).input_text(String("their password\n")).output()
+        try check(not result.status.success(), "user add refuses an invalid or taken username")
+    }
     var owner = try Session.connect(inst.base.copy(), inst.token.copy(), 0)
 
     try check(refused(try owner.cmd("q_1", "invite.create", Obj.new().s("role", String("owner")).done())) == "bad_request", "an invite can't make an owner")

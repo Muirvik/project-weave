@@ -4706,7 +4706,7 @@ fn sized(o: own Obj, shown: (u32, u32)?) -> Obj {
 
 // Capitals are kept as typed and shown that way, but don't tell two people apart:
 // the store finds "Robin" by "robin" too.
-fn valid_username(name: String) -> bool {
+pub fn valid_username(name: String) -> bool {
     if name.len() == 0 or name.len() > 32 { return false }
     for r in name.runes() {
         let fine = (r >= 'a' and r <= 'z') or (r >= 'A' and r <= 'Z') or (r >= '0' and r <= '9') or r == '_' or r == '-'

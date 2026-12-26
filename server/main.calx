@@ -47,7 +47,7 @@ import shared.pushrelay
 import shared.release.{newer}
 import shared.weft.package as wpkg
 import shared.weft.package.{Package}
-import server.instance.{Config, EventLife, Instance, SCRIPT_GRANT_MS, account_link_code, owner_link_code}
+import server.instance.{Config, EventLife, Instance, SCRIPT_GRANT_MS, account_link_code, owner_link_code, valid_username}
 import server.calx_kit
 import server.fetch
 import server.hook
@@ -796,6 +796,7 @@ fn run(a: Args) -> Said ! Error {
         return said(if answer == "yes" { String("Allowed.") } else { String("Denied.") }, v)
     }
     if cmd == "user" and sub == "add" and a.words.len() == 3 {
+        if not valid_username(a.words[2].copy()) { fail "A username is 1 to 32 of a-z, A-Z, 0-9, _ and -." }
         let store = try open_store(a.copy())
         var lines = io.Lines()
         let password = lines.next() ?? String()
