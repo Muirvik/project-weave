@@ -1,19 +1,12 @@
-loom
-Copyright (c) 2026 Aaen Studios
+Project Weave
+Forked from loom (https://github.com/aaen-studios/loom)
+Upstream code copyright (c) 2026 Aaen Studios (MIT License)
+Project Weave web application and brand assets copyright (c) 2026 Maurice (Muirvik)
 
-loom's code is under the MIT license in LICENSE.
+The upstream code is used under the MIT License (see LICENSE).
+In accordance with upstream TRADEMARKS.md, Project Weave uses its own name,
+logo, and web interface and is not affiliated with or endorsed by Aaen Studios.
+All upstream loom trademarks, logo files, and marketing media have been replaced
+or removed in this fork.
 
-The MIT license doesn't cover loom's name, logo, app icons or marketing
-material. They belong to Aaen Studios (Elliot Aaen), all rights reserved:
-
-- the name "loom", and the logo (the knot and the wordmark) in any form
-- design/logo/
-- design/readme/, the README's pictures of the app
-- site/public/'s favicons and link preview, site/og.html, and the text of
-  loom.rip's home and download pages (site/LICENSE.md)
-- media/, and everything on the repository's media branch
-- design/explorations/logo.html
-
-TRADEMARKS.md says how they can be used.
-
-Files from other projects keep their own licenses, listed beside them.
+Files from third-party projects keep their own licenses, listed beside them.

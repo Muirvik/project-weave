@@ -1,0 +1,21 @@
+services:
+  weave:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    volumes:
+      - weave-data:/data
+    restart: unless-stopped
+
+  weave-web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    ports:
+      - "${WEAVE_BIND:-127.0.0.1}:${WEAVE_PORT:-8790}:8080"
+    depends_on:
+      - weave
+    restart: unless-stopped
+
+volumes:
+  weave-data:

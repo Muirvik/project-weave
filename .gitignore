@@ -11,8 +11,9 @@ xcuserdata/
 .build/
 .swiftpm/
 
-# Node, for the site if it needs it
+# Node, for the site and web app
 node_modules/
+web/dist/
 
 # Local data from running an instance in development
 /data/
@@ -42,3 +43,5 @@ Thumbs.db
 
 # Weft eval runs (tests/weft/evals/run.calx); last.md is kept
 /tests/weft/evals/results/
+
+*.tsbuildinfo

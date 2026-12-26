@@ -1,0 +1,17 @@
+{
+  "name": "Project Weave",
+  "short_name": "Weave",
+  "description": "Self-hosted workspace for your own AI agents.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#110F12",
+  "theme_color": "#110F12",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
