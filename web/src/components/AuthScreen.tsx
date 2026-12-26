@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Eye, KeyRound, Link2, Moon, RefreshCw, Server, Sun, UserPlus } from 'lucide-react';
 import {
   ApiError,
+  cleanUsername,
   fetchServerInfo,
   joinWithInvite,
   loginUser,
@@ -185,7 +186,7 @@ export const AuthScreen: React.FC = () => {
             : mode === 'invite'
               ? await joinWithInvite(baseUrl, codes.invite, username, password)
               : await loginUser(baseUrl, username, password);
-        setSession({ baseUrl, token: res.token, user: res.user, device: res.device, username, key: info.key });
+        setSession({ baseUrl, token: res.token, user: res.user, device: res.device, username: cleanUsername(username), key: info.key });
       }
     } catch (err) {
       setFormError(errorText(err, t('Authentication failed.')));
@@ -400,6 +401,9 @@ export const AuthScreen: React.FC = () => {
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
+                  onBlur={() => setUsername(cleanUsername(username))}
+                  autoCapitalize="none"
+                  spellCheck={false}
                   placeholder={t('Your username')}
                 />
               </div>

@@ -62,6 +62,9 @@ export async function fetchServerInfo(baseUrl: string): Promise<ServerInfo> {
   return requestJson<ServerInfo>(baseUrl, '/api/info', { method: 'GET' });
 }
 
+// The server only takes lowercase usernames, so "Robin" means "robin" everywhere.
+export const cleanUsername = (name: string) => name.trim().toLowerCase();
+
 export async function setupOwner(
   baseUrl: string,
   code: string,
@@ -72,7 +75,7 @@ export async function setupOwner(
     method: 'POST',
     body: JSON.stringify({
       code: code.trim(),
-      username: username.trim(),
+      username: cleanUsername(username),
       password,
       device: deviceMeta(),
     }),
@@ -87,7 +90,7 @@ export async function loginUser(
   return requestJson<AuthResponse>(baseUrl, '/api/login', {
     method: 'POST',
     body: JSON.stringify({
-      username: username.trim(),
+      username: cleanUsername(username),
       password,
       device: deviceMeta(),
     }),
@@ -104,7 +107,7 @@ export async function joinWithInvite(
   return requestJson<AuthResponse>(baseUrl, `/api/join/${cleanCode}`, {
     method: 'POST',
     body: JSON.stringify({
-      username: username.trim(),
+      username: cleanUsername(username),
       password,
       device: deviceMeta(),
     }),
@@ -120,7 +123,7 @@ export async function startDeviceLink(
     code: code.trim(),
     device: deviceMeta(),
   };
-  if (username?.trim()) body.username = username.trim();
+  if (username?.trim()) body.username = cleanUsername(username);
   return requestJson<LinkWaitResponse>(baseUrl, '/api/link', {
     method: 'POST',
     body: JSON.stringify(body),

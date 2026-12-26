@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MAX_UPLOAD_BYTES, uploadFile } from './api';
+import { joinWithInvite, loginUser, MAX_UPLOAD_BYTES, setupOwner, uploadFile } from './api';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -39,5 +39,18 @@ describe('uploadFile', () => {
     await expect(upload()).rejects.toMatchObject({ code: 'network' });
     answer('<html></html>', 200, 'text/html');
     await expect(upload()).rejects.toMatchObject({ code: 'bad_reply' });
+  });
+});
+
+describe('usernames', () => {
+  it.each([
+    ['first setup', () => setupOwner('https://weave.example', 'c', ' Robin ', 'Secret-Pw')],
+    ['invite', () => joinWithInvite('https://weave.example', 'c', 'ROBIN', 'Secret-Pw')],
+    ['sign-in', () => loginUser('https://weave.example', 'Robin', 'Secret-Pw')],
+  ])('sends lowercase on %s and leaves the password alone', async (_name, send) => {
+    const fetcher = answer('{}', 200, 'application/json');
+    await send();
+    const [, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toMatchObject({ username: 'robin', password: 'Secret-Pw' });
   });
 });
