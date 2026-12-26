@@ -22,13 +22,14 @@ pub fn kind_said(kind: String) -> str {
     if kind == "macos" { return "a Mac" }
     if kind == "linux" { return "a Linux PC" }
     if kind == "ios" { return "an iPhone" }
+    if kind == "web" { return "a web browser" }
     return "a device"
 }
 
 /// Why `name`, of kind `kind`, whose app offers no `control`, can't lend its
 /// mouse and keys, and what's next.
 pub fn no_control(name: String, kind: String) -> String {
-    let why = if kind == "macos" or kind == "windows" { "loom's app there is older than this server, and lends them once your person updates it on {name}" } else if kind == "linux" { String("loom's app drives them on Linux only on X11 and Hyprland, and this desktop is neither, or the app is older than this server") } else { String("only loom's desktop app, on Windows, a Mac or Linux, lends them") }
+    let why = if kind == "macos" or kind == "windows" { "loom's app there is older than this server, and lends them once your person updates it on {name}" } else if kind == "linux" { String("loom's app drives them on Linux only on X11 and Hyprland, and this desktop is neither, or the app is older than this server") } else if kind == "web" { String("the web app doesn't expose desktop tools") } else { String("only loom's desktop app, on Windows, a Mac or Linux, lends them") }
     return "{name} can't lend you its mouse and keys: {why}. Tell your person that's why. Its other tools, as list_devices gives them, still work."
 }
 

@@ -40,6 +40,9 @@ import server.push.{APPLE, APPLE_SANDBOX, is_key, jwt}
 
 const VERSION: str = "0.1.0"
 const HOUR_MS: i64 = 3600000
+const PRUNE_MS: i64 = 60000
+const IP_PER_HOUR: i64 = 10000
+const RATE_BUCKETS_MOST: usize = 8192
 const TOKEN_MS: i64 = 3000000    // a provider token is made anew every 50 minutes
 const APNS_MS: u32 = 15000
 
@@ -120,6 +123,8 @@ struct Relay {
     apns_at: String
     per_hour: i64
     counts: Map<String, Count>
+    ips: Map<String, Count>
+    pruned_at: i64
     sending: List<Sending>
     asked: Map<i64, server.Request>
     next: i64
@@ -173,6 +178,28 @@ impl Relay {
             self.server.respond(req, refuse(401, "bad_signature", "The signature isn't the instance key's."))
             return
         }
+        // Keep both limiter maps bounded, even if a large number of valid
+        // instance keys contact the public relay. Expired buckets are removed
+        // at most once a minute, after authentication.
+        self.prune_rate_maps(t)
+        let ip = peer_ip(req.client.copy())
+        if self.counts.get(instance.copy()) == none and self.counts.len() >= RATE_BUCKETS_MOST {
+            self.server.respond(req, refuse(429, "too_many", "The relay has reached its temporary instance rate-limit capacity."))
+            return
+        }
+        if self.ips.get(ip.copy()) == none and self.ips.len() >= RATE_BUCKETS_MOST {
+            self.server.respond(req, refuse(429, "too_many", "The relay has reached its temporary address rate-limit capacity."))
+            return
+        }
+        var address_count = self.ips.remove(ip.copy()) ?? Count { since: t, n: 0 }
+        if rate_expired(address_count, t) { address_count = Count { since: t, n: 0 } }
+        if address_count.n >= IP_PER_HOUR {
+            self.ips.insert(ip.copy(), address_count)
+            self.server.respond(req, refuse(429, "too_many", "This address has sent as many notifications this hour as the relay takes."))
+            return
+        }
+        address_count.n += 1
+        self.ips.insert(ip.copy(), address_count)
         // How many it has sent this hour.
         var c = self.counts.remove(instance.copy()) ?? Count { since: t, n: 0 }
         if t - c.since >= HOUR_MS { c = Count { since: t, n: 0 } }
@@ -253,6 +280,21 @@ impl Relay {
         self.sending = waiting
     }
 
+    fn prune_rate_maps(mut self, t: i64) {
+        if self.pruned_at > 0 and t - self.pruned_at < PRUNE_MS { return }
+        self.pruned_at = t
+        var old_instances = List<String>()
+        for (key, count) in self.counts {
+            if rate_expired(count, t) { old_instances.push(key.copy()) }
+        }
+        for key in old_instances { _ = self.counts.remove(key) }
+        var old_ips = List<String>()
+        for (key, count) in self.ips {
+            if rate_expired(count, t) { old_ips.push(key.copy()) }
+        }
+        for key in old_ips { _ = self.ips.remove(key) }
+    }
+
     // The provider token, made anew every 50 minutes.
     fn bearer(mut self) -> String? {
         if self.apns == Json.Null { return none }
@@ -263,6 +305,38 @@ impl Relay {
         self.signed_at = t
         return some(made)
     }
+}
+
+fn rate_expired(count: Count, t: i64) -> bool {
+    return t - count.since >= HOUR_MS
+}
+
+// Request.client is the TCP peer, not a forwarded header. Normalize ported
+// addresses before they become rate-limit keys.
+fn peer_ip(peer: String) -> String {
+    let raw = peer.trim().copy()
+    var address = raw.copy()
+    if raw.starts_with("[") {
+        let end = raw.find("]") ?? raw.len()
+        address = raw[1..end].copy()
+    } else {
+        let parts = raw.split(":")
+        if parts.len() == 2 {
+            var port = parts[1].len() > 0
+            for byte in parts[1].to_bytes() { if byte < 48 or byte > 57 { port = false } }
+            if port { address = parts[0].copy() }
+        }
+    }
+    return address
+}
+
+@test
+fn relay_rate_limits_expire_and_have_a_fixed_map_bound() {
+    assert(rate_expired(Count { since: 0, n: 1 }, HOUR_MS))
+    assert(not rate_expired(Count { since: 1, n: 1 }, HOUR_MS))
+    assert(IP_PER_HOUR > 0 and RATE_BUCKETS_MOST == 8192)
+    assert(peer_ip(String("192.0.2.4:443")) == String("192.0.2.4"))
+    assert(peer_ip(String("[2001:db8::4]:443")) == String("2001:db8::4"))
 }
 
 fn serve(a: Args) ! Error {
@@ -276,7 +350,7 @@ fn serve(a: Args) ! Error {
     try s.wake_on_signal()
     println("loom-push: serving on http://{a.host}:{s.port}/, key {base64(key.public_key().bytes())}")
     io.flush()
-    var r = Relay { server: s, key: key, apns: apns, apns_at: a.apns.copy(), per_hour: a.per_hour, counts: Map<String, Count>(), sending: List<Sending>(), asked: Map<i64, server.Request>(), next: 0, signed: String(), signed_at: 0 }
+    var r = Relay { server: s, key: key, apns: apns, apns_at: a.apns.copy(), per_hour: a.per_hour, counts: Map<String, Count>(), ips: Map<String, Count>(), pruned_at: 0, sending: List<Sending>(), asked: Map<i64, server.Request>(), next: 0, signed: String(), signed_at: 0 }
     r.run()
 }
 

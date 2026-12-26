@@ -1,5 +1,7 @@
 # Loom
 
+> Fork note: this is the upstream loom text. Project Weave is [Muirvik/project-weave](https://github.com/Muirvik/project-weave); use that repo for Weave work and keep the upstream board links for inherited loom work.
+
 Outside contributors use GitHub issues and pull requests. Maintainers' agents also track work on the Acta board: aaen-studios/loom.
 
 - [docs/](docs/README.md) says how loom works, and [protocol/protocol.md](protocol/protocol.md) is the wire protocol. Read them before changing anything they cover, and keep them true when the code changes.

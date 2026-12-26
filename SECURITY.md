@@ -1,5 +1,7 @@
 # Security
 
+> Fork note: Project Weave is [Muirvik/project-weave](https://github.com/Muirvik/project-weave). Report Weave-specific problems there; the upstream addresses below are for the inherited loom code.
+
 ## Reporting a problem
 
 Report a security problem privately, not in an issue, a discussion or a pull request:

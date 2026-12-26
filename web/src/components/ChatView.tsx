@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUp,
   ChevronDown,
   ChevronRight,
+  Download,
   GitBranch,
   Globe,
   Menu,
@@ -11,6 +12,7 @@ import {
   Plus,
   RefreshCw,
   Reply,
+  RotateCcw,
   Settings,
   ShieldAlert,
   Sparkles,
@@ -19,12 +21,47 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { uploadFile } from '../lib/api';
-import { formatBytes, formatNumber, formatTime, threadColorCss } from '../lib/format';
+import { fetchAuthBlobUrl } from '../lib/api';
+import { patchDraft, useDraft } from '../lib/drafts';
+import { errorText, formatBytes, formatNumber, formatTime, threadColorCss } from '../lib/format';
+import { safeHttpUrl } from '../lib/url';
 import { useWeave } from '../state/store';
-import type { Agent, ApprovalRequest, Message, MessageBlock, UploadedFile } from '../types/protocol';
+import type { Agent, ApprovalRequest, Message, MessageBlock } from '../types/protocol';
 import { BrowserPanel } from './BrowserPanel';
 import { Markdown } from './Markdown';
+import { HoldButton, useConfirm } from './ui';
+import { msg, serverText, t } from '../i18n';
+import { word } from '../i18n/words';
+
+/** How a turn ended when it did not end well. */
+const ENDED: Record<string, { label: string; badge: string }> = {
+  failed: { label: msg('Failed'), badge: 'badge-bad' },
+  cancelled: { label: msg('Stopped'), badge: '' },
+  limit: { label: msg('Limit reached'), badge: 'badge-warn' },
+};
+
+/** The person's message that a failed answer belongs to, so it can be sent again. */
+export function askedBefore(messages: Message[], failed: Message): Message | null {
+  if (failed.routine) return null;
+  for (let i = messages.findIndex((m) => m.id === failed.id) - 1; i >= 0; i -= 1) {
+    const m = messages[i];
+    if (m.role === 'person' && !m.answer) return m.deleted ? null : m;
+  }
+  return null;
+}
+
+/** The approvals that belong to this chat. One whose chat is not known shows everywhere, never nowhere. */
+export function approvalsFor(
+  approvals: Record<string, ApprovalRequest>,
+  runs: Record<string, { conversation: string }>,
+  conversation: string | undefined
+): ApprovalRequest[] {
+  return Object.values(approvals).filter((a) => {
+    if (a.answered) return false;
+    const run = runs[a.run];
+    return !run || run.conversation === conversation;
+  });
+}
 
 interface ChatViewProps {
   onOpenMenu: () => void;
@@ -36,12 +73,12 @@ const ThoughtBlock: React.FC<{ text: string }> = ({ text }) => {
   const [open, setOpen] = useState(false);
   return (
     <div className="thought-box">
-      <button type="button" className="thought-toggle" onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="thought-toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span className="thought-toggle-left">
           {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-          <span>Reasoning</span>
+          <span>{t('Reasoning')}</span>
         </span>
-        <span className="field-hint">{open ? 'Hide' : 'Show'}</span>
+        <span className="field-hint">{open ? t('Hide') : t('Show')}</span>
       </button>
       {open && <div className="thought-content">{text}</div>}
     </div>
@@ -54,32 +91,40 @@ const ToolBlock: React.FC<{ callId: string }> = ({ callId }) => {
   const tc = tools[callId];
   const label = tc
     ? tc.status === 'running'
-      ? tc.doing || tc.title || tc.name || 'Running tool'
-      : tc.did || tc.title || tc.name || 'Tool finished'
-    : `Tool call ${callId}`;
+      ? serverText(tc.doing || tc.title) || tc.name || t('Running tool')
+      : serverText(tc.did || tc.title) || tc.name || t('Tool finished')
+    : t('Tool call');
 
-  const statusBadge =
-    tc?.status === 'running'
+  const statusBadge = !tc
+    ? ''
+    : tc.status === 'running'
       ? 'badge-warn'
-      : tc?.status === 'failed' || tc?.status === 'denied'
+      : tc.status === 'failed' || tc.status === 'denied'
         ? 'badge-bad'
-        : 'badge-ok';
+        : tc.status === 'cancelled'
+          ? ''
+          : 'badge-ok';
 
   return (
     <div className="tool-box">
-      <button type="button" className="tool-toggle" onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="tool-toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span className="tool-toggle-left">
           <Terminal size={13} style={{ flexShrink: 0 }} />
           <span className="tool-title-text">{label}</span>
         </span>
-        <span className={`badge ${statusBadge}`}>{tc?.status || 'done'}</span>
+        <span className={`badge ${statusBadge}`}>{word(tc?.status) || t('Details not loaded')}</span>
       </button>
+      {open && !tc && (
+        <div className="tool-detail field-hint">
+          {t('The server did not send the input, output or result of this call.')}
+        </div>
+      )}
       {open && tc && (
         <div className="tool-detail">
           {tc.input !== undefined && (
             <>
               <div className="field-hint" style={{ marginBottom: 4 }}>
-                Input
+                {t('Input')}
               </div>
               <pre>{typeof tc.input === 'string' ? tc.input : JSON.stringify(tc.input, null, 2)}</pre>
             </>
@@ -87,7 +132,7 @@ const ToolBlock: React.FC<{ callId: string }> = ({ callId }) => {
           {tc.output !== undefined && (
             <>
               <div className="field-hint" style={{ margin: '8px 0 4px' }}>
-                Output
+                {t('Output')}
               </div>
               <pre>{typeof tc.output === 'string' ? tc.output : JSON.stringify(tc.output, null, 2)}</pre>
             </>
@@ -98,15 +143,93 @@ const ToolBlock: React.FC<{ callId: string }> = ({ callId }) => {
   );
 };
 
+const FileBlock: React.FC<{ block: MessageBlock }> = ({ block }) => {
+  const { session, demoMode, pushToast } = useWeave();
+  const [preview, setPreview] = useState('');
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const sha = block.file || '';
+  const name = block.name || t('Attachment');
+  const isImage = /^image\/(png|jpe?g|gif|webp|avif)$/.test(block.mime || '');
+  const baseUrl = session?.baseUrl;
+  const token = session?.token;
+
+  useEffect(() => {
+    if (!isImage || !sha || demoMode || baseUrl === undefined || !token) return;
+    let gone = false;
+    let made = '';
+    setFailed(false);
+    fetchAuthBlobUrl(baseUrl, token, sha, true)
+      .then((url) => {
+        if (gone) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        made = url;
+        setPreview(url);
+      })
+      .catch(() => {
+        if (!gone) setFailed(true);
+      });
+    return () => {
+      gone = true;
+      if (made) URL.revokeObjectURL(made);
+      setPreview('');
+    };
+  }, [isImage, sha, demoMode, baseUrl, token]);
+
+  const download = async () => {
+    if (demoMode || baseUrl === undefined || !token) {
+      pushToast(t('Not available in the preview'), t('Connect to a server to download files.'), 'info');
+      return;
+    }
+    setBusy(true);
+    try {
+      const url = await fetchAuthBlobUrl(baseUrl, token, sha);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    } catch (err) {
+      pushToast(t('Could not download {name}', { name }), errorText(err), 'bad');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="file-block">
+      {preview && <img src={preview} alt={name} className="file-preview" />}
+      <button type="button" className="attach-chip" onClick={download} disabled={busy || !sha} title={t('Download {name}', { name })}>
+        <Paperclip size={13} aria-hidden="true" />
+        <span className="attach-name">{name}</span>
+        {block.size ? <span className="field-hint tabular">({formatBytes(block.size)})</span> : null}
+        <Download size={13} aria-hidden="true" />
+        <span className="sr-only">{t('Download')}</span>
+      </button>
+      {failed && <span className="field-hint">{t('The preview did not load.')}</span>}
+    </div>
+  );
+};
+
 const ApprovalCard: React.FC<{ req: ApprovalRequest }> = ({ req }) => {
   const { approveCall } = useWeave();
+  const [busy, setBusy] = useState(false);
+  const answer = async (allow: boolean, opts?: { always?: boolean; once?: boolean; every?: boolean }) => {
+    setBusy(true);
+    await approveCall(req.call, allow, opts);
+    setBusy(false);
+  };
   if (req.answered) {
     return (
       <div className="action-card">
         <div className="action-card-head">
-          <span className="action-card-title">{req.title}</span>
+          <span className="action-card-title">{serverText(req.title)}</span>
           <span className={`badge ${req.allowed ? 'badge-ok' : 'badge-bad'}`}>
-            {req.allowed ? 'Allowed' : 'Denied'}
+            {req.allowed ? t('Allowed') : t('Denied')}
           </span>
         </div>
       </div>
@@ -121,49 +244,57 @@ const ApprovalCard: React.FC<{ req: ApprovalRequest }> = ({ req }) => {
         ? JSON.stringify(req.detail, null, 2)
         : '');
 
+  const yes = req.secret ? t('Allow for this agent') : serverText(req.yes) || t('Allow');
+
   return (
     <div className={`action-card ${req.risky ? 'risky' : ''}`}>
       <div className="action-card-head">
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
           <ShieldAlert size={16} style={{ color: req.risky ? 'var(--bad)' : 'var(--warn)' }} />
-          <span className="action-card-title">{req.title}</span>
+          <span className="action-card-title">{serverText(req.title)}</span>
         </span>
-        {req.risky && <span className="badge badge-bad">Risky</span>}
+        {req.risky && <span className="badge badge-bad">{t('Risky')}</span>}
       </div>
       {detailStr && <pre className="action-card-code">{detailStr}</pre>}
+      {req.device && (
+        <p className="action-card-note">
+          {t('Approve on that device. This call runs on one of your own devices, so only that device can say yes. You can still deny it here.')}
+        </p>
+      )}
       <div className="action-card-footer">
-        <button type="button" className="btn btn-primary btn-sm" onClick={() => approveCall(req.call, true)}>
-          {req.yes || 'Allow'}
-        </button>
-        {req.secret && (
+        {req.device ? null : req.risky ? (
+          <HoldButton label={yes} disabled={busy} onHeld={() => answer(true)} />
+        ) : (
+          <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => answer(true)}>
+            {yes}
+          </button>
+        )}
+        {req.secret && !req.device && (
           <>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => approveCall(req.call, true, { once: true })}
-            >
-              Allow once
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => approveCall(req.call, true, { every: true })}
-            >
-              Allow every agent
-            </button>
+            {!req.risky && (
+              <button type="button" className="btn btn-sm" disabled={busy} onClick={() => answer(true, { once: true })}>
+                {t('Allow once')}
+              </button>
+            )}
+            {!req.risky && (
+              <button type="button" className="btn btn-sm" disabled={busy} onClick={() => answer(true, { every: true })}>
+                {t('Allow every agent')}
+              </button>
+            )}
           </>
         )}
-        {!req.secret && req.can_always && !req.risky && (
+        {!req.secret && !req.device && req.can_always && !req.risky && (
           <button
             type="button"
             className="btn btn-sm"
-            onClick={() => approveCall(req.call, true, { always: true })}
+            disabled={busy}
+            onClick={() => answer(true, { always: true })}
           >
-            Always allow
+            {t('Always allow')}
           </button>
         )}
-        <button type="button" className="btn btn-danger btn-sm" onClick={() => approveCall(req.call, false)}>
-          {req.no || 'Deny'}
+        <button type="button" className="btn btn-danger btn-sm" disabled={busy} onClick={() => answer(false)}>
+          {serverText(req.no) || t('Deny')}
         </button>
       </div>
     </div>
@@ -174,9 +305,10 @@ const InteractiveCardBlock: React.FC<{
   msg: Message;
   card: Record<string, unknown>;
 }> = ({ msg, card }) => {
-  const { cmd, sendMessage, pushToast } = useWeave();
+  const { cmd, act, sendMessage, pushToast } = useWeave();
+  const fieldId = useId();
   const type = String(card.type || '');
-  const title = String(card.title || 'Action');
+  const title = serverText(String(card.title || '')) || t('Action');
   const state = String(card.state || '');
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -188,7 +320,7 @@ const InteractiveCardBlock: React.FC<{
       <div className="action-card">
         <div className="action-card-title">{title}</div>
         {chosen ? (
-          <span className="badge badge-ok">Answered: {chosen}</span>
+          <span className="badge badge-ok">{t('Answered: {chosen}', { chosen })}</span>
         ) : (
           <div className="action-card-footer">
             {options.map((opt) => (
@@ -196,11 +328,19 @@ const InteractiveCardBlock: React.FC<{
                 key={opt}
                 type="button"
                 className="btn btn-sm"
-                onClick={() =>
-                  sendMessage(msg.conversation, opt, {
-                    answer: { message: msg.id, card: String(card.id || '') },
-                  })
-                }
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    await sendMessage(msg.conversation, opt, {
+                      answer: { message: msg.id, card: String(card.id || '') },
+                    });
+                  } catch (err) {
+                    pushToast(t('Your answer did not arrive'), errorText(err), 'bad');
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
               >
                 {opt}
               </button>
@@ -217,7 +357,7 @@ const InteractiveCardBlock: React.FC<{
         ? (card.fields as { label?: string; kind?: string; masked?: boolean; save?: string }[])
         : [
             {
-              label: String(card.name || 'Secret value'),
+              label: String(card.name || t('Secret value')),
               kind: String(card.kind || 'key'),
               masked: true,
               save: String(card.name || ''),
@@ -229,7 +369,7 @@ const InteractiveCardBlock: React.FC<{
         <div className="action-card">
           <div className="action-card-head">
             <span className="action-card-title">{title}</span>
-            <span className="badge">{state}</span>
+            <span className="badge">{word(state)}</span>
           </div>
         </div>
       );
@@ -255,24 +395,29 @@ const InteractiveCardBlock: React.FC<{
             value: values.f_0 || '',
           });
         }
-        pushToast('Secret submitted', 'Sent directly without entering chat.', 'ok');
+        pushToast(t('Secret sent'), t('It went to the server, not into the chat.'), 'ok');
       } catch (err) {
-        pushToast('Secret error', err instanceof Error ? err.message : 'Failed', 'bad');
+        pushToast(t('Could not send the secret'), t('{reason} Enter it again.', { reason: errorText(err) }), 'bad');
       } finally {
+        setValues({});
         setBusy(false);
       }
     };
 
     return (
-      <form className="action-card" onSubmit={submitSecret}>
+      <form className="action-card" onSubmit={submitSecret} autoComplete="off">
         <div className="action-card-title">{title}</div>
         <span className="field-hint">
-          Values go directly to the sealed vault or browser field and never enter the chat or model.
+          {t('Values go directly to the sealed vault or browser field and never enter the chat or model.')}
         </span>
         {fields.map((f, idx) => (
           <div className="field" key={idx}>
-            <label className="field-label">{f.label || `Field ${idx + 1}`}</label>
+            <label className="field-label" htmlFor={`${fieldId}-${idx}`}>
+              {serverText(f.label) || t('Field {idx}', { idx: idx + 1 })}
+            </label>
             <input
+              id={`${fieldId}-${idx}`}
+              autoComplete={f.masked === false ? 'off' : 'new-password'}
               type={f.masked === false ? 'text' : 'password'}
               className="input"
               required
@@ -283,19 +428,32 @@ const InteractiveCardBlock: React.FC<{
         ))}
         <div className="action-card-footer">
           <button type="submit" className="btn btn-primary btn-sm" disabled={busy}>
-            {type === 'secret_ask' ? 'Fill securely' : 'Save to vault'}
+            {type === 'secret_ask' ? t('Fill securely') : t('Save to vault')}
           </button>
           <button
             type="button"
             className="btn btn-sm"
             disabled={busy}
-            onClick={() =>
-              type === 'secret_ask'
-                ? cmd('browser.secret', { agent: String(card.agent || msg.agent || ''), fields: [] }).catch(() => {})
-                : cmd('secret.answer', { call: String(card.call || ''), answer: 'not_now' }).catch(() => {})
-            }
+            onClick={async () => {
+              setBusy(true);
+              setValues({});
+              if (type === 'secret_ask') {
+                await act(
+                  'browser.secret',
+                  { agent: String(card.agent || msg.agent || ''), fields: [] },
+                  t('Your answer did not arrive')
+                );
+              } else {
+                await act(
+                  'secret.answer',
+                  { call: String(card.call || ''), answer: 'not_now' },
+                  t('Your answer did not arrive')
+                );
+              }
+              setBusy(false);
+            }}
           >
-            Not now
+            {t('Not now')}
           </button>
         </div>
       </form>
@@ -306,41 +464,50 @@ const InteractiveCardBlock: React.FC<{
     <div className="action-card">
       <div className="action-card-head">
         <span className="action-card-title">{title}</span>
-        {state && <span className="badge">{state}</span>}
+        {state && <span className="badge">{word(state)}</span>}
       </div>
-      {typeof card.why === 'string' && <p style={{ margin: 0, fontSize: 13 }}>{card.why}</p>}
+      {typeof card.why === 'string' && <p style={{ margin: 0, fontSize: 13 }}>{serverText(card.why)}</p>}
     </div>
   );
 };
 
 export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onCreateAgent }) => {
   const {
-    session,
     demoMode,
+    wsStatus,
     agents,
     conversations,
     activeConversationId,
     setActiveConversationId,
     messagesByConv,
+    moreByConv,
     runs,
     approvals,
     browserStates,
     sendMessage,
+    sendDraft,
+    uploadToDraft,
     cancelRun,
     loadConversationMessages,
     cmd,
+    act,
     pushToast,
   } = useWeave();
 
-  const [draft, setDraft] = useState('');
-  const [attachments, setAttachments] = useState<UploadedFile[]>([]);
-  const [uploading, setUploading] = useState(false);
-  const [replyTo, setReplyTo] = useState<Message | null>(null);
+  const draft = useDraft(activeConversationId);
   const [showBrowser, setShowBrowser] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const [openError, setOpenError] = useState('');
+  const [retrying, setRetrying] = useState('');
+  const { confirm, node: confirmNode } = useConfirm();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const endRef = useRef<HTMLDivElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const atBottom = useRef(true);
+  const shownConv = useRef<string | null>(null);
+  /** Where the reader was before older messages came in above. */
+  const keepPlace = useRef<{ conv: string; first?: string; height: number; top: number } | null>(null);
 
   const activeConv = useMemo(
     () => conversations.find((c) => c.id === activeConversationId) || null,
@@ -373,69 +540,116 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
     );
   }, [runs, activeConv]);
 
-  const activeApprovals = useMemo(() => {
-    const runIds = new Set(
-      Object.values(runs)
-        .filter((r) => activeConv && r.conversation === activeConv.id)
-        .map((r) => r.run)
-    );
-    return Object.values(approvals).filter(
-      (a) => !a.answered && (runIds.has(a.run) || demoMode)
-    );
-  }, [approvals, runs, activeConv, demoMode]);
+  const activeApprovals = useMemo(
+    () => approvalsFor(approvals, runs, activeConv?.id),
+    [approvals, runs, activeConv]
+  );
 
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'auto' });
-  }, [activeConversationId, messages.length]);
-
-  useEffect(() => {
-    if (activeConv?.partial && messages.length === 0) {
-      loadConversationMessages(activeConv.id).catch(() => {});
+  // Follow new text only while the reader is at the bottom. Older messages never move what they read.
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (shownConv.current !== activeConversationId) {
+      shownConv.current = activeConversationId;
+      atBottom.current = true;
+      keepPlace.current = null;
     }
-  }, [activeConv, messages.length, loadConversationMessages]);
-
-  const handleUpload = async (fileList: FileList | null) => {
-    if (!fileList || fileList.length === 0) return;
-    if (demoMode) {
-      pushToast('Upload unavailable in preview', 'Connect to a live Weave server to attach files.', 'info');
-      return;
-    }
-    if (!session) return;
-    setUploading(true);
-    try {
-      for (const file of Array.from(fileList)) {
-        const uploaded = await uploadFile(session.baseUrl, session.token, file);
-        setAttachments((prev) => [...prev, uploaded]);
+    const keep = keepPlace.current;
+    if (keep && keep.conv === activeConversationId) {
+      if (keep.first !== messages[0]?.id) {
+        el.scrollTop = keep.top + (el.scrollHeight - keep.height);
+        keepPlace.current = null;
+        return;
       }
+    }
+    if (atBottom.current) el.scrollTop = el.scrollHeight;
+  }, [activeConversationId, messages, activeApprovals]);
+
+  const openId = activeConv?.partial && messages.length === 0 ? activeConv.id : '';
+  const ready = demoMode || wsStatus === 'connected';
+  const openChat = useCallback(async () => {
+    if (!openId || !ready) return;
+    setOpening(true);
+    setOpenError('');
+    try {
+      await loadConversationMessages(openId);
     } catch (err) {
-      pushToast('Upload failed', err instanceof Error ? err.message : 'Could not upload file', 'bad');
+      setOpenError(errorText(err));
     } finally {
-      setUploading(false);
+      setOpening(false);
+    }
+  }, [openId, ready, loadConversationMessages]);
+  useEffect(() => {
+    setOpenError('');
+    void openChat();
+  }, [openChat]);
+
+  const loadOlder = async () => {
+    const el = scrollRef.current;
+    if (!activeConv || !el) return;
+    setLoadingOlder(true);
+    keepPlace.current = { conv: activeConv.id, first: messages[0]?.id, height: el.scrollHeight, top: el.scrollTop };
+    try {
+      await loadConversationMessages(activeConv.id, messages[0]?.id);
+    } catch (err) {
+      keepPlace.current = null;
+      pushToast(t('Could not load earlier messages'), errorText(err), 'bad');
+    } finally {
+      setLoadingOlder(false);
     }
   };
 
-  const handleSend = async (e?: React.FormEvent) => {
+  const handleSend = (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!activeConv) return;
-    const text = draft.trim();
-    if (!text && attachments.length === 0) return;
+    atBottom.current = true;
+    void sendDraft(activeConv.id);
+  };
 
-    const filesToSend = [...attachments];
-    const replyTarget = replyTo;
-    setDraft('');
-    setAttachments([]);
-    setReplyTo(null);
-
+  const retry = async (asked: Message, failed: Message) => {
+    setRetrying(failed.id);
     try {
-      await sendMessage(activeConv.id, text, {
-        files: filesToSend,
-        reply: replyTarget ? { message: replyTarget.id } : undefined,
-      });
+      await sendMessage(
+        asked.conversation,
+        asked.blocks
+          .filter((b) => b.kind === 'text' && b.text)
+          .map((b) => b.text)
+          .join('\n\n'),
+        {
+          files: asked.blocks
+            .filter((b) => b.kind === 'file' && b.file)
+            .map((b) => ({
+              file: b.file || '',
+              name: b.name || t('Attachment'),
+              mime: b.mime || 'application/octet-stream',
+              size: b.size || 0,
+            })),
+        }
+      );
     } catch (err) {
-      setDraft(text);
-      setAttachments(filesToSend);
-      pushToast('Send failed', err instanceof Error ? err.message : 'Could not send message', 'bad');
+      pushToast(t('Retry failed'), errorText(err), 'bad');
+    } finally {
+      setRetrying('');
     }
+  };
+
+  const branchFrom = async (msg: Message) => {
+    try {
+      const res = await cmd<{ conversation?: { id: string } | string }>('conversation.branch', { message: msg.id });
+      const id = typeof res?.conversation === 'string' ? res.conversation : res?.conversation?.id;
+      if (id) setActiveConversationId(id);
+    } catch (err) {
+      pushToast(t('Branch failed'), errorText(err), 'bad');
+    }
+  };
+
+  const removeMessage = async (msg: Message) => {
+    const yes = await confirm({
+      title: t('Delete this message?'),
+      body: t('It disappears from this chat on all of your devices.'),
+      action: t('Delete message'),
+    });
+    if (yes) await act('message.delete', { message: msg.id }, t('Could not delete the message'));
   };
 
   const handleNewChat = async () => {
@@ -443,12 +657,12 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
     try {
       const res = await cmd<{ conversation?: { id: string } | string }>('conversation.create', {
         agent: activeAgent.id,
-        title: `Thread ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
+        title: t('Thread {time}', { time: formatTime(Date.now()) }),
       });
       const id = typeof res?.conversation === 'string' ? res.conversation : res?.conversation?.id;
       if (id) setActiveConversationId(id);
     } catch (err) {
-      pushToast('New chat failed', err instanceof Error ? err.message : 'Failed', 'bad');
+      pushToast(t('New chat failed'), errorText(err), 'bad');
     }
   };
 
@@ -456,9 +670,9 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
     if (!activeConv) return;
     try {
       await cmd('conversation.fresh', { conversation: activeConv.id });
-      pushToast('Fresh session', 'Next turn starts with a clean context window.', 'ok');
+      pushToast(t('Fresh session'), t('Next turn starts with a clean context window.'), 'ok');
     } catch (err) {
-      pushToast('Action failed', err instanceof Error ? err.message : 'Failed', 'bad');
+      pushToast(t('Action failed'), errorText(err), 'bad');
     }
   };
 
@@ -476,7 +690,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
     if (block.kind === 'plan' && block.entries) {
       return (
         <div key={idx} className="panel-card" style={{ padding: '10px 12px', gap: 6 }}>
-          <strong style={{ fontSize: 12.5 }}>Plan</strong>
+          <strong style={{ fontSize: 12.5 }}>{t('Plan')}</strong>
           {block.entries.map((entry, eIdx) => (
             <div key={eIdx} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
               <span
@@ -488,7 +702,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                       : ''
                 }`}
               >
-                {entry.status}
+                {word(entry.status)}
               </span>
               <span>{entry.content}</span>
             </div>
@@ -498,11 +712,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
     }
     if (block.kind === 'file') {
       return (
-        <div key={idx} className="attach-chip">
-          <Paperclip size={13} />
-          <span>{block.name || 'Attachment'}</span>
-          {block.size ? <span className="field-hint tabular">({formatBytes(block.size)})</span> : null}
-        </div>
+        <FileBlock key={idx} block={block} />
       );
     }
     if (block.kind === 'card' && block.card) {
@@ -511,7 +721,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
     if (block.kind === 'notice' && block.text) {
       return (
         <div key={idx} className="field-hint">
-          {block.text}
+          {serverText(block.text)}
         </div>
       );
     }
@@ -527,11 +737,11 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
               type="button"
               className="btn-icon mobile-menu-btn"
               onClick={onOpenMenu}
-              aria-label="Open navigation"
+              aria-label={t('Open navigation')}
             >
               <Menu size={18} />
             </button>
-            <h1 className="topbar-title">Weave Workspace</h1>
+            <h1 className="topbar-title">{t('Weave Workspace')}</h1>
           </div>
         </header>
         <div className="page-scroll">
@@ -539,14 +749,14 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
             <div className="empty-state" style={{ marginTop: 40 }}>
               <Sparkles size={26} style={{ color: 'var(--accent)' }} />
               <h2 className="page-title" style={{ fontSize: 18 }}>
-                Pick an agent or create one to begin
+                {t('Pick an agent or create one to begin')}
               </h2>
               <p className="page-desc" style={{ maxWidth: 460 }}>
-                Every agent gets its own memory, sealed secrets access, browser profile, and routines.
+                {t('Every agent gets its own memory, sealed secrets access, browser profile, and routines.')}
               </p>
               <button type="button" className="btn btn-primary" onClick={onCreateAgent}>
                 <Plus size={15} />
-                <span>Create agent</span>
+                <span>{t('Create agent')}</span>
               </button>
             </div>
           </div>
@@ -555,13 +765,21 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
     );
   }
 
-  const title = activeConv.room ? activeConv.room.name : activeAgent?.name || activeConv.title || 'Chat';
+  const title = activeConv.room ? activeConv.room.name : activeAgent?.name || activeConv.title || t('Chat');
   const accentColor = activeConv.room
     ? threadColorCss(activeConv.room.color)
     : threadColorCss(activeAgent?.color);
   const ctxUsed = activeConv.context?.used || 0;
   const ctxSize = activeConv.context?.size || 0;
   const ctxPct = ctxSize > 0 ? Math.min(100, Math.round((ctxUsed / ctxSize) * 100)) : 0;
+  const replyTo = draft.reply ? messages.find((m) => m.id === draft.reply?.message) : undefined;
+  const announce = activeApprovals.length
+    ? t('Approval needed: {title}', { title: serverText(activeApprovals[activeApprovals.length - 1].title) })
+    : activeRun
+      ? t('{agent} is writing', { agent: agents.find((a) => a.id === activeRun.agent)?.name || t('The agent') })
+      : messages[messages.length - 1]?.role === 'agent'
+        ? t('Reply finished')
+        : '';
   const browserOpen = activeAgent ? browserStates[activeAgent.id]?.open : false;
 
   return (
@@ -572,7 +790,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
             type="button"
             className="btn-icon mobile-menu-btn"
             onClick={onOpenMenu}
-            aria-label="Open navigation"
+            aria-label={t('Open navigation')}
           >
             <Menu size={18} />
           </button>
@@ -581,11 +799,11 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
             <h1 className="topbar-title">{title}</h1>
             <span className="topbar-sub tabular">
               {activeConv.room
-                ? `${activeConv.room.members.length} agents in group chat`
+                ? t('{members} agents in group chat', { members: activeConv.room.members.length })
                 : [
-                    activeConv.program || activeAgent?.acp_agent || 'default brain',
-                    activeConv.model_now ? `model: ${activeConv.model_now}` : '',
-                    ctxSize > 0 ? `context ${ctxPct}% (${formatNumber(ctxUsed)})` : '',
+                    activeConv.program || activeAgent?.acp_agent || t('default brain'),
+                    activeConv.model_now ? t('model: {model_now}', { model_now: activeConv.model_now }) : '',
+                    ctxSize > 0 ? t('context {ctxPct}% ({ctxUsed})', { ctxPct, ctxUsed: formatNumber(ctxUsed) }) : '',
                   ]
                     .filter(Boolean)
                     .join(' | ')}
@@ -599,18 +817,19 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
               <button
                 type="button"
                 className={`btn btn-sm ${showBrowser ? 'btn-primary' : ''}`}
+                aria-pressed={showBrowser}
                 onClick={() => setShowBrowser((s) => !s)}
-                title="Watch or take over the agent's browser"
+                title={t('Watch or take over the agent\'s browser')}
               >
                 <Globe size={14} />
-                <span>{browserOpen ? 'Browser (live)' : 'Browser'}</span>
+                <span>{browserOpen ? t('Browser (live)') : t('Browser')}</span>
               </button>
               <button
                 type="button"
                 className="btn-icon"
                 onClick={handleFreshSession}
-                title="Start fresh context session"
-                aria-label="Start fresh context session"
+                title={t('Start fresh context session')}
+                aria-label={t('Start fresh context session')}
               >
                 <RefreshCw size={15} />
               </button>
@@ -618,8 +837,8 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                 type="button"
                 className="btn-icon"
                 onClick={() => onEditAgent(activeAgent)}
-                title="Agent settings"
-                aria-label="Agent settings"
+                title={t('Agent settings')}
+                aria-label={t('Agent settings')}
               >
                 <Settings size={15} />
               </button>
@@ -629,52 +848,78 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
       </header>
 
       {activeAgent && agentThreads.length > 0 && (
-        <div className="thread-strip" aria-label="Conversation threads">
-          {agentThreads.map((t) => (
+        <div className="thread-strip" role="group" aria-label={t('Threads')}>
+          {agentThreads.map((thread) => (
             <button
-              key={t.id}
+              key={thread.id}
               type="button"
-              className={`thread-pill ${t.id === activeConv.id ? 'active' : ''}`}
-              onClick={() => setActiveConversationId(t.id)}
-              title={t.title || (t.main ? 'Main chat' : 'Thread')}
+              className={`thread-pill ${thread.id === activeConv.id ? 'active' : ''}`}
+              aria-current={thread.id === activeConv.id ? 'true' : undefined}
+              onClick={() => setActiveConversationId(thread.id)}
+              title={thread.title || (thread.main ? t('Main chat') : t('Thread'))}
             >
-              <span>{t.main ? t.title || 'Main chat' : t.title || 'Branch'}</span>
+              <span>{thread.main ? thread.title || t('Main chat') : thread.title || t('Branch')}</span>
             </button>
           ))}
           <button type="button" className="thread-pill" onClick={handleNewChat}>
             <Plus size={12} />
-            <span>New thread</span>
+            <span>{t('New thread')}</span>
           </button>
         </div>
       )}
 
       <div className={`chat-split ${showBrowser && activeAgent ? 'with-browser' : ''}`}>
         <div className="chat-column">
-          <div className="messages-scroll" aria-live="polite">
+          <div className="sr-only" role="status">
+            {announce}
+          </div>
+          <div
+            className="messages-scroll"
+            ref={scrollRef}
+            tabIndex={0}
+            role="region"
+            aria-label={t('Messages')}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+            }}
+          >
             <div className="messages-inner">
-              {messages.length >= 50 && (
+              {moreByConv[activeConv.id] && messages.length > 0 && (
                 <div style={{ textAlign: 'center' }}>
                   <button
                     type="button"
                     className="btn btn-sm"
                     disabled={loadingOlder}
-                    onClick={async () => {
-                      setLoadingOlder(true);
-                      await loadConversationMessages(activeConv.id, messages[0]?.id).catch(() => {});
-                      setLoadingOlder(false);
-                    }}
+                    onClick={loadOlder}
                   >
-                    {loadingOlder ? 'Loading...' : 'Load earlier messages'}
+                    {loadingOlder ? t('Loading...') : t('Load earlier messages')}
                   </button>
                 </div>
               )}
 
-              {messages.length === 0 && (
+              {openId && (openError || !ready) && (
+                <div className="alert-box" role={openError ? 'alert' : undefined}>
+                  <span>{openError || t('The messages load once the server is connected.')}</span>
+                  {openError && (
+                    <button type="button" className="btn btn-sm" onClick={() => void openChat()}>
+                      {t('Try again')}
+                    </button>
+                  )}
+                </div>
+              )}
+              {opening && messages.length === 0 && (
+                <div className="field-hint" role="status" style={{ textAlign: 'center' }}>
+                  {t('Loading messages...')}
+                </div>
+              )}
+
+              {messages.length === 0 && !openId && (
                 <div className="empty-state">
                   <Sparkles size={22} style={{ color: accentColor }} />
-                  <strong>Start a conversation with {title}</strong>
+                  <strong>{t('Start a conversation with {name}', { name: title })}</strong>
                   <span className="field-hint">
-                    Ask a question, drop a file, or delegate a task. Every tool action follows your permission rules.
+                    {t('Ask a question, drop a file, or delegate a task. Every tool action follows your permission rules.')}
                   </span>
                 </div>
               )}
@@ -689,10 +934,10 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                       <div key={msg.id} className="msg-mark">
                         <span>
                           {first.mark === 'compacted'
-                            ? 'Context compacted'
+                            ? t('Context compacted')
                             : first.mark === 'fresh'
-                              ? 'Fresh session started'
-                              : first.text || first.mark}
+                              ? t('Fresh session started')
+                              : serverText(first.text) || word(first.mark)}
                         </span>
                       </div>
                     );
@@ -706,12 +951,14 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                 if (msg.deleted) {
                   return (
                     <div key={msg.id} className="msg-mark">
-                      <span>Message deleted</span>
+                      <span>{t('Message deleted')}</span>
                     </div>
                   );
                 }
 
                 const senderAgent = msg.agent ? agents.find((a) => a.id === msg.agent) : activeAgent;
+                const ended = msg.role === 'agent' ? ENDED[msg.status || ''] : undefined;
+                const asked = ended ? askedBefore(messages, msg) : null;
                 const msgColor = threadColorCss(senderAgent?.color);
 
                 return (
@@ -719,19 +966,22 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                     <div className="msg-head">
                       <span className="msg-sender">
                         {msg.role === 'person'
-                          ? 'You'
+                          ? t('You')
                           : msg.routine_name
-                            ? `${senderAgent?.name || 'Agent'} (${msg.routine_name})`
-                            : senderAgent?.name || 'Agent'}
+                            ? `${senderAgent?.name || t('Agent')} (${msg.routine_name})`
+                            : senderAgent?.name || t('Agent')}
                       </span>
                       <span className="tabular">{formatTime(msg.at)}</span>
-                      {msg.pinned && <span className="badge">Pinned</span>}
-                      {msg.status === 'streaming' && <span className="badge badge-accent">Writing...</span>}
+                      {msg.pinned && <span className="badge">{t('Pinned')}</span>}
+                      {msg.status === 'streaming' && <span className="badge badge-accent">{t('Writing...')}</span>}
+                      {ended && <span className={`badge ${ended.badge}`}>{t(ended.label)}</span>}
                     </div>
 
                     {msg.reply && (
                       <div className="reply-banner" style={{ maxWidth: '85%' }}>
-                        <span>Replying to: {msg.reply.deleted ? '(deleted)' : msg.reply.text?.slice(0, 100)}</span>
+                        <span>{t('Replying to: {text}', {
+                          text: msg.reply.deleted ? t('(deleted)') : msg.reply.text?.slice(0, 100) || '',
+                        })}</span>
                       </div>
                     )}
 
@@ -745,23 +995,56 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                         style={{ '--agent-color': msgColor } as React.CSSProperties}
                       >
                         {msg.blocks.length === 0 && msg.status === 'streaming' ? (
-                          <span className="field-hint">Thinking...</span>
+                          <span className="field-hint">{t('Thinking...')}</span>
                         ) : (
                           msg.blocks.map((b, idx) => renderBlock(msg, b, idx))
                         )}
                         {msg.sources && msg.sources.length > 0 && (
                           <div className="attach-chips">
-                            {msg.sources.map((s, sIdx) => (
+                            {msg.sources.map((s, sIdx) => {
+                              const href = safeHttpUrl(s.url);
+                              if (!href) {
+                                return (
+                                  <span key={sIdx} className="badge">
+                                    {s.title || s.site || s.url}
+                                  </span>
+                                );
+                              }
+                              return (
                               <a
                                 key={sIdx}
-                                href={s.url}
+                                href={href}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="badge"
                               >
                                 {s.title || s.site || s.url}
                               </a>
-                            ))}
+                              );
+                            })}
+                          </div>
+                        )}
+                        {ended && (
+                          <div className="turn-ended">
+                            <span>
+                              {serverText(msg.error) ||
+                                (msg.status === 'cancelled'
+                                  ? t('This reply was stopped before it was finished.')
+                                  : msg.status === 'limit'
+                                    ? t('The brain reached its usage limit.')
+                                    : t('The agent could not finish this reply.'))}
+                            </span>
+                            {asked && (
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                disabled={Boolean(retrying) || Boolean(activeRun)}
+                                onClick={() => retry(asked, msg)}
+                              >
+                                <RotateCcw size={13} aria-hidden="true" />
+                                <span>{retrying === msg.id ? t('Sending...') : t('Retry')}</span>
+                              </button>
+                            )}
                           </div>
                         )}
                       </div>
@@ -773,9 +1056,9 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                           type="button"
                           className="btn-icon"
                           style={{ width: 26, height: 26 }}
-                          onClick={() => setReplyTo(msg)}
-                          aria-label="Reply to message"
-                          title="Reply"
+                          onClick={() => patchDraft(activeConv.id, { reply: { message: msg.id } })}
+                          aria-label={t('Reply to message')}
+                          title={t('Reply')}
                         >
                           <Reply size={13} />
                         </button>
@@ -784,10 +1067,10 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                           className="btn-icon"
                           style={{ width: 26, height: 26 }}
                           onClick={() =>
-                            cmd('message.pin', { message: msg.id, pinned: !msg.pinned }).catch(() => {})
+                            act('message.pin', { message: msg.id, pinned: !msg.pinned }, t('Could not change the pin'))
                           }
-                          aria-label={msg.pinned ? 'Unpin message' : 'Pin message'}
-                          title={msg.pinned ? 'Unpin' : 'Pin'}
+                          aria-label={msg.pinned ? t('Unpin message') : t('Pin message')}
+                          title={msg.pinned ? t('Unpin') : t('Pin')}
                         >
                           <Pin size={13} />
                         </button>
@@ -796,23 +1079,9 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                             type="button"
                             className="btn-icon"
                             style={{ width: 26, height: 26 }}
-                            onClick={async () => {
-                              try {
-                                const res = await cmd<{ conversation?: { id: string } | string }>(
-                                  'conversation.branch',
-                                  { message: msg.id }
-                                );
-                                const id =
-                                  typeof res?.conversation === 'string'
-                                    ? res.conversation
-                                    : res?.conversation?.id;
-                                if (id) setActiveConversationId(id);
-                              } catch (err) {
-                                pushToast('Branch failed', err instanceof Error ? err.message : 'Failed', 'bad');
-                              }
-                            }}
-                            aria-label="Branch chat from here"
-                            title="Branch from here"
+                            onClick={() => branchFrom(msg)}
+                            aria-label={t('Branch chat from here')}
+                            title={t('Branch from here')}
                           >
                             <GitBranch size={13} />
                           </button>
@@ -821,9 +1090,9 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                           type="button"
                           className="btn-icon"
                           style={{ width: 26, height: 26 }}
-                          onClick={() => cmd('message.delete', { message: msg.id }).catch(() => {})}
-                          aria-label="Delete message"
-                          title="Delete"
+                          onClick={() => removeMessage(msg)}
+                          aria-label={t('Delete message')}
+                          title={t('Delete')}
                         >
                           <Trash2 size={13} />
                         </button>
@@ -836,40 +1105,43 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
               {activeApprovals.map((req) => (
                 <ApprovalCard key={req.call} req={req} />
               ))}
-
-              <div ref={endRef} />
             </div>
           </div>
 
           <div className="composer-area">
             <form className="composer-inner" onSubmit={handleSend}>
-              {replyTo && (
+              {draft.error && (
+                <div className="alert-box" role="alert">
+                  {draft.error}
+                </div>
+              )}
+              {draft.reply && (
                 <div className="reply-banner">
                   <span>
-                    Replying to {replyTo.role === 'person' ? 'your message' : 'agent reply'}
+                    {replyTo?.role === 'person' ? t('Replying to your message') : t('Replying to the reply')}
                   </span>
                   <button
                     type="button"
                     className="btn-icon"
                     style={{ width: 24, height: 24 }}
-                    onClick={() => setReplyTo(null)}
-                    aria-label="Cancel reply"
+                    onClick={() => patchDraft(activeConv.id, { reply: null })}
+                    aria-label={t('Cancel reply')}
                   >
                     <X size={13} />
                   </button>
                 </div>
               )}
 
-              {attachments.length > 0 && (
+              {draft.files.length > 0 && (
                 <div className="attach-chips">
-                  {attachments.map((f) => (
+                  {draft.files.map((f) => (
                     <span key={f.file} className="attach-chip">
                       <Paperclip size={12} />
-                      <span>{f.name}</span>
+                      <span className="attach-name">{f.name}</span>
                       <button
                         type="button"
-                        onClick={() => setAttachments((prev) => prev.filter((x) => x.file !== f.file))}
-                        aria-label={`Remove ${f.name}`}
+                        onClick={() => patchDraft(activeConv.id, (d) => ({ files: d.files.filter((x) => x.file !== f.file) }))}
+                        aria-label={t('Remove {name}', { name: f.name })}
                       >
                         <X size={12} />
                       </button>
@@ -881,11 +1153,13 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
               <div className="composer-box">
                 <textarea
                   className="composer-textarea"
-                  placeholder={`Message ${title}... (Enter to send, Shift+Enter for new line)`}
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
+                  aria-label={t('Message {title}', { title })}
+                  placeholder={t('Message {title}', { title })}
+                  value={draft.text}
+                  onChange={(e) => patchDraft(activeConv.id, { text: e.target.value, error: '' })}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
+                    // Enter also picks a word in Japanese, Chinese and Korean keyboards.
+                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                       e.preventDefault();
                       handleSend();
                     }
@@ -899,21 +1173,28 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                       multiple
                       hidden
                       onChange={(e) => {
-                        handleUpload(e.target.files);
+                        const files = Array.from(e.target.files || []);
+                        if (files.length) void uploadToDraft(activeConv.id, files);
                         e.target.value = '';
                       }}
                     />
                     <button
                       type="button"
                       className="btn-icon"
-                      disabled={uploading}
+                      disabled={draft.uploading > 0}
                       onClick={() => fileInputRef.current?.click()}
-                      aria-label="Attach files"
-                      title="Attach files"
+                      aria-label={t('Attach files')}
+                      title={t('Attach files')}
                     >
                       <Paperclip size={16} />
                     </button>
-                    {uploading && <span className="field-hint">Uploading...</span>}
+                    {draft.uploading > 0 ? (
+                      <span className="field-hint" role="status">
+                        {t('Uploading...')}
+                      </span>
+                    ) : (
+                      <span className="field-hint composer-hint">{t('Enter to send, Shift+Enter for a new line')}</span>
+                    )}
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                     {activeRun && (
@@ -923,16 +1204,16 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                         onClick={() => cancelRun(activeRun.run)}
                       >
                         <Square size={12} />
-                        <span>Stop</span>
+                        <span>{t('Stop')}</span>
                       </button>
                     )}
                     <button
                       type="submit"
                       className="btn btn-primary btn-sm"
-                      disabled={!draft.trim() && attachments.length === 0}
+                      disabled={draft.uploading > 0 || (!draft.text.trim() && draft.files.length === 0)}
                     >
                       <ArrowUp size={15} />
-                      <span>Send</span>
+                      <span>{t('Send')}</span>
                     </button>
                   </div>
                 </div>
@@ -943,12 +1224,14 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
 
         {showBrowser && activeAgent && (
           <BrowserPanel
+            key={activeAgent.id}
             agentId={activeAgent.id}
             agentName={activeAgent.name}
             onClose={() => setShowBrowser(false)}
           />
         )}
       </div>
+      {confirmNode}
     </div>
   );
 };

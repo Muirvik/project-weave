@@ -1,5 +1,8 @@
 import type { AuthResponse, LinkWaitResponse, ServerInfo, UploadedFile } from '../types/protocol';
-import { deviceMeta, normalizeBaseUrl } from './format';
+import { deviceMeta, formatBytes, normalizeBaseUrl } from './format';
+import { t } from '../i18n';
+
+export const MAX_UPLOAD_BYTES = 64 * 1024 * 1024;
 
 export class ApiError extends Error {
   code: string;
@@ -10,6 +13,14 @@ export class ApiError extends Error {
     this.status = status;
     this.code = code;
   }
+}
+
+/** Reads an error body: the server's `{error:{code,message}}`, a proxy's `{error:"text"}`, or no JSON at all. */
+function errorFrom(status: number, data: unknown, fallback: string): ApiError {
+  const error = (data as { error?: unknown } | null)?.error;
+  if (typeof error === 'string' && error) return new ApiError(status, `http_${status}`, error);
+  const obj = error as { code?: string; message?: string } | undefined;
+  return new ApiError(status, obj?.code || `http_${status}`, obj?.message || fallback);
 }
 
 async function requestJson<T>(
@@ -26,7 +37,12 @@ async function requestJson<T>(
     headers.set('Authorization', `Bearer ${token}`);
   }
   const url = `${normalizeBaseUrl(baseUrl)}${path}`;
-  const res = await fetch(url, { ...init, headers });
+  let res: Response;
+  try {
+    res = await fetch(url, { ...init, headers });
+  } catch {
+    throw new ApiError(0, 'network', t('Could not reach the server. Check the address and your connection.'));
+  }
   if (res.status === 204) {
     return undefined as T;
   }
@@ -37,12 +53,7 @@ async function requestJson<T>(
     // non-json response
   }
   if (!res.ok && res.status !== 202) {
-    const errObj = (data as { error?: { code?: string; message?: string } } | null)?.error;
-    throw new ApiError(
-      res.status,
-      errObj?.code || `http_${res.status}`,
-      errObj?.message || `Server returned status ${res.status}`
-    );
+    throw errorFrom(res.status, data, t('Server returned status {status}', { status: res.status }));
   }
   return data as T;
 }
@@ -139,23 +150,40 @@ export async function uploadFile(
   token: string,
   file: File
 ): Promise<UploadedFile> {
+  const tooLarge = t('{name} is larger than {limit}, the most this server takes.', {
+    name: file.name,
+    limit: formatBytes(MAX_UPLOAD_BYTES),
+  });
+  if (file.size > MAX_UPLOAD_BYTES) {
+    throw new ApiError(413, 'too_large', tooLarge);
+  }
   const encodedName = encodeURIComponent(file.name);
   const url = `${normalizeBaseUrl(baseUrl)}/files?name=${encodedName}`;
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': file.type || 'application/octet-stream',
-    },
-    body: file,
-  });
-  const data = await res.json();
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': file.type || 'application/octet-stream',
+      },
+      body: file,
+    });
+  } catch {
+    throw new ApiError(0, 'network', t('{name} was not uploaded: the connection dropped.', { name: file.name }));
+  }
+  let data: unknown = null;
+  try {
+    data = await res.json();
+  } catch {
+    // A proxy in front of the server can answer with an HTML page.
+  }
   if (!res.ok) {
-    throw new ApiError(
-      res.status,
-      data?.error?.code || 'upload_failed',
-      data?.error?.message || 'File upload failed.'
-    );
+    if (res.status === 413) throw new ApiError(413, 'too_large', tooLarge);
+    throw errorFrom(res.status, data, t('{name} was not uploaded (status {status}).', { name: file.name, status: res.status }));
+  }
+  if (typeof (data as UploadedFile | null)?.file !== 'string') {
+    throw new ApiError(res.status, 'bad_reply', t('The server gave no usable answer for {name}.', { name: file.name }));
   }
   return data as UploadedFile;
 }
@@ -171,7 +199,7 @@ export async function fetchAuthBlobUrl(
   const res = await fetch(url, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  if (!res.ok) throw new Error(`Could not load file (${res.status})`);
+  if (!res.ok) throw new Error(t('Could not load file ({status})', { status: res.status }));
   const blob = await res.blob();
   return URL.createObjectURL(blob);
 }

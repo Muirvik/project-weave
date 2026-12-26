@@ -69,6 +69,7 @@ jobs:
       podman: ${{ steps.pick.outputs.podman }}
       notes_step: ${{ steps.pick.outputs.notes_step }}
       site: ${{ steps.pick.outputs.site }}
+      web: ${{ steps.pick.outputs.web }}
       install: ${{ steps.pick.outputs.install }}
       docker: ${{ steps.pick.outputs.docker }}
       desktop: ${{ steps.pick.outputs.desktop }}
@@ -103,6 +104,8 @@ jobs:
             site:
               - 'site/**'
               - 'release-notes/**'
+            web:
+              - 'web/**'
             # What install.sh and `loom install` put on a server, the service's own copy
             # and its updates.
             install:
@@ -200,6 +203,7 @@ jobs:
           CALX: ${{ steps.filter.outputs.calx }}
           CALX_WINDOWS: ${{ steps.filter.outputs.calx_windows == 'true' || steps.windows.outputs.calx == 'true' }}
           SITE: ${{ steps.filter.outputs.site }}
+          WEB: ${{ steps.filter.outputs.web }}
           INSTALL: ${{ steps.filter.outputs.install }}
           DOCKER: ${{ steps.filter.outputs.docker }}
           DESKTOP: ${{ steps.filter.outputs.desktop }}
@@ -218,12 +222,12 @@ jobs:
           windows='{"os":"windows-latest","shard":"","slot":"","first":true}'
           {
             if [ "$FULL" = true ]; then
-              printf 'calx=true\ncalx_macos=true\npodman=true\nnotes_step=true\nsite=true\ninstall=true\ndocker=true\ndesktop=true\ndesktop_release=true\ndesktop_mac=true\ndesktop_linux=true\ncomputer=true\nnotes=true\nios=true\n'
+              printf 'calx=true\ncalx_macos=true\npodman=true\nnotes_step=true\nsite=true\nweb=true\ninstall=true\ndocker=true\ndesktop=true\ndesktop_release=true\ndesktop_mac=true\ndesktop_linux=true\ncomputer=true\nnotes=true\nios=true\n'
               echo "computer_matrix=$every"
               echo "calx_matrix={\"include\":[$linux,$windows]}"
             elif [ "$PR" != true ]; then
               # A push to main: the Linux checks, with every protocol test.
-              printf 'calx=true\ncalx_macos=false\npodman=true\nnotes_step=true\nsite=true\ninstall=true\ndocker=false\ndesktop=false\ndesktop_release=false\ndesktop_mac=false\ndesktop_linux=false\ncomputer=false\nnotes=false\nios=false\n'
+              printf 'calx=true\ncalx_macos=false\npodman=true\nnotes_step=true\nsite=true\nweb=true\ninstall=true\ndocker=false\ndesktop=false\ndesktop_release=false\ndesktop_mac=false\ndesktop_linux=false\ncomputer=false\nnotes=false\nios=false\n'
               echo "computer_matrix=$debian"
               echo "calx_matrix={\"include\":[$linux]}"
             else
@@ -235,6 +239,7 @@ jobs:
               own podman "$PODMAN"
               on notes_step "$NOTES_STEP"
               on site "$SITE"
+              on web "$WEB"
               on install "$INSTALL"
               own docker "$DOCKER"
               own desktop "$DESKTOP"
@@ -505,6 +510,84 @@ jobs:
 
       - name: Check
         run: bun run check
+
+  # Project Weave web app: TypeScript check, Vitest suite, production build,
+  # dependency audit, and logo asset integrity across desktop, scripts, iOS and site.
+  web:
+    name: web (ubuntu-latest)
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Audit
+        run: npm audit --audit-level=high
+
+      - name: Asset integrity
+        working-directory: .
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, sys
+
+          root = pathlib.Path(".")
+          targets = [
+              root / "desktop",
+              root / "scripts",
+              root / "ios/project.yml",
+              root / "site/src/components/AppDemo.astro",
+          ]
+          files = []
+          for t in targets:
+              if t.is_dir():
+                  files.extend(p for p in t.rglob("*") if p.is_file())
+              elif t.is_file():
+                  files.append(t)
+
+          pattern = re.compile(r"design/logo/[A-Za-z0-9._/\-{}$*<>]+")
+          checked = set()
+          missing = []
+          for path in sorted(files):
+              text = path.read_text(encoding="utf-8", errors="ignore")
+              for match in pattern.findall(text):
+                  rel = match.rstrip(".,;:)'\"`")
+                  if any(ch in rel for ch in ("{", "}", "*", "<", ">", "$")):
+                      continue
+                  checked.add(rel)
+                  if not (root / rel).exists():
+                      missing.append((str(path), rel))
+
+          if not checked:
+              print("No design/logo/ references found", file=sys.stderr)
+              sys.exit(1)
+          if missing:
+              for src, rel in missing:
+                  print(f"Missing asset referenced in {src}: {rel}", file=sys.stderr)
+              sys.exit(1)
+          print(f"Verified {len(checked)} unique design/logo/ asset paths.")
+          PY
 
   # loom install on a fresh server, through install.sh as a person runs it, with a
   # release served from a folder: the user, the service, and the instance answering. On
@@ -1016,7 +1099,7 @@ jobs:
   # stand-in did.
   ci:
     if: always()
-    needs: [changes, calx, calx-macos, calx-macos-15, release-notes, credits, computer, site, install, docker, desktop, desktop-release, desktop-macos, desktop-macos-15, desktop-linux, ios, ios-15]
+    needs: [changes, calx, calx-macos, calx-macos-15, release-notes, credits, computer, site, web, install, docker, desktop, desktop-release, desktop-macos, desktop-macos-15, desktop-linux, ios, ios-15]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -1026,7 +1109,7 @@ jobs:
         env:
           RESULTS: >-
             ${{ needs.changes.result }} ${{ needs.release-notes.result }} ${{ needs.credits.result }}
-            ${{ needs.computer.result }} ${{ needs.site.result }} ${{ needs.install.result }}
+            ${{ needs.computer.result }} ${{ needs.site.result }} ${{ needs.web.result }} ${{ needs.install.result }}
             ${{ needs.docker.result }} ${{ needs.desktop.result }} ${{ needs.desktop-release.result }}
             ${{ needs.desktop-linux.result }}
             ${{ needs.calx.result }}

@@ -55,21 +55,24 @@ import server.fence
 // The image a sandbox runs, unless `loom serve --sandbox-image` names another:
 // loom's own, which has Node for the agents that start with npx, git, and `loom`
 // for `loom mcp` and `loom egress`. A release runs its own version's (`image_for`).
-pub const IMAGE: str = "ghcr.io/aaen-studios/loom"
+pub const IMAGE: str = "ghcr.io/muirvik/project-weave"
 
 // The image of loom `version`'s sandboxes: the one a release of it pushed, tagged
 // with its version, so their `loom mcp` and `loom egress` are the instance's own.
 // A build from source, whose version no image has, takes the newest.
 pub fn image_for(version: String) -> String {
-    if version.len() == 0 or version.contains("-dev") or version.starts_with("0.0.0") { return String(IMAGE) }
+    if version == "0.0.0-docker" {
+        return env.variable(String("WEAVE_SANDBOX_IMAGE")) ?? String("weave:latest")
+    }
+    if version.len() == 0 or version.contains("-dev") or version.starts_with("0.0.0") { return String("weave:latest") }
     return "{IMAGE}:{version}"
 }
 
 @test
 fn a_release_runs_its_own_versions_image() {
-    assert(image_for(String("0.2.11")) == "ghcr.io/aaen-studios/loom:0.2.11")
-    assert(image_for(String("0.3.0-beta.1")) == "ghcr.io/aaen-studios/loom:0.3.0-beta.1")
-    assert(image_for(String("0.2.0-dev")) == IMAGE and image_for(String("0.0.0-docker")) == IMAGE)
+    assert(image_for(String("0.2.11")) == "ghcr.io/muirvik/project-weave:0.2.11")
+    assert(image_for(String("0.3.0-beta.1")) == "ghcr.io/muirvik/project-weave:0.3.0-beta.1")
+    assert(image_for(String("0.2.0-dev")) == "weave:latest")
 }
 
 // The sandboxes made from another image than `id`, from what `container inspect`

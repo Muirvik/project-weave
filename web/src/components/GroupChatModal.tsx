@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
-import { THREAD_COLORS, threadColorCss } from '../lib/format';
+import React, { useState } from 'react';
+import { errorText, threadColorCss } from '../lib/format';
 import { useWeave } from '../state/store';
+import { ColorSwatches, Dialog } from './ui';
+import { t } from '../i18n';
 
 interface GroupChatModalProps {
   onClose: () => void;
@@ -9,28 +10,26 @@ interface GroupChatModalProps {
 
 export const GroupChatModal: React.FC<GroupChatModalProps> = ({ onClose }) => {
   const { agents, cmd, setActiveConversationId, setSection, pushToast } = useWeave();
+  const eligible = agents.filter((a) => !a.private && !a.hidden);
   const [name, setName] = useState('');
-  const [selected, setSelected] = useState<string[]>(agents.slice(0, 2).map((a) => a.id));
+  const [selected, setSelected] = useState<string[]>(() => eligible.slice(0, 2).map((a) => a.id));
+  const [touched, setTouched] = useState(false);
   const [color, setColor] = useState('gold');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  // An agent can be removed or secluded while this is open.
+  const members = selected.filter((id) => eligible.some((a) => a.id === id));
 
   const toggleMember = (id: string) => {
+    setTouched(true);
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (selected.length < 2) {
-      setError('Pick at least two agents for a group chat.');
+    if (members.length < 2) {
+      setError(t('Pick at least two agents for a group chat.'));
       return;
     }
     setSaving(true);
@@ -38,116 +37,78 @@ export const GroupChatModal: React.FC<GroupChatModalProps> = ({ onClose }) => {
     try {
       const res = await cmd<{ conversation?: { id: string } | string }>('room.create', {
         name: name.trim(),
-        members: selected,
+        members,
         color,
-        default: selected[0],
+        default: members[0],
       });
       const id = typeof res?.conversation === 'string' ? res.conversation : res?.conversation?.id;
       if (id) {
         setSection('chat');
         setActiveConversationId(id);
       }
-      pushToast('Group chat created', name.trim(), 'ok');
+      pushToast(t('Group chat created'), name.trim(), 'ok');
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create group chat.');
-    } finally {
+      setError(errorText(err, t('Could not create group chat.')));
       setSaving(false);
     }
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div
-        className="modal-card"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="room-modal-title"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="modal-head">
-          <h2 id="room-modal-title" className="modal-title">
-            New group chat
-          </h2>
-          <button type="button" className="btn-icon" onClick={onClose} aria-label="Close modal">
-            <X size={16} />
-          </button>
+    <Dialog title={t('New group chat')} onClose={onClose} dirty={Boolean(name.trim()) || touched} busy={saving}>
+      <form onSubmit={handleSubmit} className="modal-form">
+        <div className="field">
+          <label className="field-label" htmlFor="room-name">
+            {t('Room name')}
+          </label>
+          <input
+            id="room-name"
+            className="input"
+            required
+            maxLength={80}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={t('Project team')}
+          />
         </div>
 
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div className="field">
-            <label className="field-label" htmlFor="room-name">
-              Room name
-            </label>
-            <input
-              id="room-name"
-              className="input"
-              required
-              maxLength={80}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Homelab Squad"
-            />
+        <fieldset className="field plain-fieldset">
+          <legend className="field-label">{t('Members (select at least 2)')}</legend>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {eligible.map((a) => (
+              <label key={a.id} className="check-row">
+                <input type="checkbox" checked={members.includes(a.id)} onChange={() => toggleMember(a.id)} />
+                <span className="thread-swatch" style={{ background: threadColorCss(a.color) }} aria-hidden="true" />
+                <span>{a.name}</span>
+              </label>
+            ))}
+            {eligible.length < 2 && (
+              <span className="field-hint">{t('Create at least two agents that are not secluded first.')}</span>
+            )}
           </div>
+        </fieldset>
 
-          <div className="field">
-            <span className="field-label">Members (select at least 2)</span>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {agents
-                .filter((a) => !a.private)
-                .map((a) => (
-                  <label key={a.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5 }}>
-                    <input
-                      type="checkbox"
-                      checked={selected.includes(a.id)}
-                      onChange={() => toggleMember(a.id)}
-                    />
-                    <span className="thread-swatch" style={{ background: threadColorCss(a.color) }} />
-                    <span>{a.name}</span>
-                  </label>
-                ))}
-              {agents.filter((a) => !a.private).length < 2 && (
-                <span className="field-hint">Create at least two non-secluded agents first.</span>
-              )}
-            </div>
+        <ColorSwatches label={t('Accent color')} value={color} onChange={setColor} />
+
+        {error && (
+          <div className="alert-box" role="alert">
+            {error}
           </div>
+        )}
 
-          <div className="field">
-            <span className="field-label">Accent color</span>
-            <div className="color-swatches">
-              {THREAD_COLORS.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  className={`color-dot-btn ${color === c ? 'selected' : ''}`}
-                  style={{ background: threadColorCss(c) }}
-                  aria-label={`Select color ${c}`}
-                  onClick={() => setColor(c)}
-                />
-              ))}
-            </div>
-          </div>
-
-          {error && (
-            <div className="alert-box" role="alert">
-              {error}
-            </div>
-          )}
-
-          <div className="modal-foot">
-            <button type="button" className="btn" onClick={onClose}>
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={saving || !name.trim() || selected.length < 2}
-            >
-              {saving ? 'Creating...' : 'Create group chat'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        <div className="modal-foot">
+          <button type="button" className="btn" onClick={onClose} disabled={saving}>
+            {t('Cancel')}
+          </button>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={saving || !name.trim() || members.length < 2}
+          >
+            {saving ? t('Creating...') : t('Create group chat')}
+          </button>
+        </div>
+      </form>
+    </Dialog>
   );
 };

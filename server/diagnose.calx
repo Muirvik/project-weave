@@ -15,11 +15,11 @@ import server.failed
 import server.vault
 
 // The repository loom's bugs are reported in, its issues, and GitHub's search.
-pub const REPO: str = "aaen-studios/loom"
-pub const ISSUES: str = "https://github.com/aaen-studios/loom/issues"
+pub const REPO: str = "Muirvik/project-weave"
+pub const ISSUES: str = "https://github.com/Muirvik/project-weave/issues"
 pub const SEARCH: str = "https://api.github.com/search/issues"
 // Where a security problem goes instead: privately, never in an issue (SECURITY.md).
-pub const PRIVATE: str = "https://github.com/aaen-studios/loom/security/advisories/new"
+pub const PRIVATE: str = "https://github.com/Muirvik/project-weave/security/advisories/new"
 
 // The longest address the new-issue page is opened at: GitHub refuses one
 // much over 8 KB.
@@ -44,11 +44,11 @@ const TEXT_MOST: usize = 300
 // What an agent is told of loom's bugs, once a session: not in a routine's run,
 // nor a secluded agent's, nor while its person said not to offer reports.
 // TOLD_REV is kept with the session, so one told an older note is told this one.
-pub const TOLD: str = "[loom: When you're fairly sure you hit a bug in loom itself, not in your person's code or another service, don't quietly work around it. Look for it with find_loom_issues, gather loom_status and recent_problems, and offer a report with report_loom_bug: a card your person edits and files on GitHub from their own account, with similar set when an issue matches. Give the loom version, the platform, the steps, and what you expected against what happened. Never put in secrets, tokens, private messages or personal data. A security problem is never reported in public: tell your person to report it privately, at https://github.com/aaen-studios/loom/security/advisories/new.]"
+pub const TOLD: str = "[Weave: When you're fairly sure you hit a bug in Project Weave itself, not in your person's code or another service, don't quietly work around it. Look for it with find_loom_issues, gather loom_status and recent_problems, and offer a report with report_loom_bug: a card your person edits and files on GitHub from their own account, with similar set when an issue matches. Give the Weave version, the platform, the steps, and what you expected against what happened. Never put in secrets, tokens, private messages or personal data. A security problem is never reported in public: tell your person to report it privately, at https://github.com/Muirvik/project-weave/security/advisories/new.]"
 pub const TOLD_REV: str = "1"
 
 // Why report_loom_bug is refused while the person said not to offer reports.
-pub const OFF: str = "Your person turned off offers to report loom bugs, so no card went in. Tell them what you found in your reply instead."
+pub const OFF: str = "Your person turned off offers to report Weave bugs, so no card went in. Tell them what you found in your reply instead."
 
 // --- Where loom runs ---
 
@@ -66,6 +66,7 @@ fn app_of(kind: String) -> String {
     if kind == "macos" { return String("Mac app") }
     if kind == "linux" { return String("Linux app") }
     if kind == "ios" { return String("iPhone app") }
+    if kind == "web" { return String("Web app") }
     return String()
 }
 
@@ -504,19 +505,19 @@ fn a_body_goes_in_the_forms_fields() {
 @test
 fn the_address_fills_the_bug_form() {
     let url = issue_url(String("Send & wait: it freezes"), String("It froze.\n## Steps\nClick Send"), String("0.7.0"), String("Linux app"), String("Claude Code"))
-    assert(url == "https://github.com/aaen-studios/loom/issues/new?template=bug.yml&title=Send%20%26%20wait%3A%20it%20freezes&what=It%20froze.&steps=Click%20Send&version=0.7.0&where=Linux%20app&program=Claude%20Code", url)
+    assert(url == "https://github.com/Muirvik/project-weave/issues/new?template=bug.yml&title=Send%20%26%20wait%3A%20it%20freezes&what=It%20froze.&steps=Click%20Send&version=0.7.0&where=Linux%20app&program=Claude%20Code", url)
     // Too long for an address: the longest part is cut, with a note, to fit.
     var long = String()
     for _ in 0..3000 { long.push_str("ø ") }
     let cut = issue_url(String("Big"), "{long}\n## Expected\nNothing.", String("0.7.0"), String(), String())
     assert(cut.len() <= URL_MOST and cut.contains(encode(CUT_NOTE.trim(), safe: "")) and cut.contains("&expected=Nothing.") and cut.contains("title=Big"))
-    assert(issue_page(588) == "https://github.com/aaen-studios/loom/issues/588")
+    assert(issue_page(588) == "https://github.com/Muirvik/project-weave/issues/588")
 }
 
 @test
 fn a_card_answers_once() {
     let c = card(String("bug_1"), String("It froze"), String("Body"), String("0.7.0"), String("desktop on Linux"), 588, String("Freezes"))
-    assert(str_at(c.copy(), "type") == some(String("loom_bug")) and str_at(at(c.copy(), "similar"), "url") == some(String("https://github.com/aaen-studios/loom/issues/588")))
+    assert(str_at(c.copy(), "type") == some(String("loom_bug")) and str_at(at(c.copy(), "similar"), "url") == some(String("https://github.com/Muirvik/project-weave/issues/588")))
     assert(at(card(String("bug_2"), String("t"), String("b"), String("0.7.0"), String(), 0, String()), "similar") == Json.Null)
     let kept = card_now(c.copy(), "draft", some(String("It froze on Send")), some(String("New body")))
     assert(str_at(kept.copy(), "title") == some(String("It froze on Send")) and str_at(kept.copy(), "body") == some(String("New body")) and str_at(kept, "state") == some(String("draft")))
@@ -535,7 +536,7 @@ fn a_card_files_once() {
     let back = not_filed(going.copy(), String("GitHub refused it."))
     assert(str_at(back.copy(), "state") == some(String("draft")) and str_at(back.copy(), "title") == some(String("It froze on Send")) and str_at(back, "error") == some(String("GitHub refused it.")))
     let done = filed(going, 742, issue_page(742))
-    assert(str_at(done.copy(), "state") == some(String("filed")) and int_at(at(done.copy(), "issue"), "number") == some(742) and str_at(at(done, "issue"), "url") == some(String("https://github.com/aaen-studios/loom/issues/742")))
+    assert(str_at(done.copy(), "state") == some(String("filed")) and int_at(at(done.copy(), "issue"), "number") == some(742) and str_at(at(done, "issue"), "url") == some(String("https://github.com/Muirvik/project-weave/issues/742")))
 }
 
 @test
@@ -543,31 +544,31 @@ fn the_issue_reads_as_the_form_makes_it() {
     let body = issue_body(String("It froze.\n## Steps\nClick Send"), String("0.7.0"), String("iPhone app,Server on Linux"), String())
     assert(body == "### What happened\n\nIt froze.\n\n### What you expected\n\n_No response_\n\n### How to make it happen\n\nClick Send\n\n### loom version\n\n0.7.0\n\n### Where\n\niPhone app, Server on Linux\n\n### Agent program\n\n_No response_", body)
     let args = issue_args(String(ISSUE_TOOL), String("It froze"), String("B"))
-    assert(str_at(args.copy(), "method") == some(String("create")) and str_at(args.copy(), "owner") == some(String("aaen-studios")) and str_at(args.copy(), "repo") == some(String("loom")) and "{at(args, "labels")}" == "[\"bug\"]")
+    assert(str_at(args.copy(), "method") == some(String("create")) and str_at(args.copy(), "owner") == some(String("Muirvik")) and str_at(args.copy(), "repo") == some(String("project-weave")) and "{at(args, "labels")}" == "[\"bug\"]")
     assert(at(issue_args(String(OLD_ISSUE_TOOL), String("t"), String("b")), "method") == Json.Null)
-    assert(issue_of(Obj.new().s("id", String("1")).s("url", String("https://github.com/aaen-studios/loom/issues/742")).done(), String()) == (742, String("https://github.com/aaen-studios/loom/issues/742")))
-    assert(issue_of(Obj.new().i("number", 743).s("html_url", String("https://github.com/aaen-studios/loom/issues/743")).done(), String()).0 == 743)
-    assert(issue_of(Json.Null, String("Opened https://github.com/aaen-studios/loom/issues/744.")).0 == 744)
+    assert(issue_of(Obj.new().s("id", String("1")).s("url", String("https://github.com/Muirvik/project-weave/issues/742")).done(), String()) == (742, String("https://github.com/Muirvik/project-weave/issues/742")))
+    assert(issue_of(Obj.new().i("number", 743).s("html_url", String("https://github.com/Muirvik/project-weave/issues/743")).done(), String()).0 == 743)
+    assert(issue_of(Json.Null, String("Opened https://github.com/Muirvik/project-weave/issues/744.")).0 == 744)
     assert(issue_of(Json.Null, String("Done.")) == (0, String(ISSUES)))
-    assert(filing_failure(String("failed to create issue: POST https://api.github.com/repos/aaen-studios/loom/issues: 403 Resource not accessible by personal access token []")) == "GitHub refused it: your token can't open issues on aaen-studios/loom. Your edits are kept.")
+    assert(filing_failure(String("failed to create issue: POST https://api.github.com/repos/Muirvik/project-weave/issues: 403 Resource not accessible by personal access token []")) == "GitHub refused it: your token can't open issues on Muirvik/project-weave. Your edits are kept.")
     assert(filing_failure(String("the call timed out")).starts_with("GitHub didn't answer in time"))
     assert(filing_failure(String("no tool issue_write")).starts_with("Your GitHub server has no tool"))
     assert(filing_failure(String("Validation Failed: title is too long.")) == "GitHub refused it: Validation Failed: title is too long. Your edits are kept.")
 }
 
 @test
-fn a_search_stays_in_loom() {
+fn a_search_stays_in_weave() {
     let url = search_url(String("steps repo:someone/else \"meta\""))
-    assert(url == "https://api.github.com/search/issues?q=repo%3Aaaen-studios%2Floom%20is%3Aissue%20steps%20repo%20someone%2Felse%20%20meta&sort=updated&order=desc&per_page=20", url)
+    assert(url == "https://api.github.com/search/issues?q=repo%3AMuirvik%2Fproject-weave%20is%3Aissue%20steps%20repo%20someone%2Felse%20%20meta&sort=updated&order=desc&per_page=20", url)
     let now = Timestamp.parse_iso(String("2026-12-04T12:00:00Z")) ?? Timestamp { unix_ms: 0 }
     let rows: List<Json> = [
-        Obj.new().i("number", 588).s("title", String("Steps squeeze")).s("state", String("open")).s("html_url", String("https://github.com/aaen-studios/loom/issues/588")).done(),
+        Obj.new().i("number", 588).s("title", String("Steps squeeze")).s("state", String("open")).s("html_url", String("https://github.com/Muirvik/project-weave/issues/588")).done(),
         Obj.new().i("number", 500).s("title", String("Old")).s("state", String("closed")).s("closed_at", String("2025-01-01T00:00:00Z")).done(),
         Obj.new().i("number", 570).s("title", String("Fixed")).s("state", String("closed")).s("closed_at", String("2026-11-20T09:00:00Z")).done(),
         Obj.new().i("number", 571).s("title", String("A pull request")).s("state", String("open")).j("pull_request", Obj.new().done()).done(),
     ]
     let found = issues_of(rows, now.unix_ms)
-    assert(found.len() == 2 and int_at(found[0].copy(), "number") == some(588) and str_at(found[1].copy(), "closed") == some(String("2026-11-20")) and str_at(found[1].copy(), "url") == some(String("https://github.com/aaen-studios/loom/issues/570")))
+    assert(found.len() == 2 and int_at(found[0].copy(), "number") == some(588) and str_at(found[1].copy(), "closed") == some(String("2026-11-20")) and str_at(found[1].copy(), "url") == some(String("https://github.com/Muirvik/project-weave/issues/570")))
 }
 
 @test

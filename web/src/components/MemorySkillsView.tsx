@@ -1,10 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { BookOpen, Menu, Plus, Trash2 } from 'lucide-react';
-import { formatDateShort } from '../lib/format';
+import { errorText, formatDateShort } from '../lib/format';
 import { useWeave } from '../state/store';
+import { LoadNote, TabPanel, Tabs, useConfirm, useLoad } from './ui';
+import { msg, t } from '../i18n';
 
 export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu }) => {
-  const { memories, skills, agents, refreshMemories, refreshSkills, cmd, pushToast } = useWeave();
+  const { memories, skills, agents, refreshMemories, refreshSkills, cmd, act, pushToast } = useWeave();
   const [tab, setTab] = useState<'memory' | 'skills'>('memory');
 
   const [memText, setMemText] = useState('');
@@ -15,14 +17,15 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
   const [skDesc, setSkDesc] = useState('');
   const [skBody, setSkBody] = useState('');
 
-  useEffect(() => {
-    refreshMemories().catch(() => {});
-    refreshSkills().catch(() => {});
-  }, [refreshMemories, refreshSkills]);
+  const [saving, setSaving] = useState(false);
+  const memoryLoad = useLoad(refreshMemories);
+  const skillLoad = useLoad(refreshSkills);
+  const { confirm, node } = useConfirm();
 
   const addMemory = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!memText.trim()) return;
+    if (!memText.trim() || saving) return;
+    setSaving(true);
     try {
       await cmd('memory.put', {
         text: memText.trim(),
@@ -31,16 +34,19 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
       });
       setMemText('');
       setMemSite('');
-      await refreshMemories();
-      pushToast('Memory saved', 'Agents will recall this note.', 'ok');
+      memoryLoad.reload();
+      pushToast(t('Memory saved'), t('Agents will recall this note.'), 'ok');
     } catch (err) {
-      pushToast('Error', err instanceof Error ? err.message : 'Failed', 'bad');
+      pushToast(t('Could not save the note'), errorText(err), 'bad');
+    } finally {
+      setSaving(false);
     }
   };
 
   const addSkill = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!skName.trim() || !skBody.trim()) return;
+    if (!skName.trim() || !skBody.trim() || saving) return;
+    setSaving(true);
     try {
       await cmd('skill.put', {
         name: skName.trim().toLowerCase(),
@@ -50,10 +56,12 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
       setSkName('');
       setSkDesc('');
       setSkBody('');
-      await refreshSkills();
-      pushToast('Skill saved', skName.trim(), 'ok');
+      skillLoad.reload();
+      pushToast(t('Skill saved'), skName.trim(), 'ok');
     } catch (err) {
-      pushToast('Error', err instanceof Error ? err.message : 'Failed', 'bad');
+      pushToast(t('Could not save the skill'), errorText(err), 'bad');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -61,47 +69,40 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
     <div className="main-stage">
       <header className="topbar">
         <div className="topbar-left">
-          <button type="button" className="btn-icon mobile-menu-btn" onClick={onOpenMenu} aria-label="Open navigation">
+          <button type="button" className="btn-icon mobile-menu-btn" onClick={onOpenMenu} aria-label={t('Open navigation')}>
             <Menu size={18} />
           </button>
           <div className="topbar-title-wrap">
-            <h1 className="topbar-title">Memory & Skills</h1>
-            <span className="topbar-sub">Persistent agent notes, site-scoped hints, and reusable Markdown skills</span>
+            <h1 className="topbar-title">{t('Memory & Skills')}</h1>
+            <span className="topbar-sub">{t('Persistent agent notes, site-scoped hints, and reusable Markdown skills')}</span>
           </div>
         </div>
       </header>
 
       <div className="page-scroll">
         <div className="page-inner">
-          <div className="filter-pills" role="tablist">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'memory'}
-              className={`pill-btn ${tab === 'memory' ? 'active' : ''}`}
-              onClick={() => setTab('memory')}
-            >
-              Memories ({memories.length})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === 'skills'}
-              className={`pill-btn ${tab === 'skills' ? 'active' : ''}`}
-              onClick={() => setTab('skills')}
-            >
-              Skills ({skills.length})
-            </button>
-          </div>
+          <Tabs
+            name="memory"
+            label={t('Memory and skills')}
+            className="filter-pills"
+            tabClassName="pill-btn"
+            value={tab}
+            onChange={setTab}
+            tabs={[
+              { id: 'memory', label: t('Memories ({memories})', { memories: memories.length }) },
+              { id: 'skills', label: t('Skills ({skills})', { skills: skills.length }) },
+            ]}
+          />
 
+          <TabPanel name="memory" value={tab} className="tab-panel">
           {tab === 'memory' ? (
             <>
               <form className="panel-card" onSubmit={addMemory}>
-                <strong style={{ fontSize: 14 }}>Add a note</strong>
+                <strong style={{ fontSize: 14 }}>{t('Add a note')}</strong>
                 <div className="grid-2">
                   <div className="field">
                     <label className="field-label" htmlFor="mem-agent">
-                      Scope
+                      {t('Scope')}
                     </label>
                     <select
                       id="mem-agent"
@@ -109,30 +110,30 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
                       value={memAgent}
                       onChange={(e) => setMemAgent(e.target.value)}
                     >
-                      <option value="">Shared across all your agents</option>
+                      <option value="">{t('Shared across all your agents')}</option>
                       {agents.map((a) => (
                         <option key={a.id} value={a.id}>
-                          Only {a.name}
+                          {t('Only {name}', { name: a.name })}
                         </option>
                       ))}
                     </select>
                   </div>
                   <div className="field">
                     <label className="field-label" htmlFor="mem-site">
-                      Site scope (optional, shown when browsing that host)
+                      {t('Site scope (optional, shown when browsing that host)')}
                     </label>
                     <input
                       id="mem-site"
                       className="input mono"
                       value={memSite}
                       onChange={(e) => setMemSite(e.target.value)}
-                      placeholder="discord.com"
+                      placeholder="example.com"
                     />
                   </div>
                 </div>
                 <div className="field">
                   <label className="field-label" htmlFor="mem-text">
-                    Memory note
+                    {t('Memory note')}
                   </label>
                   <textarea
                     id="mem-text"
@@ -140,25 +141,28 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
                     style={{ minHeight: 68 }}
                     value={memText}
                     onChange={(e) => setMemText(e.target.value)}
-                    placeholder="Durable preference, workflow decision, or site login quirk..."
+                    placeholder={t('A lasting preference, decision or fact')}
                   />
                 </div>
                 <div>
-                  <button type="submit" className="btn btn-primary btn-sm" disabled={!memText.trim()}>
+                  <button type="submit" className="btn btn-primary btn-sm" disabled={saving || !memText.trim()}>
                     <Plus size={14} />
-                    <span>Save note</span>
+                    <span>{t('Save note')}</span>
                   </button>
                 </div>
               </form>
 
+              <LoadNote load={memoryLoad} empty={memories.length === 0} what={msg('memories')} />
               <div className="data-table-wrap">
                 <table className="data-table">
                   <thead>
                     <tr>
-                      <th>Note</th>
-                      <th>Scope</th>
-                      <th>Saved</th>
-                      <th></th>
+                      <th>{t('Note')}</th>
+                      <th>{t('Scope')}</th>
+                      <th>{t('Saved')}</th>
+                      <th>
+                        <span className="sr-only">{t('Actions')}</span>
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -170,16 +174,22 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
                             <div>{m.text}</div>
                             {m.site && <span className="badge mono" style={{ marginTop: 4 }}>{m.site}</span>}
                           </td>
-                          <td>{m.shared || !m.agent ? 'Shared' : ag?.name || m.agent}</td>
+                          <td>{m.shared || !m.agent ? t('Shared') : ag?.name || m.agent}</td>
                           <td className="tabular">{formatDateShort(m.at)}</td>
                           <td>
                             <button
                               type="button"
                               className="btn-icon"
-                              aria-label="Delete note"
+                              aria-label={t('Delete note')}
                               onClick={async () => {
-                                await cmd('memory.delete', { id: m.id }).catch(() => {});
-                                refreshMemories().catch(() => {});
+                                const yes = await confirm({
+                                  title: t('Delete this note?'),
+                                  body: m.text.length > 160 ? `${m.text.slice(0, 160)}...` : m.text,
+                                  action: t('Delete note'),
+                                });
+                                if (yes && (await act('memory.delete', { id: m.id }, t('Could not delete the note')))) {
+                                  memoryLoad.reload();
+                                }
                               }}
                             >
                               <Trash2 size={14} />
@@ -188,10 +198,10 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
                         </tr>
                       );
                     })}
-                    {memories.length === 0 && (
+                    {memories.length === 0 && !memoryLoad.loading && !memoryLoad.error && (
                       <tr>
                         <td colSpan={4} style={{ textAlign: 'center', color: 'var(--ink-3)', padding: 24 }}>
-                          No saved memories yet.
+                          {t('No saved memories yet.')}
                         </td>
                       </tr>
                     )}
@@ -202,53 +212,65 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
           ) : (
             <>
               <form className="panel-card" onSubmit={addSkill}>
-                <strong style={{ fontSize: 14 }}>Create or update skill</strong>
+                <strong style={{ fontSize: 14 }}>{t('Create or update skill')}</strong>
                 <div className="grid-2">
                   <div className="field">
                     <label className="field-label" htmlFor="sk-name">
-                      Slug (lowercase, digits, hyphens)
+                      {t('Slug (lowercase, digits, hyphens)')}
                     </label>
                     <input
                       id="sk-name"
                       className="input mono"
                       value={skName}
                       onChange={(e) => setSkName(e.target.value)}
-                      placeholder="homelab-audit"
+                      pattern="[A-Za-z0-9]+(-[A-Za-z0-9]+)*"
+                      title={t('Letters, digits and single hyphens')}
+                      placeholder="weekly-report"
                     />
                   </div>
                   <div className="field">
                     <label className="field-label" htmlFor="sk-desc">
-                      When to use it
+                      {t('When to use it')}
                     </label>
                     <input
                       id="sk-desc"
                       className="input"
                       value={skDesc}
                       onChange={(e) => setSkDesc(e.target.value)}
-                      placeholder="Read-only Docker and disk audit"
+                      placeholder={t('Writing the weekly report')}
                     />
                   </div>
                 </div>
                 <div className="field">
                   <label className="field-label" htmlFor="sk-body">
-                    Skill instructions (Markdown)
+                    {t('Skill instructions (Markdown)')}
                   </label>
                   <textarea
                     id="sk-body"
                     className="textarea mono"
                     value={skBody}
                     onChange={(e) => setSkBody(e.target.value)}
-                    placeholder="# Procedure\n\n1. Check live status..."
+                    placeholder={t('# Procedure\n\n1. Check the current state\n2. Report what changed')}
                   />
                 </div>
                 <div>
-                  <button type="submit" className="btn btn-primary btn-sm" disabled={!skName.trim() || !skBody.trim()}>
+                  <button type="submit" className="btn btn-primary btn-sm" disabled={saving || !skName.trim() || !skBody.trim()}>
                     <BookOpen size={14} />
-                    <span>Save skill</span>
+                    <span>{t('Save skill')}</span>
                   </button>
                 </div>
               </form>
 
+              <LoadNote load={skillLoad} empty={skills.length === 0} what={msg('skills')} />
+              {skills.length === 0 && !skillLoad.loading && !skillLoad.error && (
+                <div className="empty-state">
+                  <BookOpen size={22} style={{ color: 'var(--ink-3)' }} />
+                  <strong>{t('No skills yet')}</strong>
+                  <span className="field-hint">
+                    {t('A skill is a written procedure that any of your agents can follow when it fits the task.')}
+                  </span>
+                </div>
+              )}
               <div className="grid-2">
                 {skills.map((s) => (
                   <div key={s.name} className="panel-card">
@@ -257,11 +279,16 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
                       <button
                         type="button"
                         className="btn-icon"
-                        aria-label={`Delete skill ${s.name}`}
+                        aria-label={t('Delete skill {name}', { name: s.name })}
                         onClick={async () => {
-                          if (!window.confirm(`Delete skill "${s.name}"?`)) return;
-                          await cmd('skill.delete', { name: s.name }).catch(() => {});
-                          refreshSkills().catch(() => {});
+                          const yes = await confirm({
+                            title: t('Delete {name}?', { name: s.name }),
+                            body: t('Your agents can no longer use this skill.'),
+                            action: t('Delete skill'),
+                          });
+                          if (yes && (await act('skill.delete', { name: s.name }, t('Could not delete the skill')))) {
+                            skillLoad.reload();
+                          }
                         }}
                       >
                         <Trash2 size={14} />
@@ -276,8 +303,10 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
               </div>
             </>
           )}
+          </TabPanel>
         </div>
       </div>
+      {node}
     </div>
   );
 };

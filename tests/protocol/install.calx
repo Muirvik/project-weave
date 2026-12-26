@@ -189,7 +189,7 @@ fn run(i: Instance, two: Fresh, pc: mut Core, install: String) ! Error {
     let (after, _) = client.version(two.base.copy())
     try check(bool_at(after, "set_up") == some(true), "and the new server says it's set up")
     let ran = try fs.read_text("{install}.ran") ?? String()
-    try check(ran.contains("root@vps: curl -fsSL https://github.com/aaen-studios/loom/releases/latest/download/install.sh | ") and ran.contains("root@vps: if [ \"$(id -u)\" = 0 ]; then /usr/local/bin/loom import openbot --from-user openbot --data /var/lib/loom --json --carry-provider;"), "the PC ran the plan's commands over ssh, as it made them from the plan")
+    try check(ran.contains("root@vps: curl -fsSL https://github.com/Muirvik/project-weave/releases/latest/download/install.sh | ") and ran.contains("root@vps: if [ \"$(id -u)\" = 0 ]; then /usr/local/bin/loom import openbot --from-user openbot --data /var/lib/loom --json --carry-provider;"), "the PC ran the plan's commands over ssh, as it made them from the plan")
 
     // --- A failure partway ---
     try post(app, conversation.copy(), "m_4", String(#"/mcp install_server {"host":"broken"}"#))

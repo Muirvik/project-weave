@@ -126,13 +126,13 @@ impl Fake {
     // open issue, one closed in November 2026, one closed long ago and a pull request,
     // as /search/issues mixes them; nothing for other words, or another repository.
     fn issues(q: String) -> Response {
-        if not q.contains("repo:aaen-studios/loom") or not q.contains("is:issue") or not q.to_lower_root().contains("steps") { return Response.json(String(#"{"total_count": 0, "incomplete_results": false, "items": []}"#)) }
+        if not q.contains("repo:Muirvik/project-weave") or not q.contains("is:issue") or not q.to_lower_root().contains("steps") { return Response.json(String(#"{"total_count": 0, "incomplete_results": false, "items": []}"#)) }
         return Response.json(String(#"
 {"total_count": 4, "incomplete_results": false, "items": [
-            {"number": 588, "title": "Steps template: a long meta squeezes the title", "state": "open", "html_url": "https://github.com/aaen-studios/loom/issues/588", "closed_at": null},
-            {"number": 590, "title": "Steps: a pull request", "state": "open", "html_url": "https://github.com/aaen-studios/loom/pull/590", "pull_request": {"url": "x"}},
-            {"number": 560, "title": "Steps template loses its icons", "state": "closed", "html_url": "https://github.com/aaen-studios/loom/issues/560", "closed_at": "2026-11-20T09:00:00Z"},
-            {"number": 12, "title": "Steps were slow", "state": "closed", "html_url": "https://github.com/aaen-studios/loom/issues/12", "closed_at": "2025-01-02T09:00:00Z"}
+            {"number": 588, "title": "Steps template: a long meta squeezes the title", "state": "open", "html_url": "https://github.com/Muirvik/project-weave/issues/588", "closed_at": null},
+            {"number": 590, "title": "Steps: a pull request", "state": "open", "html_url": "https://github.com/Muirvik/project-weave/pull/590", "pull_request": {"url": "x"}},
+            {"number": 560, "title": "Steps template loses its icons", "state": "closed", "html_url": "https://github.com/Muirvik/project-weave/issues/560", "closed_at": "2026-11-20T09:00:00Z"},
+            {"number": 12, "title": "Steps were slow", "state": "closed", "html_url": "https://github.com/Muirvik/project-weave/issues/12", "closed_at": "2025-01-02T09:00:00Z"}
         ]}
 "#))
     }

@@ -18,6 +18,7 @@ import std.http.{Header, get}
 import std.json.{Json}
 import std.process.{Child, Command, Stdio, exit}
 import shared.obj.{Obj, at, str_at}
+import server.reach
 import shared.client.{Session, reply_text}
 import tests.kit.{Instance, calx, check}
 
@@ -161,8 +162,10 @@ fn run(i: Instance, fake: String) ! Error {
     let named = try say(mut app, chat.copy(), "m_3b", ask("t3-code", Obj.new().s("Address", "{fake}/").done(), "t3-alias", List<String>()))
     let named_card = spool_card(named.copy())
     try check(reply_text(named.copy()).contains("connect T3 Code as t3-alias") and str_at(named_card.copy(), "entry") == some(String("t3")) and str_at(named_card, "address") == some("{fake}/mcp"), "t3-code is T3 Code, and Address is its address field")
-    // The test's instance is one on a server, and the fake is on its loopback.
-    try check(reply_text(named).contains("Careful: 127.0.0.1:{port_of(fake.copy())} is loom's own machine. Your person signs in in their browser, on their own device"), "an address only loom's machine reaches is pointed out to the agent")
+    // The warning names the actual test host: a Docker container here, or the machine elsewhere.
+    let own_place = if reach.in_docker() { String("is loom's own container") } else { String("is loom's own machine") }
+    let warning = reply_text(named.copy())
+    try check(warning.contains("Careful: 127.0.0.1:{port_of(fake.copy())} {own_place}. Your person signs in in their browser"), "an address only the instance's machine reaches is pointed out to the agent")
 
     // --- T3 found on its own (docs/acp.md, "T3 Code, found on its own") ---
     let looked = try say(mut app, chat.copy(), "m_0", ask("t3", Json.Null, "", List<String>()))
@@ -186,7 +189,7 @@ fn run(i: Instance, fake: String) ! Error {
     let started = try app.cmd("q_6", "spool.connect", Obj.new().s("message", message.copy()).s("card", str_at(card.copy(), "id") ?? String()).done())
     try check(ok_of(started.copy()) and str_at(at(at(started, "value"), "connect"), "step") == some(String("adding")), "Sign in connects it as catalog.connect does")
     let signing = try card_in(mut app, mark, message.copy(), "sign_in")
-    try check(str_at(signing, "said") == some("127.0.0.1:{port_of(fake.copy())} is loom's own machine, so the sign-in page likely won't open on your device. Connect it by an address both reach, such as its Tailscale HTTPS one."), "as the browser opens, the card says it likely can't reach an address only loom's machine reaches")
+    try check(str_at(signing, "said") == some("127.0.0.1:{port_of(fake.copy())} {own_place}, so the sign-in page likely won't open on your device. Connect it by an address both reach, such as its Tailscale HTTPS one."), "as the browser opens, the card says it likely can't reach an address only the instance's machine reaches")
     let began = try app.cmd("q_7", "mcp.sign_in", Obj.new().s("name", String("t3-fake")).s("redirect", String(REDIRECT)).done())
     let link = try consent(str_at(at(began, "value"), "url") ?? String())
     mark = app.frames.len()

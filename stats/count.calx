@@ -751,12 +751,13 @@ fn names_after(text: String, before: str) -> List<String> {
 @test
 fn knows_every_file_the_site_links() {
     var names = List<String>()
+    // Root README.md is rebranded for Project Weave and intentionally omits upstream loom.rip download links.
     for path in ["README.md", "server/README.md", "site/docs/running.md"] {
         names.extend(names_after(fs.read_text(String(path))! ?? String(), "https://loom.rip/download/"))
     }
     names.extend(names_after(fs.read_text(String("site/src/lib/site.mjs"))! ?? String(), "_APP = '"))
     names.extend(names_after(fs.read_text(String("site/src/pages/download.astro"))! ?? String(), "file: '"))
-    assert(names.len() >= 12)
+    assert(names.len() >= 10)
     for n in names {
         if not is_asset(n.copy()) { panic("loom.rip/download/{n} is linked, and loom-stats doesn't send it on") }
     }

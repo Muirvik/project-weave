@@ -1,4 +1,5 @@
 import type { ThreadColorName } from '../types/protocol';
+import { locale, serverText, t } from '../i18n';
 
 export const THREAD_COLORS: ThreadColorName[] = [
   'apricot',
@@ -34,12 +35,12 @@ export function formatTime(ms?: number): string {
     d.getDate() === now.getDate();
 
   if (sameDay) {
-    return new Intl.DateTimeFormat(undefined, {
+    return new Intl.DateTimeFormat(locale(), {
       hour: '2-digit',
       minute: '2-digit',
     }).format(d);
   }
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat(locale(), {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
@@ -49,42 +50,55 @@ export function formatTime(ms?: number): string {
 
 export function formatDateShort(ms?: number): string {
   if (!ms) return '';
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat(locale(), {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
   }).format(new Date(ms));
 }
 
+function oneDecimal(n: number): string {
+  return new Intl.NumberFormat(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n);
+}
+
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
   if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes < 1024 * 1024) return `${oneDecimal(bytes / 1024)} KB`;
+  return `${oneDecimal(bytes / (1024 * 1024))} MB`;
 }
 
 export function formatNumber(n: number): string {
-  return new Intl.NumberFormat().format(n);
+  return new Intl.NumberFormat(locale()).format(n);
 }
 
 const encoder = new TextEncoder();
+const decoder = new TextDecoder();
 
 export function utf8ByteLength(text: string): number {
   return encoder.encode(text).length;
 }
 
-export function applyDeltaText(current: string, pos: number, chunk: string): string {
-  const curBytes = utf8ByteLength(current);
-  const chunkBytes = utf8ByteLength(chunk);
-  if (pos === 0 && curBytes === 0) return chunk;
-  if (pos === curBytes) return current + chunk;
-  if (pos + chunkBytes <= curBytes) return current;
-  if (pos < curBytes) {
-    const overlap = curBytes - pos;
-    const raw = encoder.encode(chunk);
-    return current + new TextDecoder().decode(raw.slice(overlap));
-  }
-  return current + chunk;
+/**
+ * Adds one live piece to a reply. `pos` counts UTF-8 bytes, not characters.
+ * Returns null when words between what we have and this piece are missing: the
+ * caller then asks the server again instead of gluing the wrong parts together.
+ */
+export function applyDeltaText(current: string, pos: number, chunk: string): string | null {
+  const have = utf8ByteLength(current);
+  if (pos > have) return null;
+  if (pos === have) return current + chunk;
+  const raw = encoder.encode(chunk);
+  if (pos + raw.length <= have) return current;
+  return current + decoder.decode(raw.slice(have - pos));
+}
+
+export function browserTimeZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+}
+
+export function errorText(err: unknown, fallback = t('Something went wrong. Try again.')): string {
+  return err instanceof Error && err.message ? serverText(err.message) : fallback;
 }
 
 export function randomId(prefix: string): string {
@@ -102,7 +116,7 @@ export function normalizeBaseUrl(raw: string): string {
 }
 
 export function deviceMeta(): { name: string; kind: string; tz: string } {
-  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const tz = browserTimeZone();
   const ua = navigator.userAgent;
   let browser = 'Web Browser';
   if (ua.includes('Firefox')) browser = 'Firefox Web';

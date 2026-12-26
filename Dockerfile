@@ -2,16 +2,14 @@
 # everything in /data, a volume, and listens on 8790. TLS comes from whatever
 # is in front of it, as on a server.
 #
-#     docker build -t loom .
-#     docker run -d --name loom -p 127.0.0.1:8790:8790 -v loom-data:/data loom
-#     docker logs loom    # the one-time setup code, on the first start
+#     docker build -t weave .
+#     docker run -d --name weave -p 127.0.0.1:8790:8790 -v weave-data:/data weave
+#     docker logs weave    # the one-time setup code, on the first start
 #
 # Commands go to the same program: docker exec loom loom user list --data /data
 #
-# Run from a compose file with loom's updater beside it, the app updates it with a click
-# (README.md, "Docker"). A service that builds its own image FROM this one is built
-# again with --build-arg LOOM_VERSION=X.Y.Z for each release, so its FROM line can say
-# ghcr.io/aaen-studios/loom:$LOOM_VERSION after ARG LOOM_VERSION=latest.
+# A service that builds its own image FROM this one can pass
+# --build-arg LOOM_VERSION=X.Y.Z for each Project Weave release.
 
 # The build: the Calx loom is pinned to (.calx-version), with the toolchain it
 # brings, in /opt/calx, and loom's server.
@@ -27,9 +25,9 @@ ENV PATH=/opt/calx/bin:$PATH \
 WORKDIR /src
 COPY shared shared
 COPY server server
-ARG VERSION=0.0.0-docker
-RUN sed -i "s/^const VERSION: str = \".*\"/const VERSION: str = \"$VERSION\"/" server/main.calx \
-    && grep -q "const VERSION: str = \"$VERSION\"" server/main.calx \
+ARG LOOM_VERSION=0.0.0-docker
+RUN sed -i "s/^const VERSION: str = \".*\"/const VERSION: str = \"$LOOM_VERSION\"/" server/main.calx \
+    && grep -q "const VERSION: str = \"$LOOM_VERSION\"" server/main.calx \
     && calx build --release server/main.calx -o /out/loom
 
 # What runs: Node, for the ACP agents most people use (they start with npx),

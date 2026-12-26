@@ -44,7 +44,7 @@ import shared.client
 import shared.obj.{Obj, at, bool_at, merge, str_at}
 import shared.protocol
 import shared.pushrelay
-import shared.release.{RELEASE_KEY, newer}
+import shared.release.{newer}
 import shared.weft.package as wpkg
 import shared.weft.package.{Package}
 import server.instance.{Config, EventLife, Instance, SCRIPT_GRANT_MS, account_link_code, owner_link_code}
@@ -551,6 +551,7 @@ fn serve(a: Args) ! Error {
     if let code = try i.setup_code() {
         println("loom: no owner yet. Set one up with POST /api/setup and this code:")
         println("setup code: {code}")
+        println("Weave: maak je eigenaarsaccount aan in de webapp met de eenmalige code hierboven.")
     }
     io.flush()
     try i.serve()
@@ -1405,12 +1406,13 @@ fn restarted_service() -> String {
 // (server/update.calx, `follow`). It says nothing when there's nothing to take.
 fn follow_service(a: Args) -> Said ! Error {
     if not setup.is_command_line() or not env.is_elevated() { fail "loom update --follow-service is what the service's unit runs as root, on a server loom install set up" }
-    var key = String(RELEASE_KEY)
+    var key = update.Source.official().key
     if a.release_key.len() > 0 {
         if not a.fast_hashes { fail "--test-release is for loom's own tests, which give --test-fast-hashes too: it has the command line take releases loom didn't sign" }
         key = a.release_key.copy()
     }
     let answer = Obj.new().s("version", String(VERSION))
+    if key.len() == 0 { return said(String(), answer.b("updated", false).done()) }
     return match try update.follow(String(setup.SERVICE_BIN), String(setup.BIN), String(VERSION), key) {
         update.Followed.Took(v) => said("{setup.BIN} is loom {v} now, the release the service updated itself to, rather than {VERSION}", answer.s("now", v).b("updated", true).done()),
         _ => said(String(), answer.b("updated", false).done()),

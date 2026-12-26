@@ -1,41 +1,36 @@
 module scripts.release
 
-// Signs loom's releases (docs/updates.md, "Updates and versions"). A release has a
+// Signs Project Weave's releases. A release has a
 // manifest.json naming each of its files with its SHA-256, and
 // manifest.json.sig, the Ed25519 signature of the manifest's exact bytes, as
 // base64. The apps and `loom update` check both before they use a file.
 //
 //     calx scripts/release.calx key SEED_FILE
 //         makes the release key: writes its seed, as hex, to SEED_FILE for the
-//         CI secret LOOM_RELEASE_KEY, keeps a copy in the credential store
-//         (service "loom-release"), and prints the public key for
-//         core/update.calx. It won't make a second one.
+//         CI secret WEAVE_RELEASE_KEY, keeps a copy in the credential store
+//         (service "weave-release"), and prints the public key for
+//         WEAVE_UPDATE_KEY. It won't make a second one.
 //     calx scripts/release.calx seed
 //         prints the seed from the credential store, to set the CI secret:
-//         calx scripts/release.calx seed | gh secret set LOOM_RELEASE_KEY
+//         calx scripts/release.calx seed | gh secret set WEAVE_RELEASE_KEY
 //     calx scripts/release.calx sign DIR VERSION BASE_URL NOTES_FILE KIND=FILE ...
 //         writes DIR/manifest.json and DIR/manifest.json.sig for the files in
 //         DIR, each under its kind (windows-desktop, windows-installer,
 //         macos-desktop, linux-desktop, linux-desktop-tarball, linux-arm64-desktop,
 //         linux-arm64-desktop-tarball, linux-server, linux-arm64-server,
-//         windows-server, macos-server), with the seed from LOOM_RELEASE_KEY.
+//         windows-server, macos-server), with the seed from WEAVE_RELEASE_KEY.
 //     calx scripts/release.calx verify DIR
-//         checks DIR's manifest against the public key, and each file's hash.
+//         checks DIR's manifest against WEAVE_UPDATE_KEY, and each file's hash.
 //     calx scripts/release.calx pack SETUP LOOM_EXE VERSION OUT
 //         makes the installer: loom-setup's program (desktop/setup) with
 //         LOOM_EXE compressed onto its end, and a header naming the version and
-//         LOOM_EXE's SHA-256, signed with the seed from LOOM_RELEASE_KEY
+//         LOOM_EXE's SHA-256, signed with the seed from WEAVE_RELEASE_KEY
 //         (desktop/setup/src/pack.rs has the layout). The setup installs nothing
-//         that header's signature doesn't cover. With LOOM_PACK_TEST_SEED in
-//         place of LOOM_RELEASE_KEY it signs with that seed instead, for trying a
+//         that header's signature doesn't cover. With LOOM_PACK_TEST_SEED it
+//         signs with that seed instead, for trying a
 //         setup built with LOOM_SETUP_TEST_KEY set to the public key it prints.
-//     calx scripts/release.calx bridge SETUP VERSION BASE_URL OUT_DIR
-//         the way over from v0.1 (docs/updates.md, "What happens to v0.1"): writes
-//         OUT_DIR/update.json and the payload it names, a zip holding SETUP (the
-//         packed loom-setup.exe) as loom.exe, which v0.1's own updater swaps in and
-//         starts. v0.1 takes only a payload signed with its minisign key, so it's
-//         signed with that, from the secret key file LOOM_V01_KEY names (v0.1 kept
-//         it in ~/.loom/keys/loom.key), or the file's text in LOOM_V01_KEY_TEXT.
+//     calx scripts/release.calx bridge ...
+//         disabled: inherited Loom v0.1 installs aren't upgraded into Weave.
 import std.bytes
 import std.crypto.{Ed25519Key}
 import std.env
@@ -45,12 +40,11 @@ import std.json.{Json}
 import std.keyring
 import std.process.{exit}
 import std.time.{Timestamp}
-import std.zip
 import std.zstd
 import shared.obj.{Obj, at, int_at, str_at}
-import shared.release.{RELEASE_KEY, check_manifest}
+import shared.release.{check_manifest}
 
-const SERVICE: str = "loom-release"
+const SERVICE: str = "weave-release"
 const ACCOUNT: str = "ed25519-seed"
 // What the setup looks for at its end, and what its header is signed as (desktop/setup/src/pack.rs).
 const PACK_MAGIC: str = "LOOMPAK1"
@@ -60,7 +54,32 @@ fn usage() -> String {
     return String("usage: calx scripts/release.calx key SEED_FILE | seed | sign DIR VERSION BASE_URL NOTES_FILE KIND=FILE ... | verify DIR | pack SETUP LOOM_EXE VERSION OUT | bridge SETUP VERSION BASE_URL OUT_DIR\n")
 }
 
-// The key a pack is signed with: the release key, or a test key with LOOM_PACK_TEST_SEED.
+fn update_config() -> (String, String) ! Error {
+    let url = env.variable(String("WEAVE_UPDATE_URL")) else {
+        fail "WEAVE_UPDATE_URL isn't set; Weave releases stay disabled until a feed is configured"
+    }
+    if url.trim().len() == 0 { fail "WEAVE_UPDATE_URL is empty" }
+    let key = env.variable(String("WEAVE_UPDATE_KEY")) else {
+        fail "WEAVE_UPDATE_KEY isn't set; Weave releases stay disabled until a signing key is configured"
+    }
+    let public_bytes = bytes.from_hex(key.trim().copy()) else {
+        fail "WEAVE_UPDATE_KEY isn't a 32-byte public key in hex"
+    }
+    if public_bytes.len() != 32 { fail "WEAVE_UPDATE_KEY isn't a 32-byte public key in hex" }
+    return (url.trim().copy(), bytes.hex(public_bytes))
+}
+
+fn release_key() -> Ed25519Key ! Error {
+    let (_, trusted) = try update_config()
+    let seed_hex = env.variable(String("WEAVE_RELEASE_KEY")) else { fail "WEAVE_RELEASE_KEY isn't set" }
+    let key = Ed25519Key.from_seed(bytes.from_hex(seed_hex.trim().copy()) ?? List<u8>()) else {
+        fail "WEAVE_RELEASE_KEY isn't a 32-byte seed in hex"
+    }
+    if bytes.hex(key.public_key().bytes()) != trusted { fail "WEAVE_RELEASE_KEY doesn't match WEAVE_UPDATE_KEY" }
+    return key
+}
+
+// The key a pack is signed with: the configured Weave key, or a test key.
 fn pack_key() -> Ed25519Key ! Error {
     if let test = env.variable(String("LOOM_PACK_TEST_SEED")) {
         let key = Ed25519Key.from_seed(bytes.from_hex(test.trim().copy()) ?? List<u8>()) else {
@@ -69,16 +88,7 @@ fn pack_key() -> Ed25519Key ! Error {
         eprintln("signing with a test key: only a setup built with LOOM_SETUP_TEST_KEY={bytes.hex(key.public_key().bytes())} takes it")
         return key
     }
-    let seed_hex = env.variable(String("LOOM_RELEASE_KEY")) else {
-        fail "LOOM_RELEASE_KEY isn't set"
-    }
-    let key = Ed25519Key.from_seed(bytes.from_hex(seed_hex.trim().copy()) ?? List<u8>()) else {
-        fail "LOOM_RELEASE_KEY isn't a 32-byte seed in hex"
-    }
-    if bytes.hex(key.public_key().bytes()) != RELEASE_KEY {
-        fail "LOOM_RELEASE_KEY isn't the key shared/release.calx trusts"
-    }
-    return key
+    return try release_key()
 }
 
 /// The setup `stub` carrying `program`, signed with `key`.
@@ -141,27 +151,8 @@ fn minisign(key: Ed25519Key, id: List<u8>, data: List<u8>, trusted: String) -> S
 }
 
 fn bridge(args: List<String>) ! Error {
-    if args.len() != 5 { fail "{usage()}" }
-    let text = if let path = env.variable(String("LOOM_V01_KEY")) {
-        try fs.read_text(path) ?? String()
-    } else {
-        env.variable(String("LOOM_V01_KEY_TEXT")) ?? String()
-    }
-    let (key, id) = v01_key(text) else {
-        fail "LOOM_V01_KEY (or LOOM_V01_KEY_TEXT) isn't v0.1's minisign secret key, unencrypted"
-    }
-    let version = args[2].copy()
-    let out = args[4].copy()
-    var z = zip.Writer.new()
-    z.add(String("loom.exe"), try fs.read(args[1].copy()), 6)
-    let payload = z.finish()
-    let name = "loom-v{version}-payload.zip"
-    try fs.make_dir_all(out.copy())
-    try fs.write("{out}/{name}", payload.copy())
-    let trusted = "timestamp:{unsafe { Timestamp.now() }.unix_ms / 1000}\tfile:{name}\thashed"
-    let manifest = Obj.new().s("version", version.copy()).s("notes", "loom {version}: the new loom. This update installs it in place of v0.1.").s("payload", "{args[3]}/{name}").s("sha256", bytes.hex(sha256(payload.copy()))).s("signature", minisign(key, id, payload, trusted)).done()
-    try fs.write_text("{out}/update.json", "{manifest}")
-    println("wrote {out}/update.json and {out}/{name}, signed with v0.1's key, for v0.1's updater")
+    _ = args
+    fail "the inherited Loom v0.1 bridge is disabled for Project Weave"
 }
 
 @test
@@ -207,13 +198,13 @@ fn a_pack_ends_as_the_setup_reads_it() {
 
 fn make_key(out: String) ! Error {
     if try keyring.get(String(SERVICE), String(ACCOUNT)) != none {
-        fail "there's a release key already, in the credential store under {SERVICE}; a second one would lock out every app that has the first"
+        fail "there's a Weave release key already, in the credential store under {SERVICE}"
     }
     let key = Ed25519Key.generate()
     let seed = bytes.hex(key.seed())
     try keyring.set(String(SERVICE), String(ACCOUNT), seed.copy())
     try fs.write_text(out.copy(), seed)
-    println("the seed is in {out}, for the CI secret LOOM_RELEASE_KEY, and in the credential store")
+    println("the seed is in {out}, for the CI secret WEAVE_RELEASE_KEY, and in the credential store")
     println("public key: {bytes.hex(key.public_key().bytes())}")
 }
 
@@ -223,15 +214,7 @@ fn sign(args: List<String>) ! Error {
     let version = args[2].copy()
     let base = args[3].copy()
     let notes = try fs.read_text(args[4].copy()) ?? String()
-    let seed_hex = env.variable(String("LOOM_RELEASE_KEY")) else {
-        fail "LOOM_RELEASE_KEY isn't set"
-    }
-    let key = Ed25519Key.from_seed(bytes.from_hex(seed_hex.trim().copy()) ?? List<u8>()) else {
-        fail "LOOM_RELEASE_KEY isn't a 32-byte seed in hex"
-    }
-    if bytes.hex(key.public_key().bytes()) != RELEASE_KEY {
-        fail "LOOM_RELEASE_KEY isn't the key core/update.calx trusts"
-    }
+    let key = try release_key()
     var files = Obj.new()
     for pair in args[5..] {
         let eq = pair.find("=") else {
@@ -252,10 +235,11 @@ fn sign(args: List<String>) ! Error {
 }
 
 fn verify(dir: String) ! Error {
+    let (_, trusted_key) = try update_config()
     let text = try fs.read("{dir}/manifest.json")
     let sig = try fs.read_text("{dir}/manifest.json.sig") ?? String()
-    let manifest = check_manifest(text, sig, String(RELEASE_KEY)) else {
-        fail "the manifest's signature isn't the release key's"
+    let manifest = check_manifest(text, sig, trusted_key) else {
+        fail "the manifest's signature isn't the configured Weave release key's"
     }
     if let Json.Object(files) = at(manifest.copy(), "files") {
         for (kind, f) in files {

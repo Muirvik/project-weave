@@ -1,0 +1,70 @@
+module tests.protocol.activity_csv
+
+// activity.export quotes CSV cells and neutralizes spreadsheet formulas.
+//
+//     calx tests/protocol/activity_csv.calx
+import std.csv
+import std.process.{exit}
+import std.sqlite.{Database, Value}
+import shared.client.{Session}
+import shared.obj.{Obj, at, str_at}
+import tests.kit.{Instance, check}
+
+fn cell(row: LinkedMap<String, String>, key: str) -> String {
+    if let value = row.find(String(key)) { return value.copy() }
+    return String()
+}
+
+fn run(i: Instance) ! Error {
+    var app = try Session.connect(i.base.copy(), i.token.copy(), 0)
+    var user = String()
+    for frame in app.frames {
+        if str_at(frame.copy(), "t") == some(String("welcome")) { user = str_at(frame, "user") ?? String() }
+    }
+    try check(user.len() > 0, "the activity export test is signed in")
+
+    let db = try Database.open("{i.data}/loom.db")
+    let samples = [
+        ("csv-equals", String("=SUM(1,2), \"quoted\"")),
+        ("csv-plus", String("+2+3")),
+        ("csv-minus", String("-2+3")),
+        ("csv-at", String("@SUM(A1:A2)")),
+        ("csv-tab", String("\tcommand")),
+        ("csv-cr", String("\rcommand")),
+        ("csv-lf", String("\ncommand")),
+    ]
+    for (kind, what) in samples {
+        _ = try db.execute(String("INSERT INTO activity (user, agent, kind, text, by, at, status, input, why, ended) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"), [Value.Text(user.copy()), Value.Text(String()), Value.Text(String(kind)), Value.Text(what.copy()), Value.Text("+actor"), Value.Int(1), Value.Text("-status"), Value.Text("@SUM(A1:A2)"), Value.Text("\twhy"), Value.Int(1)])
+    }
+
+    let exported = at(try app.cmd("q_1", "activity.export", Obj.new().done()), "value")
+    let text = str_at(exported.copy(), "csv") ?? String()
+    let rows = csv.parse_records(text.copy())
+    var checked = 0
+    for row in rows {
+        let kind = cell(row, "kind")
+        for (wanted_kind, wanted_text) in samples {
+            if kind == wanted_kind {
+                let expected_what = "'{wanted_text}"
+                try check(cell(row, "what") == expected_what and cell(row, "by") == String("'+actor") and cell(row, "status") == String("'-status") and cell(row, "why") == String("'\twhy") and cell(row, "input") == String("'@SUM(A1:A2)"), "activity.export neutralizes formulas and preserves CSV quoting")
+                checked += 1
+            }
+        }
+    }
+    try check(checked == i32.wrap(samples.len()), "activity.export returns all seven formula-prefix cases")
+    app.close()
+}
+
+fn main() ! Error {
+    let inst = try Instance.start()
+    let failure: String? = match run(inst.copy()) {
+        ok => none,
+        err(e) => some("{e}"),
+    }
+    inst.stop()
+    if let f = failure {
+        eprintln("\n{f}")
+        exit(1)
+    }
+    println("\nactivity_csv: all good")
+}

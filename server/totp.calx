@@ -74,7 +74,7 @@ pub fn seed_of(value: String) -> (Seed?, String) {
         if r != ' ' and r != '-' { plain.push(r) }
     }
     let key = bytes.from_base32(plain) else return (none, String("it isn't an authenticator's key: those are base32, the letters A to Z and the digits 2 to 7"))
-    if key.len() < 10 { return (none, String("its key is too short for an authenticator's, which is 16 base32 letters or more")) }
+    if key.len() < 16 { return (none, String("its key is too short for an authenticator's, which is 128 bits or more (at least 26 base32 characters)")) }
     return (some(Seed { key: key, algorithm: algorithm, digits: digits, period: period }), String())
 }
 

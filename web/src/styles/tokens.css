@@ -2,8 +2,8 @@
 [data-theme='dark'] {
   color-scheme: dark;
 
-  --font-ui: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-ui: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   /* Hearthlight Atelier (Dark Default) */
   --bg: #110F12;
@@ -17,6 +17,7 @@
 
   --border: #2F2834;
   --border-strong: #43394A;
+  --input-border: #7A6D83;
   --border-focus: #D9944A;
 
   --ink: #EEE6DB;
@@ -82,22 +83,23 @@
 
   --border: #DDD3C5;
   --border-strong: #C6B9A7;
-  --border-focus: #9E5C1B;
+  --input-border: #80735F;
+  --border-focus: #874B12;
 
   --ink: #1D1815;
   --ink-2: #534A42;
-  --ink-3: #6C6157;
+  --ink-3: #62574D;
 
-  --accent: #9E5C1B;
-  --accent-hover: #874E15;
+  --accent: #874B12;
+  --accent-hover: #713D0C;
   --accent-soft: #F5E7D6;
   --accent-ink: #FAF7F2;
 
-  --ok: #1D7A4C;
+  --ok: #165F3B;
   --ok-soft: #E5F4EC;
-  --warn: #A65B17;
+  --warn: #84460D;
   --warn-soft: #FAECDD;
-  --bad: #C43B2B;
+  --bad: #A32C1E;
   --bad-soft: #FBE8E6;
 
   --shadow-subtle: 0 2px 8px rgba(29, 24, 21, 0.07);

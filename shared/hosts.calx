@@ -13,7 +13,7 @@ import shared.obj.{Obj, bool_at, str_at}
 const LONGEST: usize = 100
 
 /// Where the install script is, for the newest release.
-pub const INSTALL_URL: str = "https://github.com/aaen-studios/loom/releases/latest/download/install.sh"
+pub const INSTALL_URL: str = "https://github.com/Muirvik/project-weave/releases/latest/download/install.sh"
 /// The `loom` program an install leaves on the server, for root.
 pub const LOOM_BIN: str = "/usr/local/bin/loom"
 /// The instance's folder there.
@@ -105,7 +105,7 @@ fn targets_are_only_hosts() {
 fn plans_are_checked_and_make_their_commands() {
     let (plan, why) = install_plan(Obj.new().s("domain", String("Loom.Example.com")).s("import", String("openbot")).s("username", String("elliot")).done())
     assert(why.len() == 0)
-    assert(install_command(plan.copy()) == #"curl -fsSL https://github.com/aaen-studios/loom/releases/latest/download/install.sh | if [ "$(id -u)" = 0 ]; then sh -s -- --json --https-port auto --domain loom.example.com; else sudo -n sh -s -- --json --https-port auto --domain loom.example.com; fi"#)
+    assert(install_command(plan.copy()) == #"curl -fsSL https://github.com/Muirvik/project-weave/releases/latest/download/install.sh | if [ "$(id -u)" = 0 ]; then sh -s -- --json --https-port auto --domain loom.example.com; else sudo -n sh -s -- --json --https-port auto --domain loom.example.com; fi"#)
     assert(import_command(plan.copy()).contains("then /usr/local/bin/loom import openbot --from-user openbot --data /var/lib/loom --json --carry-provider; else sudo -n "))
     let (plain, _) = install_plan(Obj.new().done())
     assert(import_command(plain.copy()) == "" and not install_command(plain).contains("--domain"))

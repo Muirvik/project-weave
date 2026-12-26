@@ -1,5 +1,7 @@
 # Loom's docs
 
+> Fork / upstream note: these docs are upstream loom documentation. Project Weave is [Muirvik/project-weave](https://github.com/Muirvik/project-weave); the web application in `web/` is documented in its own `web/DESIGN.md`.
+
 How loom works and why it's built the way it is. The wire protocol is in [protocol/protocol.md](../protocol/protocol.md), and the site in [`site/`](../site/README.md).
 
 An **instance** is one running loom server and its people, on a server or inside the desktop app.

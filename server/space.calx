@@ -366,7 +366,7 @@ fn names_of(images: List<Image>) -> String {
 
 @test
 fn only_loom_images_are_ours() {
-    assert(ours(String("ghcr.io/aaen-studios/loom:0.6.0")) and ours(String("ghcr.io/aaen-studios/loom-computer:0.6.0-ubuntu")))
+    assert(ours(String("ghcr.io/muirvik/project-weave:0.6.0")) and ours(String("ghcr.io/aaen-studios/loom-computer:0.6.0-ubuntu")))
     assert(ours(String("localhost/loom-computer:abc")) and ours(String("localhost/loom-computer-fedora:abc")))
     assert(not ours(String("docker.io/library/debian:12")) and not ours(String("docker.io/library/alpine:3.20")))
     assert(not ours(String("ghcr.io/aaen-studios/loomish:1.0.0")) and not ours(String("localhost/my-loom:1")) and not ours(String("<none>:<none>")))
@@ -379,13 +379,13 @@ fn only_loom_images_are_ours() {
 fn the_old_server_images_go_and_the_last_two_stay() {
     let built = built_tag(String("debian"))
     let images: List<Image> = [
-        img("ghcr.io/aaen-studios/loom:0.5.3", "a53", 1200000000),
-        img("ghcr.io/aaen-studios/loom:0.5.4", "a54", 1300000000),
-        img("ghcr.io/aaen-studios/loom:0.5.5", "a55", 1300000000),
-        img("ghcr.io/aaen-studios/loom:0.6.0", "a60", 1600000000),
-        img("ghcr.io/aaen-studios/loom:0.6.1", "a61", 1700000000),
-        img("ghcr.io/aaen-studios/loom:0.7.0", "a70", 1700000000),
-        img("ghcr.io/aaen-studios/loom:latest", "a61", 1700000000),
+        img("ghcr.io/muirvik/project-weave:0.5.3", "a53", 1200000000),
+        img("ghcr.io/muirvik/project-weave:0.5.4", "a54", 1300000000),
+        img("ghcr.io/muirvik/project-weave:0.5.5", "a55", 1300000000),
+        img("ghcr.io/muirvik/project-weave:0.6.0", "a60", 1600000000),
+        img("ghcr.io/muirvik/project-weave:0.6.1", "a61", 1700000000),
+        img("ghcr.io/muirvik/project-weave:0.7.0", "a70", 1700000000),
+        img("ghcr.io/muirvik/project-weave:latest", "a61", 1700000000),
         img("localhost/loom-computer:0123456789ab", "c01", 2400000000),
         img("localhost/loom-computer:ba9876543210", "c02", 2400000000),
         Image { name: built.copy(), id: String("c03"), size: 2400000000 },
@@ -400,7 +400,7 @@ fn the_old_server_images_go_and_the_last_two_stay() {
     let used: List<String> = [String("c61"), String("al3"), String("a70")]
     let keep = in_use(String("0.7.0"), sandbox.image_for(String("0.7.0")))
     let gone = removable(images.copy(), used, String("0.7.0"), keep)
-    assert(names_of(gone.copy()) == "ghcr.io/aaen-studios/loom:0.5.3 ghcr.io/aaen-studios/loom:0.5.4 ghcr.io/aaen-studios/loom:0.5.5 ghcr.io/aaen-studios/loom:0.6.0 ghcr.io/aaen-studios/loom:latest localhost/loom-computer:0123456789ab localhost/loom-computer:ba9876543210 ghcr.io/aaen-studios/loom-computer:0.6.1-ubuntu")
+    assert(names_of(gone.copy()) == "ghcr.io/muirvik/project-weave:0.5.3 ghcr.io/muirvik/project-weave:0.5.4 ghcr.io/muirvik/project-weave:0.5.5 ghcr.io/muirvik/project-weave:0.6.0 ghcr.io/muirvik/project-weave:latest localhost/loom-computer:0123456789ab localhost/loom-computer:ba9876543210 ghcr.io/aaen-studios/loom-computer:0.6.1-ubuntu")
     // 0.6.1's server image stays to go back to, though :latest, its other name, goes.
     assert(frees(images, gone) == 1200000000 + 1300000000 + 1300000000 + 1600000000 + 2400000000 + 2400000000 + 2700000000)
 }
@@ -408,47 +408,47 @@ fn the_old_server_images_go_and_the_last_two_stay() {
 @test
 fn a_newer_release_and_unknown_tags_stay() {
     let images: List<Image> = [
-        img("ghcr.io/aaen-studios/loom:0.6.0", "a", 1),
-        img("ghcr.io/aaen-studios/loom:0.7.0-beta.1", "b", 1),
-        img("ghcr.io/aaen-studios/loom:0.8.0", "c", 1),
-        img("ghcr.io/aaen-studios/loom:ci", "d", 1),
+        img("ghcr.io/muirvik/project-weave:0.6.0", "a", 1),
+        img("ghcr.io/muirvik/project-weave:0.7.0-beta.1", "b", 1),
+        img("ghcr.io/muirvik/project-weave:0.8.0", "c", 1),
+        img("ghcr.io/muirvik/project-weave:ci", "d", 1),
         img("ghcr.io/aaen-studios/loom-computer:0.8.0-fedora", "e", 1),
     ]
     let keep = in_use(String("0.7.0"), sandbox.image_for(String("0.7.0")))
     // 0.7.0-beta.1 is the release before 0.7.0, so it stays and 0.6.0 goes.
-    assert(names_of(removable(images, List<String>(), String("0.7.0"), keep)) == "ghcr.io/aaen-studios/loom:0.6.0")
+    assert(names_of(removable(images, List<String>(), String("0.7.0"), keep)) == "ghcr.io/muirvik/project-weave:0.6.0")
 }
 
 @test
 fn a_build_from_source_keeps_every_release_image() {
     let images: List<Image> = [
-        img("ghcr.io/aaen-studios/loom:0.5.3", "a", 1),
-        img("ghcr.io/aaen-studios/loom:latest", "b", 1),
+        img("ghcr.io/muirvik/project-weave:0.5.3", "a", 1),
+        img("ghcr.io/muirvik/project-weave:latest", "b", 1),
         img("ghcr.io/aaen-studios/loom-computer:0.6.0", "c", 1),
         img("localhost/loom-computer:0123456789ab", "d", 1),
     ]
     let keep = in_use(String("0.7.0-dev"), sandbox.image_for(String("0.7.0-dev")))
-    // Its sandboxes run :latest, and an old build of the computer image goes.
-    assert(names_of(removable(images, List<String>(), String("0.7.0-dev"), keep)) == "localhost/loom-computer:0123456789ab")
+    // A source build runs its local image. The unversioned remote :latest and old local computer image go.
+    assert(names_of(removable(images, List<String>(), String("0.7.0-dev"), keep)) == "ghcr.io/muirvik/project-weave:latest localhost/loom-computer:0123456789ab")
 }
 
 @test
 fn an_image_a_container_uses_stays_whatever_its_name() {
-    let images: List<Image> = [img("ghcr.io/aaen-studios/loom:0.5.0", "a", 1), img("localhost/loom-computer:0123456789ab", "b", 1)]
+    let images: List<Image> = [img("ghcr.io/muirvik/project-weave:0.5.0", "a", 1), img("localhost/loom-computer:0123456789ab", "b", 1)]
     let used: List<String> = [String("a"), String("b")]
     assert(removable(images, used, String("0.7.0"), List<String>()).len() == 0)
 }
 
 @test
 fn the_log_says_what_went_and_what_it_freed() {
-    let c = Cleaned { removed: [String("ghcr.io/aaen-studios/loom:0.5.3"), String("ghcr.io/aaen-studios/loom:0.5.4")], refused: List<String>(), freed: 2500000000 }
-    assert(told(c) == "loom: removed 2 old images (ghcr.io/aaen-studios/loom:0.5.3, ghcr.io/aaen-studios/loom:0.5.4), which freed 2.5 GB")
+    let c = Cleaned { removed: [String("ghcr.io/muirvik/project-weave:0.5.3"), String("ghcr.io/muirvik/project-weave:0.5.4")], refused: List<String>(), freed: 2500000000 }
+    assert(told(c) == "loom: removed 2 old images (ghcr.io/muirvik/project-weave:0.5.3, ghcr.io/muirvik/project-weave:0.5.4), which freed 2.5 GB")
     assert(told(Cleaned { removed: List<String>(), refused: List<String>(), freed: 0 }) == "loom: no old images to remove")
 }
 
 @test
 fn each_name_says_the_room_it_frees() {
-    let images: List<Image> = [img("ghcr.io/aaen-studios/loom:0.6.1", "a", 5), img("ghcr.io/aaen-studios/loom:latest", "a", 5), img("ghcr.io/aaen-studios/loom:0.5.0", "b", 3), img("ghcr.io/aaen-studios/loom:old", "b", 3)]
+    let images: List<Image> = [img("ghcr.io/muirvik/project-weave:0.6.1", "a", 5), img("ghcr.io/muirvik/project-weave:latest", "a", 5), img("ghcr.io/muirvik/project-weave:0.5.0", "b", 3), img("ghcr.io/muirvik/project-weave:old", "b", 3)]
     // :latest shares 0.6.1's image, which stays, so it frees nothing; 0.5.0 and :old go together.
     let gone: List<Image> = [images[1].copy(), images[2].copy(), images[3].copy()]
     let s = shares(images.copy(), gone.copy())

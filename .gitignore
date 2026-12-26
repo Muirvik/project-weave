@@ -17,6 +17,8 @@ web/dist/
 
 # Local data from running an instance in development
 /data/
+/.env
+/weave.env
 *.db
 *.db-wal
 *.db-shm

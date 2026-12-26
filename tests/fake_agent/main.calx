@@ -1295,7 +1295,7 @@ impl Agent {
                 } else if let t = (b.get(String("text")) ?? Json.Null).as_str() {
                     sent_chars += i64.wrap(u64(t.len()))
                     // What loom says about where the person is, not a step.
-                    if t.starts_with("[loom:") {
+                    if t.starts_with("[loom:") or t.starts_with("[Weave:") {
                         if context.len() > 0 { context.push_str("\n") }
                         context.push_str(t)
                         continue
@@ -2053,7 +2053,7 @@ fn prompt_record(values: Map<String, String>, session: String, params: Json, tur
         for b in blocks {
             let t = (b.get(String("text")) ?? Json.Null).as_str() else continue
             chars += i64.wrap(t.len())
-            if t.starts_with("[loom:") {
+            if t.starts_with("[loom:") or t.starts_with("[Weave:") {
                 loom += i64.wrap(t.len())
                 if t.contains("answer with a summary") { summary = true }
                 var start = String()

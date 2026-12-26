@@ -1,0 +1,222 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from './App';
+import { askedBefore } from './components/ChatView';
+import { changedAgentFields, agentForm } from './components/AgentModal';
+import { clearDrafts, getDraft, patchDraft } from './lib/drafts';
+import { frameCount, setFrame } from './lib/frames';
+import { SESSION_KEY, WeaveProvider } from './state/store';
+import { FakeSocket } from './test/fakeSocket';
+import type { Agent, Message } from './types/protocol';
+
+const agents = [
+  { id: 'a_1', name: 'Robin', color: 'mint' },
+  { id: 'a_2', name: 'Sam', color: 'sky' },
+];
+const conversations = [
+  { id: 'c_1', agent: 'a_1', main: true, title: 'One', at: 2 },
+  { id: 'c_2', agent: 'a_2', main: true, title: 'Two', at: 1 },
+];
+const run = { run: 'r_1', conversation: 'c_1', agent: 'a_1', message: 'm_2' };
+
+beforeEach(() => {
+  FakeSocket.all = [];
+  vi.stubGlobal('WebSocket', FakeSocket);
+  localStorage.clear();
+  clearDrafts();
+  localStorage.setItem(SESSION_KEY, JSON.stringify({ baseUrl: 'https://weave.example', token: 'tok', user: 'u_1', device: 'd_1' }));
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+async function open(messages: unknown[] = [], runs: unknown[] = []) {
+  render(
+    <WeaveProvider>
+      <App />
+    </WeaveProvider>
+  );
+  await act(async () => {
+    const s = FakeSocket.last;
+    s.welcome();
+    s.say({ t: 'snapshot', seq: 1, agents, groups: [], conversations, messages, runs, partial: [] });
+    s.say({ t: 'synced', seq: 1, runs });
+    s.answerAll();
+  });
+  await act(async () => fireEvent.click(screen.getByTitle('Robin')));
+  return FakeSocket.last;
+}
+const box = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: /^Message/ });
+const say = async (frame: Record<string, unknown> & { t: string }) => act(async () => FakeSocket.last.say(frame));
+
+describe('sending', () => {
+  it('gives the words back when the server cannot be reached, and says so', async () => {
+    await open();
+    await act(async () => FakeSocket.last.hangUp(1006));
+    fireEvent.change(box(), { target: { value: 'hello there' } });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+    expect(box().value).toBe('hello there');
+    expect(screen.getByRole('alert').textContent).toContain('Not sent');
+  });
+
+  it('gives the words back when the server refuses them', async () => {
+    const s = await open();
+    fireEvent.change(box(), { target: { value: 'no way' } });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+    expect(box().value).toBe('');
+    const sent = s.of('send')[0];
+    await say({ t: 'error', ref: sent.cid, code: 'refused', message: 'Pick a brain first.' });
+    expect(box().value).toBe('no way');
+    expect(screen.getByText(/Pick a brain first/)).toBeTruthy();
+    // The same words go again under the same id, so the server cannot count them twice.
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+    expect(s.of('send')[1].cid).toBe(sent.cid);
+  });
+
+  it('keeps each chat its own draft', async () => {
+    await open();
+    fireEvent.change(box(), { target: { value: 'for Robin' } });
+    fireEvent.click(screen.getByTitle('Sam'));
+    expect(box().value).toBe('');
+    fireEvent.change(box(), { target: { value: 'for Sam' } });
+    fireEvent.click(screen.getByTitle('Robin'));
+    expect(box().value).toBe('for Robin');
+    expect(getDraft('c_2').text).toBe('for Sam');
+  });
+
+  it('does not send while a word is still being composed', async () => {
+    const s = await open();
+    fireEvent.change(box(), { target: { value: 'nihon' } });
+    fireEvent.keyDown(box(), { key: 'Enter', isComposing: true });
+    expect(s.of('send')).toHaveLength(0);
+    await act(async () => fireEvent.keyDown(box(), { key: 'Enter' }));
+    expect(s.of('send')).toHaveLength(1);
+  });
+});
+
+describe('leaving', () => {
+  it('leaves nothing behind when the sign-in expires', async () => {
+    const revoke = vi.fn();
+    URL.revokeObjectURL = revoke; // jsdom has none
+    await open([{ id: 'm_1', conversation: 'c_1', role: 'person', at: 1, blocks: [{ kind: 'text', text: 'private words' }] }]);
+    expect(screen.getByText('private words')).toBeTruthy();
+    patchDraft('c_1', { text: 'half a thought' });
+    setFrame({ agent: 'a_1', width: 1, height: 1, url: 'blob:x' });
+    await act(async () => FakeSocket.last.hangUp(4001));
+    expect(screen.queryByText('private words')).toBeNull();
+    expect(screen.queryByTitle('Robin')).toBeNull();
+    expect(localStorage.getItem(SESSION_KEY)).toBeNull();
+    expect(getDraft('c_1').text).toBe('');
+    expect(frameCount()).toBe(0);
+    expect(revoke).toHaveBeenCalledWith('blob:x');
+  });
+});
+
+describe('approvals', () => {
+  const ask = (extra: Record<string, unknown>) =>
+    say({ t: 'event', seq: 2, kind: 'approval.needed', at: 1, run: 'r_1', call: 'k_1', tool: 'execute', title: 'Remove it?', can_always: true, risky: false, ...extra });
+
+  it('needs a one-second hold for a risky yes', async () => {
+    const s = await open([], [run]);
+    await ask({ risky: true });
+    const hold = screen.getByRole('button', { name: 'Hold to allow' });
+    expect(screen.queryByRole('button', { name: 'Always allow' })).toBeNull();
+    vi.useFakeTimers();
+    try {
+      fireEvent.pointerDown(hold, { button: 0 });
+      act(() => void vi.advanceTimersByTime(400));
+      fireEvent.pointerUp(hold);
+      fireEvent.click(hold);
+      act(() => void vi.advanceTimersByTime(2000));
+      expect(s.of('approve')).toHaveLength(0);
+      fireEvent.keyDown(hold, { key: 'Enter' });
+      act(() => void vi.advanceTimersByTime(1000));
+      expect(s.of('approve')).toMatchObject([{ call: 'k_1', allow: true, always: false }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('names what a yes to a secret covers', async () => {
+    await open([], [run]);
+    await ask({ secret: { name: 'K', kind: 'key', how: 'header' } });
+    for (const name of ['Allow for this agent', 'Allow once', 'Allow every agent']) {
+      expect(screen.getByRole('button', { name })).toBeTruthy();
+    }
+  });
+
+  it('offers no yes for a call that only the device can approve', async () => {
+    await open([], [run]);
+    await ask({ device: 'd_9', request: 'q_1', risky: true });
+    expect(screen.getByText(/Approve on that device/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /allow/i })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Deny' })).toBeTruthy();
+  });
+
+  it('keeps an approval out of the chat it is not for', async () => {
+    await open([], [run]);
+    await ask({});
+    expect(screen.getByRole('button', { name: 'Allow' })).toBeTruthy();
+    fireEvent.click(screen.getByTitle('Sam'));
+    expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
+  });
+});
+
+describe('turns', () => {
+  const asked = { id: 'm_1', conversation: 'c_1', role: 'person', at: 1, blocks: [{ kind: 'text', text: 'do it' }] };
+  it('says why a turn failed and sends the question again', async () => {
+    const s = await open([asked, { id: 'm_2', conversation: 'c_1', role: 'agent', agent: 'a_1', at: 2, status: 'failed', error: 'Out of tokens.', blocks: [] }]);
+    expect(screen.getByText('Failed')).toBeTruthy();
+    expect(screen.getByText('Out of tokens.')).toBeTruthy();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Retry' })));
+    expect(s.of('send')).toMatchObject([{ conversation: 'c_1', text: 'do it' }]);
+  });
+  it('offers no retry when there is no question to repeat', () => {
+    const failed = { id: 'm_2', status: 'failed', role: 'agent' } as Message;
+    expect(askedBefore([failed], failed)).toBeNull();
+    expect(askedBefore([asked as Message, failed], { ...failed, routine: 'rt' })).toBeNull();
+  });
+  it('asks before it deletes a message', async () => {
+    const s = await open([asked]);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete message' }));
+    const names = () => s.of('cmd').map((f) => f.name);
+    expect(names()).not.toContain('message.delete');
+    await act(async () => fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete message' })));
+    expect(names()).toContain('message.delete');
+  });
+});
+
+describe('secrets on screen', () => {
+  it('hides a shown value when the tab is hidden', async () => {
+    const s = await open();
+    fireEvent.click(screen.getByRole('button', { name: /Secrets Vault/ }));
+    await act(async () => s.answerAll({ 'secret.list': { secrets: [{ name: 'KEY_A', kind: 'key', sites: [], uses: [] }] } }));
+    await waitFor(() => screen.getByRole('button', { name: /Reveal|Show/ }));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /Reveal|Show/ })));
+    const ask = s.of('cmd').filter((f) => /reveal|show/.test(String(f.name)))[0];
+    await say({ t: 'result', id: ask.id, ok: true, value: { value: 'plain-value' } });
+    expect(screen.getByText('plain-value')).toBeTruthy();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    hidden.mockRestore();
+    expect(screen.queryByText('plain-value')).toBeNull();
+  });
+});
+
+describe('agent settings', () => {
+  it('sends only what changed, and null to follow the default again', () => {
+    const before = agentForm({ id: 'a_1', name: 'Robin', permission: 'ask' } as Agent);
+    expect(changedAgentFields(before, before)).toEqual({});
+    expect(changedAgentFields(before, { ...before, name: 'Rob' })).toEqual({ name: 'Rob' });
+    expect(changedAgentFields(before, { ...before, permission: '' })).toEqual({ permission: null });
+  });
+});
+
+describe('keyboard', () => {
+  it('goes to the agent filter on Ctrl+K', async () => {
+    await open();
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Filter agents' }));
+  });
+});

@@ -20,7 +20,7 @@ import std.random.{Random}
 import std.time.{Instant}
 import shared.files.{safe_name}
 import shared.obj.{Obj, at, str_at}
-import shared.release.{RELEASE_KEY, check_manifest, newer, signature_url}
+import shared.release.{check_manifest, newer, signature_url}
 import shared.space.{is_version, size_text}
 
 const FIRST_CHECK_NS: u64 = 10000000000          // 10 s after the start
@@ -73,7 +73,7 @@ fn conditional(etag: String) -> List<Header> {
 
 impl Updater {
     pub fn new(version: own String, kind: own String, url: own String, dir: own String) -> Updater {
-        return Updater { version: version, kind: kind, url: url, dir: dir, step: Step.Waiting, next: some(unsafe { Instant.now() }), wait: FIRST_CHECK_NS, asked: false, asked_id: none, found: Json.Null, key: String(RELEASE_KEY), release: none, etag: String(), settled: List<u8>(), body: List<u8>(), body_etag: String(), looks: 0, fetched: 0, random: Random.system(), waker: none, pruned: false }
+        return Updater { version: version, kind: kind, url: url, dir: dir, step: Step.Waiting, next: some(unsafe { Instant.now() }), wait: FIRST_CHECK_NS, asked: false, asked_id: none, found: Json.Null, key: String(), release: none, etag: String(), settled: List<u8>(), body: List<u8>(), body_etag: String(), looks: 0, fetched: 0, random: Random.system(), waker: none, pruned: false }
     }
 
     /// The updater with another release key, for tests.

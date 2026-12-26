@@ -5,7 +5,6 @@ import type {
   ActivityEntry,
   Agent,
   ApprovalRequest,
-  BrowserFrame,
   BrowserState,
   Conversation,
   DeviceItem,
@@ -15,7 +14,7 @@ import type {
   McpServerItem,
   MemoryItem,
   Message,
-  MessageBlock,
+  MovedNotice,
   RoutineItem,
   SecretItem,
   SkillItem,
@@ -24,19 +23,26 @@ import type {
   UserItem,
   WelcomeFrame,
 } from '../types/protocol';
-import { logoutDevice } from '../lib/api';
+import { fetchServerInfo, logoutDevice, uploadFile } from '../lib/api';
 import { createDemoDataset } from '../lib/demo';
-import { applyDeltaText, randomId } from '../lib/format';
-import { WeaveSocket, type WsConnectionStatus, type WsFrame } from '../lib/ws';
+import { clearDrafts, draftPrint, getDraft, patchDraft } from '../lib/drafts';
+import { browserTimeZone, errorText, randomId } from '../lib/format';
+import { clearFrame, clearFrames, setFrame } from '../lib/frames';
+import { followMoved, readMoved } from '../lib/moved';
+import { safeHttpUrl } from '../lib/url';
+import { WeaveError, WeaveSocket, type WsConnectionStatus, type WsFrame } from '../lib/ws';
+import {
+  answerApproval,
+  applyChatFrame,
+  EMPTY_CHAT,
+  mergePage,
+  putMessage,
+  snapshotChat,
+  type ChatState,
+} from './chat';
+import { serverText, t, useLang, type Lang } from '../i18n';
 
-export type NavSection =
-  | 'chat'
-  | 'secrets'
-  | 'routines'
-  | 'memory'
-  | 'brains'
-  | 'people'
-  | 'activity';
+export type NavSection = 'chat' | 'secrets' | 'routines' | 'memory' | 'brains' | 'people' | 'activity';
 
 export interface ToastNotice {
   id: string;
@@ -51,9 +57,26 @@ export interface SessionCreds {
   user: string;
   device: string;
   username?: string;
+  /** The server's public key, kept from the first connection. */
+  key?: string;
+}
+
+export interface MovedState {
+  address: string | null;
+  reason: string;
+}
+
+export interface SendOptions {
+  cid?: string;
+  files?: UploadedFile[];
+  reply?: { message: string; quote?: string };
+  answer?: Record<string, unknown>;
+  form?: Record<string, unknown>;
 }
 
 interface WeaveContextValue {
+  /** Here so every view is drawn again in the language somebody picks. */
+  lang: Lang;
   theme: 'dark' | 'light';
   toggleTheme: () => void;
   session: SessionCreds | null;
@@ -66,8 +89,11 @@ interface WeaveContextValue {
   signOut: () => Promise<void>;
   wsStatus: WsConnectionStatus;
   wsDetail: string;
+  moved: MovedState | null;
   welcome: WelcomeFrame | null;
   isOwner: boolean;
+  /** The owner and admins manage people and invites. */
+  canManagePeople: boolean;
   sandboxesAvailable: boolean;
 
   section: NavSection;
@@ -79,11 +105,11 @@ interface WeaveContextValue {
   activeConversationId: string | null;
   setActiveConversationId: (id: string | null) => void;
   messagesByConv: Record<string, Message[]>;
+  moreByConv: Record<string, boolean>;
   runs: Record<string, ActiveRun>;
   tools: Record<string, ToolCallState>;
   approvals: Record<string, ApprovalRequest>;
   browserStates: Record<string, BrowserState>;
-  browserFrames: Record<string, BrowserFrame>;
   linkAsks: LinkAsk[];
 
   secrets: SecretItem[];
@@ -96,28 +122,24 @@ interface WeaveContextValue {
   invites: InviteItem[];
   devices: DeviceItem[];
   activity: ActivityEntry[];
+  activityMore: boolean;
 
   toasts: ToastNotice[];
   pushToast: (title: string, body?: string, tone?: 'info' | 'ok' | 'bad') => void;
   dismissToast: (id: string) => void;
 
   cmd: <T = unknown>(name: string, args?: Record<string, unknown>) => Promise<T>;
-  sendMessage: (
-    conversationId: string,
-    text: string,
-    opts?: {
-      files?: UploadedFile[];
-      reply?: { message: string; quote?: string };
-      answer?: Record<string, unknown>;
-      form?: Record<string, unknown>;
-    }
-  ) => Promise<void>;
-  cancelRun: (runId: string) => void;
+  /** Runs a command and shows its error. Gives back whether it worked. */
+  act: (name: string, args: Record<string, unknown>, failed: string) => Promise<boolean>;
+  sendMessage: (conversationId: string, text: string, opts?: SendOptions) => Promise<void>;
+  sendDraft: (conversationId: string) => Promise<boolean>;
+  uploadToDraft: (conversationId: string, files: File[]) => Promise<void>;
+  cancelRun: (runId: string) => Promise<void>;
   approveCall: (
     callId: string,
     allow: boolean,
     opts?: { always?: boolean; once?: boolean; every?: boolean }
-  ) => void;
+  ) => Promise<boolean>;
   loadConversationMessages: (conversationId: string, beforeId?: string) => Promise<boolean>;
 
   refreshSecrets: () => Promise<void>;
@@ -128,46 +150,73 @@ interface WeaveContextValue {
   refreshMcp: () => Promise<void>;
   refreshPeople: () => Promise<void>;
   refreshDevices: () => Promise<void>;
-  refreshActivity: () => Promise<void>;
+  refreshActivity: (before?: string) => Promise<void>;
 }
 
-const SESSION_KEY = 'weave.session.v1';
+export const SESSION_KEY = 'weave.session.v1';
 const THEME_KEY = 'weave.theme.v1';
+const ACTIVITY_PAGE = 100;
+
+/** Commands that download, start programs or ask other servers take longer than a normal answer. */
+const SLOW_COMMANDS: Record<string, number> = {
+  'acp.install': 15 * 60_000,
+  'acp.update': 15 * 60_000,
+  'acp.registry': 2 * 60_000,
+  'acp.check': 3 * 60_000,
+  'mcp.test': 3 * 60_000,
+  'activity.export': 2 * 60_000,
+  'browser.watch': 90_000,
+};
 
 const WeaveContext = createContext<WeaveContextValue | null>(null);
 
-function loadStoredSession(): SessionCreds | null {
+function readStorage(key: string): string | null {
   try {
-    const raw = localStorage.getItem(SESSION_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as SessionCreds;
-    if (parsed?.token) return parsed;
+    return localStorage.getItem(key);
   } catch {
-    // ignore
+    return null;
+  }
+}
+
+function writeStorage(key: string, value: string | null): void {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    // Storage can be off or full. The session then lasts until the tab closes.
+  }
+}
+
+function loadStoredSession(): SessionCreds | null {
+  const raw = readStorage(SESSION_KEY);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as SessionCreds;
+    if (typeof parsed?.token === 'string' && parsed.token && typeof parsed.baseUrl === 'string') return parsed;
+  } catch {
+    // A broken entry means signing in again.
   }
   return null;
 }
 
+function urlFlag(name: string): boolean {
+  return new URLSearchParams(window.location.search).get(name) === '1';
+}
+
 export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
-    const saved = localStorage.getItem(THEME_KEY);
-    return saved === 'light' ? 'light' : 'dark';
-  });
+  const lang = useLang();
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => (readStorage(THEME_KEY) === 'light' ? 'light' : 'dark'));
 
   const [session, setSessionState] = useState<SessionCreds | null>(() => loadStoredSession());
-  const [demoMode, setDemoMode] = useState<boolean>(() => {
-    const params = new URLSearchParams(window.location.search);
-    return params.get('demo') === '1';
-  });
-  const [worstCase, setWorstCaseState] = useState<boolean>(() => {
-    const params = new URLSearchParams(window.location.search);
-    return params.get('stress') === '1';
-  });
+  const [demoMode, setDemoMode] = useState<boolean>(() => urlFlag('demo'));
+  const [worstCase, setWorstCase] = useState<boolean>(() => import.meta.env.DEV && urlFlag('stress'));
 
   const [wsStatus, setWsStatus] = useState<WsConnectionStatus>('disconnected');
   const [wsDetail, setWsDetail] = useState('');
+  const [moved, setMoved] = useState<MovedState | null>(null);
   const [welcome, setWelcome] = useState<WelcomeFrame | null>(null);
   const [isOwner, setIsOwner] = useState(false);
+  const [canManagePeople, setCanManagePeople] = useState(false);
   const [sandboxesAvailable, setSandboxesAvailable] = useState(false);
 
   const [section, setSection] = useState<NavSection>('chat');
@@ -175,12 +224,8 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [groups, setGroups] = useState<GroupFolder[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
-  const [messagesByConv, setMessagesByConv] = useState<Record<string, Message[]>>({});
-  const [runs, setRuns] = useState<Record<string, ActiveRun>>({});
-  const [tools, setTools] = useState<Record<string, ToolCallState>>({});
-  const [approvals, setApprovals] = useState<Record<string, ApprovalRequest>>({});
+  const [chat, setChat] = useState<ChatState>(EMPTY_CHAT);
   const [browserStates, setBrowserStates] = useState<Record<string, BrowserState>>({});
-  const [browserFrames, setBrowserFrames] = useState<Record<string, BrowserFrame>>({});
   const [linkAsks, setLinkAsks] = useState<LinkAsk[]>([]);
 
   const [secrets, setSecrets] = useState<SecretItem[]>([]);
@@ -193,158 +238,205 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [invites, setInvites] = useState<InviteItem[]>([]);
   const [devices, setDevices] = useState<DeviceItem[]>([]);
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
+  const [activityMore, setActivityMore] = useState(false);
   const [toasts, setToasts] = useState<ToastNotice[]>([]);
 
   const socketRef = useRef<WeaveSocket | null>(null);
   const seqRef = useRef<number>(0);
-  const frontConvRef = useRef<string>('');
-  const frameUrlsRef = useRef<Record<string, string>>({});
+  const chatRef = useRef<ChatState>(EMPTY_CHAT);
+  /** False while old events are replayed, so they don't pop up as news. */
+  const syncedRef = useRef(false);
+  /** Goes up with every reset, so late answers never land in another account. */
+  const epochRef = useRef(0);
+
+  const demoRef = useRef(demoMode);
+  demoRef.current = demoMode;
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  const agentsRef = useRef(agents);
+  agentsRef.current = agents;
+  const conversationsRef = useRef(conversations);
+  conversationsRef.current = conversations;
+  const frontRef = useRef(activeConversationId || '');
+  frontRef.current = activeConversationId || '';
+
+  const commitChat = useCallback((next: ChatState) => {
+    if (next === chatRef.current) return;
+    chatRef.current = next;
+    setChat(next);
+  }, []);
+
+  /** Clears everything that belongs to one account. Theme is the only thing that stays. */
+  const resetWorkspaceState = useCallback(() => {
+    epochRef.current += 1;
+    seqRef.current = 0;
+    syncedRef.current = false;
+    commitChat(EMPTY_CHAT);
+    clearDrafts();
+    clearFrames();
+    setWsStatus('disconnected');
+    setWsDetail('');
+    setMoved(null);
+    setWelcome(null);
+    setIsOwner(false);
+    setCanManagePeople(false);
+    setSandboxesAvailable(false);
+    setSection('chat');
+    setAgents([]);
+    setGroups([]);
+    setConversations([]);
+    setActiveConversationId(null);
+    setBrowserStates({});
+    setLinkAsks([]);
+    setSecrets([]);
+    setRoutines([]);
+    setMemories([]);
+    setSkills([]);
+    setPrograms([]);
+    setMcpServers([]);
+    setUsers([]);
+    setInvites([]);
+    setDevices([]);
+    setActivity([]);
+    setActivityMore(false);
+    setToasts([]);
+  }, [commitChat]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem(THEME_KEY, theme);
+    writeStorage(THEME_KEY, theme);
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', theme === 'dark' ? '#110F12' : '#FAF7F2');
   }, [theme]);
 
   useEffect(() => {
-    frontConvRef.current = activeConversationId || '';
-    if (socketRef.current && wsStatus === 'connected') {
-      socketRef.current.sendRaw({
-        t: 'device',
-        active: !document.hidden,
-        front: activeConversationId || '',
-      });
-    }
+    if (wsStatus !== 'connected') return;
+    socketRef.current?.sendRaw({ t: 'device', active: !document.hidden, front: activeConversationId || '' });
   }, [activeConversationId, wsStatus]);
 
   const toggleTheme = useCallback(() => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   }, []);
 
-  const pushToast = useCallback((title: string, body?: string, tone: 'info' | 'ok' | 'bad' = 'info') => {
-    const id = randomId('toast');
-    setToasts((prev) => [...prev.slice(-3), { id, title, body, tone }]);
-    window.setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 5200);
-  }, []);
-
   const dismissToast = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
+    setToasts((prev) => prev.filter((toast) => toast.id !== id));
   }, []);
 
-  const hydrateDemo = useCallback((stress: boolean) => {
-    const d = createDemoDataset(stress);
-    setWelcome({
-      t: 'welcome',
-      version: 2,
-      loom: 'weave-0.1.0-preview',
-      user: 'u_1',
-      username: 'maurice',
-      device: 'd_1',
-      seq: 42,
-      has_password: true,
-    });
-    setIsOwner(true);
-    setSandboxesAvailable(true);
-    setWsStatus('connected');
-    setWsDetail('Local Preview');
-    setAgents(d.agents);
-    setGroups(d.groups);
-    setConversations(d.conversations);
-    setMessagesByConv(d.messages);
-    setTools(d.tools);
-    setApprovals(d.approvals);
-    setSecrets(d.secrets);
-    setRoutines(d.routines);
-    setMemories(d.memories);
-    setSkills(d.skills);
-    setPrograms(d.programs);
-    setMcpServers(d.mcpServers);
-    setUsers(d.users);
-    setInvites(d.invites);
-    setDevices(d.devices);
-    setActivity(d.activity);
-    setRuns({});
-    setActiveConversationId((cur) => (cur && d.conversations.some((c) => c.id === cur) ? cur : d.conversations[0]?.id || null));
-  }, []);
+  const pushToast = useCallback(
+    (title: string, body?: string, tone: 'info' | 'ok' | 'bad' = 'info') => {
+      const id = randomId('toast');
+      setToasts((prev) => [...prev.slice(-3), { id, title, body, tone }]);
+      // An error stays long enough to read and act on.
+      window.setTimeout(() => dismissToast(id), tone === 'bad' ? 10_000 : 5_200);
+    },
+    [dismissToast]
+  );
+
+  const hydrateDemo = useCallback(
+    (stress: boolean) => {
+      const d = createDemoDataset(stress);
+      setWelcome({
+        t: 'welcome',
+        version: 2,
+        loom: 'weave-0.1.0-preview',
+        user: 'u_1',
+        username: 'preview',
+        device: 'd_1',
+        seq: 42,
+        has_password: true,
+      });
+      setIsOwner(true);
+      setCanManagePeople(true);
+      setSandboxesAvailable(true);
+      setWsStatus('connected');
+      setWsDetail(t('Local Preview'));
+      setAgents(d.agents);
+      setGroups(d.groups);
+      setConversations(d.conversations);
+      commitChat({ ...EMPTY_CHAT, messagesByConv: d.messages, tools: d.tools, approvals: d.approvals });
+      setSecrets(d.secrets);
+      setRoutines(d.routines);
+      setMemories(d.memories);
+      setSkills(d.skills);
+      setPrograms(d.programs);
+      setMcpServers(d.mcpServers);
+      setUsers(d.users);
+      setInvites(d.invites);
+      setDevices(d.devices);
+      setActivity(d.activity);
+      setActiveConversationId((cur) =>
+        cur && d.conversations.some((c) => c.id === cur) ? cur : d.conversations[0]?.id || null
+      );
+    },
+    [commitChat]
+  );
 
   useEffect(() => {
-    if (demoMode) {
-      hydrateDemo(worstCase);
-    }
-  }, [demoMode, worstCase, hydrateDemo]);
+    if (demoMode) hydrateDemo(worstCase);
+    // The sample data is written in the chosen language too.
+  }, [demoMode, worstCase, hydrateDemo, lang]);
 
   const startDemo = useCallback(() => {
+    resetWorkspaceState();
     setDemoMode(true);
-  }, []);
+  }, [resetWorkspaceState]);
 
   const exitDemo = useCallback(() => {
+    resetWorkspaceState();
     setDemoMode(false);
-    setWsStatus('disconnected');
-    setWelcome(null);
-    setAgents([]);
-    setConversations([]);
-    setMessagesByConv({});
-    setActiveConversationId(null);
+    if (urlFlag('demo')) window.history.replaceState(null, '', window.location.pathname);
+  }, [resetWorkspaceState]);
+
+  const setSession = useCallback(
+    (s: SessionCreds) => {
+      resetWorkspaceState();
+      setDemoMode(false);
+      writeStorage(SESSION_KEY, JSON.stringify(s));
+      setSessionState(s);
+    },
+    [resetWorkspaceState]
+  );
+
+  /** Changes the address or key of the same sign-in, keeping what is on screen. */
+  const amendSession = useCallback((patch: Partial<SessionCreds>) => {
+    const cur = sessionRef.current;
+    if (!cur) return;
+    const next = { ...cur, ...patch };
+    sessionRef.current = next;
+    writeStorage(SESSION_KEY, JSON.stringify(next));
+    setSessionState(next);
   }, []);
 
-  const setWorstCase = useCallback((on: boolean) => {
-    setWorstCaseState(on);
-  }, []);
-
-  const setSession = useCallback((s: SessionCreds) => {
-    setDemoMode(false);
-    localStorage.setItem(SESSION_KEY, JSON.stringify(s));
-    setSessionState(s);
-  }, []);
+  const dropSession = useCallback(() => {
+    socketRef.current?.stop();
+    socketRef.current = null;
+    writeStorage(SESSION_KEY, null);
+    sessionRef.current = null;
+    setSessionState(null);
+    resetWorkspaceState();
+  }, [resetWorkspaceState]);
 
   const signOut = useCallback(async () => {
-    if (demoMode) {
+    if (demoRef.current) {
       exitDemo();
       return;
     }
-    const cur = session;
-    socketRef.current?.stop();
-    socketRef.current = null;
-    localStorage.removeItem(SESSION_KEY);
-    setSessionState(null);
-    setWelcome(null);
-    setAgents([]);
-    setConversations([]);
-    setMessagesByConv({});
-    setActiveConversationId(null);
-    seqRef.current = 0;
-    if (cur) {
-      await logoutDevice(cur.baseUrl, cur.token);
-    }
-  }, [demoMode, exitDemo, session]);
-
-  const upsertMessage = useCallback((convId: string, msg: Message) => {
-    setMessagesByConv((prev) => {
-      const list = prev[convId] || [];
-      const idx = list.findIndex((m) => m.id === msg.id);
-      if (idx >= 0) {
-        const next = [...list];
-        next[idx] = msg;
-        return { ...prev, [convId]: next };
-      }
-      return { ...prev, [convId]: [...list, msg].sort((a, b) => a.at - b.at) };
-    });
-  }, []);
+    const cur = sessionRef.current;
+    dropSession();
+    if (cur) await logoutDevice(cur.baseUrl, cur.token);
+  }, [dropSession, exitDemo]);
 
   const cmd = useCallback(
     async <T = unknown,>(name: string, args: Record<string, unknown> = {}): Promise<T> => {
-      if (demoMode) {
+      if (demoRef.current) {
         if (name === 'agent.create') {
           const newAgent: Agent = {
             id: randomId('a'),
-            name: String(args.name || 'New Agent'),
-            acp_agent: String(args.acp_agent || 'antigravity-acp'),
+            name: String(args.name || t('New Agent')),
+            acp_agent: String(args.acp_agent || 'demo-brain'),
             instructions: String(args.instructions || ''),
             color: String(args.color || 'apricot'),
-            permission: String(args.permission || 'ask'),
+            permission: typeof args.permission === 'string' ? args.permission : undefined,
             isolated: Boolean(args.isolated),
             private: Boolean(args.private),
           };
@@ -417,11 +509,11 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             const existing = prev.find((r) => r.id === id);
             const next: RoutineItem = {
               id,
-              name: String(args.name ?? existing?.name ?? 'Routine'),
-              agent: String(args.agent ?? existing?.agent ?? agents[0]?.id ?? 'a_1'),
+              name: String(args.name ?? existing?.name ?? t('Routine')),
+              agent: String(args.agent ?? existing?.agent ?? agentsRef.current[0]?.id ?? 'a_1'),
               prompt: String(args.prompt ?? existing?.prompt ?? ''),
-              when: existing?.when || 'Scheduled (preview)',
-              tz: String(args.tz ?? existing?.tz ?? 'Europe/Dublin'),
+              when: existing?.when || t('Scheduled (preview)'),
+              tz: String(args.tz ?? existing?.tz ?? browserTimeZone()),
               on: typeof args.on === 'boolean' ? args.on : existing?.on ?? true,
               notify: typeof args.notify === 'boolean' ? args.notify : true,
             };
@@ -445,54 +537,144 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           setInvites((prev) => [inv, ...prev]);
           return { ...inv, code } as T;
         }
-        return {} as T;
+        if (name === 'agent.update') {
+          setAgents((prev) =>
+            prev.map((a) => {
+              if (a.id !== args.agent) return a;
+              const next = { ...a } as Record<string, unknown>;
+              for (const [key, value] of Object.entries(args)) {
+                if (key === 'agent') continue;
+                if (value === null) delete next[key];
+                else next[key] = value;
+              }
+              return next as unknown as Agent;
+            })
+          );
+          return {} as T;
+        }
+        if (name === 'room.create' || name === 'conversation.create') {
+          const conv: Conversation = {
+            id: randomId('c'),
+            agent: name === 'conversation.create' ? String(args.agent || '') : '',
+            title: typeof args.title === 'string' ? args.title : String(args.name || ''),
+            at: Date.now(),
+            ...(name === 'room.create'
+              ? { room: { name: String(args.name), members: args.members as string[], default: args.default as string } }
+              : {}),
+          };
+          setConversations((prev) => [conv, ...prev]);
+          return { conversation: conv.id } as T;
+        }
+        if (name === 'message.delete') {
+          commitChat({
+            ...chatRef.current,
+            messagesByConv: Object.fromEntries(
+              Object.entries(chatRef.current.messagesByConv).map(([id, list]) => [
+                id,
+                list.map((m) =>
+                  m.id === args.message ? { ...m, blocks: [], deleted: { at: Date.now(), by: 'd_1' } } : m
+                ),
+              ])
+            ),
+          });
+          return {} as T;
+        }
+        if (name === 'message.pin') {
+          for (const [conv, list] of Object.entries(chatRef.current.messagesByConv)) {
+            const found = list.find((m) => m.id === args.message);
+            if (found) {
+              commitChat(
+                putMessage(chatRef.current, conv, {
+                  ...found,
+                  pinned: args.pinned === false ? undefined : { at: Date.now(), by: 'd_1' },
+                })
+              );
+            }
+          }
+          return {} as T;
+        }
+        if (name === 'invite.delete') {
+          setInvites((prev) => prev.filter((i) => i.invite !== args.invite));
+          return {} as T;
+        }
+        if (name === 'device.revoke') {
+          setDevices((prev) => prev.filter((d) => d.id !== args.device));
+          return {} as T;
+        }
+        if (name === 'user.remove') {
+          setUsers((prev) => prev.filter((u) => u.user !== args.user));
+          return {} as T;
+        }
+        if (name === 'mcp.delete') {
+          setMcpServers((prev) => prev.filter((m) => m.name !== args.name));
+          return {} as T;
+        }
+        if (name === 'acp.remove') {
+          setPrograms((prev) => prev.filter((m) => m.name !== args.name));
+          return {} as T;
+        }
+        if (name === 'group.update' || name === 'conversation.fresh' || name === 'routine.run') return {} as T;
+        throw new WeaveError('preview', t('This needs a real server. The preview only shows sample data.'));
       }
-      if (!socketRef.current) throw new Error('Not connected to server.');
-      return socketRef.current.cmd<T>(name, args);
+      if (!socketRef.current) throw new WeaveError('offline', t('Not connected to the server.'));
+      return socketRef.current.cmd<T>(name, args, SLOW_COMMANDS[name]);
     },
-    [demoMode, agents]
+    [commitChat]
+  );
+
+  const act = useCallback(
+    async (name: string, args: Record<string, unknown>, failed: string): Promise<boolean> => {
+      try {
+        await cmd(name, args);
+        return true;
+      } catch (err) {
+        pushToast(failed, errorText(err), 'bad');
+        return false;
+      }
+    },
+    [cmd, pushToast]
   );
 
   const refreshSecrets = useCallback(async () => {
-    if (demoMode) return;
+    if (demoRef.current) return;
     const res = await cmd<{ secrets?: SecretItem[] }>('secret.list');
     setSecrets(res?.secrets || []);
-  }, [cmd, demoMode]);
+  }, [cmd]);
 
   const refreshRoutines = useCallback(async () => {
-    if (demoMode) return;
+    if (demoRef.current) return;
     const res = await cmd<{ routines?: RoutineItem[] }>('routine.list');
     setRoutines(res?.routines || []);
-  }, [cmd, demoMode]);
+  }, [cmd]);
 
   const refreshMemories = useCallback(async () => {
-    if (demoMode) return;
+    if (demoRef.current) return;
     const res = await cmd<{ memories?: MemoryItem[] }>('memory.list', { limit: 200 });
     setMemories(res?.memories || []);
-  }, [cmd, demoMode]);
+  }, [cmd]);
 
   const refreshSkills = useCallback(async () => {
-    if (demoMode) return;
+    if (demoRef.current) return;
     const res = await cmd<{ skills?: SkillItem[] }>('skill.list', { bodies: true });
     setSkills(res?.skills || []);
-  }, [cmd, demoMode]);
+  }, [cmd]);
 
   const refreshBrains = useCallback(async () => {
-    if (demoMode) return;
+    if (demoRef.current) return;
     const res = await cmd<{ programs?: AcpProgram[]; owner?: boolean; sandboxes?: boolean }>('acp.list');
     setPrograms(res?.programs || []);
     if (typeof res?.owner === 'boolean') setIsOwner(res.owner);
     if (typeof res?.sandboxes === 'boolean') setSandboxesAvailable(res.sandboxes);
-  }, [cmd, demoMode]);
+  }, [cmd]);
 
   const refreshMcp = useCallback(async () => {
-    if (demoMode) return;
+    if (demoRef.current) return;
     const res = await cmd<{ servers?: McpServerItem[] }>('mcp.list');
     setMcpServers(res?.servers || []);
-  }, [cmd, demoMode]);
+  }, [cmd]);
 
   const refreshPeople = useCallback(async () => {
-    if (demoMode) return;
+    if (demoRef.current) return;
     try {
       const [uRes, iRes] = await Promise.all([
         cmd<{ users?: UserItem[] }>('user.list'),
@@ -500,626 +682,443 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       ]);
       setUsers(uRes?.users || []);
       setInvites(iRes?.invites || []);
-    } catch {
-      // Members do not have owner/admin access to user.list
+      // The server only answers these to the owner and admins.
+      setCanManagePeople(true);
+    } catch (err) {
+      const code = err instanceof WeaveError ? err.code : '';
+      if (code !== 'not_allowed' && code !== 'not_here') throw err;
+      setCanManagePeople(false);
+      setUsers([]);
+      setInvites([]);
     }
-  }, [cmd, demoMode]);
+  }, [cmd]);
 
   const refreshDevices = useCallback(async () => {
-    if (demoMode) return;
+    if (demoRef.current) return;
     const res = await cmd<{ devices?: DeviceItem[] }>('device.list');
     setDevices(res?.devices || []);
-  }, [cmd, demoMode]);
+  }, [cmd]);
 
-  const refreshActivity = useCallback(async () => {
-    if (demoMode) return;
-    const res = await cmd<{ activity?: ActivityEntry[] }>('activity.list', { limit: 150 });
-    setActivity(res?.activity || []);
-  }, [cmd, demoMode]);
+  const refreshActivity = useCallback(
+    async (before?: string) => {
+      if (demoRef.current) return;
+      const res = await cmd<{ activity?: ActivityEntry[] }>('activity.list', {
+        limit: ACTIVITY_PAGE,
+        ...(before ? { before } : {}),
+      });
+      const page = res?.activity || [];
+      setActivityMore(page.length === ACTIVITY_PAGE);
+      setActivity((prev) => {
+        if (!before) return page;
+        const seen = new Set(prev.map((a) => a.id));
+        return [...prev, ...page.filter((a) => !seen.has(a.id))];
+      });
+    },
+    [cmd]
+  );
 
   const loadConversationMessages = useCallback(
     async (conversationId: string, beforeId?: string): Promise<boolean> => {
-      if (demoMode) return false;
-      const args: Record<string, unknown> = { conversation: conversationId, limit: 50 };
-      if (beforeId) args.before = beforeId;
-      const res = await cmd<{ messages?: Message[]; more?: boolean }>('messages.list', args);
-      const fetched = res?.messages || [];
-      if (fetched.length > 0) {
-        setMessagesByConv((prev) => {
-          const existing = prev[conversationId] || [];
-          const map = new Map<string, Message>();
-          for (const m of [...fetched, ...existing]) map.set(m.id, m);
-          const merged = Array.from(map.values()).sort((a, b) => a.at - b.at);
-          return { ...prev, [conversationId]: merged };
-        });
-      }
-      return Boolean(res?.more);
+      if (demoRef.current) return false;
+      const res = await cmd<{ messages?: Message[]; more?: boolean }>('messages.list', {
+        conversation: conversationId,
+        limit: 50,
+        ...(beforeId ? { before: beforeId } : {}),
+      });
+      const more = Boolean(res?.more);
+      commitChat(mergePage(chatRef.current, conversationId, res?.messages || [], more));
+      return more;
     },
-    [cmd, demoMode]
+    [cmd, commitChat]
   );
 
   const handleFrame = useCallback(
     (frame: WsFrame) => {
-      const t = frame.t;
+      const type = frame.t;
 
-      if (t === 'welcome') {
+      if (type === 'welcome') {
         const w = frame as unknown as WelcomeFrame;
+        const cur = sessionRef.current;
+        if (w.key && cur?.key && cur.key !== w.key) {
+          dropSession();
+          pushToast(
+            t('This is not the server you signed in to'),
+            t('Its key changed. Sign in again only if you or your admin set it up anew.'),
+            'bad'
+          );
+          return;
+        }
+        if (cur && ((w.key && !cur.key) || (w.username && cur.username !== w.username))) {
+          amendSession({ key: cur.key || w.key, username: w.username || cur.username });
+        }
         setWelcome(w);
+        syncedRef.current = false;
         if (w.reset) {
           setAgents([]);
           setConversations([]);
-          setMessagesByConv({});
-          setRuns({});
-          setTools({});
-          setApprovals({});
+          commitChat(EMPTY_CHAT);
         }
         return;
       }
 
-      if (t === 'snapshot') {
+      if (type === 'snapshot') {
         if (typeof frame.seq === 'number') seqRef.current = frame.seq;
-        const snapAgents = (frame.agents as Agent[]) || [];
         const snapConvs = (frame.conversations as Conversation[]) || [];
-        const snapMsgs = (frame.messages as Message[]) || [];
-        setAgents(snapAgents);
+        setAgents((frame.agents as Agent[]) || []);
         setConversations(snapConvs);
-        const grouped: Record<string, Message[]> = {};
-        for (const m of snapMsgs) {
-          if (!grouped[m.conversation]) grouped[m.conversation] = [];
-          grouped[m.conversation].push(m);
-        }
-        for (const key of Object.keys(grouped)) {
-          grouped[key].sort((a, b) => a.at - b.at);
-        }
-        setMessagesByConv(grouped);
-        setActiveConversationId((cur) => {
-          if (cur && snapConvs.some((c) => c.id === cur)) return cur;
-          return snapConvs[0]?.id || null;
-        });
+        commitChat(snapshotChat((frame.messages as Message[]) || [], snapConvs, (frame.partial as string[]) || []));
+        setActiveConversationId((cur) =>
+          cur && snapConvs.some((c) => c.id === cur) ? cur : snapConvs[0]?.id || null
+        );
         return;
       }
 
-      if (t === 'synced') {
-        if (typeof frame.seq === 'number') seqRef.current = frame.seq;
-        const liveRuns = (frame.runs as ActiveRun[]) || [];
-        const nextRuns: Record<string, ActiveRun> = {};
-        for (const r of liveRuns) nextRuns[r.run] = r;
-        setRuns(nextRuns);
-        if (Array.isArray(frame.groups)) {
-          setGroups(frame.groups as GroupFolder[]);
-        }
-        // Fetch initial brain/owner metadata
-        socketRef.current
-          ?.cmd<{ programs?: AcpProgram[]; owner?: boolean; sandboxes?: boolean }>('acp.list')
-          .then((res) => {
-            setPrograms(res?.programs || []);
-            if (typeof res?.owner === 'boolean') setIsOwner(res.owner);
-            if (typeof res?.sandboxes === 'boolean') setSandboxesAvailable(res.sandboxes);
-          })
-          .catch(() => {});
+      if (typeof frame.seq === 'number' && (type === 'event' || type === 'synced')) seqRef.current = frame.seq;
+
+      const result = applyChatFrame(chatRef.current, frame);
+      commitChat(result.state);
+      if (result.gap) socketRef.current?.resync();
+
+      if (type === 'synced') {
+        syncedRef.current = true;
+        if (Array.isArray(frame.groups)) setGroups(frame.groups as GroupFolder[]);
+        const quiet = (what: string) => (err: unknown) => console.warn(`Weave: ${what} could not be read.`, err);
+        refreshBrains().catch(quiet('the brains'));
+        refreshPeople().catch(quiet('the people here'));
         return;
       }
 
-      if (t === 'event') {
-        if (typeof frame.seq === 'number') seqRef.current = frame.seq;
+      if (type === 'event') {
         const kind = String(frame.kind || '');
+        const news = syncedRef.current;
 
         if (kind === 'agent.created' || kind === 'agent.updated') {
           const ag = frame.agent as Agent;
           if (ag?.id) {
-            setAgents((prev) => {
-              const idx = prev.findIndex((a) => a.id === ag.id);
-              if (idx >= 0) {
-                const next = [...prev];
-                next[idx] = { ...next[idx], ...ag };
-                return next;
-              }
-              return [...prev, ag];
-            });
+            // The whole agent comes each time: a field left out follows the default again.
+            setAgents((prev) => (prev.some((a) => a.id === ag.id) ? prev.map((a) => (a.id === ag.id ? ag : a)) : [...prev, ag]));
           }
         } else if (kind === 'agent.deleted') {
           const id = String(frame.agent || '');
           setAgents((prev) => prev.filter((a) => a.id !== id));
+          clearFrame(id);
         } else if (kind === 'conversation.created') {
           const conv = frame.conversation as Conversation;
           if (conv?.id) {
-            setConversations((prev) => {
-              if (prev.some((c) => c.id === conv.id)) return prev;
-              return [conv, ...prev];
-            });
+            setConversations((prev) => (prev.some((c) => c.id === conv.id) ? prev : [conv, ...prev]));
             setActiveConversationId((cur) => cur || conv.id);
           }
         } else if (kind === 'conversation.updated') {
           const patch = frame.conversation as Conversation;
           if (patch?.id) {
-            setConversations((prev) =>
-              prev.map((c) => (c.id === patch.id ? { ...c, ...patch } : c))
-            );
+            setConversations((prev) => prev.map((c) => (c.id === patch.id ? { ...c, ...patch } : c)));
           }
         } else if (kind === 'conversation.deleted') {
           const id = String(frame.conversation || '');
           setConversations((prev) => prev.filter((c) => c.id !== id));
           setActiveConversationId((cur) => (cur === id ? null : cur));
-        } else if (kind === 'message.created' || kind === 'message.updated') {
-          const convId = String(frame.conversation || '');
-          const msg = frame.message as Message;
-          if (convId && msg?.id) {
-            upsertMessage(convId, msg);
-          }
-        } else if (kind === 'message.deleted') {
-          const convId = String(frame.conversation || '');
-          const msgId = String(frame.message || '');
-          setMessagesByConv((prev) => ({
-            ...prev,
-            [convId]: (prev[convId] || []).filter((m) => m.id !== msgId),
-          }));
-        } else if (kind === 'run.started') {
-          const run: ActiveRun = {
-            run: String(frame.run),
-            conversation: String(frame.conversation),
-            agent: String(frame.agent),
-            message: String(frame.message),
-            answering: typeof frame.answering === 'string' ? frame.answering : undefined,
-            routine: typeof frame.routine === 'string' ? frame.routine : undefined,
-            quiet: Boolean(frame.quiet),
-            worker: typeof frame.worker === 'string' ? frame.worker : undefined,
-          };
-          setRuns((prev) => ({ ...prev, [run.run]: run }));
-          if (!run.routine && !run.quiet && !run.worker) {
-            upsertMessage(run.conversation, {
-              id: run.message,
-              conversation: run.conversation,
-              role: 'agent',
-              agent: run.agent,
-              run: run.run,
-              at: Number(frame.at || Date.now()),
-              status: 'streaming',
-              blocks: [],
-            });
-          }
-        } else if (kind === 'run.finished') {
-          const runId = String(frame.run);
-          setRuns((prev) => {
-            const next = { ...prev };
-            delete next[runId];
-            return next;
-          });
-        } else if (kind === 'tool.started') {
-          const callId = String(frame.call);
-          const runId = String(frame.run);
-          const blockIdx = typeof frame.block === 'number' ? frame.block : -1;
-          setTools((prev) => ({
-            ...prev,
-            [callId]: {
-              call: callId,
-              run: runId,
-              tool: String(frame.tool || 'other'),
-              title: String(frame.title || ''),
-              name: String(frame.name || ''),
-              doing: String(frame.doing || frame.title || 'Running tool'),
-              did: String(frame.did || frame.title || 'Tool completed'),
-              icon: String(frame.icon || 'tool'),
-              input: frame.input,
-              status: 'running',
-            },
-          }));
-          if (blockIdx >= 0) {
-            setRuns((curRuns) => {
-              const run = curRuns[runId];
-              if (run) {
-                setMessagesByConv((prevMsgs) => {
-                  const list = prevMsgs[run.conversation] || [];
-                  const idx = list.findIndex((m) => m.id === run.message);
-                  if (idx < 0) return prevMsgs;
-                  const target = list[idx];
-                  const blocks = [...target.blocks];
-                  while (blocks.length <= blockIdx) {
-                    blocks.push({ kind: 'text', text: '' });
-                  }
-                  blocks[blockIdx] = { kind: 'tool', call: callId };
-                  const nextList = [...list];
-                  nextList[idx] = { ...target, blocks };
-                  return { ...prevMsgs, [run.conversation]: nextList };
-                });
-              }
-              return curRuns;
-            });
-          }
-        } else if (kind === 'tool.updated') {
-          const callId = String(frame.call);
-          setTools((prev) => {
-            const existing = prev[callId];
-            if (!existing) return prev;
-            return {
-              ...prev,
-              [callId]: {
-                ...existing,
-                title: typeof frame.title === 'string' ? frame.title : existing.title,
-                doing: typeof frame.doing === 'string' ? frame.doing : existing.doing,
-                did: typeof frame.did === 'string' ? frame.did : existing.did,
-                output: frame.output !== undefined ? frame.output : existing.output,
-              },
-            };
-          });
-        } else if (kind === 'tool.finished') {
-          const callId = String(frame.call);
-          setTools((prev) => {
-            const existing = prev[callId];
-            if (!existing) return prev;
-            return {
-              ...prev,
-              [callId]: {
-                ...existing,
-                status: (frame.status as ToolCallState['status']) || 'done',
-                title: typeof frame.title === 'string' ? frame.title : existing.title,
-                did: typeof frame.did === 'string' ? frame.did : existing.did,
-                output: frame.output !== undefined ? frame.output : existing.output,
-              },
-            };
-          });
+          patchDraft(id, { text: '', files: [], reply: null, error: '', uploading: 0, retry: undefined });
         } else if (kind === 'approval.needed') {
-          const req: ApprovalRequest = {
-            run: String(frame.run || ''),
-            call: String(frame.call || ''),
-            tool: typeof frame.tool === 'string' ? frame.tool : undefined,
-            title: String(frame.title || 'Approval required'),
-            detail: frame.detail,
-            can_always: Boolean(frame.can_always),
-            risky: Boolean(frame.risky),
-            yes: typeof frame.yes === 'string' ? frame.yes : undefined,
-            no: typeof frame.no === 'string' ? frame.no : undefined,
-            secret: frame.secret as ApprovalRequest['secret'],
-          };
-          setApprovals((prev) => ({ ...prev, [req.call]: req }));
-          pushToast('Approval required', req.title, 'info');
-        } else if (kind === 'approval.answered') {
-          const callId = String(frame.call || '');
-          setApprovals((prev) => {
-            const existing = prev[callId];
-            if (!existing) return prev;
-            return {
-              ...prev,
-              [callId]: { ...existing, answered: true, allowed: Boolean(frame.allow) },
-            };
-          });
+          if (news) pushToast(t('Approval required'), serverText(String(frame.title || '')), 'info');
         } else if (kind === 'group.updated') {
           const g = frame.group as GroupFolder;
           if (g?.id) {
-            setGroups((prev) => {
-              const idx = prev.findIndex((x) => x.id === g.id);
-              if (idx >= 0) {
-                const next = [...prev];
-                next[idx] = g;
-                return next;
-              }
-              return [...prev, g];
-            });
+            setGroups((prev) => (prev.some((x) => x.id === g.id) ? prev.map((x) => (x.id === g.id ? g : x)) : [...prev, g]));
           }
         } else if (kind === 'group.deleted') {
-          const id = String(frame.group || '');
-          setGroups((prev) => prev.filter((g) => g.id !== id));
+          setGroups((prev) => prev.filter((g) => g.id !== frame.group));
         } else if (kind === 'routine.updated') {
           const rt = frame.routine as RoutineItem;
           if (rt?.id) {
-            setRoutines((prev) => [...prev.filter((r) => r.id !== rt.id), rt]);
+            setRoutines((prev) => (prev.some((r) => r.id === rt.id) ? prev.map((r) => (r.id === rt.id ? rt : r)) : [...prev, rt]));
           }
         } else if (kind === 'routine.deleted') {
-          const id = String(frame.routine || '');
-          setRoutines((prev) => prev.filter((r) => r.id !== id));
+          setRoutines((prev) => prev.filter((r) => r.id !== frame.routine));
         } else if (kind === 'link.asked') {
           const ask = frame.ask as LinkAsk;
-          if (ask?.id) {
+          if (ask?.id && (!ask.expires || ask.expires > Date.now())) {
             setLinkAsks((prev) => [...prev.filter((x) => x.id !== ask.id), ask]);
-            pushToast('Device sign-in request', `Approve "${ask.name}" with code ${ask.check}`, 'info');
+            if (news) pushToast(t('Device sign-in request'), t('Approve "{name}" with code {check}', { name: ask.name, check: ask.check }), 'info');
           }
         } else if (kind === 'link.answered') {
-          const askId = String(frame.ask || '');
-          setLinkAsks((prev) => prev.filter((x) => x.id !== askId));
-        } else if (kind === 'notify') {
-          pushToast(String(frame.title || 'Weave'), String(frame.body || ''), 'info');
+          setLinkAsks((prev) => prev.filter((x) => x.id !== frame.ask));
+        } else if (kind === 'notify' && news) {
+          pushToast(serverText(String(frame.title || 'Weave')), serverText(String(frame.body || '')), 'info');
         }
         return;
       }
 
-      if (t === 'delta') {
-        const msgId = String(frame.message || '');
-        const runId = String(frame.run || '');
-        const blockIdx = Number(frame.block ?? 0);
-        const blockKind = (frame.kind as MessageBlock['kind']) || 'text';
-        const pos = Number(frame.pos ?? 0);
-        const chunk = String(frame.text || '');
-
-        setRuns((curRuns) => {
-          const run = curRuns[runId];
-          if (!run) return curRuns;
-          setMessagesByConv((prev) => {
-            const list = prev[run.conversation] || [];
-            const idx = list.findIndex((m) => m.id === msgId);
-            if (idx < 0) {
-              const blocks: MessageBlock[] = [];
-              while (blocks.length < blockIdx) blocks.push({ kind: 'text', text: '' });
-              blocks.push({ kind: blockKind, text: chunk });
-              return {
-                ...prev,
-                [run.conversation]: [
-                  ...list,
-                  {
-                    id: msgId,
-                    conversation: run.conversation,
-                    role: 'agent',
-                    agent: run.agent,
-                    run: runId,
-                    at: Date.now(),
-                    status: 'streaming',
-                    blocks,
-                  },
-                ],
-              };
-            }
-            const target = list[idx];
-            const blocks = [...target.blocks];
-            while (blocks.length <= blockIdx) {
-              blocks.push({ kind: blockKind, text: '' });
-            }
-            const curBlock = blocks[blockIdx];
-            blocks[blockIdx] = {
-              ...curBlock,
-              kind: blockKind,
-              text: applyDeltaText(curBlock.text || '', pos, chunk),
-            };
-            const nextList = [...list];
-            nextList[idx] = { ...target, blocks };
-            return { ...prev, [run.conversation]: nextList };
-          });
-          return curRuns;
-        });
+      if (type === 'acp.changed') {
+        refreshBrains().catch((err) => console.warn('Weave: the brains could not be read.', err));
         return;
       }
 
-      if (t === 'plan' || t === 'card') {
-        const msgId = String(frame.message || '');
-        const runId = String(frame.run || '');
-        const blockIdx = Number(frame.block ?? 0);
-        setRuns((curRuns) => {
-          const run = curRuns[runId];
-          if (!run) return curRuns;
-          setMessagesByConv((prev) => {
-            const list = prev[run.conversation] || [];
-            const idx = list.findIndex((m) => m.id === msgId);
-            if (idx < 0) return prev;
-            const target = list[idx];
-            const blocks = [...target.blocks];
-            while (blocks.length <= blockIdx) blocks.push({ kind: 'text', text: '' });
-            blocks[blockIdx] =
-              t === 'plan'
-                ? { kind: 'plan', entries: (frame.entries as MessageBlock['entries']) || [] }
-                : { kind: 'card', card: frame.card as Record<string, unknown> };
-            const nextList = [...list];
-            nextList[idx] = { ...target, blocks };
-            return { ...prev, [run.conversation]: nextList };
-          });
-          return curRuns;
-        });
-        return;
-      }
-
-      if (t === 'browser.state') {
+      if (type === 'browser.state') {
         const st = frame as unknown as BrowserState;
         if (st.agent) {
           setBrowserStates((prev) => ({ ...prev, [st.agent]: st }));
+          if (!st.open) clearFrame(st.agent);
         }
         return;
       }
 
-      if (t === 'browser.frame' && typeof frame.data === 'string') {
-        const agentId = String(frame.agent || '');
-        if (agentId) {
-          const url = `data:image/jpeg;base64,${frame.data}`;
-          setBrowserFrames((prev) => ({
-            ...prev,
-            [agentId]: {
-              agent: agentId,
-              width: Number(frame.width || 1280),
-              height: Number(frame.height || 720),
-              url,
-            },
-          }));
-        }
+      if (type === 'browser.frame' && typeof frame.data === 'string' && frame.agent) {
+        setFrame({
+          agent: String(frame.agent),
+          width: Number(frame.width || 1280),
+          height: Number(frame.height || 720),
+          url: `data:image/jpeg;base64,${frame.data}`,
+        });
         return;
       }
 
-      if (t === 'error') {
-        pushToast('Server error', String(frame.message || frame.code || 'Request failed'), 'bad');
+      if (type === 'error') {
+        pushToast(t('The server refused something'), serverText(String(frame.message || frame.code || '')) || t('Request failed'), 'bad');
       }
     },
-    [pushToast, upsertMessage]
+    [amendSession, commitChat, dropSession, pushToast, refreshBrains, refreshPeople]
   );
 
   const handleBinaryFrame = useCallback((head: WsFrame, bytes: Uint8Array) => {
-    if (head.t === 'browser.frame' || head.t === 'computer.frame') {
-      const agentId = String(head.agent || '');
-      if (!agentId) return;
-      const copy = new Uint8Array(bytes.byteLength);
-      copy.set(bytes);
-      const blob = new Blob([copy], { type: 'image/jpeg' });
-      const url = URL.createObjectURL(blob);
-      const prevUrl = frameUrlsRef.current[agentId];
-      if (prevUrl) URL.revokeObjectURL(prevUrl);
-      frameUrlsRef.current[agentId] = url;
-      setBrowserFrames((prev) => ({
-        ...prev,
-        [agentId]: {
-          agent: agentId,
-          width: Number(head.width || 1280),
-          height: Number(head.height || 720),
-          url,
-        },
-      }));
-    }
+    if (head.t !== 'browser.frame' || !head.agent) return;
+    setFrame({
+      agent: String(head.agent),
+      width: Number(head.width || 1280),
+      height: Number(head.height || 720),
+      url: URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'image/jpeg' })),
+    });
   }, []);
 
+  const handleMoved = useCallback(
+    async (notice: MovedNotice | null) => {
+      const cur = sessionRef.current;
+      const epoch = epochRef.current;
+      if (!cur) return;
+      let found = notice;
+      try {
+        found = found || readMoved((await fetchServerInfo(cur.baseUrl)).moved);
+        if (!found) throw new Error(t('The server closed, but did not say where it moved to.'));
+        const next = await followMoved(found, cur.baseUrl, cur.key);
+        if (epoch !== epochRef.current) return;
+        amendSession(next);
+        setMoved(null);
+        pushToast(t('Server moved'), t('Connected to {baseUrl}.', { baseUrl: next.baseUrl }), 'ok');
+      } catch (err) {
+        if (epoch !== epochRef.current) return;
+        setMoved({ address: safeHttpUrl(found?.address), reason: errorText(err) });
+      }
+    },
+    [amendSession, pushToast]
+  );
+
+  const baseUrl = session?.baseUrl;
+  const token = session?.token;
   useEffect(() => {
-    if (demoMode || !session) return;
-    seqRef.current = 0;
-    const sock = new WeaveSocket(session.baseUrl, session.token, {
+    if (demoMode || baseUrl === undefined || !token) return;
+    const sock = new WeaveSocket(baseUrl, token, {
       onStatus: (status, detail) => {
+        if (socketRef.current !== sock) return;
+        if (status !== 'connected') syncedRef.current = false;
+        if (status === 'unauthorized') {
+          dropSession();
+          pushToast(t('Signed out'), detail, 'bad');
+          return;
+        }
         setWsStatus(status);
         setWsDetail(detail || '');
-        if (status === 'unauthorized') {
-          pushToast('Session expired', detail || 'Please sign in again.', 'bad');
-          localStorage.removeItem(SESSION_KEY);
-          setSessionState(null);
-        }
       },
       onFrame: handleFrame,
       onBinaryFrame: handleBinaryFrame,
+      onMoved: (notice) => void handleMoved(notice),
       getAfterSeq: () => seqRef.current,
-      getFrontConversation: () => frontConvRef.current,
+      getFrontConversation: () => frontRef.current,
     });
     socketRef.current = sock;
     sock.start();
 
     const onVisibility = () => {
-      sock.sendRaw({ t: 'device', active: !document.hidden, front: frontConvRef.current });
+      sock.sendRaw({ t: 'device', active: !document.hidden, front: frontRef.current });
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
-      sock.stop();
       if (socketRef.current === sock) socketRef.current = null;
+      sock.stop();
     };
-  }, [demoMode, session, handleFrame, handleBinaryFrame, pushToast]);
+  }, [demoMode, baseUrl, token, handleFrame, handleBinaryFrame, handleMoved, dropSession, pushToast]);
 
   const sendMessage = useCallback(
-    async (
-      conversationId: string,
-      text: string,
-      opts?: {
-        files?: UploadedFile[];
-        reply?: { message: string; quote?: string };
-        answer?: Record<string, unknown>;
-        form?: Record<string, unknown>;
-      }
-    ) => {
-      if (demoMode) {
-        const conv = conversations.find((c) => c.id === conversationId);
-        const now = Date.now();
-        const userMsg: Message = {
+    async (conversationId: string, text: string, opts?: SendOptions) => {
+      if (demoRef.current) {
+        const conv = conversationsRef.current.find((c) => c.id === conversationId);
+        const epoch = epochRef.current;
+        const replyId = randomId('msg');
+        const runId = randomId('run');
+        const agentId = conv?.agent || conv?.room?.default || agentsRef.current[0]?.id || 'a_1';
+        const withMine = putMessage(chatRef.current, conversationId, {
           id: randomId('msg'),
           conversation: conversationId,
           role: 'person',
           from: 'd_1',
-          at: now,
+          at: Date.now(),
           blocks: [
             ...(text ? [{ kind: 'text' as const, text }] : []),
-            ...(opts?.files || []).map((f) => ({
-              kind: 'file' as const,
-              file: f.file,
-              name: f.name,
-              mime: f.mime,
-              size: f.size,
-              width: f.width,
-              height: f.height,
-            })),
+            ...(opts?.files || []).map((f) => ({ kind: 'file' as const, ...f })),
           ],
-        };
-        upsertMessage(conversationId, userMsg);
-
-        const replyId = randomId('msg');
-        const runId = randomId('run');
-        const agentId = conv?.agent || conv?.room?.default || agents[0]?.id || 'a_1';
-        setRuns((prev) => ({
-          ...prev,
-          [runId]: { run: runId, conversation: conversationId, agent: agentId, message: replyId },
-        }));
+        });
+        commitChat({
+          ...withMine,
+          runs: {
+            ...withMine.runs,
+            [runId]: { run: runId, conversation: conversationId, agent: agentId, message: replyId },
+          },
+        });
         window.setTimeout(() => {
-          upsertMessage(conversationId, {
-            id: replyId,
-            conversation: conversationId,
-            role: 'agent',
-            agent: agentId,
-            run: runId,
-            at: Date.now(),
-            status: 'done',
-            blocks: [
-              {
-                kind: 'text',
-                text: `Demo Preview response for: "${text.slice(0, 120)}". Connect to a running Weave server to run real ACP agents, tools, and sealed secrets.`,
-              },
-            ],
-          });
-          setRuns((prev) => {
-            const next = { ...prev };
-            delete next[runId];
-            return next;
+          if (epoch !== epochRef.current || !chatRef.current.runs[runId]) return;
+          const runs = { ...chatRef.current.runs };
+          delete runs[runId];
+          commitChat({
+            ...putMessage(chatRef.current, conversationId, {
+              id: replyId,
+              conversation: conversationId,
+              role: 'agent',
+              agent: agentId,
+              run: runId,
+              at: Date.now(),
+              status: 'done',
+              blocks: [
+                {
+                  kind: 'text',
+                  text: t('This is a sample reply. Connect to your own Weave server to talk to real agents.'),
+                },
+              ],
+            }),
+            runs,
           });
         }, 450);
         return;
       }
 
-      if (!socketRef.current) throw new Error('Not connected to server.');
-      const frame: WsFrame = {
+      if (!socketRef.current) throw new WeaveError('offline', t('Not connected to the server.'));
+      await socketRef.current.send({
         t: 'send',
-        cid: randomId('m'),
+        cid: opts?.cid || randomId('m'),
         conversation: conversationId,
         text,
-      };
-      if (opts?.files && opts.files.length > 0) {
-        frame.files = opts.files.map((f) => f.file);
-      }
-      if (opts?.reply) frame.reply = opts.reply;
-      if (opts?.answer) frame.answer = opts.answer;
-      if (opts?.form) frame.form = opts.form;
-      socketRef.current.sendRaw(frame);
+        ...(opts?.files?.length ? { files: opts.files.map((f) => f.file) } : {}),
+        ...(opts?.reply ? { reply: opts.reply } : {}),
+        ...(opts?.answer ? { answer: opts.answer } : {}),
+        ...(opts?.form ? { form: opts.form } : {}),
+      });
     },
-    [demoMode, conversations, agents, upsertMessage]
+    [commitChat]
   );
 
+  /** Sends a chat's draft. When that fails, the words, files and reply come back to that same chat. */
+  const sendDraft = useCallback(
+    async (conversationId: string): Promise<boolean> => {
+      const draft = getDraft(conversationId);
+      const text = draft.text.trim();
+      if (draft.uploading > 0 || (!text && draft.files.length === 0)) return false;
+      const epoch = epochRef.current;
+      const print = draftPrint(draft);
+      const cid = draft.retry?.print === print ? draft.retry.cid : randomId('m');
+      patchDraft(conversationId, { text: '', files: [], reply: null, error: '', retry: undefined });
+      try {
+        await sendMessage(conversationId, text, { cid, files: draft.files, reply: draft.reply || undefined });
+        return true;
+      } catch (err) {
+        if (epoch !== epochRef.current) return false;
+        patchDraft(conversationId, (now) => ({
+          text: now.text.trim() ? `${draft.text}\n\n${now.text}` : draft.text,
+          files: [...draft.files, ...now.files.filter((f) => !draft.files.some((x) => x.file === f.file))],
+          reply: now.reply || draft.reply,
+          error: t('Not sent. {reason}', { reason: errorText(err) }),
+          retry: { cid, print },
+        }));
+        return false;
+      }
+    },
+    [sendMessage]
+  );
+
+  /** Uploads into the chat that was open when it began, whatever chat is open once it ends. */
+  const uploadToDraft = useCallback(async (conversationId: string, files: File[]) => {
+    const epoch = epochRef.current;
+    const cur = sessionRef.current;
+    patchDraft(conversationId, (d) => ({ uploading: d.uploading + files.length, error: '' }));
+    for (const file of files) {
+      let done: UploadedFile | null = null;
+      let failed = '';
+      try {
+        if (demoRef.current) {
+          done = { file: randomId('f'), name: file.name, mime: file.type || 'application/octet-stream', size: file.size };
+        } else if (cur) {
+          done = await uploadFile(cur.baseUrl, cur.token, file);
+        } else {
+          failed = t('Sign in first.');
+        }
+      } catch (err) {
+        failed = errorText(err);
+      }
+      if (epoch !== epochRef.current) return;
+      patchDraft(conversationId, (d) => ({
+        uploading: Math.max(0, d.uploading - 1),
+        files: done ? [...d.files, done] : d.files,
+        error: failed ? [d.error, failed].filter(Boolean).join(' ') : d.error,
+      }));
+    }
+  }, []);
+
   const cancelRun = useCallback(
-    (runId: string) => {
-      if (demoMode) {
-        setRuns((prev) => {
-          const next = { ...prev };
-          delete next[runId];
-          return next;
-        });
+    async (runId: string) => {
+      if (demoRef.current) {
+        const runs = { ...chatRef.current.runs };
+        delete runs[runId];
+        commitChat({ ...chatRef.current, runs });
         return;
       }
-      socketRef.current?.sendRaw({ t: 'cancel', run: runId });
+      try {
+        if (!socketRef.current) throw new WeaveError('offline', t('Not connected to the server.'));
+        await socketRef.current.sendExpectingNoError({ t: 'cancel', run: runId }, runId);
+      } catch (err) {
+        pushToast(t('Could not stop the reply'), errorText(err), 'bad');
+      }
     },
-    [demoMode]
+    [commitChat, pushToast]
   );
 
   const approveCall = useCallback(
-    (
-      callId: string,
-      allow: boolean,
-      opts?: { always?: boolean; once?: boolean; every?: boolean }
-    ) => {
-      if (demoMode) {
-        setApprovals((prev) => {
-          const cur = prev[callId];
-          if (!cur) return prev;
-          return { ...prev, [callId]: { ...cur, answered: true, allowed: allow } };
-        });
-        pushToast(allow ? 'Approved' : 'Denied', 'Updated in local preview.', allow ? 'ok' : 'info');
-        return;
+    async (callId: string, allow: boolean, opts?: { always?: boolean; once?: boolean; every?: boolean }) => {
+      if (demoRef.current) {
+        commitChat(answerApproval(chatRef.current, callId, allow));
+        return true;
       }
-      const frame: WsFrame = {
-        t: 'approve',
-        call: callId,
-        allow,
-        always: Boolean(opts?.always),
-      };
-      if (opts?.once) frame.once = true;
-      if (opts?.every) frame.every = true;
-      socketRef.current?.sendRaw(frame);
+      try {
+        if (!socketRef.current) throw new WeaveError('offline', t('Not connected to the server.'));
+        await socketRef.current.sendExpectingNoError(
+          {
+            t: 'approve',
+            call: callId,
+            allow,
+            always: Boolean(opts?.always),
+            ...(opts?.once ? { once: true } : {}),
+            ...(opts?.every ? { every: true } : {}),
+          },
+          callId
+        );
+        return true;
+      } catch (err) {
+        pushToast(t('Your answer did not arrive'), errorText(err), 'bad');
+        return false;
+      }
     },
-    [demoMode, pushToast]
+    [commitChat, pushToast]
   );
 
   const value = useMemo<WeaveContextValue>(
     () => ({
+      lang,
       theme,
       toggleTheme,
       session,
@@ -1132,8 +1131,10 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       signOut,
       wsStatus,
       wsDetail,
+      moved,
       welcome,
       isOwner,
+      canManagePeople,
       sandboxesAvailable,
       section,
       setSection,
@@ -1142,12 +1143,12 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       conversations,
       activeConversationId,
       setActiveConversationId,
-      messagesByConv,
-      runs,
-      tools,
-      approvals,
+      messagesByConv: chat.messagesByConv,
+      moreByConv: chat.moreByConv,
+      runs: chat.runs,
+      tools: chat.tools,
+      approvals: chat.approvals,
       browserStates,
-      browserFrames,
       linkAsks,
       secrets,
       routines,
@@ -1159,11 +1160,15 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       invites,
       devices,
       activity,
+      activityMore,
       toasts,
       pushToast,
       dismissToast,
       cmd,
+      act,
       sendMessage,
+      sendDraft,
+      uploadToDraft,
       cancelRun,
       approveCall,
       loadConversationMessages,
@@ -1178,32 +1183,30 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       refreshActivity,
     }),
     [
+      lang,
       theme,
       toggleTheme,
       session,
       demoMode,
       worstCase,
-      setWorstCase,
       startDemo,
       exitDemo,
       setSession,
       signOut,
       wsStatus,
       wsDetail,
+      moved,
       welcome,
       isOwner,
+      canManagePeople,
       sandboxesAvailable,
       section,
       agents,
       groups,
       conversations,
       activeConversationId,
-      messagesByConv,
-      runs,
-      tools,
-      approvals,
+      chat,
       browserStates,
-      browserFrames,
       linkAsks,
       secrets,
       routines,
@@ -1215,11 +1218,15 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       invites,
       devices,
       activity,
+      activityMore,
       toasts,
       pushToast,
       dismissToast,
       cmd,
+      act,
       sendMessage,
+      sendDraft,
+      uploadToDraft,
       cancelRun,
       approveCall,
       loadConversationMessages,

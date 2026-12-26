@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import type { Agent } from './types/protocol';
 import { useWeave } from './state/store';
@@ -13,11 +13,15 @@ import { PeopleDevicesView } from './components/PeopleDevicesView';
 import { RoutinesView } from './components/RoutinesView';
 import { SecretsView } from './components/SecretsView';
 import { Sidebar } from './components/Sidebar';
+import { t } from './i18n';
 
 export const App: React.FC = () => {
   const {
     session,
     demoMode,
+    wsStatus,
+    wsDetail,
+    moved,
     worstCase,
     setWorstCase,
     exitDemo,
@@ -27,11 +31,25 @@ export const App: React.FC = () => {
   } = useWeave();
 
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const openDrawer = useCallback(() => setDrawerOpen(true), []);
+  const closeDrawer = useCallback(() => setDrawerOpen(false), []);
   const [agentModal, setAgentModal] = useState<{ open: boolean; agent?: Agent | null }>({
     open: false,
     agent: null,
   });
   const [roomModalOpen, setRoomModalOpen] = useState(false);
+
+  // A short drop heals by itself, so the banner waits before it says anything.
+  const [late, setLate] = useState(false);
+  const away = Boolean(session) && !demoMode && wsStatus !== 'connected';
+  useEffect(() => {
+    if (!away) {
+      setLate(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setLate(true), 4000);
+    return () => window.clearTimeout(timer);
+  }, [away]);
 
   if (!session && !demoMode) {
     return <AuthScreen />;
@@ -41,7 +59,8 @@ export const App: React.FC = () => {
     <div className="app-shell">
       <Sidebar
         open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
+        onOpen={openDrawer}
+        onClose={closeDrawer}
         onOpenNewAgent={() => {
           setDrawerOpen(false);
           setAgentModal({ open: true, agent: null });
@@ -56,20 +75,39 @@ export const App: React.FC = () => {
         {demoMode && (
           <div className="demo-banner" role="status">
             <span>
-              <strong>Local Preview Mode:</strong> showing sample workspace data (not connected to a live server).
+              <strong>{t('Preview:')}</strong> {t('sample data, not connected to a server.')}
             </span>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => setWorstCase(!worstCase)}
-              >
-                {worstCase ? 'Switch to normal sample' : 'Stress-test worst-case data'}
-              </button>
+              {import.meta.env.DEV && (
+                <button type="button" className="btn btn-sm" onClick={() => setWorstCase(!worstCase)}>
+                  {worstCase ? t('Switch to normal sample') : t('Stress-test worst-case data')}
+                </button>
+              )}
               <button type="button" className="btn btn-primary btn-sm" onClick={exitDemo}>
-                Connect to server
+                {t('Connect to server')}
               </button>
             </div>
+          </div>
+        )}
+
+        {!demoMode && moved && (
+          <div className="demo-banner" role="alert">
+            <span>
+              <strong>{t('The server moved.')}</strong> {moved.reason}
+              {moved.address && (
+                <>
+                  {' '}
+                  {t('New address:')} <span className="mono">{moved.address}</span>
+                </>
+              )}
+            </span>
+          </div>
+        )}
+        {!demoMode && !moved && late && (
+          <div className="demo-banner" role="status">
+            <span>
+              <strong>{t('Not connected.')}</strong> {wsDetail || t('Trying again by itself. What you type stays here.')}
+            </span>
           </div>
         )}
 
@@ -98,30 +136,31 @@ export const App: React.FC = () => {
       {roomModalOpen && <GroupChatModal onClose={() => setRoomModalOpen(false)} />}
 
       {toasts.length > 0 && (
-        <div className="toast-stack" aria-live="polite">
-          {toasts.map((t) => (
+        <div className="toast-stack">
+          {toasts.map((toast) => (
             <div
-              key={t.id}
+              key={toast.id}
               className="toast-item"
+              role={toast.tone === 'bad' ? 'alert' : 'status'}
               style={{
                 borderColor:
-                  t.tone === 'bad'
+                  toast.tone === 'bad'
                     ? 'var(--bad)'
-                    : t.tone === 'ok'
+                    : toast.tone === 'ok'
                       ? 'var(--ok)'
                       : 'var(--border-strong)',
               }}
             >
               <div>
-                <strong style={{ display: 'block', fontSize: 13 }}>{t.title}</strong>
-                {t.body && <span className="field-hint">{t.body}</span>}
+                <strong style={{ display: 'block', fontSize: 13 }}>{toast.title}</strong>
+                {toast.body && <span className="field-hint">{toast.body}</span>}
               </div>
               <button
                 type="button"
                 className="btn-icon"
                 style={{ width: 22, height: 22 }}
-                onClick={() => dismissToast(t.id)}
-                aria-label="Dismiss notification"
+                onClick={() => dismissToast(toast.id)}
+                aria-label={t('Dismiss notification')}
               >
                 <X size={13} />
               </button>

@@ -6,7 +6,14 @@ Project Weave web application and brand assets copyright (c) 2026 Maurice (Muirv
 The upstream code is used under the MIT License (see LICENSE).
 In accordance with upstream TRADEMARKS.md, Project Weave uses its own name,
 logo, and web interface and is not affiliated with or endorsed by Aaen Studios.
-All upstream loom trademarks, logo files, and marketing media have been replaced
-or removed in this fork.
+The rebrand in this fork covers the web application (`web/`), the logo files
+in `design/logo/` and the root `README.md`, plus the server safety patches.
+The upstream `loom` name, logo and marketing media in `desktop/`, `ios/` and
+`site/` are still upstream and not yet rebranded. `site/` is upstream-only
+under Aaen Studios' all-rights-reserved copyright (see `site/LICENSE.md`) and
+must not be published as Project Weave. See `TRADEMARKS.md` for the upstream
+trademark terms.
 
-Files from third-party projects keep their own licenses, listed beside them.
+Files from third-party projects keep their own licenses, listed beside them,
+including the third-party licenses in `desktop/vendor/` and `shared/` and the
+licenses listed in `TRADEMARKS.md`.

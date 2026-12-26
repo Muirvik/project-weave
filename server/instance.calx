@@ -16,7 +16,7 @@ import std.hash.{hmac_sha256, sha256}
 import std.http.{Header, get, Request as HttpCall}
 import std.http.server.{Request, Response, Server, ServerSocket, content_type}
 import std.json.{Json, parse}
-import std.net.{Waker as LoopWaker, host_name}
+import std.net.{Ip, Waker as LoopWaker, host_name}
 import std.env.{os, user_id, variable}
 import std.process
 import std.path.{parent_dir}
@@ -2987,6 +2987,44 @@ fn strip_port(given: String) -> String {
     return s
 }
 
+// The peers allowed to tell us which client address an HTTP proxy reached.
+// WEAVE_TRUSTED_PROXIES takes precedence, with LOOM_TRUSTED_PROXIES kept for
+// existing deployments. With neither set, only loopback is trusted.
+fn trusted_proxy_networks(weave: String?, loom: String?) -> List<String> {
+    let given = weave.copy() ?? loom.copy()
+    if let configured = given {
+        var out = List<String>()
+        for item in configured.split(",") {
+            let net = item.trim().copy()
+            if net.len() > 0 { out.push(net) }
+        }
+        return out
+    }
+    return [String("127.0.0.0/8"), String("::1/128")]
+}
+
+fn trusted_proxy(peer: String, networks: List<String>) -> bool {
+    let ip = Ip.parse(strip_port(peer)) else return false
+    for network in networks {
+        if fence.within(ip, network.copy()) { return true }
+    }
+    return false
+}
+
+fn client_address_for(peer: String, forwarded: String?, real: String?, networks: List<String>) -> String {
+    if trusted_proxy(peer.copy(), networks.copy()) {
+        if let given = forwarded {
+            let address = forwarded_last(given.copy())
+            if address.len() > 0 { return address }
+        }
+        if let given = real {
+            let address = strip_port(given.copy())
+            if address.len() > 0 { return address }
+        }
+    }
+    return strip_port(peer)
+}
+
 // The address a request came from, for the tries it has had.
 //
 // An instance behind a proxy on its own computer — Caddy, or a tunnel — is reached on
@@ -3001,18 +3039,9 @@ fn strip_port(given: String) -> String {
 // up, and a new one each time would be ten new tries each time. X-Real-IP only counts
 // where there's no X-Forwarded-For, as nginx sets it alone.
 fn client_address(req: Request) -> String {
-    let peer = req.client.copy()
-    if on_this_computer(peer) {
-        if let given = req.header(String("X-Forwarded-For")) {
-            let address = forwarded_last(given.copy())
-            if address.len() > 0 { return address }
-        }
-        if let given = req.header(String("X-Real-IP")) {
-            let address = strip_port(given.copy())
-            if address.len() > 0 { return address }
-        }
-    }
-    return peer
+    let weave = variable(String("WEAVE_TRUSTED_PROXIES"))
+    let loom = variable(String("LOOM_TRUSTED_PROXIES"))
+    return client_address_for(req.client.copy(), req.header(String("X-Forwarded-For")), req.header(String("X-Real-IP")), trusted_proxy_networks(weave, loom))
 }
 
 // The last address in an X-Forwarded-For list, the one the proxy nearest loom added.
@@ -3035,6 +3064,21 @@ fn the_proxy_s_own_address_is_the_last_one_it_forwards() {
     assert(forwarded_last(String("1.1.1.1, [2001:db8::7]:5000")) == String("2001:db8::7"))
     assert(forwarded_last(String("1.1.1.1, ")) == String("1.1.1.1"))
     assert(forwarded_last(String("")) == String())
+}
+
+@test
+fn only_trusted_proxy_peers_may_supply_a_client_address() {
+    let trusted = trusted_proxy_networks(some(String("172.30.0.3/32")), none)
+    let first = client_address_for(String("172.30.0.3"), some(String("198.51.100.11")), none, trusted.copy())
+    let second = client_address_for(String("172.30.0.3"), some(String("198.51.100.12")), none, trusted.copy())
+    let forged = client_address_for(String("203.0.113.8"), some(String("198.51.100.11")), some(String("198.51.100.12")), trusted.copy())
+    assert(first == "198.51.100.11" and second == "198.51.100.12", "separate clients behind the trusted proxy keep separate buckets")
+    assert(forged == "203.0.113.8", "an untrusted peer cannot forge X-Forwarded-For or X-Real-IP")
+    let loopback = trusted_proxy_networks(none, none)
+    assert(trusted_proxy(String("127.0.0.9"), loopback.copy()) and trusted_proxy(String("[::1]:443"), loopback.copy()))
+    assert(not trusted_proxy(String("172.30.0.3"), loopback))
+    let override = trusted_proxy_networks(some(String("192.0.2.0/24")), some(String("127.0.0.0/8")))
+    assert(override.len() == 1 and trusted_proxy(String("192.0.2.9"), override.copy()) and not trusted_proxy(String("127.0.0.1"), override))
 }
 
 fn rate_limited(seconds: i64) -> Response {
@@ -3451,7 +3495,7 @@ fn brief_said(name: String, args: Json, v: Json) -> String {
 fn install_text(domain: String) -> String {
     let flags = if domain.len() > 0 { " -s -- --domain {domain}" } else { String() }
     let front = if domain.len() > 0 { "Caddy serves it at https://{domain}, with a certificate from Let's Encrypt, so point {domain}'s DNS at the server first." } else { String("With no domain, it's served through Tailscale when Tailscale is on the server, and on the server alone otherwise. Give a domain for Caddy and HTTPS.") }
-    return "On a Linux server (x86-64 or arm64), as root:\n\ncurl -fsSL https://github.com/aaen-studios/loom/releases/latest/download/install.sh | sudo sh{flags}\n\nIt fetches loom, checks it, and makes the loom user and the service. {front} At the end it prints the server's address, a setup code and a link code (with --json, `address`, `setup_code` and `link_code`). Then add the server to your person's app with add_server, that address and the link code: their yes makes them its owner and signs their app in, with nothing to type. Once they're in, `sudo -u loom loom import openbot --data /var/lib/loom` brings OpenBot over, with a script token it makes itself. The link code works once, for 15 minutes; `sudo -u loom loom link --data /var/lib/loom --json` makes a new one. To move this whole instance there instead, run loom receive on it, and use move_instance with the code it prints. If the server is one of your person's hosts (list_devices, kind host), call install_server with host instead: it does all of this on one yes from them."
+    return "On a Linux server (x86-64 or arm64), as root, install Project Weave from its own release source:\n\ncurl -fsSL https://github.com/Muirvik/project-weave/releases/latest/download/install.sh | sudo sh{flags}\n\nThis installer is for Project Weave and does not fall back to the upstream Loom installer. For Docker deployments, use the Project Weave Docker Compose instructions instead. It checks the release and makes the loom service user and service. {front} At the end it prints the server's address, a setup code and a link code (with --json, `address`, `setup_code` and `link_code`). Then add the server to your person's app with add_server, that address and the link code: their yes makes them its owner and signs their app in, with nothing to type. Once they're in, `sudo -u loom loom import openbot --data /var/lib/loom` brings OpenBot over, with a script token it makes itself. The link code works once, for 15 minutes; `sudo -u loom loom link --data /var/lib/loom --json` makes a new one. To move this whole instance there instead, run loom receive on it, and use move_instance with the code it prints. If the server is one of your person's hosts (list_devices, kind host), call install_server with host instead: it does all of this on one yes from them."
 }
 
 // What the schedule tool says it did, with what it will cost and the webhook
@@ -28496,15 +28540,18 @@ impl Instance {
             try i.hello(s, f)
             return
         }
+        if t == "ping" {
+            var pong = Obj.new().s("t", String("pong"))
+            let id = at(f.copy(), "id")
+            if id != Json.Null { pong = pong.j("id", id) }
+            let ts = at(f.copy(), "ts")
+            if ts != Json.Null { pong = pong.j("ts", ts) }
+            _ = i.server.send_text(s, "{pong.done()}")
+            return
+        }
         // Someone is using the instance: a self-update waits for a quiet moment.
         if t == "send" or t == "cmd" or t == "approve" or t == "cancel" { i.last_busy = now() }
-        if t == "send" {
-            try i.send(s, user, device, f)
-        } else if t == "approve" {
-            try i.approve(s, user, device, f)
-        } else if t == "cancel" {
-            try i.cancel(s, user, str_at(f, "run") ?? String())
-        } else if i.moving.len() > 0 and (t == "send" or t == "cmd" or t == "approve") {
+        if i.moving.len() > 0 and (t == "send" or t == "cmd" or t == "approve") {
             // While it moves, nothing changes, so the new place has it all.
             let why = "The instance is moving to {i.moving}. It'll be there in a moment."
             if t == "cmd" {
@@ -28512,6 +28559,12 @@ impl Instance {
             } else {
                 _ = i.server.send_text(s, error_frame("moving", why, str_at(f, "cid")))
             }
+        } else if t == "send" {
+            try i.send(s, user, device, f)
+        } else if t == "approve" {
+            try i.approve(s, user, device, f)
+        } else if t == "cancel" {
+            try i.cancel(s, user, str_at(f, "run") ?? String())
         } else if t == "cmd" {
             try i.cmd(s, user, device, f)
         } else if t == "device" {
@@ -33563,6 +33616,13 @@ impl Instance {
             var reached = false
             for l in live {
                 if str_at(l.copy(), "id") == some(id.copy()) { reached = true }
+            }
+            // A web browser is a connected session but deliberately offers no
+            // desktop tools, so it is absent from `live_devices` by design.
+            if kind == "web" {
+                for (_, session) in i.sessions {
+                    if session.live and session.user == user and session.device == id { reached = true }
+                }
             }
             if not reached { out.push(Obj.new().s("id", id).s("name", str_at(d.copy(), "name") ?? String()).s("kind", kind).done()) }
         }
@@ -40199,15 +40259,15 @@ impl Instance {
                 let agent_name = if let n = names.find(agent_id.copy()) { n.copy() } else { agent_id }
                 let ended = int_at(e.copy(), "ended") ?? 0
                 rows.push([
-                    "{int_at(e.copy(), "id") ?? 0}",
+                    csv_cell("{int_at(e.copy(), "id") ?? 0}"),
                     Timestamp { unix_ms: int_at(e.copy(), "at") ?? 0 }.iso(0),
-                    agent_name,
-                    str_at(e.copy(), "kind") ?? String(),
-                    str_at(e.copy(), "text") ?? String(),
-                    str_at(e.copy(), "by") ?? String(),
-                    str_at(e.copy(), "status") ?? String(),
-                    str_at(e.copy(), "why") ?? String(),
-                    str_at(e.copy(), "input") ?? String(),
+                    csv_cell(agent_name),
+                    csv_cell(str_at(e.copy(), "kind") ?? String()),
+                    csv_cell(str_at(e.copy(), "text") ?? String()),
+                    csv_cell(str_at(e.copy(), "by") ?? String()),
+                    csv_cell(str_at(e.copy(), "status") ?? String()),
+                    csv_cell(str_at(e.copy(), "why") ?? String()),
+                    csv_cell(str_at(e.copy(), "input") ?? String()),
                     if ended > 0 { Timestamp { unix_ms: ended }.iso(0) } else { String() },
                 ])
             }
@@ -40772,6 +40832,18 @@ impl Instance {
         }
         return (count, bytes_in)
     }
+}
+
+// A spreadsheet treats a CSV field beginning with these characters as a
+// formula. Prefix it before CSV quoting so opening an export cannot run it.
+fn csv_cell(value: String) -> String {
+    let raw = value.to_bytes()
+    if raw.len() == 0 { return value.copy() }
+    let first = raw[0]
+    if first == 61 or first == 43 or first == 45 or first == 64 or first == 9 or first == 10 or first == 13 {
+        return "'{value}"
+    }
+    return value.copy()
 }
 
 // How many of each imported conversation's newest messages every device hears of

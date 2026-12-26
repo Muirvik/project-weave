@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Bot,
@@ -18,12 +18,14 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { threadColorCss } from '../lib/format';
+import { errorText, threadColorCss } from '../lib/format';
 import { useWeave, type NavSection } from '../state/store';
 import { WeaveLogo } from './WeaveLogo';
+import { LanguageSwitch, t } from '../i18n';
 
 interface SidebarProps {
   open: boolean;
+  onOpen: () => void;
   onClose: () => void;
   onOpenNewAgent: () => void;
   onOpenNewRoom: () => void;
@@ -31,6 +33,7 @@ interface SidebarProps {
 
 export const Sidebar: React.FC<SidebarProps> = ({
   open,
+  onOpen,
   onClose,
   onOpenNewAgent,
   onOpenNewRoom,
@@ -41,6 +44,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     wsStatus,
     welcome,
     isOwner,
+    canManagePeople,
+    moved,
     demoMode,
     section,
     setSection,
@@ -54,9 +59,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
     linkAsks,
     signOut,
     cmd,
+    act,
+    pushToast,
   } = useWeave();
 
   const [query, setQuery] = useState('');
+  const searchRef = useRef<HTMLInputElement | null>(null);
+  const wantSearch = useRef(false);
+
+  // Cmd+K or Ctrl+K goes to the agent filter. On a phone the drawer opens first.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
+        if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+        e.preventDefault();
+        wantSearch.current = true;
+        onOpen();
+        searchRef.current?.focus();
+        searchRef.current?.select();
+      } else if (e.key === 'Escape' && open && !document.querySelector('[role="dialog"], [role="alertdialog"]')) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onOpen, onClose]);
+  useEffect(() => {
+    if (open && wantSearch.current) searchRef.current?.focus();
+    wantSearch.current = false;
+  }, [open]);
 
   const pendingApprovalsCount = useMemo(
     () => Object.values(approvals).filter((a) => !a.answered).length,
@@ -104,8 +135,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             ? res.conversation
             : res?.conversation?.id;
         if (newId) setActiveConversationId(newId);
-      } catch {
-        // Error toast handled in store
+      } catch (err) {
+        pushToast(t('Could not open the chat'), errorText(err), 'bad');
       }
     }
     onClose();
@@ -128,12 +159,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const activeConv = conversations.find((c) => c.id === activeConversationId);
 
   const navItems: { id: NavSection; label: string; icon: React.ReactNode; badge?: number }[] = [
-    { id: 'secrets', label: 'Secrets Vault', icon: <KeyRound size={15} /> },
-    { id: 'routines', label: 'Routines', icon: <Clock size={15} /> },
-    { id: 'memory', label: 'Memory & Skills', icon: <BookOpen size={15} /> },
-    { id: 'brains', label: 'Brains & MCP', icon: <Cpu size={15} /> },
-    { id: 'people', label: isOwner ? 'People & Devices' : 'Devices', icon: <Users size={15} />, badge: linkAsks.length },
-    { id: 'activity', label: 'Activity Log', icon: <Activity size={15} /> },
+    { id: 'secrets', label: t('Secrets Vault'), icon: <KeyRound size={15} /> },
+    { id: 'routines', label: t('Routines'), icon: <Clock size={15} /> },
+    { id: 'memory', label: t('Memory & Skills'), icon: <BookOpen size={15} /> },
+    { id: 'brains', label: t('Brains & MCP'), icon: <Cpu size={15} /> },
+    { id: 'people', label: canManagePeople ? t('People & Devices') : t('Devices'), icon: <Users size={15} />, badge: linkAsks.length },
+    { id: 'activity', label: t('Activity Log'), icon: <Activity size={15} /> },
   ];
 
   const renderAgentRow = (agent: typeof agents[number]) => {
@@ -144,6 +175,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         key={agent.id}
         type="button"
         className={`nav-item ${isActive ? 'active' : ''}`}
+        aria-current={isActive ? 'page' : undefined}
         onClick={() => openAgentChat(agent.id)}
         title={agent.name}
       >
@@ -161,7 +193,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   return (
     <>
       <div className={`drawer-scrim ${open ? 'open' : ''}`} onClick={onClose} aria-hidden="true" />
-      <aside className={`sidebar ${open ? 'open' : ''}`} aria-label="Workspace navigation">
+      <aside className={`sidebar ${open ? 'open' : ''}`} aria-label={t('Workspace navigation')}>
         <div className="sidebar-top">
           <div className="brand-lockup">
             <WeaveLogo size={26} />
@@ -172,8 +204,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
               type="button"
               className="btn-icon"
               onClick={onOpenNewAgent}
-              aria-label="New agent"
-              title="New agent"
+              aria-label={t('New agent')}
+              title={t('New agent')}
             >
               <Plus size={16} />
             </button>
@@ -181,7 +213,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               type="button"
               className="btn-icon mobile-menu-btn"
               onClick={onClose}
-              aria-label="Close navigation"
+              aria-label={t('Close navigation')}
             >
               <X size={16} />
             </button>
@@ -193,16 +225,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span className={`status-dot ${wsStatus}`} aria-hidden="true" />
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {demoMode
-                ? 'Local Preview'
-                : wsStatus === 'connected'
-                  ? `Connected (v${welcome?.loom || '2'})`
-                  : wsStatus === 'connecting'
-                    ? 'Connecting...'
-                    : 'Reconnecting...'}
+                ? t('Local Preview')
+                : moved
+                  ? t('Server moved')
+                  : wsStatus === 'connected'
+                  ? t('Connected (v{loom})', { loom: welcome?.loom || '2' })
+                  : wsStatus === 'unauthorized'
+                    ? t('Signed out')
+                    : wsStatus === 'connecting'
+                    ? t('Connecting...')
+                    : t('Reconnecting...')}
             </span>
           </span>
           {pendingApprovalsCount > 0 && (
-            <span className="badge badge-warn tabular">{pendingApprovalsCount} pending</span>
+            <span className="badge badge-warn tabular">{t('{count} pending', { count: pendingApprovalsCount })}</span>
           )}
         </div>
 
@@ -210,10 +246,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="search-wrap">
             <Search size={14} aria-hidden="true" />
             <input
+              ref={searchRef}
               type="search"
+              aria-keyshortcuts="Meta+K Control+K"
               className="search-input"
-              placeholder="Filter agents..."
-              aria-label="Filter agents"
+              placeholder={t('Filter agents...')}
+              aria-label={t('Filter agents')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -223,7 +261,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="sidebar-scroll">
           <div>
             <div className="sidebar-section-head">
-              <span>Agents</span>
+              <span>{t('Agents')}</span>
               <span className="tabular">{visibleAgents.length}</span>
             </div>
             <div className="nav-list">
@@ -238,8 +276,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <button
                       type="button"
                       className="nav-item"
+                      aria-expanded={!folder.collapsed}
                       onClick={() =>
-                        cmd('group.update', { group: folder.id, collapsed: !folder.collapsed }).catch(() => {})
+                        act(
+                          'group.update',
+                          { group: folder.id, collapsed: !folder.collapsed },
+                          t('Could not change the folder')
+                        )
                       }
                       style={{ fontSize: 12.5, color: 'var(--ink-3)', minHeight: 28 }}
                     >
@@ -259,7 +302,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {visibleAgents.length === 0 && (
                 <button type="button" className="nav-item" onClick={onOpenNewAgent}>
                   <Bot size={15} />
-                  <span className="nav-item-label">Create your first agent</span>
+                  <span className="nav-item-label">{t('Create your first agent')}</span>
                 </button>
               )}
             </div>
@@ -267,14 +310,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           <div>
             <div className="sidebar-section-head">
-              <span>Group Chats</span>
+              <span>{t('Group Chats')}</span>
               <button
                 type="button"
                 className="btn-icon"
                 style={{ width: 22, height: 22 }}
                 onClick={onOpenNewRoom}
-                aria-label="New group chat"
-                title="New group chat"
+                aria-label={t('New group chat')}
+                title={t('New group chat')}
               >
                 <Plus size={13} />
               </button>
@@ -287,6 +330,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     key={r.id}
                     type="button"
                     className={`nav-item ${active ? 'active' : ''}`}
+                    aria-current={active ? 'page' : undefined}
                     onClick={() => openRoom(r.id)}
                     title={r.room?.name || r.title}
                   >
@@ -294,13 +338,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       size={14}
                       style={{ color: threadColorCss(r.room?.color), flexShrink: 0 }}
                     />
-                    <span className="nav-item-label">{r.room?.name || r.title || 'Group chat'}</span>
+                    <span className="nav-item-label">{r.room?.name || r.title || t('Group chat')}</span>
                   </button>
                 );
               })}
               {rooms.length === 0 && (
                 <span style={{ padding: '4px 8px', fontSize: 12, color: 'var(--ink-3)' }}>
-                  No group chats yet
+                  {t('No group chats yet')}
                 </span>
               )}
             </div>
@@ -308,7 +352,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           <div>
             <div className="sidebar-section-head">
-              <span>Workspace</span>
+              <span>{t('Workspace')}</span>
             </div>
             <div className="nav-list">
               {navItems.map((item) => (
@@ -316,6 +360,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   key={item.id}
                   type="button"
                   className={`nav-item ${section === item.id ? 'active' : ''}`}
+                  aria-current={section === item.id ? 'page' : undefined}
                   onClick={() => goSection(item.id)}
                 >
                   {item.icon}
@@ -333,17 +378,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {(welcome?.username || 'U').slice(0, 1).toUpperCase()}
             </div>
             <div className="user-meta">
-              <span className="user-name">{welcome?.username || 'Signed in'}</span>
-              <span className="user-role">{isOwner ? 'Owner' : 'Member'}</span>
+              <span className="user-name">{welcome?.username || t('Signed in')}</span>
+              <span className="user-role">{isOwner ? t('Owner') : canManagePeople ? t('Admin') : t('Member')}</span>
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+            <LanguageSwitch />
             <button
               type="button"
               className="btn-icon"
               onClick={toggleTheme}
-              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-              title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
+              aria-label={theme === 'dark' ? t('Switch to light theme') : t('Switch to dark theme')}
+              title={theme === 'dark' ? t('Light theme') : t('Dark theme')}
             >
               {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
             </button>
@@ -351,8 +397,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
               type="button"
               className="btn-icon"
               onClick={signOut}
-              aria-label="Sign out"
-              title="Sign out"
+              aria-label={t('Sign out')}
+              title={t('Sign out')}
             >
               <LogOut size={15} />
             </button>

@@ -527,7 +527,7 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           image="ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker build --build-arg "VERSION=$version" --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" -t "$image:$version" .
+          docker build --build-arg "LOOM_VERSION=$version" --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" -t "$image:$version" .
           docker push "$image:$version"
           case "$GITHUB_REF_NAME" in
             *-*) ;;

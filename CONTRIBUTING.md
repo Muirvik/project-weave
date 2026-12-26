@@ -1,5 +1,7 @@
 # Contributing to loom
 
+> Fork: Project Weave lives at [Muirvik/project-weave](https://github.com/Muirvik/project-weave). Open Weave issues, discussions and pull requests there. The links below still point at upstream `aaen-studios/loom` for the inherited parts.
+
 Pull requests are welcome from anyone, including ones written with AI agents. There's no CLA or DCO to sign: code you send is under the [MIT license](LICENSE), as the rest is. What you send is yours to stand behind, so build it, run it and test it before you open the pull request.
 
 Bugs and ideas go in [Issues](https://github.com/aaen-studios/loom/issues/new/choose), and questions in [Discussions](https://github.com/aaen-studios/loom/discussions). A security problem goes to a private report instead, as [SECURITY.md](SECURITY.md) says. Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
@@ -50,7 +52,6 @@ Each git worktree builds the desktop app in its own `desktop/target`. A debug bu
 | [`release-notes/`](release-notes/) | Each release's notes |
 | [`tests/`](tests/) | Fake agent programs and hosts, protocol tests, end-to-end tests and benchmarks |
 | [`scripts/`](scripts/) | Checks, tokens, icons and releases |
-| [`media/`](media/) | The launch video's source |
 
 [docs/](docs/README.md) says how loom works, and [protocol/protocol.md](protocol/protocol.md) is the wire protocol.
 

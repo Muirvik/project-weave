@@ -1,135 +1,150 @@
-import React, { useEffect, useState } from 'react';
-import { Trash2, X } from 'lucide-react';
-import { THREAD_COLORS, threadColorCss } from '../lib/format';
+import React, { useState } from 'react';
+import { Trash2 } from 'lucide-react';
+import { errorText } from '../lib/format';
 import { useWeave } from '../state/store';
 import type { Agent } from '../types/protocol';
+import { ColorSwatches, Dialog, useConfirm } from './ui';
+import { msg, t } from '../i18n';
 
 interface AgentModalProps {
   agent?: Agent | null;
   onClose: () => void;
 }
 
+const PERMISSIONS = [
+  { value: 'ask', label: msg('Ask before acting') },
+  { value: 'auto', label: msg('Allow read-only, ask writes') },
+  { value: 'allow', label: msg('Allow without asking') },
+];
+
+export interface AgentForm {
+  name: string;
+  acp_agent: string;
+  backup: string;
+  instructions: string;
+  permission: string;
+  color: string;
+  isolated: boolean;
+  private: boolean;
+}
+
+export function agentForm(agent?: Agent | null): AgentForm {
+  return {
+    name: agent?.name || '',
+    acp_agent: agent?.acp_agent || '',
+    backup: agent?.backup || '',
+    instructions: agent?.instructions || '',
+    permission: agent?.permission || '',
+    color: agent?.color || (agent ? '' : 'apricot'),
+    isolated: Boolean(agent?.isolated),
+    private: Boolean(agent?.private),
+  };
+}
+
+/** Only what the person changed. `null` puts a setting back to the instance default. */
+export function changedAgentFields(before: AgentForm, now: AgentForm): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (now.name.trim() !== before.name) out.name = now.name.trim();
+  if (now.instructions !== before.instructions) out.instructions = now.instructions;
+  if (now.acp_agent && now.acp_agent !== before.acp_agent) out.acp_agent = now.acp_agent;
+  if (now.backup !== before.backup) out.backup = now.backup || null;
+  if (now.permission !== before.permission) out.permission = now.permission || null;
+  if (now.color !== before.color) out.color = now.color;
+  if (now.isolated !== before.isolated) out.isolated = now.isolated;
+  if (now.private !== before.private) out.private = now.private;
+  return out;
+}
+
 export const AgentModal: React.FC<AgentModalProps> = ({ agent, onClose }) => {
   const { programs, sandboxesAvailable, isOwner, cmd, pushToast } = useWeave();
-
-  const [name, setName] = useState(agent?.name || '');
-  const [acpAgent, setAcpAgent] = useState(agent?.acp_agent || programs[0]?.name || '');
-  const [backup, setBackup] = useState(agent?.backup || '');
-  const [instructions, setInstructions] = useState(agent?.instructions || '');
-  const [permission, setPermission] = useState(agent?.permission || 'ask');
-  const [color, setColor] = useState(agent?.color || 'apricot');
-  const [isolated, setIsolated] = useState(Boolean(agent?.isolated));
-  const [secluded, setSecluded] = useState(Boolean(agent?.private));
+  const [before] = useState(() => agentForm(agent));
+  const [form, setForm] = useState(before);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const { confirm, node } = useConfirm();
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const set = <K extends keyof AgentForm>(key: K, value: AgentForm[K]) =>
+    setForm((prev) => ({ ...prev, [key]: value }));
+  const changes = changedAgentFields(before, form);
+  const dirty = Object.keys(changes).length > 0;
+  const customPermission = before.permission && !PERMISSIONS.some((p) => p.value === before.permission);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    if (agent && !dirty) {
+      onClose();
+      return;
+    }
     setSaving(true);
     try {
       if (agent) {
-        await cmd('agent.update', {
-          agent: agent.id,
-          name: name.trim(),
-          acp_agent: acpAgent || undefined,
-          backup: backup || null,
-          instructions,
-          permission,
-          color,
-          isolated: isOwner ? isolated : undefined,
-          private: secluded,
-        });
-        pushToast('Agent updated', name.trim(), 'ok');
+        await cmd('agent.update', { agent: agent.id, ...changes });
       } else {
-        await cmd('agent.create', {
-          name: name.trim(),
-          acp_agent: acpAgent || undefined,
-          backup: backup || undefined,
-          instructions,
-          permission,
-          color,
-          isolated: sandboxesAvailable ? isolated : undefined,
-          private: secluded || undefined,
-        });
-        pushToast('Agent created', name.trim(), 'ok');
+        // Null has no meaning for a new agent: what is left out follows the default.
+        await cmd('agent.create', { name: form.name.trim(), color: form.color, ...changes });
       }
+      pushToast(agent ? t('Agent updated') : t('Agent created'), form.name.trim(), 'ok');
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save agent.');
-    } finally {
+      setError(errorText(err, t('Could not save agent.')));
       setSaving(false);
     }
   };
 
   const handleDelete = async () => {
     if (!agent) return;
-    if (!window.confirm(`Delete agent "${agent.name}" and its browser profile?`)) return;
+    const yes = await confirm({
+      title: t('Delete {name}?', { name: agent.name }),
+      body: t('This removes the agent with its chats and browser profile. It cannot be undone.'),
+      action: t('Delete agent'),
+    });
+    if (!yes) return;
     setSaving(true);
     try {
       await cmd('agent.delete', { agent: agent.id });
-      pushToast('Agent deleted', agent.name, 'info');
+      pushToast(t('Agent deleted'), agent.name, 'info');
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not delete agent.');
+      setError(errorText(err, t('Could not delete agent.')));
       setSaving(false);
     }
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div
-        className="modal-card"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="agent-modal-title"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="modal-head">
-          <h2 id="agent-modal-title" className="modal-title">
-            {agent ? `Edit ${agent.name}` : 'Create agent'}
-          </h2>
-          <button type="button" className="btn-icon" onClick={onClose} aria-label="Close modal">
-            <X size={16} />
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+    <>
+      <Dialog title={agent ? t('Edit {name}', { name: agent.name }) : t('Create agent')} onClose={onClose} dirty={dirty} busy={saving}>
+        <form onSubmit={handleSubmit} className="modal-form">
           <div className="field">
             <label className="field-label" htmlFor="agent-name">
-              Name
+              {t('Name')}
             </label>
             <input
               id="agent-name"
               className="input"
               required
               maxLength={80}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Genie"
+              value={form.name}
+              onChange={(e) => set('name', e.target.value)}
+              placeholder={t('Research assistant')}
             />
           </div>
 
           <div className="grid-2">
             <div className="field">
               <label className="field-label" htmlFor="agent-brain">
-                Brain (ACP program)
+                {t('Brain (ACP program)')}
               </label>
               <select
                 id="agent-brain"
                 className="select"
-                value={acpAgent}
-                onChange={(e) => setAcpAgent(e.target.value)}
+                value={form.acp_agent}
+                onChange={(e) => set('acp_agent', e.target.value)}
               >
-                <option value="">Instance default</option>
+                {!before.acp_agent && <option value="">{t('Follow instance default')}</option>}
+                {before.acp_agent && !programs.some((p) => p.name === before.acp_agent) && (
+                  <option value={before.acp_agent}>{before.acp_agent}</option>
+                )}
                 {programs.map((p) => (
                   <option key={p.name} value={p.name}>
                     {p.title || p.name}
@@ -140,33 +155,40 @@ export const AgentModal: React.FC<AgentModalProps> = ({ agent, onClose }) => {
 
             <div className="field">
               <label className="field-label" htmlFor="agent-perm">
-                Permission mode
+                {t('Permission mode')}
               </label>
               <select
                 id="agent-perm"
                 className="select"
-                value={permission}
-                onChange={(e) => setPermission(e.target.value)}
+                value={form.permission}
+                onChange={(e) => set('permission', e.target.value)}
               >
-                <option value="ask">Ask before acting</option>
-                <option value="auto">Allow read-only, ask writes</option>
-                <option value="allow">Allow without asking</option>
+                <option value="">{t('Follow instance default')}</option>
+                {PERMISSIONS.map((p) => (
+                  <option key={p.value} value={p.value}>
+                    {t(p.label)}
+                  </option>
+                ))}
+                {customPermission && <option value={before.permission}>{t('Custom: {permission}', { permission: before.permission || '' })}</option>}
               </select>
             </div>
           </div>
 
           <div className="field">
             <label className="field-label" htmlFor="agent-backup">
-              Backup brain (optional failover)
+              {t('Backup brain (used when the first one fails)')}
             </label>
             <select
               id="agent-backup"
               className="select"
-              value={backup}
-              onChange={(e) => setBackup(e.target.value)}
+              value={form.backup}
+              onChange={(e) => set('backup', e.target.value)}
             >
-              <option value="">Follow default</option>
-              <option value="none">No backup</option>
+              <option value="">{t('Follow instance default')}</option>
+              <option value="none">{t('No backup')}</option>
+              {before.backup && before.backup !== 'none' && !programs.some((p) => p.name === before.backup) && (
+                <option value={before.backup}>{before.backup}</option>
+              )}
               {programs.map((p) => (
                 <option key={p.name} value={p.name}>
                   {p.title || p.name}
@@ -177,51 +199,33 @@ export const AgentModal: React.FC<AgentModalProps> = ({ agent, onClose }) => {
 
           <div className="field">
             <label className="field-label" htmlFor="agent-instructions">
-              Instructions
+              {t('Instructions')}
             </label>
             <textarea
               id="agent-instructions"
               className="textarea"
-              value={instructions}
-              onChange={(e) => setInstructions(e.target.value)}
-              placeholder="Role, tone, guardrails, and operating procedures..."
+              value={form.instructions}
+              onChange={(e) => set('instructions', e.target.value)}
+              placeholder={t('Role, tone, limits and how it should work')}
             />
           </div>
 
-          <div className="field">
-            <span className="field-label">Thread color</span>
-            <div className="color-swatches">
-              {THREAD_COLORS.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  className={`color-dot-btn ${color === c ? 'selected' : ''}`}
-                  style={{ background: threadColorCss(c) }}
-                  aria-label={`Select color ${c}`}
-                  onClick={() => setColor(c)}
-                />
-              ))}
-            </div>
-          </div>
+          <ColorSwatches label={t('Thread color')} value={form.color} onChange={(c) => set('color', c)} />
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {sandboxesAvailable && isOwner && (
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+              <label className="check-row">
                 <input
                   type="checkbox"
-                  checked={isolated}
-                  onChange={(e) => setIsolated(e.target.checked)}
+                  checked={form.isolated}
+                  onChange={(e) => set('isolated', e.target.checked)}
                 />
-                <span>Run in an isolated container sandbox</span>
+                <span>{t('Run in an isolated container sandbox')}</span>
               </label>
             )}
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
-              <input
-                type="checkbox"
-                checked={secluded}
-                onChange={(e) => setSecluded(e.target.checked)}
-              />
-              <span>Secluded (cut off from shared memory, secrets, and other agents)</span>
+            <label className="check-row">
+              <input type="checkbox" checked={form.private} onChange={(e) => set('private', e.target.checked)} />
+              <span>{t('Secluded (cut off from shared memory, secrets, and other agents)')}</span>
             </label>
           </div>
 
@@ -235,20 +239,21 @@ export const AgentModal: React.FC<AgentModalProps> = ({ agent, onClose }) => {
             {agent && (
               <button type="button" className="btn btn-danger btn-sm" onClick={handleDelete} disabled={saving}>
                 <Trash2 size={14} />
-                <span>Delete agent</span>
+                <span>{t('Delete agent')}</span>
               </button>
             )}
             <div style={{ display: 'flex', gap: 8 }}>
-              <button type="button" className="btn" onClick={onClose}>
-                Cancel
+              <button type="button" className="btn" onClick={onClose} disabled={saving}>
+                {t('Cancel')}
               </button>
-              <button type="submit" className="btn btn-primary" disabled={saving || !name.trim()}>
-                {saving ? 'Saving...' : agent ? 'Save changes' : 'Create agent'}
+              <button type="submit" className="btn btn-primary" disabled={saving || !form.name.trim()}>
+                {saving ? t('Saving...') : agent ? t('Save changes') : t('Create agent')}
               </button>
             </div>
           </div>
         </form>
-      </div>
-    </div>
+      </Dialog>
+      {node}
+    </>
   );
 };

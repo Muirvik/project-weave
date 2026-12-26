@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Eye, KeyRound, Link2, Moon, RefreshCw, Server, Sun, UserPlus } from 'lucide-react';
 import {
+  ApiError,
   fetchServerInfo,
   joinWithInvite,
   loginUser,
@@ -8,11 +9,38 @@ import {
   setupOwner,
   startDeviceLink,
 } from '../lib/api';
+import { errorText, normalizeBaseUrl } from '../lib/format';
+import { readMoved } from '../lib/moved';
+import { isInsecureRemote, safeHttpUrl } from '../lib/url';
 import type { ServerInfo } from '../types/protocol';
 import { useWeave } from '../state/store';
+import { TabPanel, Tabs } from './ui';
 import { WeaveLogo } from './WeaveLogo';
+import { LanguageSwitch, t, tx } from '../i18n';
 
 type AuthMode = 'login' | 'setup' | 'invite' | 'link';
+
+const POLL_MS = 2000;
+
+/** Takes the invite code out of the address, so it does not stay in the history or go to a server log. */
+export function takeInviteCode(): string {
+  const url = new URL(window.location.href);
+  const hash = new URLSearchParams(url.hash.replace(/^#/, ''));
+  const code = hash.get('invite') || url.searchParams.get('invite') || '';
+  if (!code) return '';
+  hash.delete('invite');
+  url.searchParams.delete('invite');
+  url.hash = hash.toString();
+  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+  return code;
+}
+
+interface LinkWaiting {
+  baseUrl: string;
+  waiting: string;
+  check: string;
+  askOn: string[];
+}
 
 export const AuthScreen: React.FC = () => {
   const { setSession, startDemo, theme, toggleTheme } = useWeave();
@@ -25,138 +53,176 @@ export const AuthScreen: React.FC = () => {
   const [mode, setMode] = useState<AuthMode>('login');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [code, setCode] = useState('');
+  const [codes, setCodes] = useState({ setup: '', invite: '', link: '' });
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState('');
+  const [linkWaiting, setLinkWaiting] = useState<LinkWaiting | null>(null);
+  const [pollNote, setPollNote] = useState('');
 
-  const [linkWaiting, setLinkWaiting] = useState<{
-    waiting: string;
-    check: string;
-    askOn: string[];
-  } | null>(null);
+  const probeTurn = useRef(0);
+  const baseUrl = normalizeBaseUrl(serverUrl);
+  const moved = readMoved(info?.moved);
+  const movedTo = moved ? safeHttpUrl(moved.address) : null;
 
-  const probeServer = async (targetUrl: string) => {
+  const changeMode = (next: AuthMode) => {
+    setMode(next);
+    setFormError('');
+    setPassword('');
+  };
+
+  const probeServer = useCallback(async (targetUrl: string) => {
+    probeTurn.current += 1;
+    const mine = probeTurn.current;
     setChecking(true);
     setServerError('');
     try {
       const data = await fetchServerInfo(targetUrl);
-      setInfo(data);
-      if (data.setup) {
-        setMode('setup');
-      } else if (mode === 'setup') {
-        setMode('login');
+      if (mine !== probeTurn.current) return;
+      if (!data || !Array.isArray(data.protocol) || typeof data.key !== 'string') {
+        throw new Error(t('No Weave server answered at this address.'));
       }
+      setInfo(data);
+      setMode((now) => (data.setup ? 'setup' : now === 'setup' ? 'login' : now));
     } catch (err) {
+      if (mine !== probeTurn.current) return;
       setInfo(null);
-      setServerError(
-        err instanceof Error
-          ? err.message
-          : 'Could not reach the Weave server at this address.'
-      );
+      setServerError(errorText(err, t('Could not reach the Weave server at this address.')));
     } finally {
-      setChecking(false);
+      if (mine === probeTurn.current) setChecking(false);
     }
-  };
-
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const inviteParam = params.get('invite');
-    if (inviteParam) {
-      setCode(inviteParam);
-      setMode('invite');
-    }
-    probeServer('');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
+    const invite = takeInviteCode();
+    if (invite) {
+      setCodes((prev) => ({ ...prev, invite }));
+      setMode('invite');
+    }
+    void probeServer('');
+  }, [probeServer]);
+
+  /** What we knew was about the old address. Nothing is sent until the new one has answered. */
+  const changeServerUrl = (next: string) => {
+    probeTurn.current += 1;
+    setServerUrl(next);
+    setInfo(null);
+    setServerError('');
+    setFormError('');
+    setChecking(false);
+  };
+
+  const checkIfNeeded = () => {
+    if (!info && !checking && !serverError) void probeServer(baseUrl);
+  };
+
+  const infoKey = info?.key;
+  useEffect(() => {
     if (!linkWaiting) return;
     let active = true;
-    const interval = window.setInterval(async () => {
+    let timer: number | undefined;
+    // One question at a time: the next one starts only when the last has its answer.
+    const poll = async () => {
       try {
-        const res = await pollDeviceLink(serverUrl, linkWaiting.waiting);
+        const res = await pollDeviceLink(linkWaiting.baseUrl, linkWaiting.waiting);
         if (!active) return;
-        if (res.token && res.user && res.device) {
-          window.clearInterval(interval);
+        setPollNote('');
+        if (res?.token && res.user && res.device) {
           setLinkWaiting(null);
           setSession({
-            baseUrl: serverUrl,
+            baseUrl: linkWaiting.baseUrl,
             token: res.token,
             user: res.user,
             device: res.device,
+            key: infoKey,
           });
+          return;
         }
       } catch (err) {
         if (!active) return;
-        window.clearInterval(interval);
-        setLinkWaiting(null);
-        setFormError(err instanceof Error ? err.message : 'Device link was declined or expired.');
+        const temporary = err instanceof ApiError && (err.status === 0 || err.status === 429 || err.status >= 500);
+        if (!temporary) {
+          setLinkWaiting(null);
+          setFormError(errorText(err, t('Device link was declined or expired.')));
+          return;
+        }
+        setPollNote(t('The connection dropped. Still trying.'));
       }
-    }, 2000);
+      timer = window.setTimeout(poll, POLL_MS);
+    };
+    timer = window.setTimeout(poll, POLL_MS);
     return () => {
       active = false;
-      window.clearInterval(interval);
+      window.clearTimeout(timer);
     };
-  }, [linkWaiting, serverUrl, setSession]);
+  }, [linkWaiting, infoKey, setSession]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!info || busy) return;
     setFormError('');
     setBusy(true);
     try {
-      if (mode === 'setup') {
-        const res = await setupOwner(serverUrl, code, username, password);
-        setSession({ baseUrl: serverUrl, token: res.token, user: res.user, device: res.device, username });
-      } else if (mode === 'login') {
-        const res = await loginUser(serverUrl, username, password);
-        setSession({ baseUrl: serverUrl, token: res.token, user: res.user, device: res.device, username });
-      } else if (mode === 'invite') {
-        const res = await joinWithInvite(serverUrl, code, username, password);
-        setSession({ baseUrl: serverUrl, token: res.token, user: res.user, device: res.device, username });
-      } else if (mode === 'link') {
-        const res = await startDeviceLink(serverUrl, code, username || undefined);
+      if (mode === 'link') {
+        const res = await startDeviceLink(baseUrl, codes.link);
         if (res.token && res.user && res.device) {
-          setSession({ baseUrl: serverUrl, token: res.token, user: res.user, device: res.device, username });
+          setSession({ baseUrl, token: res.token, user: res.user, device: res.device, key: info.key });
         } else if (typeof res.waiting === 'string') {
+          setPollNote('');
           setLinkWaiting({
+            baseUrl,
             waiting: res.waiting,
             check: res.check || '',
             askOn: (res.ask_on || []).map((d) => d.name),
           });
+        } else {
+          setFormError(t('The server gave no usable answer to this code.'));
         }
+        setCodes((prev) => ({ ...prev, link: '' }));
+      } else {
+        const res =
+          mode === 'setup'
+            ? await setupOwner(baseUrl, codes.setup, username, password)
+            : mode === 'invite'
+              ? await joinWithInvite(baseUrl, codes.invite, username, password)
+              : await loginUser(baseUrl, username, password);
+        setSession({ baseUrl, token: res.token, user: res.user, device: res.device, username, key: info.key });
       }
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Authentication failed.');
+      setFormError(errorText(err, t('Authentication failed.')));
     } finally {
+      setPassword('');
       setBusy(false);
     }
   };
 
   return (
     <main className="auth-shell">
-      <section className="auth-card" aria-label="Sign in to Project Weave">
+      <section className="auth-card" aria-label={t('Sign in to Project Weave')}>
         <div className="auth-brand">
           <div className="auth-brand-left">
             <WeaveLogo size={34} />
             <div>
               <h1 className="auth-title">Project Weave</h1>
-              <p className="auth-sub">Self-hosted workspace for your AI agents</p>
+              <p className="auth-sub">{t('Self-hosted workspace for your AI agents')}</p>
             </div>
           </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <LanguageSwitch />
           <button
             type="button"
             className="btn-icon"
             onClick={toggleTheme}
-            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-            title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
+            aria-label={theme === 'dark' ? t('Switch to light theme') : t('Switch to dark theme')}
+            title={theme === 'dark' ? t('Light theme') : t('Dark theme')}
           >
             {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
           </button>
+          </div>
         </div>
 
         <div className="field">
           <label className="field-label" htmlFor="weave-server-url">
-            Server address (leave empty for current host)
+            {t('Server address (leave empty for current host)')}
           </label>
           <div style={{ display: 'flex', gap: 8 }}>
             <input
@@ -165,102 +231,104 @@ export const AuthScreen: React.FC = () => {
               type="text"
               placeholder={window.location.origin}
               value={serverUrl}
-              onChange={(e) => setServerUrl(e.target.value)}
+              autoCapitalize="off"
+              spellCheck={false}
+              onChange={(e) => changeServerUrl(e.target.value)}
+              onBlur={checkIfNeeded}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void probeServer(baseUrl);
+                }
+              }}
             />
             <button
               type="button"
               className="btn"
-              onClick={() => probeServer(serverUrl)}
+              onClick={() => probeServer(baseUrl)}
               disabled={checking}
-              aria-label="Check server connection"
+              aria-label={t('Check server connection')}
             >
               <RefreshCw size={14} />
-              <span>Check</span>
+              <span>{t('Check')}</span>
             </button>
           </div>
           {info ? (
             <div className="field-hint" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <Server size={13} />
               <span>
-                Connected to server v{info.version} (protocol {info.protocol.join(', ')})
-                {info.setup ? ' | ready for first-time owner setup' : ''}
+                {t('Connected to server v{version} (protocol {protocol})', {
+                  version: info.version,
+                  protocol: info.protocol.join(', '),
+                })}
+                {info.setup ? t(' | ready for first-time owner setup') : ''}
               </span>
             </div>
           ) : serverError ? (
             <div className="alert-box" role="alert">
               {serverError}
             </div>
-          ) : null}
-        </div>
-
-        <div className="tabs-bar" role="tablist" aria-label="Authentication method">
-          {info?.setup ? (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'setup'}
-              className={`tab-btn ${mode === 'setup' ? 'active' : ''}`}
-              onClick={() => {
-                setMode('setup');
-                setFormError('');
-              }}
-            >
-              First setup
-            </button>
           ) : (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'login'}
-              className={`tab-btn ${mode === 'login' ? 'active' : ''}`}
-              onClick={() => {
-                setMode('login');
-                setFormError('');
-              }}
-            >
-              Sign in
-            </button>
+            <span className="field-hint" role="status">
+              {checking ? t('Checking the server...') : t('Check this address before you sign in.')}
+            </span>
           )}
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'invite'}
-            className={`tab-btn ${mode === 'invite' ? 'active' : ''}`}
-            onClick={() => {
-              setMode('invite');
-              setFormError('');
-            }}
-          >
-            Invite code
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'link'}
-            className={`tab-btn ${mode === 'link' ? 'active' : ''}`}
-            onClick={() => {
-              setMode('link');
-              setFormError('');
-            }}
-          >
-            Device code
-          </button>
+          {isInsecureRemote(baseUrl) && (
+            <div className="alert-box warn">
+              {t('This address uses plain http. Anyone on the network in between can read your password. Use https outside a network you trust.')}
+            </div>
+          )}
+          {moved && (
+            <div className="alert-box info" role="status">
+              <span>
+                {tx('This server moved to {address}.', { address: <span className="mono">{movedTo || moved.address}</span> })}
+              </span>{' '}
+              {movedTo && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    changeServerUrl(movedTo);
+                    void probeServer(normalizeBaseUrl(movedTo));
+                  }}
+                >
+                  {t('Use the new address')}
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
+        <Tabs<AuthMode>
+          name="auth"
+          label={t('Sign-in method')}
+          value={mode}
+          onChange={changeMode}
+          tabs={[
+            info?.setup ? { id: 'setup', label: t('First setup') } : { id: 'login', label: t('Sign in') },
+            { id: 'invite', label: t('Invite code') },
+            { id: 'link', label: t('Device code') },
+          ]}
+        />
+
+        <TabPanel name="auth" value={mode}>
         {linkWaiting ? (
-          <div className="alert-box info">
-            <strong>Waiting for approval</strong>
+          <div className="alert-box info" role="status">
+            <strong>{t('Waiting for approval')}</strong>
             <p style={{ margin: '6px 0 4px' }}>
-              Confirm code <span className="mono" style={{ fontWeight: 700 }}>{linkWaiting.check}</span> on{' '}
-              {linkWaiting.askOn.length > 0 ? linkWaiting.askOn.join(', ') : 'a signed-in device'}.
+              {tx('Confirm code {code} on {devices}.', {
+                code: <span className="mono" style={{ fontWeight: 700 }}>{linkWaiting.check}</span>,
+                devices: linkWaiting.askOn.length > 0 ? linkWaiting.askOn.join(', ') : t('a signed-in device'),
+              })}
             </p>
+            {pollNote && <p style={{ margin: '6px 0 4px' }}>{pollNote}</p>}
             <button
               type="button"
               className="btn btn-sm"
               style={{ marginTop: 8 }}
               onClick={() => setLinkWaiting(null)}
             >
-              Cancel
+              {t('Cancel')}
             </button>
           </div>
         ) : (
@@ -268,16 +336,17 @@ export const AuthScreen: React.FC = () => {
             {mode === 'setup' && (
               <div className="field">
                 <label className="field-label" htmlFor="auth-setup-code">
-                  One-time setup code (from server logs)
+                  {t('One-time setup code (from server logs)')}
                 </label>
                 <input
                   id="auth-setup-code"
                   className="input mono"
                   type="text"
                   required
-                  value={code}
-                  onChange={(e) => setCode(e.target.value)}
-                  placeholder="Paste setup code"
+                  autoComplete="off"
+                  value={codes.setup}
+                  onChange={(e) => setCodes((prev) => ({ ...prev, setup: e.target.value }))}
+                  placeholder={t('Paste setup code')}
                 />
               </div>
             )}
@@ -285,16 +354,17 @@ export const AuthScreen: React.FC = () => {
             {mode === 'invite' && (
               <div className="field">
                 <label className="field-label" htmlFor="auth-invite-code">
-                  Invite code
+                  {t('Invite code')}
                 </label>
                 <input
                   id="auth-invite-code"
                   className="input mono"
                   type="text"
                   required
-                  value={code}
-                  onChange={(e) => setCode(e.target.value)}
-                  placeholder="Paste invite code from owner"
+                  autoComplete="off"
+                  value={codes.invite}
+                  onChange={(e) => setCodes((prev) => ({ ...prev, invite: e.target.value }))}
+                  placeholder={t('Paste invite code from owner')}
                 />
               </div>
             )}
@@ -302,16 +372,17 @@ export const AuthScreen: React.FC = () => {
             {mode === 'link' && (
               <div className="field">
                 <label className="field-label" htmlFor="auth-link-code">
-                  Device or link code
+                  {t('Device or link code')}
                 </label>
                 <input
                   id="auth-link-code"
                   className="input mono"
                   type="text"
                   required
-                  value={code}
-                  onChange={(e) => setCode(e.target.value)}
-                  placeholder="K7QF-M2XD or loom-link-..."
+                  autoComplete="off"
+                  value={codes.link}
+                  onChange={(e) => setCodes((prev) => ({ ...prev, link: e.target.value }))}
+                  placeholder={t('Paste device code')}
                 />
               </div>
             )}
@@ -319,7 +390,7 @@ export const AuthScreen: React.FC = () => {
             {mode !== 'link' && (
               <div className="field">
                 <label className="field-label" htmlFor="auth-username">
-                  Username
+                  {t('Username')}
                 </label>
                 <input
                   id="auth-username"
@@ -329,7 +400,7 @@ export const AuthScreen: React.FC = () => {
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="maurice"
+                  placeholder={t('Your username')}
                 />
               </div>
             )}
@@ -337,7 +408,7 @@ export const AuthScreen: React.FC = () => {
             {mode !== 'link' && (
               <div className="field">
                 <label className="field-label" htmlFor="auth-password">
-                  Password
+                  {t('Password')}
                 </label>
                 <input
                   id="auth-password"
@@ -348,7 +419,7 @@ export const AuthScreen: React.FC = () => {
                   minLength={mode === 'login' ? 1 : 8}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder={mode === 'login' ? 'Your password' : 'At least 8 characters'}
+                  placeholder={mode === 'login' ? t('Your password') : t('At least 8 characters')}
                 />
               </div>
             )}
@@ -365,18 +436,19 @@ export const AuthScreen: React.FC = () => {
               {mode === 'link' && <Link2 size={15} />}
               <span>
                 {busy
-                  ? 'Connecting...'
+                  ? t('Connecting...')
                   : mode === 'setup'
-                    ? 'Create owner account'
+                    ? t('Create owner account')
                     : mode === 'invite'
-                      ? 'Join instance'
+                      ? t('Join instance')
                       : mode === 'link'
-                        ? 'Link this browser'
-                        : 'Sign in'}
+                        ? t('Link this browser')
+                        : t('Sign in')}
               </span>
             </button>
           </form>
         )}
+        </TabPanel>
 
         <div
           style={{
@@ -388,10 +460,10 @@ export const AuthScreen: React.FC = () => {
             gap: 10,
           }}
         >
-          <span className="field-hint">Inspect the UI offline without a server</span>
+          <span className="field-hint">{t('Inspect the UI offline without a server')}</span>
           <button type="button" className="btn btn-sm" onClick={startDemo}>
             <Eye size={14} />
-            <span>Open preview</span>
+            <span>{t('Open preview')}</span>
           </button>
         </div>
       </section>

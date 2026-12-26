@@ -3,19 +3,74 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+    init: true
+    stop_grace_period: 30s
+    env_file:
+      - path: ./weave.env
+        required: false
+    environment:
+      WEAVE_TRUSTED_PROXIES: "172.30.245.3/32"
+      WEAVE_SANDBOX_IMAGE: ${WEAVE_SANDBOX_IMAGE:-weave:latest}
     volumes:
       - weave-data:/data
+    networks:
+      weave-net:
+        ipv4_address: 172.30.245.2
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8790/api/info').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
 
   weave-web:
     build:
       context: ./web
       dockerfile: Dockerfile
+    init: true
+    stop_grace_period: 30s
+    environment:
+      # The address of a reverse proxy in front of this stack, such as Caddy.
+      WEAVE_PROXY: ${WEAVE_PROXY:-127.0.0.1}
     ports:
       - "${WEAVE_BIND:-127.0.0.1}:${WEAVE_PORT:-8790}:8080"
     depends_on:
-      - weave
+      weave:
+        condition: service_healthy
+    networks:
+      weave-net:
+        ipv4_address: 172.30.245.3
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+    # Optional overrides can be placed in ./weave.env: LOOM_SHOP, LOOM_TILES,
+    # LOOM_URL, WEAVE_SANDBOX_IMAGE, WEAVE_UPDATE_URL and WEAVE_UPDATE_KEY.
+    # Sandboxes are off by default. To enable Docker sandboxes, pass --sandboxes
+    # docker to the server and mount /var/run/docker.sock into weave. The socket
+    # grants control over the Docker host, so leave it out unless required.
 
 volumes:
   weave-data:
+
+networks:
+  weave-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.245.0/24

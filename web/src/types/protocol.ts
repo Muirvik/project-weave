@@ -18,7 +18,15 @@ export interface ServerInfo {
   protocol: number[];
   version: string;
   setup: boolean;
-  moved: { address: string; at: number } | null;
+  moved: MovedNotice | null;
+}
+
+/** Signed by the instance: `loom moved <instance> to <address> at <at>`. */
+export interface MovedNotice {
+  instance: string;
+  address: string;
+  at: number;
+  signature: string;
 }
 
 export interface AuthResponse {
@@ -159,6 +167,7 @@ export interface Message {
   run?: string;
   at: number;
   status?: 'streaming' | 'done' | 'cancelled' | 'failed' | 'limit';
+  error?: string;
   blocks: MessageBlock[];
   routine?: string;
   routine_name?: string;
@@ -222,6 +231,9 @@ export interface ApprovalRequest {
     as?: string;
     call?: string;
   };
+  /** Set for a call to one of the person's devices, which only that device can approve. */
+  device?: string;
+  request?: string;
   answered?: boolean;
   allowed?: boolean;
 }
@@ -337,6 +349,8 @@ export interface McpServerItem {
   args?: string[];
   url?: string;
   status?: string;
+  sign_in?: string;
+  signed_in_as?: string;
   why?: string;
   tools?: string[];
   agents?: string[];
@@ -399,5 +413,6 @@ export interface WelcomeFrame {
   seq: number;
   reset?: boolean;
   key?: string;
+  instance?: string;
   has_password?: boolean;
 }

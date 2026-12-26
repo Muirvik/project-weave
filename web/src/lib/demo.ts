@@ -1,3 +1,4 @@
+import { browserTimeZone } from './format';
 import type {
   AcpProgram,
   ActivityEntry,
@@ -16,6 +17,7 @@ import type {
   ToolCallState,
   UserItem,
 } from '../types/protocol';
+import { t } from '../i18n';
 
 export interface DemoDataset {
   agents: Agent[];
@@ -43,11 +45,11 @@ export function createDemoDataset(worstCase = false): DemoDataset {
     ? [
         {
           id: 'a_1',
-          name: 'Aleksandra Wisniewska-Kowalczyk (Fleet Infrastructure Coordinator)',
+          name: 'Aleksandra Wisniewska-Kowalczyk (Team Infrastructure Coordinator)',
           acp_agent: 'antigravity-acp',
           color: 'apricot',
           permission: 'ask',
-          instructions: 'Audit homelab servers, verify live state first, never touch secrets in plaintext.',
+          instructions: t('Check the servers, look at the live state first, never show secrets.'),
           pinned: now - 500000,
           group: 'g_1',
           isolated: false,
@@ -58,16 +60,16 @@ export function createDemoDataset(worstCase = false): DemoDataset {
           acp_agent: 'opencode',
           color: 'mint',
           permission: 'auto',
-          instructions: 'Short helper for local Helix models.',
+          instructions: t('Short helper on a local model.'),
           isolated: true,
         },
         {
           id: 'a_3',
-          name: 'Homelab-Beveiligingsanalist-En-Netwerkmonitoringsassistent',
+          name: 'Beveiligingsanalist-En-Netwerkmonitoringsassistent',
           acp_agent: 'claude-acp',
           color: 'sky',
           permission: 'ask',
-          instructions: 'Check SSH, firewall rules and reverse proxy logs.',
+          instructions: t('Check SSH, firewall rules and reverse proxy logs.'),
           group: 'g_1',
           private: true,
         },
@@ -75,44 +77,44 @@ export function createDemoDataset(worstCase = false): DemoDataset {
     : [
         {
           id: 'a_1',
-          name: 'Genie',
+          name: 'Robin',
           acp_agent: 'antigravity-acp',
           color: 'apricot',
           permission: 'ask',
-          instructions: 'Evidence-first personal assistant for homelab, research and daily workflows.',
+          instructions: t('Personal assistant for research and daily work.'),
           pinned: now - 500000,
           isolated: false,
         },
         {
           id: 'a_2',
-          name: 'Magnum',
+          name: t('Reviewer'),
           acp_agent: 'claude-acp',
           color: 'periwinkle',
           permission: 'auto',
-          instructions: 'Deep code reviews, refactors and system architecture.',
+          instructions: t('Reviews code and explains what to change.'),
           group: 'g_1',
         },
         {
           id: 'a_3',
-          name: 'Helix Runner',
+          name: t('Local Runner'),
           acp_agent: 'opencode',
           color: 'mint',
           permission: 'ask',
-          instructions: 'Local OpenCode worker running Halogen and Muse models on Helix.',
+          instructions: t('Runs small jobs on a local model.'),
           group: 'g_1',
           isolated: true,
         },
       ];
 
   const groups: GroupFolder[] = [
-    { id: 'g_1', name: worstCase ? 'Operations, Infrastructure & Long-Running Homelab Services' : 'Homelab', collapsed: false, at: now - 86400000 },
+    { id: 'g_1', name: worstCase ? 'Operations, Infrastructure & Long-Running Background Services' : t('Projects'), collapsed: false, at: now - 86400000 },
   ];
 
   const conversations: Conversation[] = [
     {
       id: 'c_1',
       agent: 'a_1',
-      title: worstCase ? 'Verificatie van Docker-netwerken, TLS-certificaten en geheugenlimieten op Agentica' : 'Agentica Health Check',
+      title: worstCase ? 'Verificatie van Docker-netwerken, TLS-certificaten en geheugenlimieten op de hoofdserver' : t('Server check'),
       main: true,
       at: now - 3600000,
       context: { used: worstCase ? 184290 : 28400, size: 200000, compacts: true },
@@ -120,7 +122,7 @@ export function createDemoDataset(worstCase = false): DemoDataset {
     {
       id: 'c_2',
       agent: 'a_2',
-      title: 'Weave Web App Review',
+      title: t('Web app review'),
       main: true,
       at: now - 7200000,
       context: { used: 14200, size: 200000, compacts: true },
@@ -128,10 +130,10 @@ export function createDemoDataset(worstCase = false): DemoDataset {
     {
       id: 'c_3',
       agent: '',
-      title: 'Homelab Squad',
+      title: t('Project team'),
       at: now - 1800000,
       room: {
-        name: worstCase ? 'Cross-Server-Coordinatiekanaal-Agentica-DockBox-Helix' : 'Homelab Squad',
+        name: worstCase ? 'Cross-Server-Coordinatiekanaal-Productie-Staging-Backup' : t('Project team'),
         members: ['a_1', 'a_2'],
         color: 'gold',
         default: 'a_1',
@@ -151,8 +153,8 @@ export function createDemoDataset(worstCase = false): DemoDataset {
           {
             kind: 'text',
             text: worstCase
-              ? 'Controleer bartholomew.fitzgerald@northwind-industries-holdings.example.com en verifieer alle 99,420 logregels op 10.0.0.10 voordat we de reverse proxy herladen.'
-              : 'Check Agentica status and verify our sealed vault secrets work with the headless browser.',
+              ? 'Controleer bartholomew.fitzgerald@northwind-industries-holdings.example.com en verifieer alle 99,420 logregels op server-01.example.com voordat we de reverse proxy herladen.'
+              : t('How is the server doing? Check memory and disk space.'),
           },
         ],
       },
@@ -167,16 +169,16 @@ export function createDemoDataset(worstCase = false): DemoDataset {
         blocks: [
           {
             kind: 'thought',
-            text: 'Checking live Docker container stats and verifying sealed secret names without reading any raw values.',
+            text: t('Reading memory and disk use before I answer.'),
           },
           { kind: 'tool', call: 'tc_1' },
           {
             kind: 'text',
-            text: '### Live Verification Complete\n\nAgentica is healthy with **13.4 GiB free RAM** and **351 GiB free NVMe**.\n\n| Service | Host | Status | Memory |\n| --- | --- | --- | --- |\n| Weave Server | 127.0.0.1:8790 | Healthy | 42 MiB |\n| Helix AI | 10.0.0.100:8736 | Reachable | GPU active |\n| Vault | Sealed (`secret.key`) | 3 entries | TOTP ready |\n\n```bash\ncurl -s http://127.0.0.1:8790/api/info | jq .\n```',
+            text: t('### Server check\n\nThe server is healthy with **13.4 GiB free RAM** and **351 GiB free disk space**.\n\n| Service | Host | Status | Memory |\n| --- | --- | --- | --- |\n| Weave Server | 127.0.0.1:8790 | Healthy | 42 MiB |\n| Local model | 127.0.0.1:8080 | Reachable | 6.1 GiB |\n| Backup | server-01 | Healthy | 18 MiB |\n\n```bash\ncurl -s http://127.0.0.1:8790/api/info | jq .\n```'),
           },
         ],
         sources: [
-          { url: 'https://github.com/aaen-studios/loom', title: 'Upstream loom protocol', site: 'github.com' },
+          { url: 'https://example.com/server-checklist', title: t('Server checklist'), site: 'example.com' },
         ],
       },
     ],
@@ -187,7 +189,7 @@ export function createDemoDataset(worstCase = false): DemoDataset {
         role: 'person',
         from: 'd_1',
         at: now - 360000,
-        blocks: [{ kind: 'text', text: 'Summarize what makes Weave web client work over a single WebSocket.' }],
+        blocks: [{ kind: 'text', text: t('How does the web app stay up to date?') }],
       },
       {
         id: 'msg_4',
@@ -200,12 +202,34 @@ export function createDemoDataset(worstCase = false): DemoDataset {
         blocks: [
           {
             kind: 'text',
-            text: 'Every live update flows over `/ws`: `hello` catches up missed events, `delta` streams UTF-8 reply blocks, `cmd` runs settings and vault actions, and binary frames deliver JPEG snapshots of the agent browser.',
+            text: t('It keeps one open connection to your server. New messages, approvals and browser images arrive over it, and after a short drop it asks for what it missed.'),
           },
         ],
       },
     ],
-    c_3: [],
+    c_3: worstCase
+      ? [
+          {
+            id: 'msg_5',
+            conversation: 'c_3',
+            role: 'person',
+            from: 'd_1',
+            at: now - 120000,
+            blocks: [{ kind: 'text', text: t('Restart the backup service.') }],
+          },
+          {
+            id: 'msg_6',
+            conversation: 'c_3',
+            role: 'agent',
+            agent: 'a_1',
+            run: 'run_3',
+            at: now - 110000,
+            status: 'failed',
+            error: t('The brain stopped before it finished: connection reset by peer.'),
+            blocks: [{ kind: 'tool', call: 'tc_missing' }],
+          },
+        ]
+      : [],
   };
 
   const tools: Record<string, ToolCallState> = {
@@ -214,21 +238,40 @@ export function createDemoDataset(worstCase = false): DemoDataset {
       run: 'run_1',
       tool: 'execute',
       name: 'run_command',
-      doing: 'Checking Agentica memory and disk headroom',
-      did: 'Checked Agentica memory and disk headroom',
+      doing: t('Checking memory and disk space'),
+      did: t('Checked memory and disk space'),
       status: 'done',
       input: { command: 'free -h && df -h /data' },
-      output: 'Mem: 22Gi total, 8.6Gi used, 13.4Gi free\n/data: 466G total, 115G used, 351G avail',
+      output: t('Mem: 22Gi total, 8.6Gi used, 13.4Gi free\n/data: 466G total, 115G used, 351G avail'),
     },
   };
 
   const approvals: Record<string, ApprovalRequest> = worstCase
     ? {
+        tc_risky: {
+          run: 'run_live',
+          call: 'tc_risky',
+          tool: 'execute',
+          title: t('Delete the old backups?'),
+          detail: { command: 'rm -r /data/backups/2024' },
+          can_always: false,
+          risky: true,
+        },
+        tc_device: {
+          run: 'run_live',
+          call: 'tc_device',
+          tool: 'computer',
+          title: t('Click in the Notes app on your laptop?'),
+          can_always: false,
+          risky: true,
+          device: 'd_2',
+          request: 'req_1',
+        },
         tc_pending: {
           run: 'run_live',
           call: 'tc_pending',
           tool: 'execute',
-          title: 'Use GITHUB_TOKEN in a call to api.github.com?',
+          title: t('Use GITHUB_TOKEN in a call to api.github.com?'),
           detail: { command: 'curl -H "Authorization: Bearer $GITHUB_TOKEN" https://api.github.com/user' },
           can_always: true,
           risky: false,
@@ -246,29 +289,29 @@ export function createDemoDataset(worstCase = false): DemoDataset {
 
   const secrets: SecretItem[] = [
     {
-      name: 'DISCORD_BOT_LOGIN',
+      name: 'SHOP_LOGIN',
       kind: 'password',
-      username: worstCase ? 'bartholomew.fitzgerald@northwind-industries-holdings.example.com' : 'openbotagentica@ik.me',
-      note: 'Portal account for bot management',
-      sites: ['discord.com'],
-      uses: [{ agent: 'a_1', agent_name: agents[0].name, how: 'site', place: 'discord.com', as: '', words: 'fills it in on discord.com' }],
+      username: worstCase ? 'bartholomew.fitzgerald@northwind-industries-holdings.example.com' : 'robin@example.com',
+      note: t('Account for the online shop'),
+      sites: ['shop.example.com'],
+      uses: [{ agent: 'a_1', agent_name: agents[0].name, how: 'site', place: 'shop.example.com', as: '', words: t('fills it in on shop.example.com') }],
       used: now - 7200000,
       set: true,
     },
     {
-      name: 'DISCORD_2FA_TOTP',
+      name: 'SHOP_2FA',
       kind: 'note',
-      note: 'otpauth://totp/ authenticator seed (typed as 6-digit code automatically)',
-      sites: ['discord.com'],
-      uses: [{ agent: 'a_1', agent_name: agents[0].name, how: 'site', place: 'discord.com', as: '', words: 'types TOTP code on discord.com' }],
+      note: t('Authenticator seed, typed in as a 6-digit code'),
+      sites: ['shop.example.com'],
+      uses: [{ agent: 'a_1', agent_name: agents[0].name, how: 'site', place: 'shop.example.com', as: '', words: t('types TOTP code on shop.example.com') }],
       used: now - 7200000,
       set: true,
     },
     {
-      name: 'PORKBUN_API_KEY',
+      name: 'WEATHER_API_KEY',
       kind: 'key',
       sites: [],
-      uses: [{ agent: '', agent_name: 'Every agent', how: 'header', place: 'api.porkbun.com', as: 'Authorization', words: 'in calls to api.porkbun.com' }],
+      uses: [{ agent: '', agent_name: t('Every agent'), how: 'header', place: 'api.example.com', as: 'Authorization', words: t('in calls to api.example.com') }],
       set: true,
     },
   ];
@@ -276,11 +319,11 @@ export function createDemoDataset(worstCase = false): DemoDataset {
   const routines: RoutineItem[] = [
     {
       id: 'rt_1',
-      name: worstCase ? 'Nightly-Certificate-Expiry-And-Disk-Space-Audit-Across-All-Five-Homelab-Nodes' : 'Morning Fleet Digest',
+      name: worstCase ? 'Nightly-Certificate-Expiry-And-Disk-Space-Audit-Across-All-Production-Servers' : t('Morning check'),
       agent: 'a_1',
-      prompt: 'Check container health and report only warnings.',
-      when: '07:30, every day',
-      tz: 'Europe/Dublin',
+      prompt: t('Check the server and report only problems.'),
+      when: t('07:30, every day'),
+      tz: browserTimeZone(),
       on: true,
       notify: true,
       next: now + 21600000,
@@ -293,7 +336,7 @@ export function createDemoDataset(worstCase = false): DemoDataset {
       id: 'mem_1',
       agent: '',
       shared: true,
-      text: 'Maurice prefers dark warm hearthlight interfaces and direct Dutch communication.',
+      text: t('Prefers short answers with the conclusion first.'),
       by: 'd_1',
       at: now - 172800000,
     },
@@ -301,8 +344,8 @@ export function createDemoDataset(worstCase = false): DemoDataset {
       id: 'mem_2',
       agent: 'a_1',
       shared: false,
-      text: 'Always use the dedicated 2FA seed on the Discord Developer Portal login screen.',
-      site: 'discord.com',
+      text: t('The shop asks for a 6-digit code after the password.'),
+      site: 'shop.example.com',
       by: 'a_1',
       at: now - 86400000,
     },
@@ -310,9 +353,9 @@ export function createDemoDataset(worstCase = false): DemoDataset {
 
   const skills: SkillItem[] = [
     {
-      name: 'homelab-audit',
-      description: 'Read-only health check across Docker, disk space, and reverse proxies.',
-      body: '# Homelab Audit\n\n1. Check disk headroom.\n2. Inspect container health.\n3. Report anomalies only.',
+      name: 'server-check',
+      description: t('Checks memory, disk space and services without changing anything.'),
+      body: t('# Server check\n\n1. Read memory and disk use.\n2. Look at each service.\n3. Report only what is wrong.'),
       at: now - 259200000,
     },
   ];
@@ -325,11 +368,11 @@ export function createDemoDataset(worstCase = false): DemoDataset {
       version: '1.6.2',
       latest: '1.6.2',
       settings: [],
-      login: { signed_in: true, who: 'Google AI Pro' },
+      login: { signed_in: true, who: 'robin@example.com' },
     },
     {
       name: 'opencode',
-      title: 'OpenCode (Helix)',
+      title: 'OpenCode',
       source: 'opencode',
       version: '2.6.7',
       latest: '2.6.7',
@@ -339,13 +382,13 @@ export function createDemoDataset(worstCase = false): DemoDataset {
   ];
 
   const mcpServers: McpServerItem[] = [
-    { name: 'mnemosyne', url: 'http://127.0.0.1:8765/mcp', status: 'connected', tools: ['mnemosyne_recall', 'mnemosyne_remember'] },
-    { name: 'searxng', url: 'http://127.0.0.1:8770/searxng/mcp', status: 'connected', tools: ['searxng_search'] },
+    { name: 'notes', url: 'http://127.0.0.1:8765/mcp', status: 'connected', tools: ['notes_search', 'notes_add'] },
+    { name: 'web-search', url: 'http://127.0.0.1:8770/mcp', status: 'untested', tools: [] },
   ];
 
   const users: UserItem[] = [
-    { user: 'u_1', username: 'maurice', role: 'owner', at: now - 864000000, computers: 4, computers_awake: 0 },
-    { user: 'u_2', username: worstCase ? 'harry-long-invited-member-username' : 'harry', role: 'member', at: now - 172800000, computers: 2, computers_awake: 0 },
+    { user: 'u_1', username: 'robin', role: 'owner', at: now - 864000000, computers: 4, computers_awake: 0 },
+    { user: 'u_2', username: worstCase ? 'alex-long-invited-member-username' : 'alex', role: 'member', at: now - 172800000, computers: 2, computers_awake: 0 },
   ];
 
   const invites: InviteItem[] = [];
@@ -355,8 +398,8 @@ export function createDemoDataset(worstCase = false): DemoDataset {
   ];
 
   const activity: ActivityEntry[] = [
-    { id: 'act_1', agent: 'a_1', kind: 'tool', text: 'Checked Agentica memory and disk headroom', by: 'auto', at: now - 180000, status: 'done' },
-    { id: 'act_2', agent: 'a_1', kind: 'secret', text: 'Filled DISCORD_2FA_TOTP on discord.com', by: 'd_1', at: now - 7200000, status: 'done' },
+    { id: 'act_1', agent: 'a_1', kind: 'tool', text: t('Checked memory and disk space'), by: 'auto', at: now - 180000, status: 'done' },
+    { id: 'act_2', agent: 'a_1', kind: 'secret', text: t('Filled SHOP_2FA on shop.example.com'), by: 'd_1', at: now - 7200000, status: 'done' },
   ];
 
   return {

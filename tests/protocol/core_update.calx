@@ -172,17 +172,25 @@ fn run(root: String, started: mut List<Child>) ! Error {
     _ = try core.until("core.conn", 30000, live)
     core.send(Obj.new().s("t", String("release")).s("version", v2.copy()).done())
     let behind = try core.until("core.server", 10000, |f| bool_at(f.copy(), "behind") == some(true) and bool_at(f, "may") == some(true))
-    try check(bool_at(behind, "can") == some(true), "a core whose instance is behind asks who may update it, and says so in core.server")
-    _ = try core.until("core.updates", 10000, listed_may)
-    try check(true, "the hub lists it, with Update for its owner, and update everything has something to do")
+    if update.host(false) == update.Host.Docker {
+        // A Docker container cannot replace its own program. The full in-place
+        // update path runs on a host, while container runs verify the refusal.
+        try check(bool_at(behind, "can") == some(false) and (str_at(behind.copy(), "why") ?? String()).contains("container"), "a core in a container says why the instance can't update itself")
+        _ = try core.until("core.updates", 10000, cant)
+        try check(true, "the hub lists the container instance without offering Update")
+    } else {
+        try check(bool_at(behind, "can") == some(true), "a core whose instance is behind asks who may update it, and says so in core.server")
+        _ = try core.until("core.updates", 10000, listed_may)
+        try check(true, "the hub lists it, with Update for its owner, and update everything has something to do")
 
-    core.send(Obj.new().s("t", String("updates.run")).done())
-    _ = try core.until("core.server", 60000, restarting)
-    try check(true, "update everything has the instance update itself, and it says it's restarting")
-    let back = try core.until("core.server", 60000, |f| str_at(f, "loom") == some(v2.copy()))
-    try check(bool_at(back, "behind") == some(false), "the core reconnects by itself, to the new version")
-    _ = try core.until("core.updates", 10000, none_listed)
-    try check(true, "and nothing is listed behind any more")
+        core.send(Obj.new().s("t", String("updates.run")).done())
+        _ = try core.until("core.server", 60000, restarting)
+        try check(true, "update everything has the instance update itself, and it says it's restarting")
+        let back = try core.until("core.server", 60000, |f| str_at(f, "loom") == some(v2.copy()))
+        try check(bool_at(back, "behind") == some(false), "the core reconnects by itself, to the new version")
+        _ = try core.until("core.updates", 10000, none_listed)
+        try check(true, "and nothing is listed behind any more")
+    }
     core.stop()
 
     // --- One that can't update itself where it runs says why ---

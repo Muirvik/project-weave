@@ -5,18 +5,28 @@ module shared.release
 // version is newer. scripts/release.calx makes and signs them.
 import std.bytes
 import std.crypto.{Ed25519PublicKey}
+import std.env
 import std.json.{Json, parse}
 import shared.obj.{Obj, str_at}
 
-/// The public key every release is signed with (scripts/release.calx). Its seed is the
-/// CI secret LOOM_RELEASE_KEY.
-pub const RELEASE_KEY: str = "56b1b9f75529f09eb47ef067b775a4e9391d3b794e6f65b4595892066ca0ae56"
+/// No update feed is trusted by default in Project Weave.
+pub const MANIFEST: str = ""
 
-/// Where the newest release's manifest is.
-pub const MANIFEST: str = "https://github.com/aaen-studios/loom/releases/latest/download/manifest.json"
+/// A disabled placeholder kept for the standalone setup's compile-time parser.
+/// It is not used to enable updates, and it cannot verify a release signature.
+pub const RELEASE_KEY: str = "a2323622a91f5dca2669d2291977efbf87c16fee9bad4f8e35c7f2b9a972e61e"
+
+/// A Weave update source is enabled only when both the manifest URL and its
+/// signing key are explicitly configured. A half-configured source stays off.
+pub fn configured() -> (String, String) {
+    let url = (env.variable(String("WEAVE_UPDATE_URL")) ?? String()).trim().copy()
+    let key = (env.variable(String("WEAVE_UPDATE_KEY")) ?? String()).trim().copy()
+    if url.len() == 0 or key.len() == 0 { return (String(), String()) }
+    return (url, key)
+}
 
 /// The manifest, if `sig` (base64) is the signature of `text`'s exact bytes by `key`, a public
-/// key in hex: RELEASE_KEY, but for tests.
+/// key in hex, supplied by the caller.
 pub fn check_manifest(text: List<u8>, sig: String, key_hex: String) -> Json? {
     let key = Ed25519PublicKey.from_bytes(bytes.from_hex(key_hex) ?? List<u8>()) else return none
     let signature = bytes.from_base64(sig.trim().copy()) else return none
@@ -99,21 +109,29 @@ fn versions_are_compared() {
 @test
 fn reads_the_signature_from_the_manifests_own_release() {
     let m = "{Obj.new().s("version", String("0.2.8")).done()}".to_bytes()
-    assert(signature_url(String(MANIFEST), m.copy()) == "https://github.com/aaen-studios/loom/releases/download/v0.2.8/manifest.json.sig")
+    let weave_manifest = String("https://github.com/Muirvik/project-weave/releases/latest/download/manifest.json")
+    assert(signature_url(weave_manifest.copy(), m.copy()) == "https://github.com/Muirvik/project-weave/releases/download/v0.2.8/manifest.json.sig")
     // Anywhere but the latest link, and for a manifest that names no version it can
     // be found by, it's beside the manifest.
     assert(signature_url(String("http://127.0.0.1:9/manifest.json"), m) == "http://127.0.0.1:9/manifest.json.sig")
-    assert(signature_url(String(MANIFEST), "not json".to_bytes()) == "{MANIFEST}.sig")
-    assert(signature_url(String(MANIFEST), "{Obj.new().s("version", String("../../evil")).done()}".to_bytes()) == "{MANIFEST}.sig")
+    assert(signature_url(weave_manifest.copy(), "not json".to_bytes()) == "{weave_manifest}.sig")
+    assert(signature_url(weave_manifest.copy(), "{Obj.new().s("version", String("../../evil")).done()}".to_bytes()) == "{weave_manifest}.sig")
+}
+
+@test
+fn update_source_is_opt_in() {
+    assert(MANIFEST.len() == 0, "there is no inherited upstream update feed")
+    assert(RELEASE_KEY.len() == 64 and RELEASE_KEY != "56b1b9f75529f09eb47ef067b775a4e9391d3b794e6f65b4595892066ca0ae56", "the setup parser has no inherited Loom key")
 }
 
 @test
 fn unsigned_manifests_are_refused() {
     let text = "{Obj.new().s("version", String("9.9.9")).done()}".to_bytes()
-    assert(check_manifest(text.copy(), String(""), String(RELEASE_KEY)) == none)
+    let public = String(RELEASE_KEY)
+    assert(check_manifest(text.copy(), String(""), public.copy()) == none)
     var zeros = List<u8>()
     for _ in 0..64 {
         zeros.push(0)
     }
-    assert(check_manifest(text, bytes.base64(zeros), String(RELEASE_KEY)) == none)
+    assert(check_manifest(text, bytes.base64(zeros), public) == none)
 }

@@ -1,5 +1,14 @@
 # Trademarks
 
+> Fork note (Project Weave): this page is the upstream text from
+> [aaen-studios/loom](https://github.com/aaen-studios/loom), kept intact.
+> Project Weave ([Muirvik/project-weave](https://github.com/Muirvik/project-weave))
+> uses its own name and logo in `web/`, `design/logo/` and the root
+> `README.md` and is not affiliated with or endorsed by Aaen Studios. The
+> upstream `media/` folder was removed in this fork, and the paths below
+> that point at `media/` or `design/explorations/logo.html` are upstream
+> paths from before the fork. See `NOTICE` for the exact scope.
+
 loom's code is open source under the [MIT license](LICENSE). Its name, its logo and its marketing material aren't. They belong to Aaen Studios (Elliot Aaen), all rights reserved, so that anyone who sees the name or the logo knows they're getting loom and not something else. This page says what you can do with them without asking, and what needs permission. It follows the trademark policies of open-source projects such as Rust, Mozilla and Grafana.
 
 The MIT license lets you use, change and share the code. It doesn't let you use loom's name or logo, and that's true whichever version of this repository your copy comes from: a license to copy a file isn't a license to use a trademark.
