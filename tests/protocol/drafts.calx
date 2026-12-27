@@ -189,7 +189,7 @@ fn run(i: Instance, sent: String) ! Error {
     let by_agent = reply_text(try say_raw(mut app, chat.copy(), "m_5", "/mcpkeep run_command {Obj.new().s("name", String("draft.answer")).j("args", Obj.new().s("message", message.copy()).s("card", card_id.copy()).s("answer", String("send")).done()).done()}"))
     try check(by_agent.contains("Only your person sends, edits or rejects a draft"), "an agent can't answer a draft itself")
     let not_one = reply_text(try say_raw(mut app, chat.copy(), "m_6", "/mcpkeep draft_message {Obj.new().s("server", String("mail")).s("tool", String("echo")).j("arguments", Obj.new().s("text", String("x")).done()).done()}"))
-    try check(not_one.contains("echo isn't a tool loom knows sends an email or a message"), "a tool that doesn't send can't be drafted")
+    try check(not_one.contains("echo isn't a tool Weave knows sends an email or a message"), "a tool that doesn't send can't be drafted")
 
     // --- Code Mode off: the program's own call to the send tool goes on a card ---
     let plain = try app.cmd("q_16", "agent.create", Obj.new().s("name", String("Plain")).s("acp_agent", String("fake")).s("instructions", String("Test.")).s("permission", String("auto")).b("code_mode", false).j("mcp", Json.Array([Json.Str(String("mail"))])).done())
@@ -205,7 +205,7 @@ fn run(i: Instance, sent: String) ! Error {
     try check(ok_of(try answer(mut app, "q_18", str_at(asked, "id") ?? String(), asked_id.copy(), "send", Obj.new())), "Send is taken")
     _ = try card_now(mut app, mark, asked_id, "sent")
     let program_sent = sent_lines(sent.copy())
-    try check(program_sent.len() == 3 and program_sent[2] == #"{"to":"program@example.com","subject":"From the program","body":"Hello."}"#, "loom sends it as the person")
+    try check(program_sent.len() == 3 and program_sent[2] == #"{"to":"program@example.com","subject":"From the program","body":"Hello."}"#, "Weave sends it as the person")
     try check(reply_text(try reply_since(mut app, mark, plain_chat.copy())).contains("as you wrote it."), "the agent is woken with what went out")
     try send(app, plain_chat.copy(), String("m_10"), "/askmcp mcp__mail__echo {Obj.new().s("text", String("x")).done()}")
     let needed = try app.until("event", "approval.needed", LONG)
@@ -231,7 +231,7 @@ fn run(i: Instance, sent: String) ! Error {
     if ran_text.contains("Deno couldn't be fetched") or ran_text.contains("Deno has no build") {
         println("skip  a script's send going on a card: {ran_text}")
     } else {
-        try check(ran_text.contains("Not sent: loom put it on a draft card"), "a script's call to the send tool isn't sent")
+        try check(ran_text.contains("Not sent: Weave put it on a draft card"), "a script's call to the send tool isn't sent")
         let scripted = draft_in(ran)
         try check("{at(scripted, "rows")}".contains("script@example.com") and sent_lines(sent.copy()).len() == 3, "it's a draft card on the reply instead")
         try check(ok_of(try app.cmd("q_15", "rule.put", Obj.new().s("then", String("allow")).s("tool", String("mail.send_email")).done())), "the person always allows the tool")
@@ -277,7 +277,7 @@ fn accounts(app: mut Session, chat: String, sent: String) ! Error {
     let message = str_at(drafted.copy(), "id") ?? String()
     let card = try with_accounts(mut app, mark, drafted)
     let card_id = str_at(card.copy(), "id") ?? String()
-    try check("{at(card.copy(), "accounts")}" == #"[{"id":"gmail_work","who":"work@example.com"},{"id":"gmail_home","who":"home@example.com"}]"#, "loom finds who each account is: the ids Composio names, and each one's address from its profile")
+    try check("{at(card.copy(), "accounts")}" == #"[{"id":"gmail_work","who":"work@example.com"},{"id":"gmail_home","who":"home@example.com"}]"#, "weave finds who each account is: the ids Composio names, and each one's address from its profile")
     try check("{at(card.copy(), "rows").at(0) ?? Json.Null}".contains(#""value":"Pick an account""#) and str_at(card.copy(), "account") == some(String()), "with none named, From asks for a pick")
     try check(code_of(try answer(mut app, "q_21", message.copy(), card_id.copy(), "send", Obj.new())) == "not_now", "Send waits for one, so Composio never hears a send that doesn't say which")
     let picked = at(at(try answer(mut app, "q_22", message.copy(), card_id.copy(), "account", Obj.new().s("account", String("gmail_home"))), "value"), "card")

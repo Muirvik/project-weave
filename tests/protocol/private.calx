@@ -181,7 +181,7 @@ fn run(i: Instance) ! Error {
 
 fn main() ! Error {
     // Secluded agents run in a sandbox of their own, which a test has no runtime for:
-    // here they run unconfined, and only loom's walls are tested (sandbox.calx tests theirs).
+    // here they run unconfined, and only Weave's walls are tested (sandbox.calx tests theirs).
     let inst = try Instance.start_with([String("--test-private-unconfined")])
     let failure: String? = match run(inst.copy()) {
         ok => none,

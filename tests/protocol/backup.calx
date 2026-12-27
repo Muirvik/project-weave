@@ -1,6 +1,6 @@
 module tests.protocol.backup
 
-// Backups (docs/moving.md, "Moving an instance"): `loom export` writes a running
+// Backups (docs/moving.md, "Moving an instance"): `weave export` writes a running
 // instance to one .tar.zst, and `loom import` makes a new instance from it,
 // in a folder of its own. An instance started there has it all: the same
 // device token works, and the agents, the conversation, the files and the
@@ -49,7 +49,7 @@ fn before(i: Instance) -> (String, String) ! Error {
     let root = try fs.temp_dir()
     let file = "{root}/backup.tar.zst"
     let exported = try loom(i.data.copy(), [String("export"), file.copy(), String("--json")]).output()
-    try check(exported.status.success() and exported.text().contains(#""backup":{"format":1"#) and fs.exists(file.copy()), "loom export writes the running instance to one file")
+    try check(exported.status.success() and exported.text().contains(#""backup":{"format":1"#) and fs.exists(file.copy()), "weave export writes the running instance to one file")
     let moved = "{root}/moved"
     let imported = try loom(moved.copy(), [String("import"), file.copy(), String("--json")]).output()
     try check(imported.status.success() and imported.text().contains(#""acp_agents":["fake"]"#) and fs.exists("{moved}/loom.db") and fs.exists("{moved}/secret.key"), "loom import makes a new instance from it, and says which ACP agents to install again")

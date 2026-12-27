@@ -1,9 +1,9 @@
 module tests.protocol.mcp_client_document
 
-// Loom's Client ID Metadata Document (docs/acp.md, "Signing in to MCP servers"),
+// Weave's Client ID Metadata Document (docs/acp.md, "Signing in to MCP servers"),
 // against the fake OAuth server (tests/fake_oauth), which reads the document
 // from site/public/client.json as loom.rip serves it. Where the authorization
-// server takes documents, loom's client id is the document's address and it
+// server takes documents, Weave's client id is the document's address and it
 // signs up nowhere: the sign-in goes through, and a token is renewed, as that
 // client. A return address the document doesn't name signs up as before, so
 // does an authorization server that doesn't take documents, and a client id
@@ -78,7 +78,7 @@ fn run(i: Instance, fake: String) ! Error {
 
     // --- An authorization server that takes documents ---
     let address = try begin(mut app, "q_3", "docs", NAMED)
-    try check(client_in(address.copy()) == DOCUMENT and int_at(try stats(fake.copy()), "registered") == some(0), "where the authorization server takes documents, loom's client id is its document's address, and it signs up nowhere")
+    try check(client_in(address.copy()) == DOCUMENT and int_at(try stats(fake.copy()), "registered") == some(0), "where the authorization server takes documents, Weave's client id is its document's address, and it signs up nowhere")
     let link = try consent(address)
     let done = try app.cmd("q_4", "mcp.signed_in", Obj.new().s("query", query_of(link)).done())
     try check(ok_of(done) and int_at(try stats(fake.copy()), "by_document") == some(1), "the sign-in goes through as the document's client, for an address it names")

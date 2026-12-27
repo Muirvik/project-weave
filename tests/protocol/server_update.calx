@@ -1,7 +1,7 @@
 module tests.protocol.server_update
 
 // The server updating itself (docs/updates.md, "Updates and versions";
-// server/update.calx). The test builds loom, and makes "new" releases of it:
+// server/update.calx). The test builds weave, and makes "new" releases of it:
 // copies with the version in the program changed, so each one says it's newer.
 // It serves them as GitHub would, with a manifest signed with a key of its own,
 // which the instance takes from --test-release (refused without
@@ -126,7 +126,7 @@ fn run(root: String, first: mut Child?) ! Error {
     try fs.make_dir_all(rel.copy())
     try fs.make_dir_all(data.copy())
     let exe = "{bin}/{exe_name}"
-    println("building loom…")
+    println("building weave…")
     _ = try sh(calx(), [String("build"), String("server/main.calx"), String("-o"), exe.copy()])
 
     // The versions: this one, and three newer ones, each as long as it.
@@ -145,7 +145,7 @@ fn run(root: String, first: mut Child?) ! Error {
     let (v3, p3) = programs[1].copy()
     let (v4, p4) = programs[2].copy()
     let (v5, p5) = programs[3].copy()
-    try check(try version_of(p2.copy()) == v2, "a copy of loom with another version says it")
+    try check(try version_of(p2.copy()) == v2, "a copy of Weave with another version says it")
 
     // The releases, served from a folder.
     var http = try Server.listen(0)
@@ -159,7 +159,7 @@ fn run(root: String, first: mut Child?) ! Error {
     let agent = try fs.absolute(String("tests/fake_agent/main.calx"))
     _ = try sh(exe.copy(), [String("acp"), String("add"), String("fake"), calx(), agent, String("--data"), data.copy(), String("--test-fast-hashes")])
     let refused = try Command.new(exe.copy()).args([String("serve"), String("--data"), data.copy(), String("--test-release"), "{base}/rel/manifest.json", public.copy()]).output()
-    try check(not refused.status.success() and refused.error_text().contains("--test-release is for loom's own tests"), "serve refuses --test-release without --test-fast-hashes")
+    try check(not refused.status.success() and refused.error_text().contains("--test-release is for Weave's own tests"), "serve refuses --test-release without --test-fast-hashes")
     let cmd = Command.new(exe.copy()).args([String("serve"), String("--data"), data.copy(), String("--port"), String("0"), String("--allow-root"), String("--test-fast-hashes"), String("--test-minute-ms"), String("200"), String("--test-release"), "{base}/rel/manifest.json", public.copy()]).env_remove(String("INVOCATION_ID")).env_remove(String("LOOM_SERVICE")).own_group()
     let i = try Instance.launch(data.copy(), cmd)
     let b = i.base.copy()
@@ -174,7 +174,7 @@ fn run(root: String, first: mut Child?) ! Error {
     try check(str_at(json_of(info.body), "version") == some(v1.copy()), "GET /api/info says the instance's version")
     let (first_app, welcome) = try connect(b.copy(), token.copy())
     var app = first_app
-    try check(str_at(welcome, "loom") == some(v1.copy()), "and welcome does, as loom")
+    try check(str_at(welcome, "loom") == some(v1.copy()), "and welcome does, as weave")
 
     // --- Only an owner or admin updates it ---
     var theirs = try Session.connect(b.copy(), member, 0)
@@ -349,7 +349,7 @@ fn run(root: String, first: mut Child?) ! Error {
     try check((str_at(told, "body") ?? String()).contains("updated itself to {v4}"), "and tells its owner, live, once they're back")
 
     // --- Its program replaced under it, as loom update run by hand does ---
-    // A turn that runs holds the restart off, while a new chat's agent gets loom's tools.
+    // A turn that runs holds the restart off, while a new chat's agent gets Weave's tools.
     let busy = try app4.cmd("u_11", "conversation.create", Obj.new().s("agent", agent_id.copy()).done())
     try send(app4, "m_5", str_at(at(busy, "value"), "conversation") ?? String(), "/sleep 15000\nslept")
     _ = try app4.until("event", "run.started", 120000)
@@ -368,7 +368,7 @@ fn run(root: String, first: mut Child?) ! Error {
     let one = reply_text(try app4.reply())
     let two = reply_text(try app4.reply())
     let tools = if one.contains("list_agents") { one.copy() } else { two.copy() }
-    try check(tools.contains("list_agents:") and not tools.contains("failed"), "with its program replaced, a new agent session still gets loom's tools, from the program now there")
+    try check(tools.contains("list_agents:") and not tools.contains("failed"), "with its program replaced, a new agent session still gets Weave's tools, from the program now there")
     try check(one.contains("slept") or two.contains("slept"), "and the turn that ran goes on to its end")
     app4.close()
     try wait_version(b.copy(), v5.copy())
@@ -377,7 +377,7 @@ fn run(root: String, first: mut Child?) ! Error {
 
 fn main() ! Error {
     if update.host(false) == update.Host.Docker {
-        println("server updates: skipped, in a container, where loom doesn't update itself")
+        println("server updates: skipped, in a container, where weave doesn't update itself")
         exit(0)
     }
     let root = try fs.temp_dir()

@@ -829,7 +829,7 @@ pub fn said_of(text: String, script_line: i64) -> String {
 }
 
 // The names a script can draw as components: each `<component name="…">` in
-// `sources` (loom's templates, the person's and the view's own).
+// `sources` (Weave's templates, the person's and the view's own).
 pub fn component_names(sources: List<String>) -> List<String> {
     var out = List<String>()
     let mark = "<component name=\""

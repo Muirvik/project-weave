@@ -1,6 +1,6 @@
 module tests.fake_agent.fake_agent_test
 
-// Drives the fake ACP agent as loom's server will: as a child process, over
+// Drives the fake ACP agent as Weave's server will: as a child process, over
 // its standard input and output. Run from the repository's root:
 //
 //     calx test tests/fake_agent/fake_agent_test.calx

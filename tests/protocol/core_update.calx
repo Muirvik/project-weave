@@ -144,7 +144,7 @@ fn run(root: String, started: mut List<Child>) ! Error {
     try fs.make_dir_all(bin.copy())
     try fs.make_dir_all(rel.copy())
     let exe = "{bin}/{exe_name}"
-    println("building loom…")
+    println("building weave…")
     _ = try sh(calx(), [String("build"), String("server/main.calx"), String("-o"), exe.copy()])
     let said = try sh(exe.copy(), [String("version"), String("--json")])
     let v1 = str_at(json_of(said.to_bytes()), "version") ?? String()

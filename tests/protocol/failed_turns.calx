@@ -1,7 +1,7 @@
 module tests.protocol.failed_turns
 
 // When a turn fails (docs/agents-that-do-things.md, "When a turn fails"): every turn that fails
-// leaves a reply in the chat that ends with loom's run_failed card, its why in
+// leaves a reply in the chat that ends with Weave's run_failed card, its why in
 // one plain line and what the program said behind Details, with Try again and
 // the other ways on; Try again sends the person's message again; the agent is
 // told with its next turn that its last one failed; and a turn a crash of the
@@ -53,7 +53,7 @@ fn before(i: Instance) -> String ! Error {
     // --- The program errs: the reply ends with the card ---
     let failed = try say(mut app, home.copy(), "m_1", "Open Composio on my PC\n/fail API Error: 401 authentication_error: OAuth token has expired.")
     let card = failed_card(failed.copy())
-    try check(card != Json.Null and str_at(failed.copy(), "status") == some(String("failed")), "a failed turn leaves a reply that ends with loom's run_failed card")
+    try check(card != Json.Null and str_at(failed.copy(), "status") == some(String("failed")), "a failed turn leaves a reply that ends with Weave's run_failed card")
     try check(str_at(card.copy(), "title") == some(String("fake's sign-in ran out, so this reply stopped.")) and str_at(card.copy(), "kind") == some(String("auth")), "its line says why in plain words")
     try check((str_at(card.copy(), "details") ?? String()).contains("OAuth token has expired."), "and Details has what the program said")
     try check("{at(card.copy(), "actions")}" == #"["retry","sign_in","switch"]"#, "with Try again, Sign in and Switch brain")

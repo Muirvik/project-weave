@@ -177,7 +177,7 @@ impl Task for Boot {
         let service = str_at(cfg.copy(), "keyring") ?? String(KEYRING)
         var path = String(":memory:")
         let data = str_at(cfg.copy(), "data")
-        // One core to a folder (core/cache.calx, `own_folder`). Another loom that has it
+        // One core to a folder (core/cache.calx, `own_folder`). Another Weave that has it
         // keeps it: this one reads from the instance alone, and starts no instance here.
         var owner: fs.FileLock? = none
         var taken = false
@@ -403,7 +403,7 @@ fn check_voice_runtime() -> i32 {
 }
 
 /// `loom mcp`, for the desktop app started as `loom.exe mcp` by an agent of the
-/// instance it runs (docs/acp.md, "Loom's own tools"). Serves MCP on standard
+/// instance it runs (docs/acp.md, "Weave's own tools"). Serves MCP on standard
 /// input and output until input ends. Gives the exit status.
 @export_c("loom_mcp")
 fn loom_mcp() -> i32 {

@@ -1,14 +1,14 @@
 module tests.fake_docker.main
 
-// A stand-in for the `docker` command and its compose plugin, for testing loom's updater
+// A stand-in for the `docker` command and its compose plugin, for testing Weave's updater
 // (server/updater.calx) without a runtime. It keeps what it's asked in FAKE_DOCKER_DIR:
-// each call's words, a line in calls.log; the image loom's service would start, in
+// each call's words, a line in calls.log; the image Weave's service would start, in
 // current (`tag` names it, as the updater does before it makes the container again);
 // and each `compose … up`, a line in up.log with that image, which the test answers by
-// starting the loom it stands for. Its answers are as Docker's are, for one compose
+// starting the weave it stands for. Its answers are as Docker's are, for one compose
 // project, `home`, with one service, `loom`, made from ghcr.io/aaen-studios/loom.
 //
-//     docker compose -p home --project-directory DIR -f DIR/compose.yaml up -d --no-deps loom
+//     docker compose -p home --project-directory DIR -f DIR/compose.yaml up -d --no-deps weave
 import std.env
 import std.fs
 import std.process.{exit}

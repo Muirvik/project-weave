@@ -45,7 +45,7 @@ pub fn tools_on(s: System) -> List<Json> {
     return tools.computer_tools(s.desktop.copy(), s.packages.copy())
 }
 
-// The system `id` names, or the default where it names none loom has.
+// The system `id` names, or the default where it names none Weave has.
 pub fn system(id: String?) -> System {
     let all = systems()
     if let want = id {
@@ -56,7 +56,7 @@ pub fn system(id: String?) -> System {
     return all[0].copy()
 }
 
-// Whether `id` is a system loom has.
+// Whether `id` is a system Weave has.
 pub fn known_system(id: String) -> bool {
     for s in systems() {
         if s.id == id { return true }
@@ -158,7 +158,7 @@ pub fn known_screen(id: String) -> bool {
 }
 
 // The screens as acp.list gives them to the apps: each one's `id` (WxH) and
-// `name` (W × H), and whether it's loom's `default`, smallest first.
+// `name` (W × H), and whether it's Weave's `default`, smallest first.
 pub fn screens_listed() -> Json {
     var out = List<Json>()
     for s in SCREENS.split(" ") {

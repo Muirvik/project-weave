@@ -2,7 +2,7 @@ module tests.protocol.model_fallback
 
 // A model fallback (docs/agents-that-do-things.md, "A model fallback"): the agent program answers on
 // another model after its own model's safeguards flag a request, and carries the
-// session on there. The reply says so in loom's words, at that point; a card
+// session on there. The reply says so in Weave's words, at that point; a card
 // under it switches back or starts a new chat; the chat keeps `model_now`; and
 // switching back sets the session to the model it was on. The fake agent's
 // /fallback plays what Claude's adapter does: a `notice`, then a
@@ -27,7 +27,7 @@ fn reply_in(app: mut Session, conversation: String) -> Json ! Error {
 fn say(app: mut Session, conversation: String, cid: str, text: str) -> Json ! Error {
     try app.send(Obj.new().s("t", String("send")).s("cid", String(cid)).s("conversation", conversation.copy()).s("text", String(text)).done())
     let reply = try reply_in(mut app, conversation)
-    // Loom's card goes under the reply before its run.finished.
+    // Weave's card goes under the reply before its run.finished.
     _ = try app.until("event", "run.finished")
     return reply
 }
@@ -41,7 +41,7 @@ fn blocks_of(m: Json) -> List<(String, String)> {
     return out
 }
 
-// The card of the newest loom message in `conversation` whose card is `type`.
+// The card of the newest weave message in `conversation` whose card is `type`.
 fn card_in(app: Session, conversation: String, kind: str) -> Json {
     var found = Json.Null
     for f in app.frames {
@@ -86,7 +86,7 @@ fn run(i: Instance) ! Error {
     let main_chat = try chat(mut app, "q_2", agent.copy())
     _ = try say(mut app, main_chat.copy(), "m_1", "Hello.")
 
-    // --- The program goes to another model: loom's notice, where it happened ---
+    // --- The program goes to another model: Weave's notice, where it happened ---
     let fell = try say(mut app, main_chat.copy(), "m_2", "Before.\n/fallback claude-sonnet-5-5\nAfter.")
     let blocks = blocks_of(fell.copy())
     let expected = "Model fake-1's safeguards flagged this request, so Sonnet 5.5 answers from here."
@@ -134,7 +134,7 @@ fn run(i: Instance) ! Error {
     let worded_chat = try chat(mut app, "q_9", agent.copy())
     let worded = try say(mut app, worded_chat.copy(), "m_9", "Hi.\n/fallbackwords claude-opus-4-1-20250805")
     let w = blocks_of(worded.copy())
-    try check(w.len() == 2 and w[1].0 == "notice" and w[1].1 == "Model fake-2's safeguards flagged this request, so Opus 4.1 answers from here." and not reply_text(worded).contains("Model fallback"), "a blockquote in its words becomes loom's notice, out of the reply's words")
+    try check(w.len() == 2 and w[1].0 == "notice" and w[1].1 == "Model fake-2's safeguards flagged this request, so Opus 4.1 answers from here." and not reply_text(worded).contains("Model fallback"), "a blockquote in its words becomes Weave's notice, out of the reply's words")
 
     // --- Once, for that answer alone ---
     let once_chat = try chat(mut app, "q_10", agent.copy())

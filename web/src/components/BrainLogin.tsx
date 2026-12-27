@@ -5,6 +5,8 @@ import { errorText } from '../lib/format';
 import { useWeave } from '../state/store';
 import type { AcpProgram, BrainLogin as Login } from '../types/protocol';
 import { serverText, t } from '../i18n';
+import { AccountPool } from './AccountPool';
+import { poolSupported } from '../lib/pool';
 
 /** What is known about the sign-in. The server can also know nothing, and then this says only that. */
 export function loginBadge(login?: Login): { label: string; badge: string } {
@@ -35,7 +37,7 @@ const reason = (error: string) => error.trim().split('\n').at(-1)?.trim() ?? '';
 
 /** Signs one brain in, with an account or a key, and says whether it answers. For the owner. */
 export const BrainLogin: React.FC<{ program: AcpProgram }> = ({ program }) => {
-  const { cmd, pushToast } = useWeave();
+  const { cmd, pushToast, poolSwitches } = useWeave();
   const id = useId();
   const [busy, setBusy] = useState(false);
   const [code, setCode] = useState('');
@@ -47,8 +49,8 @@ export const BrainLogin: React.FC<{ program: AcpProgram }> = ({ program }) => {
   const [model, setModel] = useState('');
   const [copied, setCopied] = useState(false);
 
-  const login = program.login;
-  if (!login) return null;
+  const login = program.login || {};
+  if (!program.login && !program.accountPool) return null;
 
   const run = async (name: string, args: Record<string, unknown>, failed: string): Promise<boolean> => {
     setBusy(true);
@@ -168,7 +170,9 @@ export const BrainLogin: React.FC<{ program: AcpProgram }> = ({ program }) => {
         </div>
       )}
 
-      {(login.state === 'choose' || profiles.length > 1) && (
+      <AccountPool program={program} notice={poolSwitches[program.name]} />
+
+      {!program.accountPool && (login.state === 'choose' || profiles.length > 1) && (
         <div className="field">
           <label className="field-label" htmlFor={`${id}-account`}>
             {t('Account this brain uses')}
@@ -191,7 +195,7 @@ export const BrainLogin: React.FC<{ program: AcpProgram }> = ({ program }) => {
       )}
 
       <div className="brain-login-row">
-        {providers.length === 0 && (
+        {providers.length === 0 && !(poolSupported(program) && login.state === 'signed_in') && (
           <button type="button" className={`btn btn-sm ${usable ? '' : 'btn-primary'}`} disabled={busy} onClick={() => signIn(login.state === 'signed_in')}>
             <LogIn size={13} />
             <span>{login.state === 'signed_in' ? t('Use another account') : t('Sign in')}</span>

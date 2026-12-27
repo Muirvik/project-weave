@@ -1,17 +1,17 @@
 module server.calx_kit
 
-// The Calx loom gives its agents and their routines' gates (docs/agents-that-do-things.md, "Calx for
-// agents"): `calx` in their shell, wherever loom runs, with nothing to install.
+// The Calx Weave gives its agents and their routines' gates (docs/agents-that-do-things.md, "Calx for
+// agents"): `calx` in their shell, wherever Weave runs, with nothing to install.
 //
-// loom's Docker image carries the Calx loom is built with (.calx-version), with
+// Weave's Docker image carries the Calx Weave is built with (.calx-version), with
 // the toolchain it builds programs with, on its PATH, so a server in Docker and
 // every sandbox, which runs that image, has it. Anywhere else, a `calx` that
-// loom puts first on its agents' and gates' PATH (`shim`) runs `loom calx`,
+// Weave puts first on its agents' and gates' PATH (`shim`) runs `loom calx`,
 // which fetches that same Calx into the instance's acp/ folder the first time
 // it's needed, checked against the SHA-256s pinned here, and runs it. Calx
 // builds a script before it runs it, so it needs its toolchain too: about
 // 100 MB to fetch, and 400 MB unpacked. A computer with a calx of its own on
-// loom's PATH keeps that one.
+// Weave's PATH keeps that one.
 import std.bytes
 import std.crypto.{random_bytes}
 import std.env
@@ -27,7 +27,7 @@ import std.thread.{Task}
 import std.time.{Timestamp}
 import std.zip.{Zip}
 
-// The Calx loom is pinned to, and the SHA-256 of its release for each system,
+// The Calx Weave is pinned to, and the SHA-256 of its release for each system,
 // as .calx-version has them. scripts/calx_pin.calx bump writes these with the
 // pin, and a test checks they're the pin's.
 // pin: start
@@ -80,7 +80,7 @@ pub fn addresses(file: String) -> List<String> {
     return out
 }
 
-// The folder loom's Calx goes in, in the instance's acp/ folder `acp`: a
+// The folder Weave's Calx goes in, in the instance's acp/ folder `acp`: a
 // sandbox sees acp/, and a new pin goes beside the old one.
 pub fn folder(acp: String) -> String {
     return "{acp}/calx/{VERSION}"
@@ -98,7 +98,7 @@ pub fn fetched(root: String, windows: bool) -> bool {
     return fs.exists(program(root.copy(), windows)) and fs.exists(clang)
 }
 
-// The `calx` loom puts first on its agents' and gates' PATH, which runs `exe`
+// The `calx` Weave puts first on its agents' and gates' PATH, which runs `exe`
 // (this program, or the desktop app's loom-mcp) as `loom calx`, with Calx's
 // folder `root`.
 pub fn shim(exe: String, root: String, windows: bool) -> String {
@@ -268,7 +268,7 @@ pub fn fetch_soon(root: String, system: String) {
 pub fn calx_command(words: List<String>) -> u8 {
     let root = env.variable(String("LOOM_CALX_HOME")) ?? String()
     if root.len() == 0 {
-        eprintln("loom calx: this runs as the calx loom gives its agents, which sets LOOM_CALX_HOME.")
+        eprintln("loom calx: this runs as the calx Weave gives its agents, which sets LOOM_CALX_HOME.")
         return 2
     }
     let platform = "{if env.os() == "macos" { String("darwin") } else { env.os() }}-{env.native_arch()}"

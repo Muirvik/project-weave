@@ -2,7 +2,7 @@ module tests.protocol.room_backup
 
 // A backup brain in a group chat (docs/agents-that-do-things.md, "A backup brain" and "Group chats"):
 // a member whose program runs out of usage goes on there on its backup, and
-// stays on it, while the other members answer on their own programs; loom's
+// stays on it, while the other members answer on their own programs; Weave's
 // `member_backup` card under that reply moves it back, and says so once it's
 // moved, from the card or anywhere else, removed or deleted; a group chat moves
 // one member at a time, the one conversation.move names; and each member's
@@ -131,7 +131,7 @@ fn run(i: Instance) ! Error {
     try check(str_at(first.copy(), "agent") == some(ana.copy()) and kind == "notice" and line == "limited ran out of usage, so fake answers for Ana now.", "a member whose program ran out goes on on its backup, saying so")
     try check(not moved(app, room.copy()), "the group chat itself isn't moved")
 
-    // --- And loom's card under that reply says so ---
+    // --- And Weave's card under that reply says so ---
     let (card, count) = newest_card(app, room.copy())
     try check(count == 1 and str_at(card.copy(), "title") == some(String("Ana is on fake in this group chat now.")) and str_at(card.copy(), "state") == some(String("backup")), "a card under the reply says the member is on its backup")
     try check(str_at(card.copy(), "agent") == some(ana.copy()) and str_at(card.copy(), "room") == some(room.copy()) and str_at(card.copy(), "from") == some(String("limited")) and str_at(card.copy(), "to") == some(String("fake")) and str_at(card, "name") == some(String("Ana")), "with the member, the group chat and both programs")

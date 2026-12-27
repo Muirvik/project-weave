@@ -1,6 +1,6 @@
 module tests.fake_outside.main
 
-// A fake of the services views read data from outside loom through
+// A fake of the services views read data from outside weave through
 // (docs/weft-spec.md, "Data from outside"), for testing without a network. It
 // listens on 127.0.0.1 and prints `fake outside: http://127.0.0.1:PORT` once it
 // does. An instance started with `--test-outside` and that address asks it for
@@ -18,7 +18,7 @@ module tests.fake_outside.main
 //     /data.example.com/sales.csv     CSV
 //     /big.example.com/big.json       JSON of more than 1 MB
 //     /api.dictionaryapi.dev/api/v2/entries/en/WORD
-//                     the Free Dictionary API: loom, and for any other word
+//                     the Free Dictionary API: weave, and for any other word
 //                     404 with its JSON, as it answers a word it doesn't have
 //     /tiles.loom.rip/v4/9/272/120.mvt
 //                     a vector tile with an empty `earth` layer, gzipped, as
@@ -27,7 +27,7 @@ module tests.fake_outside.main
 //     /api.example.com/echo           what it was asked: its method, body,
 //                     Authorization and Content-Type, as JSON
 //     /api.github.com/search/issues?q=…
-//                     GitHub's issue search: for loom's issues and words with
+//                     GitHub's issue search: for Weave's issues and words with
 //                     "steps", an open issue (#588), a pull request, one
 //                     closed on 2026-11-20 and one closed in 2025; none for
 //                     other words or another repository
@@ -122,7 +122,7 @@ impl Fake {
         return Response.error(404)
     }
 
-    // GitHub's issue search, for loom's issues only: for words with "steps" in them, an
+    // GitHub's issue search, for Weave's issues only: for words with "steps" in them, an
     // open issue, one closed in November 2026, one closed long ago and a pull request,
     // as /search/issues mixes them; nothing for other words, or another repository.
     fn issues(q: String) -> Response {

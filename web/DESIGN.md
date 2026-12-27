@@ -5,7 +5,7 @@
 - **Users:** Instance owner (manages agents, brains, MCP servers, vault, routines, and members) and invited members (isolated private chats, agents, secrets, and routines).
 - **Primary actions:** Chat with agents and group rooms, review streaming tool calls and approve actions, inspect and take over an agent's live browser, manage sealed secrets (passwords, API keys, cards, notes, TOTP seeds), and schedule routines.
 
-## 2. Visual World: Loom Monochrome + OpenBot Chat Stage
+## 2. Visual World: Weave Monochrome + OpenBot Chat Stage
 Near-monochrome, calm obsidian workspace directly aligned with upstream Loom (`design/tokens.toml` and `design/explorations/round-4.html`) and OpenBot/Grok chat clarity. The interface stays quiet and neutral so the only colour on screen belongs to the agents' living threads and semantic status signals.
 
 ### Core Tokens (Dark Default)
@@ -20,7 +20,7 @@ Near-monochrome, calm obsidian workspace directly aligned with upstream Loom (`d
 - Semantic: `--ok: #6CCF9A`, `--warn: #F2A77A`, `--bad: #FF7A6B`
 
 ### Light Theme
-Crisp white Loom light theme (`#FFFFFF` canvas, `#F7F7F8` sidebar, `#F3F3F4` raised, `#111113` ink & primary button, `#FFFFFF` primary button ink) toggled from the sidebar footer and synced to `localStorage`.
+Crisp white Weave light theme (`#FFFFFF` canvas, `#F7F7F8` sidebar, `#F3F3F4` raised, `#111113` ink & primary button, `#FFFFFF` primary button ink) toggled from the sidebar footer and synced to `localStorage`.
 
 ## 3. Typography, Living Threads & Layout
 - **Fonts:** Self-hosted `Geist` (UI & prose, copied from `desktop/assets/fonts/`, OFL) + `Geist Mono` (code, IDs, token counts, tabular metrics). Zero external font requests.

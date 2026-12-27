@@ -41,7 +41,7 @@ fn reachable(server: String) -> bool {
 }
 
 /// What `text` holds: a QR code's text, the link, or the code to paste. None when it
-/// isn't loom's.
+/// isn't Weave's.
 pub fn read(text: String) -> Link? {
     let t = text.trim().copy()
     var rest = String()

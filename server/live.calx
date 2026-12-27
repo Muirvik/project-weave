@@ -10,7 +10,7 @@ module server.live
 // It updates by one of three, as the agent picks:
 //
 // - `script`: TypeScript, run as Code Mode runs a script (`loom script`), with
-//   the agent's MCP servers and loom's tools that only read, and no model.
+//   the agent's MCP servers and Weave's tools that only read, and no model.
 //   What it returns changes the view's data, state or source.
 // - `agent`: the agent wakes with a prompt, in a quiet turn, and changes the
 //   view with update_view. Each update is a turn.
@@ -63,7 +63,7 @@ pub const PER_PERSON: usize = 30
 // Failures in a row that pause it, and tell its agent.
 pub const FAILS_PAUSE: i64 = 3
 
-// While loom runs this many scripts of routines and live views at once, or
+// While Weave runs this many scripts of routines and live views at once, or
 // this many agent turns, an update waits for its next time (`busy`).
 pub const BUSY_GATES: usize = 8
 pub const BUSY_TURNS: usize = 12
@@ -272,7 +272,7 @@ pub fn gate(a: Asked) -> Json {
 }
 
 // What its agent is asked each time, for one that wakes it: the agent's own
-// prompt, then what loom says of the run.
+// prompt, then what Weave says of the run.
 pub fn prompt(a: Asked) -> String {
     return a.prompt.copy()
 }
@@ -501,10 +501,10 @@ pub fn wake_note(title: String, id: String, asked: String, data: Json) -> String
     return "{note}\n\nIts data now:\n\n```json\n{shown}\n```]"
 }
 
-// Whether an update should wait for its next time, and why: loom's busy, or
+// Whether an update should wait for its next time, and why: Weave's busy, or
 // the person is away and it pauses while they are.
 pub fn wait_why(gates: usize, turns: usize, agent_kind: bool, away: bool, pauses_away: bool) -> String {
-    if gates >= BUSY_GATES or (agent_kind and turns >= BUSY_TURNS) { return String("loom was busy, so it waited for its next time") }
+    if gates >= BUSY_GATES or (agent_kind and turns >= BUSY_TURNS) { return String("Weave was busy, so it waited for its next time") }
     if away and pauses_away { return String("your person was away, so it waited") }
     return String()
 }

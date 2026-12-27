@@ -2,8 +2,8 @@ module server.counts
 
 // Usage counts (docs/updates.md, "Usage counts"; protocol.md, "Usage counts"): while the
 // instance's owner has said yes, it sends loom.rip one small report a day, for
-// the UTC day before. The report is a handful of counts loom keeps anyway, with
-// loom's version, the system and whether it's a server or the desktop app's:
+// the UTC day before. The report is a handful of counts Weave keeps anyway, with
+// Weave's version, the system and whether it's a server or the desktop app's:
 // no id, no names, no words, no paths, no addresses. It goes once, with no
 // cookie and a User-Agent that's only loom's version, and isn't sent again if
 // it doesn't go: the next day's goes as usual.

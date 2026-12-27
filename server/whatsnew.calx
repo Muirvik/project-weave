@@ -378,7 +378,7 @@ impl Task for Fetcher {
         var f = self
         match fetch_notes(f.version.copy(), f.manifest.copy(), f.key.copy()) {
             ok(r) => f.back.send(r),
-            err(e) => eprintln("loom: couldn't read loom {f.version}'s release notes: {e}"),
+            err(e) => eprintln("loom: couldn't read Weave {f.version}'s release notes: {e}"),
         }
     }
 }
@@ -391,7 +391,7 @@ fn body(url: String, most: usize) -> List<u8> ! Error {
 }
 
 /// A release's notes from its manifest, once the manifest's signature is `key`'s. `manifest` is
-/// where the instance's updates come from: for loom's releases, the release's own manifest
+/// where the instance's updates come from: for Weave's releases, the release's own manifest
 /// is read rather than the newest one's; a test's is read as it is.
 fn fetch_notes(version: String, manifest: String, key: String) -> Release ! Error {
     let url = if manifest == MANIFEST { "{DOWNLOAD}{version}/manifest.json" } else { manifest.copy() }

@@ -6,7 +6,7 @@ module tests.protocol.catalog
 // they've connected it. catalog.connect turns an entry into their server and
 // takes it through the mcp_add card's path from settings: T3 Code at the fake
 // OAuth server's address (tests/fake_oauth) goes to `sign_in`, then, once the
-// person has, to `agents`, each step a `connect` frame, having signed loom up
+// person has, to `agents`, each step a `connect` frame, having signed weave up
 // as a native app for only what the server takes; mcp.agents picks its agents
 // and finishes it. Connecting it again tries it as it is. A Home Assistant at
 // the fake, with a token the person types, reaches it as `Bearer <token>`; a
@@ -156,7 +156,7 @@ fn run(i: Instance, fake: String) ! Error {
     let works = try connect_in(mut app, mark, "t3", "agents")
     try check("{at(works, "tools")}" == #"["whoami"]"#, "and once they have, it's tried again and goes on to agents, with its tools")
     let stats = try parse(try fetch_text("{fake}/test/stats"))
-    try check("{at(stats, "signed_up")}" == #"{"grant_types":["authorization_code","refresh_token"],"application_type":"native"}"#, "loom signed up as a native app, for the grant types the server lists")
+    try check("{at(stats, "signed_up")}" == #"{"grant_types":["authorization_code","refresh_token"],"application_type":"native"}"#, "weave signed up as a native app, for the grant types the server lists")
     let connecting = at(entry_in(try app.cmd("q_8", "catalog.list", Obj.new().done()), "t3"), "connecting")
     try check(str_at(connecting, "step") == some(String("agents")), "catalog.list has the connect under way")
     let given = try app.cmd("q_9", "mcp.agents", Obj.new().s("name", String("t3")).j("agents", Json.Array([Json.Str(builder.copy())])).done())

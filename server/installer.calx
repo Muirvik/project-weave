@@ -79,7 +79,7 @@ fn work(w: Work) -> Json ! Error {
 // until then. When the registry names a newer version, that's installed the
 // same way, and the program moves to it once it's in.
 
-// loom's name for each, the registry's id, and its npm package.
+// Weave's name for each, the registry's id, and its npm package.
 pub fn found_programs() -> List<(str, str, str)> {
     return [("claude", "claude-acp", "@agentclientprotocol/claude-agent-acp"), ("codex", "codex-acp", "@agentclientprotocol/codex-acp")]
 }
@@ -134,12 +134,12 @@ pub struct Kept {
     pub args: List<String>
     pub source: String     // the registry id it was installed from, or ""
     pub version: String    // the version it was installed at
-    pub follows: String    // for a found program loom keeps up to date itself, the registry id it follows, or ""
+    pub follows: String    // for a found program Weave keeps up to date itself, the registry id it follows, or ""
 }
 
 // The version a program runs and the newest the registry has (docs/acp.md, "A brain's
 // updates"), for one that follows the registry: installed from it, or a found program
-// loom keeps up to date. None for one added by hand, or one whose command was changed
+// Weave keeps up to date. None for one added by hand, or one whose command was changed
 // by hand since, which stays where it was put. `root` is the instance's acp/ folder.
 pub fn versions(registry: Json, p: Kept, root: String) -> (String, String)? {
     let home = root.replace("\\", "/")
@@ -212,7 +212,7 @@ fn a_brains_versions_follow_the_registry_unless_changed_by_hand() {
     var gone = bin.copy()
     gone.source = String("nope")
     assert(versions(registry.copy(), gone, root.copy()) == none)
-    // A found program loom follows, with npx at its version, or node from its folder.
+    // A found program Weave follows, with npx at its version, or node from its folder.
     let found = Kept { name: String("claude"), command: String("npx"), args: [String("-y"), String("@agentclientprotocol/claude-agent-acp@0.11.2")], source: String(), version: String(), follows: String("claude-acp") }
     assert(versions(registry.copy(), found.copy(), root.copy()) == some((String("0.11.2"), String("0.12.0"))))
     var node = found.copy()

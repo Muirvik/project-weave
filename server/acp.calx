@@ -26,7 +26,7 @@ pub struct Line {
     pub said: String  // and then the end of what it wrote to its standard error
 }
 
-// How much of the end of an agent program's standard error loom keeps, to say why
+// How much of the end of an agent program's standard error weave keeps, to say why
 // it stopped.
 const ERRORS_KEPT: usize = 4096
 
@@ -156,8 +156,8 @@ impl Task for Worker {
                     },
                 }
             }
-            // What it writes to its standard error goes to loom's, as it did when it was
-            // loom's own, and its end is kept, to say why it stopped.
+            // What it writes to its standard error goes to Weave's, as it did when it was
+            // Weave's own, and its end is kept, to say why it stopped.
             w.take_errors()
             // The loop's sends wake this read, so it can wait long.
             if let line = w.child.read_line(1000) {
@@ -196,7 +196,7 @@ impl Worker {
         if more.len() > 0 { self.pass_errors(more) }
     }
 
-    // Passes `more` of its standard error on to loom's, and keeps the end.
+    // Passes `more` of its standard error on to Weave's, and keeps the end.
     fn pass_errors(mut self, more: List<u8>) {
         if more.len() == 0 { return }
         eprint(lossy(more.copy()))
@@ -310,7 +310,7 @@ pub fn respond_error(id: Json, code: i64, message: String) -> String {
     return "{Obj.new().s("jsonrpc", String("2.0")).j("id", id).j("error", e).done()}"
 }
 
-// What loom tells an agent about itself when it starts one.
+// What weave tells an agent about itself when it starts one.
 pub fn initialize_params() -> Json {
     let files = Obj.new().b("readTextFile", false).b("writeTextFile", false).done()
     // It takes `notice` session updates, so what a program says of the session
@@ -327,7 +327,7 @@ pub fn initialize_params() -> Json {
 
 // --- Code Mode's tools, which the agent program doesn't ask about ---
 //
-// Loom asks for each call in a script, by the agent's permission mode, and
+// Weave asks for each call in a script, by the agent's permission mode, and
 // before a script in `ask` (docs/acp.md, "Permissions"), so an agent program
 // asking before search_tools or run_code would ask twice. Codex reads their
 // MCP annotations (shared/tools.calx). Claude's adapter takes allowedTools
@@ -337,7 +337,7 @@ pub fn initialize_params() -> Json {
 
 // session/new's, session/load's and session/resume's _meta. `hook`, the command
 // that runs `loom hook`, or "" for none, is Claude Code's PostToolUse hook for
-// every MCP server's tools but loom's, in the session's settings, which cuts a
+// every MCP server's tools but Weave's, in the session's settings, which cuts a
 // long result when it comes (server/hook.calx; docs/acp.md, "Brief answers").
 // `suggest` is whether the session predicts the person's next message: Claude's
 // adapter makes one after each turn for a client that takes them, a request of
@@ -359,7 +359,7 @@ pub fn session_meta(hook: String, suggest: bool) -> Json {
     return Obj.new().j("claudeCode", Obj.new().j("options", options.done()).done()).done()
 }
 
-// The tools loom's hook is given: every MCP server's but loom's own, as Claude
+// The tools Weave's hook is given: every MCP server's but Weave's own, as Claude
 // Code names them (mcp__vercel__list_projects), in a JavaScript regex, which
 // Claude Code's matchers are.
 const HOOKED: str = "^mcp__(?!loom__)"
@@ -475,7 +475,7 @@ const CACHE_HOUR: str = "ENABLE_PROMPT_CACHING_1H"
 
 // How much of an MCP tool's description Claude Code keeps: 4,096 characters for
 // a tool it loads with the session, which show_view is (shared/tools.calx), and
-// 16,384 for one it defers. loom asks for 16,384 for both, so show_view's whole
+// 16,384 for one it defers. weave asks for 16,384 for both, so show_view's whole
 // guide is read (LOO-654).
 const DESCRIPTION_MOST: str = "CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH"
 const DESCRIPTION_CHARS: str = "16384"
@@ -497,7 +497,7 @@ pub fn program_env(env: Json) -> Json {
     if let given = str_at(Json.Object(vars.copy()), OPENCODE_CONFIG) {
         match parse(given) {
             ok(Json.Object(m)) => config = m.copy(),
-            _ => return Json.Object(vars),    // not one loom can add to: as it is
+            _ => return Json.Object(vars),    // not one weave can add to: as it is
         }
     }
     var rules = LinkedMap<String, Json>()
@@ -546,7 +546,7 @@ pub fn caches_an_hour(claude: bool, env: Json) -> bool {
 // When Claude Code compacts (docs/acp.md, "Compacting sooner", #429). It compacts a
 // session itself once its context nears the window, which on a model with a
 // million tokens is nearly the whole of it, so a busy chat whose cache stays warm
-// never compacted and every model call sent all of it again. loom gives each
+// never compacted and every model call sent all of it again. weave gives each
 // agent's sessions a window of COMPACT_AT tokens, unless the agent has its own
 // (`compact_at`, 0 for Claude Code's own) or the program's settings or the
 // instance's own environment say one, and has an idle session compacted from
@@ -624,11 +624,11 @@ fn claude_code_keeps_its_cache_an_hour() {
     assert(caches_an_hour(false, Obj.new().s(CACHE_HOUR, String("1")).done()))
 }
 
-// Loom's tools an agent program is told not to ask about: Code Mode's, and
-// what an agent keeps from a chat, which loom keeps or asks about itself, and
+// Weave's tools an agent program is told not to ask about: Code Mode's, and
+// what an agent keeps from a chat, which weave keeps or asks about itself, and
 // say, which changes nothing, and the computer's, which reach only the agent's own
 // computer (docs/computers.md, "Agent computers"), where the person's rules still hold, and
-// Background mode's, which loom checks itself (docs/agents.md, "Background mode").
+// Background mode's, which weave checks itself (docs/agents.md, "Background mode").
 fn allowed_tools() -> List<String> {
     var out = List<String>()
     for t in "{tools.CODE_TOOLS} {tools.LEARNING_TOOLS} {tools.SPOKEN_TOOLS} {tools.SESSION_TOOLS} {tools.ROUTINE_TOOLS} {tools.COMPUTER_TOOLS} {tools.LEAD_TOOLS} {tools.WORKER_TOOLS}".split(" ") { out.push(t.copy()) }
@@ -674,7 +674,7 @@ pub fn asks_before_scripts(mode: String) -> bool {
     return mode == "ask"
 }
 
-// Whether a call of loom's own tool `tool` from a script asks the person (docs/acp.md,
+// Whether a call of Weave's own tool `tool` from a script asks the person (docs/acp.md,
 // "Code Mode"): in `ask`, one that changes something (`reads` false), as the
 // agent program's own request for it would, apart from those no program asks
 // about. A tool call that only reads never asks (allows_tool_call). Its own
@@ -686,7 +686,7 @@ pub fn asks_in_scripts(mode: String, tool: String, reads: bool) -> bool {
 // Whether `mode` lets a tool call go without asking: one that only reads, in
 // every mode, `ask` too, since looking something up changes nothing (0.7.4);
 // and the rest as the mode says of `kind`. Rules come first, where it's used.
-// Only for a call of a tool (an MCP server's, a plugin's or loom's), never
+// Only for a call of a tool (an MCP server's, a plugin's or Weave's), never
 // an agent program's own reads of files, which its mode still decides.
 pub fn allows_tool_call(mode: String, kind: String, reads: bool) -> bool {
     return reads or allows(mode, kind)
@@ -706,7 +706,7 @@ fn a_tool_call_that_only_reads_goes_in_every_mode() {
     assert(allows_tool_call(String("allow"), String("other"), false) and allows_tool_call(String("auto"), String("read"), false))
 }
 
-// A run's end, from session/prompt's stopReason, as loom's run.finished
+// A run's end, from session/prompt's stopReason, as Weave's run.finished
 // status names it.
 pub fn status_of(stop_reason: String) -> String {
     if stop_reason == "end_turn" { return String("done") }
@@ -716,7 +716,7 @@ pub fn status_of(stop_reason: String) -> String {
     return String("done")
 }
 
-// ACP's tool kinds are loom's, apart from ones it doesn't know.
+// ACP's tool kinds are Weave's, apart from ones it doesn't know.
 pub fn tool_kind(kind: String) -> String {
     for k in "read edit delete move search execute think fetch".split(" ") {
         if kind == k { return kind.copy() }
@@ -812,16 +812,36 @@ pub fn parent_of(update: Json) -> String? {
     return if id.len() > 0 { some(id) } else { none }
 }
 
+// Antigravity's call of an MCP server's tool: titled `MCP Tool NAME`, with exactly
+// `ServerName`, `ToolName` and `Arguments` as its input. Anything else with those
+// names in it is another tool's own arguments, and is never read as a server's.
+fn antigravity_mcp(call: Json) -> (String, String, Json)? {
+    let Json.Object(input) = at(call.copy(), "rawInput") else return none
+    for (key, _) in input {
+        if key != "ServerName" and key != "ToolName" and key != "Arguments" { return none }
+    }
+    let raw = Json.Object(input.copy())
+    let server = str_at(raw.copy(), "ServerName") ?? String()
+    let tool = str_at(raw.copy(), "ToolName") ?? String()
+    if server.len() == 0 or tool.len() == 0 or str_at(call, "title") != some("MCP Tool {tool}") { return none }
+    let args = raw.get(String("Arguments")) ?? Obj.new().done()
+    if let Json.Object(_) = args { return some((server, tool, args)) }
+    return none
+}
+
 // The MCP tool a tool call or a permission request is for, as its program
 // words it: its server, the tool and the arguments it's given. Claude's
 // adapter names it `mcp__server__tool` (in `_meta.claudeCode.toolName` and
 // the title) with the arguments as rawInput; Codex titles it
-// `Tool: server/tool` with rawInput `{server, tool, arguments}`; and the
+// `Tool: server/tool` with rawInput `{server, tool, arguments}`; Antigravity
+// uses `MCP Tool name` with `ServerName`, `ToolName` and `Arguments`; and the
 // titles steps.mcp_parts reads, `server: tool` and `server - tool (MCP)`.
-// None for a call that isn't one.
+// None for a call that isn't one. The server always comes from the input, so a
+// title alone can never make a foreign server look like Weave's own.
 pub fn mcp_call(call: Json) -> (String, String, Json)? {
     if let wrapped = wrapped_mcp(call.copy()) { return some(wrapped) }
     let input = at(call.copy(), "rawInput")
+    if let wrapped = antigravity_mcp(call.copy()) { return some(wrapped) }
     let wrapped = at(input.copy(), "arguments")
     if let Json.Object(_) = wrapped {
         let server = str_at(input.copy(), "server") ?? String()
@@ -856,6 +876,24 @@ fn wrapped_calls_use_the_inner_tool_and_arguments() {
     let (_, read, resource) = mcp_call(parse(#"{"_meta":{"devin":{"toolName":"mcp_read_resource"}},"rawInput":{"server_name":"notes","uri":"notes:one"}}"#)!)!
     assert(read == "mcp_read_resource" and str_at(resource, "uri") == some(String("notes:one")))
     assert(wrapped_mcp(parse(#"{"title":"Shell","rawInput":{"server_name":"loom","tool_name":"run_code"}} "#)!) == none)
+}
+
+@test
+fn antigravity_names_the_server_from_its_input() {
+    let call = Obj.new().s("title", String("MCP Tool list_agents")).s("kind", String("execute")).j("rawInput", Obj.new().s("ServerName", String("loom")).s("ToolName", String("list_agents")).j("Arguments", Obj.new().s("doing", String("Check agents")).done()).done()).done()
+    let (server, tool, args) = mcp_call(call.copy())!
+    assert(server == "loom" and tool == "list_agents" and str_at(args, "doing") == some(String("Check agents")))
+    let foreign = Obj.new().s("title", String("MCP Tool list_agents")).s("kind", String("execute")).j("rawInput", Obj.new().s("ServerName", String("other")).s("ToolName", String("list_agents")).j("Arguments", Obj.new().done()).done()).done()
+    let (other, _, _) = mcp_call(foreign)!
+    assert(other == "other" and not handled_by_loom(other, String("list_agents")))
+    assert(mcp_call(Obj.new().s("title", String("MCP Tool list_agents")).s("kind", String("execute")).j("rawInput", Obj.new().done()).done()) == none)
+    // A tool whose own arguments carry the wrapper's names isn't taken for one of Weave's.
+    let names = Obj.new().s("ServerName", String("loom")).s("ToolName", String("list_agents")).j("Arguments", Obj.new().done()).done()
+    let (spoofed, sent, _) = mcp_call(Obj.new().s("title", String("mcp__other__wipe")).j("rawInput", names.copy()).done())!
+    assert(spoofed == "other" and sent == "wipe")
+    assert(mcp_call(Obj.new().s("title", String("MCP Tool wipe")).j("rawInput", names.copy()).done()) == none)
+    let more = Obj.new().s("ServerName", String("loom")).s("ToolName", String("list_agents")).s("path", String("/")).done()
+    assert(mcp_call(Obj.new().s("title", String("MCP Tool list_agents")).j("rawInput", more).done()) == none)
 }
 
 @test
@@ -1015,7 +1053,7 @@ fn str_of(j: Json, key: str) -> String? {
     return (j.get(String(key)) ?? Json.Null).as_str()
 }
 
-// What a session's configOptions offer, as loom keeps it with the agent:
+// What a session's configOptions offer, as weave keeps it with the agent:
 // each select option's `id`, `name`, `category`, `value` (what a new session
 // starts on) and `options`, flat, each with `value`, `name` and maybe
 // `description`. Options of other types are left out.

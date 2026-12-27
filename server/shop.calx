@@ -153,22 +153,22 @@ pub fn link_state_job(key: String, base: String, k: Ed25519Key, code: String) ->
 
 // --- Linking: what's left, and why it ended ---
 
-// Why a loom can't be linked while the shop has no way to sign in on.
-pub const SIGN_IN_CLOSED: str = "The shop's sign-in on loom.rip isn't open yet, so this loom can't be linked. Try again later."
+// Why a Weave can't be linked while the shop has no way to sign in on.
+pub const SIGN_IN_CLOSED: str = "The shop's sign-in on loom.rip isn't open yet, so this Weave can't be linked. Try again later."
 
-// What's left of a link the loom waits on, as the person and the agent read
+// What's left of a link the Weave waits on, as the person and the agent read
 // it: `step` as the shop gives it (shop/README.md, GET /api/link/CODE), with
 // `handle`, who has its page open, and whether the shop can sign anyone in.
 pub fn step_words(step: String, handle: String, sign_in: bool) -> String {
     if step == "confirm" { return "Signed in on loom.rip as {handle}. Press Link there." }
     if step == "banned" { return "{handle} can't publish in the shop. Sign in on loom.rip with another account." }
     if not sign_in { return String(SIGN_IN_CLOSED) }
-    return String("Sign in on loom.rip, then press Link for this loom's code.")
+    return String("Sign in on loom.rip, then press Link for this Weave's code.")
 }
 
 // Why a link ended without linking: the shop's `state` for its code.
 pub fn ended_words(state: String) -> String {
-    if state == "refused" { return String("This loom's code was refused on loom.rip, so it isn't linked.") }
+    if state == "refused" { return String("This Weave's code was refused on loom.rip, so it isn't linked.") }
     return String("The code ran out before Link was pressed on loom.rip.")
 }
 
@@ -176,7 +176,7 @@ pub fn ended_words(state: String) -> String {
 // isn't linked to an account (it was taken off on loom.rip), or its account
 // is banned. "" for a refusal of what was sent.
 pub fn refused_words(code: String, problems: String) -> String {
-    if code == "not_linked" { return String("This loom isn't linked to the shop anymore: it was taken off on loom.rip. Link it again.") }
+    if code == "not_linked" { return String("This Weave isn't linked to the shop anymore: it was taken off on loom.rip. Link it again.") }
     if code == "banned" { return problems.copy() }
     return String()
 }
@@ -197,7 +197,7 @@ pub fn unlink_job(key: String, base: String, k: Ed25519Key, now: i64) -> Job {
 
 // The entry an installed version is kept as, once its archive is checked
 // against what the shop said of it (`info`, GET …/VERSION) and both its
-// signatures against the shop keys loom trusts. Its pictures are the shop's.
+// signatures against the shop keys Weave trusts. Its pictures are the shop's.
 pub fn installed(info: Json, archive: List<u8>, keys: List<String>, base: String, now: i64) -> Json ! Error {
     let name = str_at(info.copy(), "name") ?? String()
     let version = str_at(info.copy(), "version") ?? String()
@@ -510,7 +510,7 @@ pub fn install_card(call: String, pkg: Json, preview: Json, state: str, said: St
 // will be (`summary`), its first two examples drawn (`previews`), and Edit…
 // or Publish (`shop.publish_answer`). `state` is `asking`, `linking`,
 // `publishing`, `published` (live), `review` (waiting for the shop's
-// review), `failed` or `declined`. `link` is true while the loom isn't linked
+// review), `failed` or `declined`. `link` is true while the Weave isn't linked
 // to the shop: Publish is Link and publish, which links it first (`linking`,
 // with `linking` the code and the step left) and then publishes.
 pub fn publish_card(call: String, sum: Json, previews: List<Json>, link: bool) -> Json {

@@ -1,12 +1,12 @@
 module server.tokenfile
 
-// A token loom saves to a file on its computer for its person, as an agent
+// A token Weave saves to a file on its computer for its person, as an agent
 // asked and the person allowed (docs/agents-that-do-things.md, "Scripts"; protocol.md,
 // `token.make_to_file`). The agent names the path and never sees the token:
-// loom makes it, writes it here, and answers "Saved to <path>".
+// Weave makes it, writes it here, and answers "Saved to <path>".
 //
 // The path is absolute and goes straight to the file: no `..`, no link at the
-// file or at any folder on the way, nothing inside loom's own data folder, and
+// file or at any folder on the way, nothing inside Weave's own data folder, and
 // no file already there unless the person said to write over it. The file is
 // new and only its owner's to read (0o600) from the moment it exists, written
 // whole or not at all. On Windows, where only the owner's write bit counts,
@@ -37,18 +37,18 @@ fn inside(p: String, folder: String) -> bool {
     return a == b or a.starts_with(if b.ends_with("/") { b.copy() } else { "{b}/" })
 }
 
-// Why `file` can't take a new token, or empty when it can: `data` is loom's
+// Why `file` can't take a new token, or empty when it can: `data` is Weave's
 // data folder, and `replace` whether the person said to write over a file
 // that's there. Checked when the agent asks, and again on the person's yes.
 pub fn refusal(file: String, data: String, replace: bool) -> String {
-    if file.trim().len() == 0 { return String("path is the absolute path of the file to save the token to, on loom's computer.") }
+    if file.trim().len() == 0 { return String("path is the absolute path of the file to save the token to, on Weave's computer.") }
     if not path.is_absolute(file.copy()) { return "{file} isn't an absolute path. Give the whole path, from {if os() == "windows" { "the drive" } else { "/" }}." }
     let parts = path.parts(file.copy())
     for p in parts {
         if p == ".." { return "{file} goes back up with `..`. Give the path straight to the file." }
     }
     if parts.len() < 2 { return "{file} names no file." }
-    // Never inside loom's own data folder: its database, keys and the agents'
+    // Never inside Weave's own data folder: its database, keys and the agents'
     // folders. By the path as it's written, and once the folders on the way
     // are known, by where it really is.
     var datas = List<String>()
@@ -60,7 +60,7 @@ pub fn refusal(file: String, data: String, replace: bool) -> String {
         ok(d) => datas.push(d),
         err(_) => {},
     }
-    let in_data = "{file} is inside loom's own data folder. Pick a place outside it."
+    let in_data = "{file} is inside Weave's own data folder. Pick a place outside it."
     for d in datas {
         if inside(file.copy(), d.copy()) { return in_data.copy() }
     }
@@ -70,10 +70,10 @@ pub fn refusal(file: String, data: String, replace: bool) -> String {
         on_the_way = path.join(on_the_way, parts[k].copy())
         match fs.kind(on_the_way.copy()) {
             ok(some(Kind.Dir)) => {},
-            ok(some(Kind.Link)) => return "{on_the_way} is a link. Loom doesn't write through links: give the path it leads to.",
+            ok(some(Kind.Link)) => return "{on_the_way} is a link. Weave doesn't write through links: give the path it leads to.",
             ok(some(_)) => return "{on_the_way} isn't a folder.",
-            ok(none) => return "There's no folder {on_the_way}. Make it first: loom only writes into a folder that's there.",
-            err(e) => return "Loom can't look at {on_the_way}: {e}.",
+            ok(none) => return "There's no folder {on_the_way}. Make it first: Weave only writes into a folder that's there.",
+            err(e) => return "Weave can't look at {on_the_way}: {e}.",
         }
     }
     match fs.real_path(on_the_way.copy()) {
@@ -83,26 +83,26 @@ pub fn refusal(file: String, data: String, replace: bool) -> String {
                 if inside(really.copy(), d.copy()) { return in_data.copy() }
             }
         },
-        err(e) => return "Loom can't look at {on_the_way}: {e}.",
+        err(e) => return "Weave can't look at {on_the_way}: {e}.",
     }
     match fs.kind(file.copy()) {
         ok(none) => {},
         ok(some(Kind.File)) => {
-            if not replace { return "There's a file at {file} already. With replace: true, loom writes over it." }
+            if not replace { return "There's a file at {file} already. With replace: true, Weave writes over it." }
         },
-        ok(some(Kind.Link)) => return "{file} is a link. Loom doesn't write through links: give the path it leads to.",
+        ok(some(Kind.Link)) => return "{file} is a link. Weave doesn't write through links: give the path it leads to.",
         ok(some(Kind.Dir)) => return "{file} is a folder. Give the path of the file in it.",
         ok(some(_)) => return "{file} isn't a file.",
-        err(e) => return "Loom can't look at {file}: {e}.",
+        err(e) => return "Weave can't look at {file}: {e}.",
     }
     return String()
 }
 
 // What a failed write says: who couldn't write where, or why not.
 fn failed(e: FsError, file: String, folder: String) -> String {
-    if e == FsError.Denied { return "Loom can't write in {folder}: the user it runs as isn't allowed to. Nothing was saved." }
-    if e == FsError.Exists { return "There's a file at {file} already. With replace: true, loom writes over it." }
-    return "Loom couldn't save {file}: {e}. Nothing was saved."
+    if e == FsError.Denied { return "Weave can't write in {folder}: the user it runs as isn't allowed to. Nothing was saved." }
+    if e == FsError.Exists { return "There's a file at {file} already. With replace: true, Weave writes over it." }
+    return "Weave couldn't save {file}: {e}. Nothing was saved."
 }
 
 // Makes `file` anew with `text`, only its owner's to read, and synced to the
@@ -157,7 +157,7 @@ pub fn save(file: String, text: String, replace: bool) -> String {
             moved = "{file} isn't a file any more. Nothing was saved."
         },
         err(e) => {
-            moved = "Loom can't look at {file}: {e}. Nothing was saved."
+            moved = "Weave can't look at {file}: {e}. Nothing was saved."
         },
     }
     if moved.len() == 0 {

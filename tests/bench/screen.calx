@@ -12,7 +12,7 @@ module tests.bench.screen
 //
 //     calx run --release tests/bench/screen.calx -- [KEYS] [SERVER]
 //
-// KEYS (40 by default) is how many keys the person types. SERVER is a loom built
+// KEYS (40 by default) is how many keys the person types. SERVER is a weave built
 // before, to time instead of this tree's (built with --release). The computer's
 // image is the one the server would use: fetched for a release, and for a build from
 // source built from its Containerfile the first time, which takes a few minutes. The

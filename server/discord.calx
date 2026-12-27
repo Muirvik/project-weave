@@ -2,7 +2,7 @@ module server.discord
 
 // A person's own Discord bot (docs/integrations.md, "Chat apps"; protocol.md, "Chat apps"):
 // the Gateway, where Discord says what happens, on one thread, and its HTTP
-// API, where loom posts and changes things, on another, so the instance's
+// API, where Weave posts and changes things, on another, so the instance's
 // loop never waits on Discord. Both only reach out, so an instance with no
 // address of its own runs a bot as well as one on a server does. What the
 // events mean and what's posted is server/chats.calx's and the instance's.
@@ -149,7 +149,7 @@ impl Task for Gateway {
                 if status != 200 {
                     failures += 1
                     let why = str_at(j, "message") ?? if status == 0 { String("Discord can't be reached") } else { "Discord answered {status}" }
-                    self.back.send(state(self.user.copy(), "failing", "{why}. loom tries again.", String("unreachable")))
+                    self.back.send(state(self.user.copy(), "failing", "{why}. Weave tries again.", String("unreachable")))
                     if self.rest(failures) { return }
                     continue
                 }
@@ -410,7 +410,7 @@ fn posted(api: String, token: String, p: Post, buckets: mut Map<String, i64>, ho
             thread = p.start.copy()
         }
     }
-    // The webhook this bot last posted through there is newer than what loom
+    // The webhook this bot last posted through there is newer than what Weave
     // kept, as when it made it again.
     let hook_key = "{p.channel}/{p.agent}"
     let known = if let h = hooks.find(hook_key.copy()) { h.copy() } else { p.hook.copy() }

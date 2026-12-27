@@ -48,7 +48,7 @@ pub fn never(name: String) -> String? {
     return none
 }
 
-// The tools a secluded agent's calls never reach: loom's own that write what
+// The tools a secluded agent's calls never reach: Weave's own that write what
 // every agent reads, or reach another agent. Each says why.
 pub fn never_tool(name: String) -> String? {
     if name == "message_agent" or name == "hand_off" { return some("Not allowed: you're secluded, so you don't message your person's other agents, and they don't message you. {MINE_OFF}") }

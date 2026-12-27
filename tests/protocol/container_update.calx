@@ -2,14 +2,14 @@ module tests.protocol.container_update
 
 // An instance in a container updating with its updater beside it (docs/updates.md, "In a
 // container"; server/updater.calx). The runtime is a fake `docker` (tests/fake_docker),
-// first on the updater's PATH, which keeps what it's asked and says when loom's container
-// would be made again; the test then starts the loom it stands for, as the runtime would,
-// on the same port and data. The releases are copies of the built loom with their version
+// first on the updater's PATH, which keeps what it's asked and says when Weave's container
+// would be made again; the test then starts the weave it stands for, as the runtime would,
+// on the same port and data. The releases are copies of the built weave with their version
 // changed, and a manifest signed with the test's key (--test-release).
 //
 // Without the updater the instance says it can't, and what to add. With it, an update
 // backs up the data folder, has the updater pull the release's image, waits for nothing
-// to run, has it switch, and the new loom finds that its updater saw it answer. Then an
+// to run, has it switch, and the new weave finds that its updater saw it answer. Then an
 // update whose new release doesn't answer goes back to the one before, which says so.
 //
 //     calx tests/protocol/container_update.calx
@@ -69,7 +69,7 @@ fn until_step(app: mut Session, step: str, state: str, wait_ms: u32) -> Json ! E
     }
 }
 
-// loom serving `data` on `port`, as the runtime would start its container: in a
+// weave serving `data` on `port`, as the runtime would start its container: in a
 // container, with the test's releases.
 fn serve(exe: String, data: String, port: u16, manifest: String, public: String) -> Command {
     return Command.new(exe).args([String("serve"), String("--data"), data.copy(), String("--port"), "{port}", String("--allow-root"), String("--test-fast-hashes"), String("--test-minute-ms"), String("200"), String("--test-release"), manifest.copy(), public.copy()]).env(String("LOOM_SERVICE"), String("docker")).env_remove(String("INVOCATION_ID"))
@@ -84,10 +84,10 @@ fn start(cmd: Command) -> Child ! Error {
         _ = child.wait()
         unsafe { sleep(250000000) }
     }
-    fail "loom didn't start"
+    fail "weave didn't start"
 }
 
-// Waits until the fake runtime has been asked to make loom's container again `n` times,
+// Waits until the fake runtime has been asked to make Weave's container again `n` times,
 // and gives the image it was to be made from: a release's version, or "old".
 fn wait_up(dir: String, n: usize) -> String ! Error {
     for _ in 0..600 {
@@ -103,7 +103,7 @@ fn wait_up(dir: String, n: usize) -> String ! Error {
         if made.len() >= n { return made[n - 1].copy() }
         unsafe { sleep(100000000) }
     }
-    fail "the updater didn't make loom's container again"
+    fail "the updater didn't make Weave's container again"
 }
 
 fn run(root: String, running: mut List<Child>) ! Error {
@@ -116,7 +116,7 @@ fn run(root: String, running: mut List<Child>) ! Error {
     try fs.make_dir_all("{fake}/proj")
     try fs.write_text("{fake}/proj/compose.yaml", String("services:\n  loom:\n    image: ghcr.io/aaen-studios/loom\n"))
     let exe = "{bin}/{exe_name}"
-    println("building loom and the fake runtime…")
+    println("building weave and the fake runtime…")
     _ = try sh(calx(), [String("build"), String("server/main.calx"), String("-o"), exe.copy()])
     let docker_dir = "{root}/docker"
     try fs.make_dir_all(docker_dir.copy())
@@ -156,14 +156,14 @@ fn run(root: String, running: mut List<Child>) ! Error {
     var app = try Session.connect(b.copy(), i.token.copy(), 0)
     let alone = at(try app.cmd("c_1", "instance.updates", Obj.new().done()), "value")
     try check(bool_at(alone.copy(), "container") == some(true) and bool_at(alone.copy(), "updater") == some(false) and bool_at(alone.copy(), "can") == some(false), "without its updater, instance.updates says it's in a container and can't update itself")
-    try check((str_at(alone.copy(), "add_updater") ?? String()).contains("command: updater --service loom") and (str_at(alone, "why") ?? String()).contains("Add loom's updater"), "and says what to add, and why")
+    try check((str_at(alone.copy(), "add_updater") ?? String()).contains("command: updater --service loom") and (str_at(alone, "why") ?? String()).contains("Add Weave's updater"), "and says what to add, and why")
     let refused = try app.cmd("c_2", "instance.update", Obj.new().done())
     try check(str_at(at(refused, "error"), "code") == some(String("not_here")), "instance.update is refused not_here")
 
     // --- The updater beside it ---
     let path = "{docker_dir}:{env.variable(String("PATH")) ?? String()}"
     let updater = try Command.new(exe.copy()).args([String("updater"), String("--service"), String("loom"), String("--data"), data.copy(), String("--check"), "http://{b}", String("--wait"), String("20")]).env(String("PATH"), path).env(String("FAKE_DOCKER_DIR"), fake.copy()).env_remove(String("HOSTNAME")).own_group().ends_with_this().stdout(Stdio.Pipe).spawn()
-    let heard = updater.wait_for_line(String("loom: the updater for loom"), 60000)
+    let heard = updater.wait_for_line(String("loom: the updater for Weave"), 60000)
     running.push(updater)
     try check(heard != none, "loom updater starts beside it")
     var can = false
@@ -196,7 +196,7 @@ fn run(root: String, running: mut List<Child>) ! Error {
     let made = try wait_up(fake.copy(), 1)
     try check(made == v2, "the updater named the release's image as the one compose starts, and made the container again")
     let calls = try fs.read_text("{fake}/calls.log") ?? String()
-    try check(calls.contains("pull ghcr.io/aaen-studios/loom:{v2}") and calls.contains("tag ghcr.io/aaen-studios/loom:{v2} ghcr.io/aaen-studios/loom:latest") and calls.contains("compose -p home --project-directory {fake}/proj -f {fake}/proj/compose.yaml up -d --no-deps --pull never loom"), "it pulled the release by its version, and made only loom's service again, with its project's compose file")
+    try check(calls.contains("pull ghcr.io/aaen-studios/loom:{v2}") and calls.contains("tag ghcr.io/aaen-studios/loom:{v2} ghcr.io/aaen-studios/loom:latest") and calls.contains("compose -p home --project-directory {fake}/proj -f {fake}/proj/compose.yaml up -d --no-deps --pull never weave"), "it pulled the release by its version, and made only Weave's service again, with its project's compose file")
     // The runtime stops the old container and starts the new one.
     app.close()
     running[at_loom].kill_tree()
@@ -214,7 +214,7 @@ fn run(root: String, running: mut List<Child>) ! Error {
         }
         unsafe { sleep(100000000) }
     }
-    try check(done, "the new loom runs, and once its updater saw it answer, its update is done")
+    try check(done, "the new weave runs, and once its updater saw it answer, its update is done")
     let state = try fs.read_text("{data}/updater/state.json") ?? String()
     try check(state.contains(#""step":"done""#), "the updater said so in state.json")
 
@@ -231,7 +231,7 @@ fn run(root: String, running: mut List<Child>) ! Error {
     let again = try wait_up(fake.copy(), 3)
     try check(again == "old", "it didn't answer in time, so the updater made it again from the image it ran before")
     let calls2 = try fs.read_text("{fake}/calls.log") ?? String()
-    try check(calls2.contains("tag sha256:old ghcr.io/aaen-studios/loom:{v2}") and calls2.contains("up -d --no-deps --no-build --pull never loom"), "named as it was, and as its release")
+    try check(calls2.contains("tag sha256:old ghcr.io/aaen-studios/loom:{v2}") and calls2.contains("up -d --no-deps --no-build --pull never weave"), "named as it was, and as its release")
     running.push(try start(serve(p2.copy(), data.copy(), port, manifest.copy(), public.copy())))
     at_loom = running.len() - 1
     var app3 = try Session.connect(b.copy(), i.token.copy(), 0)
@@ -244,12 +244,12 @@ fn run(root: String, running: mut List<Child>) ! Error {
         }
         unsafe { sleep(100000000) }
     }
-    try check(bool_at(back.copy(), "back") == some(true) and (str_at(back.copy(), "why") ?? String()) == "Went back to {v2}: {v3} didn't answer within 20 seconds", "the loom before runs again, and says it went back, and why")
+    try check(bool_at(back.copy(), "back") == some(true) and (str_at(back.copy(), "why") ?? String()) == "Went back to {v2}: {v3} didn't answer within 20 seconds", "the weave before runs again, and says it went back, and why")
     try check("{at(back, "steps")}".contains(#""step":"check","state":"failed""#), "with the check as the step that failed")
     let info = at(try app3.cmd("c_8", "instance.updates", Obj.new().done()), "value")
     try check(str_at(info, "version") == some(v2.copy()), "and it's the release before that runs")
     app3.close()
-    // An ask that didn't come from loom, to switch to an older release: refused, and
+    // An ask that didn't come from weave, to switch to an older release: refused, and
     // nothing is made again.
     let before = try fs.read_text("{fake}/calls.log") ?? String()
     try asking.put_ask(data.copy(), asking.Ask { id: String("forged"), step: String("switch"), to: v1.copy(), from: v2.copy() })
@@ -263,9 +263,9 @@ fn run(root: String, running: mut List<Child>) ! Error {
         }
         unsafe { sleep(100000000) }
     }
-    try check(forged == "loom runs {v2}, which {v1} isn't newer than", "a switch to an older release is refused")
+    try check(forged == "weave runs {v2}, which {v1} isn't newer than", "a switch to an older release is refused")
     let after = try fs.read_text("{fake}/calls.log") ?? String()
-    try check(not after[before.len()..].contains(" up "), "and loom's container isn't made again")
+    try check(not after[before.len()..].contains(" up "), "and Weave's container isn't made again")
 }
 
 fn main() ! Error {

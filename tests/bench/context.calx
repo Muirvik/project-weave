@@ -1,9 +1,9 @@
 module tests.bench.context
 
-// What loom's own tools put in an agent's context over a long, busy chat (#429):
+// What Weave's own tools put in an agent's context over a long, busy chat (#429):
 // a replay of the day the issue tells of, where one chat set up three bots from
 // an export, connected a server with 285 tools and looked commands up again and
-// again. The fake agent calls each of loom's tools as a real agent does, and the
+// again. The fake agent calls each of Weave's tools as a real agent does, and the
 // length of each result is what stays in the agent's context for the rest of the
 // session. It prints each call's tool and length, then the totals, and what the
 // session would send again over the rest of a day of DAY_CALLS model calls, at 4
@@ -31,7 +31,7 @@ fn reply_in(app: mut Session, conversation: String) -> String ! Error {
     }
 }
 
-// Has the agent call `tool` of loom's with `args`, and gives what it answered. A call
+// Has the agent call `tool` of Weave's with `args`, and gives what it answered. A call
 // that asks the person is answered yes.
 fn call(app: mut Session, chat: String, n: usize, tool: str, args: Json, asks: bool) -> String ! Error {
     try app.send(Obj.new().s("t", String("send")).s("cid", "m_{n}").s("conversation", chat.copy()).s("text", "/mcp {tool} {args}").done())

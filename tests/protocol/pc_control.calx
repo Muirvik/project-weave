@@ -144,7 +144,7 @@ fn run(i: Instance, pc: mut Core) ! Error {
     let c = try app.cmd("q_2", "conversation.create", Obj.new().s("agent", agent.copy()).done())
     let conversation = str_at(at(c, "value"), "conversation") ?? String()
 
-    // The person's Mac, signed in but with loom's app not running there (#749).
+    // The person's Mac, signed in but with Weave's app not running there (#749).
     _ = try post_json(i.base.copy(), "/api/login", Obj.new().s("username", String("elliot")).s("password", String("correct horse")).j("device", Obj.new().s("name", String("Studio")).s("kind", String("macos")).s("tz", String("Europe/Oslo")).done()).done())
     // list_devices says these are the person's own, how the mouse and keys are
     // set on each, and which of their computers isn't connected.
@@ -155,7 +155,7 @@ fn run(i: Instance, pc: mut Core) ! Error {
     // Taking them on the Mac: it isn't connected, and the agent hears that.
     try post(app, conversation.copy(), "m_00", String(#"/mcp use_device {"device":"Studio","tool":"control","args":{"app":"Safari","why":"Click Continue"}}"#))
     let offline = try reply_in(mut app, conversation.copy())
-    try check(offline.starts_with("use_device failed") and offline.contains("Studio, a Mac of your person's, isn't connected now") and offline.contains("until your person opens loom on it"), "a Mac that isn't connected is named as such, with what's next")
+    try check(offline.starts_with("use_device failed") and offline.contains("Studio, a Mac of your person's, isn't connected now") and offline.contains("until your person opens Weave on it"), "a Mac that isn't connected is named as such, with what's next")
     // A follow-up in Norwegian, "bruk computer use på Macen", names no device
     // by its name: the agent hears which are connected, to take the one it found.
     try post(app, conversation.copy(), "m_000", String(#"/mcp use_device {"device":"Macen","tool":"control","args":{"why":"bruk computer use på Macen"}}"#))

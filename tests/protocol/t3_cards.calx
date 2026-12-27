@@ -192,7 +192,7 @@ fn run(i: Instance, fake: String) ! Error {
     let sv = at(started, "value")
     let new_thread = str_at(sv.copy(), "thread") ?? String()
     let line = try created(mut app, mut seen, chat.copy(), "loom")
-    try check(new_thread == "mcp:new1" and str_at(sv, "message") == str_at(line.copy(), "id"), "t3.start launches a thread, and its card lands in the chat as a line from loom")
+    try check(new_thread == "mcp:new1" and str_at(sv, "message") == str_at(line.copy(), "id"), "t3.start launches a thread, and its card lands in the chat as a line from weave")
     let launched_with = at(try fetch_json("{fake}/test/thread?thread=mcp:new1"), "launched")
     try check("{launched_with}" == #"{"projectId":"p2","title":"Tidy the CI logs","message":"Tidy the CI logs.\nKeep the last week.","modelSelection":{"provider":"claudeAgent","model":"claude-opus-5-5","options":{"effort":"high"}}}"#, "with its project, title, task, model and effort")
     let line_id = str_at(line, "id") ?? String()

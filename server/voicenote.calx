@@ -156,7 +156,7 @@ fn heard(h: Hear) -> Done {
     }
     let (pcm, seconds) = match pcm_of(ogg) {
         ok(p) => p,
-        err(why) => return failed(h.key, "It isn't a voice note loom can read: {why}"),
+        err(why) => return failed(h.key, "It isn't a voice note Weave can read: {why}"),
     }
     return words_of(h, pcm, seconds)
 }

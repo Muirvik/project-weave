@@ -1,0 +1,211 @@
+module server.usage
+
+// Usage windows in one shape for every ACP program and account. Only fields the
+// program actually reports are kept. `used` is percent, `resets` is Unix ms and
+// `measuredAt` is when Weave read the report. No token counts enter this module.
+import std.json.{Json, parse}
+import std.time.{Timestamp}
+import shared.obj.{Obj, at, bool_at, int_at, str_at}
+
+fn ms_of(iso: String) -> i64 {
+    if iso.len() == 0 { return 0 }
+    if let t = Timestamp.parse_iso(iso.copy()) { return t.unix_ms }
+    if let t = Timestamp.parse_iso("{iso}Z") { return t.unix_ms }
+    return 0
+}
+
+fn window(id: str, label: str, minutes: i64, used: f64?, resets: i64, state: String) -> Json {
+    var o = Obj.new().s("id", String(id)).s("label", String(label)).i("minutes", minutes).s("state", state)
+    if let value = used { o = o.i("used", i64.round(value)) }
+    if resets > 0 { o = o.i("resets", resets) }
+    return o.done()
+}
+
+fn state_of(reached: bool, used: f64?, resets: i64, now: i64) -> String {
+    if reached { return String("exhausted") }
+    if let value = used {
+        if value >= 100.0 and (resets == 0 or resets > now) { return String("exhausted") }
+        return String("available")
+    }
+    return String("unknown")
+}
+
+fn result(profile: String, at_ms: i64, windows: List<Json>) -> Json {
+    var known = false
+    for w in windows.copy() {
+        if int_at(w.copy(), "used") != none or int_at(w, "remaining") != none { known = true }
+    }
+    return Obj.new().s("profile", profile).i("measuredAt", at_ms).b("unknown", not known).j("windows", Json.Array(windows.copy())).done()
+}
+
+// Claude's adapter already reports percentages and Unix reset times. Keep its
+// existing session and week windows, and add the common measurement fields.
+pub fn claude(limits: Json, profile: String, at_ms: i64) -> Json {
+    var windows = List<Json>()
+    let now = at_ms
+    for (id, label, minutes, key) in [("session", "5 hours", 300i64, "session"), ("week", "Week", 10080i64, "week")] {
+        let w = at(limits.copy(), key)
+        let used = at(w.copy(), "used").as_f64()
+        let resets = int_at(w, "resets") ?? 0
+        if used != none or resets > 0 {
+            windows.push(window(id, label, minutes, used, resets, state_of(false, used, resets, now)))
+        }
+    }
+    return result(profile, at_ms, windows)
+}
+
+fn add_codex_window(windows: mut List<Json>, snapshot: Json, id: str, label: str, reached: bool, now: i64) {
+    let meter = at(snapshot.copy(), id)
+    if let Json.Object(_) = meter {
+        let used = meter.get(String("usedPercent"))?.as_f64()
+        let resets = ms_of(str_at(meter, "resetsAt") ?? String())
+        let minutes = int_at(meter, "windowDurationMins") ?? 0
+        windows.push(window(id, label, minutes, used, resets, state_of(reached, used, resets, now)))
+    }
+}
+
+fn add_credits(windows: mut List<Json>, snapshot: Json, id: str, label: str, reached: bool, now: i64) {
+    let meter = at(snapshot.copy(), id)
+    if let Json.Object(_) = meter {
+        let used = meter.get(String("used"))?.as_f64()
+        let limit = meter.get(String("limit"))?.as_f64()
+        var percent: f64? = none
+        if let value = used {
+            if let cap = limit {
+                if cap > 0.0 { percent = some(value * 100.0 / cap) }
+            }
+        }
+        let resets = ms_of(str_at(meter, "resetsAt") ?? String())
+        let state = state_of(reached, percent, resets, now)
+        var o = Obj.new().s("id", id).s("label", label).s("state", state)
+        if let value = percent { o = o.i("used", i64.round(value)) }
+        if let remaining = meter.get(String("balance"))?.as_f64() { o = o.i("remaining", i64.round(remaining)) }
+        if resets > 0 { o = o.i("resets", resets) }
+        windows.push(o.done())
+    }
+}
+
+// Codex app-server rate limits. `rateLimitsByLimitId` is preferred; older
+// answers have one `rateLimits` snapshot. Only the small public usage fields
+// are copied, never the raw response or any token counts.
+pub fn codex(raw: Json, profile: String, at_ms: i64) -> Json {
+    var windows = List<Json>()
+    var snapshots = List<Json>()
+    if let Json.Object(m) = at(raw.copy(), "rateLimitsByLimitId") {
+        for (_, snapshot) in m { snapshots.push(snapshot.copy()) }
+    }
+    if snapshots.len() == 0 {
+        let one = at(raw.copy(), "rateLimits")
+        if let Json.Object(_) = one { snapshots.push(one.copy()) }
+    }
+    let reached = bool_at(raw.copy(), "ordinaryUsageAllowed") == some(false) or str_at(raw, "rateLimitReachedType") == some(String("rate_limit_reached"))
+    for snapshot in snapshots {
+        add_codex_window(mut windows, snapshot.copy(), "primary", "Primary", reached, at_ms)
+        add_codex_window(mut windows, snapshot.copy(), "secondary", "Secondary", reached, at_ms)
+        add_credits(mut windows, snapshot.copy(), "credits", "Credits", reached, at_ms)
+        add_credits(mut windows, snapshot.copy(), "individualLimit", "Monthly spend limit", reached, at_ms)
+    }
+    return result(profile, at_ms, windows)
+}
+
+// ACP's quota/status and quota/status_update use pools with meters. This is
+// the shape Codex 2.18.0 exposes; other programs can use the same normalizer.
+pub fn quota(raw: Json, profile: String, at_ms: i64) -> Json {
+    var windows = List<Json>()
+    let pools = at(raw.copy(), "pools")
+    if let Json.Array(items) = pools {
+        for pool in items {
+            let pool_id = str_at(pool.copy(), "poolId") ?? String()
+            let state = str_at(pool, "state") ?? String()
+            if let Json.Array(meters) = at(pool.copy(), "meters") {
+                for meter in meters {
+                    let meter_id = str_at(meter.copy(), "meterId") ?? String()
+                    let label = str_at(meter, "label") ?? meter_id.copy()
+                    let used = meter.get(String("usedPercent"))?.as_f64()
+                    let resets = ms_of(str_at(meter, "resetsAt") ?? String())
+                    let reached = state == "exhausted" or str_at(meter, "status") == some(String("exceeded"))
+                    var o = Obj.new().s("id", "{pool_id}/{meter_id}").s("label", label).s("state", state_of(reached, used, resets, at_ms))
+                    if let value = used { o = o.i("used", i64.round(value)) }
+                    if resets > 0 { o = o.i("resets", resets) }
+                    if let duration = str_at(meter, "window") { o = o.s("window", duration.copy()) }
+                    if let remaining = meter.get(String("remaining"))?.as_f64() { o = o.i("remaining", i64.round(remaining)) }
+                    if let unit = str_at(meter, "unit") { o = o.s("unit", unit.copy()) }
+                    windows.push(o.done())
+                }
+            }
+        }
+    }
+    return result(profile, at_ms, windows)
+}
+
+pub fn unknown(profile: String, at_ms: i64) -> Json {
+    return result(profile, at_ms, List<Json>())
+}
+
+// `usage` as it is at `now`: a window whose reset has passed since it was measured
+// is no longer known, so its old percentage goes.
+pub fn fresh(usage: Json, now: i64) -> Json {
+    let Json.Array(windows) = at(usage.copy(), "windows") else return usage.copy()
+    var kept = List<Json>()
+    for w in windows {
+        let resets = int_at(w.copy(), "resets") ?? 0
+        if resets == 0 or resets > now {
+            kept.push(w.copy())
+            continue
+        }
+        var o = Obj.new()
+        for key in ["id", "label", "window", "unit"] {
+            if let v = str_at(w.copy(), key) { o = o.s(key, v) }
+        }
+        if let minutes = int_at(w, "minutes") { o = o.i("minutes", minutes) }
+        kept.push(o.s("state", String("unknown")).done())
+    }
+    return result(str_at(usage.copy(), "profile") ?? String(), int_at(usage, "measuredAt") ?? 0, kept)
+}
+
+@test
+fn claude_usage_has_windows_and_measurement_time() {
+    let limits = parse(#"{"session":{"used":42,"resets":1795620600000},"week":{"used":78,"resets":1795900000000}}"#)!
+    let usage = claude(limits, String("/tmp/codex-1"), 1000)
+    assert(str_at(usage.copy(), "profile") == some(String("/tmp/codex-1")) and int_at(usage, "measuredAt") == some(1000i64))
+    let Json.Array(windows) = at(usage, "windows") else { panic("windows must be a list") }
+    assert(int_at(windows[0], "used") == some(42i64) and int_at(windows[1], "used") == some(78i64))
+    assert(not bool_at(usage, "unknown") == some(true))
+}
+
+@test
+fn codex_usage_reads_windows_without_tokens() {
+    let raw = parse(#"{"rateLimits":{"primary":{"usedPercent":42.5,"windowDurationMins":300,"resetsAt":"2027-01-01T00:00:00Z"},"secondary":{"usedPercent":80,"windowDurationMins":10080,"resetsAt":"2027-01-08T00:00:00Z"},"credits":{"balance":12.5,"unlimited":false}},"secret-token":"do-not-keep"}"#)!
+    let usage = codex(raw, String("/tmp/codex-1"), 1000)
+    let text = "{usage}"
+    assert(not text.contains("secret-token") and not text.contains("do-not-keep"))
+    let Json.Array(windows) = at(usage, "windows") else { panic("windows must be a list") }
+    assert(int_at(windows[0], "used") == some(43i64) and int_at(windows[1], "used") == some(80i64))
+    assert(int_at(windows[2], "remaining") == some(13i64))
+}
+
+@test
+fn acp_quota_pools_become_the_same_windows() {
+    let raw = parse(#"{"pools":[{"poolId":"codex","label":"Codex","state":"available","meters":[{"meterId":"primary","usedPercent":42.5,"window":"PT5H","resetsAt":"2027-01-01T00:00:00Z"}]}]}"#)!
+    let usage = quota(raw, String("/tmp/codex-1"), 1000)
+    let Json.Array(windows) = at(usage, "windows") else { panic("windows must be a list") }
+    assert(int_at(windows[0], "used") == some(43i64) and str_at(windows[0], "window") == some(String("PT5H")))
+    assert(int_at(usage, "measuredAt") == some(1000i64))
+    let full = quota(parse(#"{"pools":[{"poolId":"codex","state":"available","meters":[{"meterId":"primary","usedPercent":100,"resetsAt":"1970-01-01T00:00:02Z"}]}]}"#)!, String("/tmp/codex-1"), 1000)
+    let Json.Array(full_windows) = at(full, "windows") else { panic("full windows must be a list") }
+    assert(str_at(full_windows[0], "state") == some(String("exhausted")))
+    let missing = quota(parse(#"{"pools":[{"poolId":"codex","state":"available","meters":[{"meterId":"primary","resetsAt":"2027-01-01T00:00:00Z"}]}]}"#)!, String("/tmp/codex-1"), 1000)
+    assert(bool_at(missing, "unknown") == some(true))
+    let Json.Array(missing_windows) = at(missing, "windows") else { panic("missing windows must be a list") }
+    assert(str_at(missing_windows[0], "state") == some(String("unknown")))
+}
+
+@test
+fn a_window_past_its_reset_is_unknown_again() {
+    let usage = parse(#"{"profile":"/p","measuredAt":5,"unknown":false,"windows":[{"id":"session","label":"5 hours","used":100,"resets":2000,"state":"exhausted"},{"id":"week","label":"Week","used":40,"resets":9000,"state":"available"}],"limited":{"until":1,"known":true}}"#)!
+    let shown = fresh(usage.copy(), 2000)
+    let Json.Array(windows) = at(shown.copy(), "windows") else { panic("windows must be a list") }
+    assert(int_at(windows[0], "used") == none and str_at(windows[0], "state") == some(String("unknown")) and int_at(windows[1], "used") == some(40i64))
+    assert(int_at(shown.copy(), "measuredAt") == some(5i64) and bool_at(shown, "unknown") == some(false))
+    assert(bool_at(fresh(usage, 9000), "unknown") == some(true))
+}

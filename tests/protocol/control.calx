@@ -1,7 +1,7 @@
 module tests.protocol.control
 
 // Agents can do anything the app can (docs/agents.md): with run_command, an
-// agent runs loom's commands as its person's app does, with their rights.
+// agent runs Weave's commands as its person's app does, with their rights.
 // list_commands lists them. Reading and everyday changes run at once and are
 // in the activity log. What deletes, removes, installs, reaches outside, gives
 // an agent more, or moves the instance asks the person first, and runs as the
@@ -85,7 +85,7 @@ fn run(i: Instance) ! Error {
     let guessed = try say(mut app, chat.copy(), "m_5b", run_command("list_commands", Obj.new().done()))
     try check(guessed.starts_with("run_command failed") and guessed.contains("call it as a tool"), "a loom tool named as a command is refused at once, saying to call it as a tool")
     let made_up = try say(mut app, chat.copy(), "m_5c", run_command("task.lst", Obj.new().done()))
-    try check(made_up.starts_with("run_command failed") and made_up.contains("loom has no command task.lst"), "and a command loom doesn't have, without asking (LOO-456)")
+    try check(made_up.starts_with("run_command failed") and made_up.contains("Weave has no command task.lst"), "and a command weave doesn't have, without asking (LOO-456)")
     let account = try say(mut app, chat.copy(), "m_6", run_command("account.delete", Obj.new().done()))
     try check(account.starts_with("run_command failed"), "and so is their account")
     let itself = try say(mut app, chat.copy(), "m_7", run_command("agent.update", Obj.new().s("agent", main_id.copy()).s("permission", String("allow")).done()))
@@ -124,7 +124,7 @@ fn run(i: Instance) ! Error {
 
     // --- Other servers ---
     let install = try say(mut app, chat.copy(), "m_13", String(#"/mcp install_server {"domain":"loom.example.com"}"#))
-    try check(install.contains("install.sh | sudo sh -s -- --domain loom.example.com") and install.contains("add_server"), "an agent gives the command that installs loom on a new server")
+    try check(install.contains("install.sh | sudo sh -s -- --domain loom.example.com") and install.contains("add_server"), "an agent gives the command that installs weave on a new server")
     let bad_domain = try say(mut app, chat.copy(), "m_14", String(#"/mcp install_server {"domain":"x; rm -rf /"}"#))
     try check(bad_domain.starts_with("install_server failed"), "with a domain that's only a domain")
     try app.send(Obj.new().s("t", String("send")).s("cid", String("m_15")).s("conversation", chat.copy()).s("text", String(#"/mcp add_server {"address":"https://loom.example.com/"}"#)).done())

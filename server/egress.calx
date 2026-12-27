@@ -8,7 +8,7 @@ module server.egress
 // `podman exec` or `docker exec` joins to the instance. So nothing leaves the
 // sandbox but what the instance's end of the egress lets through:
 //
-// - a request to loom's tools (its target a path, as `loom mcp`'s are), which
+// - a request to Weave's tools (its target a path, as `loom mcp`'s are), which
 //   goes on to the gate (server/gate.calx), which passes only those routes;
 // - an HTTP proxy's request, CONNECT to a host and port, or a plain http://
 //   address, which goes out only to a host on the agent's list, and never to
@@ -40,7 +40,7 @@ import std.thread.{Task, sleep}
 import server.fence
 import server.store.{now}
 
-// Where the egress listens in the sandbox: loom's tools and the proxy, both.
+// Where the egress listens in the sandbox: Weave's tools and the proxy, both.
 pub const PORT: u16 = 3128
 
 const OPEN: u8 = 79
@@ -389,7 +389,7 @@ enum Ready {
 }
 
 // Starts `box`'s end of the egress, which runs `loom egress` in it with
-// `runtime exec`, passes loom's tools on to the gate at `gate_host`:`gate`,
+// `runtime exec`, passes Weave's tools on to the gate at `gate_host`:`gate`,
 // and lets out only what `hosts` lets.
 pub fn open(runtime: String, box: String, gate_host: String, gate: u16, hosts: List<String>) -> Door ! Error {
     return try start(runtime, box, gate_host, gate, hosts, false)
@@ -634,7 +634,7 @@ impl Keeper {
         let first = String.from_utf8(c.head[..line_end].copy()) ?? String()
         let words = first.split(" ")
         let target = if words.len() > 1 { words[1].copy() } else { String() }
-        // Loom's own tools, from `loom mcp` in the sandbox: on to the gate.
+        // Weave's own tools, from `loom mcp` in the sandbox: on to the gate.
         if target.starts_with("/") {
             if c.conn != none {
                 k.give(net, mut child, c.copy(), refusal("400 Bad Request", String("The browser's proxy takes only pages to go to.")))
@@ -648,7 +648,7 @@ impl Keeper {
                     return true
                 },
                 err(e) => {
-                    k.give(net, mut child, c.copy(), refusal("502 Bad Gateway", "loom's tools can't be reached: {e}"))
+                    k.give(net, mut child, c.copy(), refusal("502 Bad Gateway", "Weave's tools can't be reached: {e}"))
                     return false
                 },
             }

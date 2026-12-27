@@ -4,7 +4,7 @@ interface WeaveLogoProps {
   size?: number;
 }
 
-/** Monochrome woven knot mark aligned with Loom's near-monochrome aesthetic. */
+/** Monochrome woven knot mark aligned with Weave's near-monochrome aesthetic. */
 export const WeaveLogo: React.FC<WeaveLogoProps> = ({ size = 24 }) => (
   <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden="true" className="weave-mark">
     <rect width="64" height="64" rx="15" className="weave-mark-bg" />

@@ -321,7 +321,7 @@ fn nibble(c: u8) -> u8? {
 }
 
 // A token's colour in `scheme`, as "#rrggbb": the thread's from Weft's web
-// renderer, the rest from loom's theme (design/tokens.toml), as a page has them.
+// renderer, the rest from Weave's theme (design/tokens.toml), as a page has them.
 pub fn token_hex(name: String, scheme: String, accent: String) -> String? {
     let dark = scheme == "dark"
     var wanted = name.copy()
@@ -335,7 +335,7 @@ pub fn token_hex(name: String, scheme: String, accent: String) -> String? {
         let parts = line.split(" ")
         if parts.len() == 3 and parts[0] == wanted { return some("#{if dark { parts[2].copy() } else { parts[1].copy() }}") }
     }
-    // loom's theme: the light block first, then the one a page marked dark has.
+    // Weave's theme: the light block first, then the one a page marked dark has.
     let theme = String(page_theme.THEME)
     let mark = ":where(:root[data-loom-theme=\"dark\"])"
     let block = if dark {

@@ -63,7 +63,7 @@ pub enum Came {
     Spoken(u64, List<u8>)    // 16-bit mono PCM at 24 kHz
 }
 
-// The functions of sherpa-onnx's that loom calls, found once the library is open.
+// The functions of sherpa-onnx's that Weave calls, found once the library is open.
 struct Api {
     create_recognizer: extern "C" fn(*const u8) -> *u8
     destroy_recognizer: extern "C" fn(*u8)

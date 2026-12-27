@@ -34,15 +34,15 @@ const TOLD_MOST: usize = 12
 // --- Building, kept from taking the instance down ---
 //
 // Building a view only reads its source and what it's given, so a panic in it, a
-// bug in loom's Weft, is caught there and logged (server/panics.calx): the view
+// bug in Weave's Weft, is caught there and logged (server/panics.calx): the view
 // isn't made, as one that doesn't build isn't, the agent is told BROKE, and the
 // rest of the instance goes on. A live view whose drawing it was stops, saying
 // BROKE_LIVE.
 
-// What the agent is told of a view loom's bug kept from building.
-pub const BROKE: str = "loom hit a bug of its own building this view, so it isn't shown. Your Weft may be fine: try it written another way, or answer in words."
+// What the agent is told of a view Weave's bug kept from building.
+pub const BROKE: str = "Weave hit a bug of its own building this view, so it isn't shown. Your Weft may be fine: try it written another way, or answer in words."
 // Why a live view stopped, when that was its drawing.
-pub const BROKE_LIVE: str = "loom hit a bug of its own drawing it"
+pub const BROKE_LIVE: str = "Weave hit a bug of its own drawing it"
 
 fn build(source: String, saved: Json, data: Json) -> Built {
     return safely(|| wtree.build(source, saved, data))
@@ -288,7 +288,7 @@ pub fn script_of(view: Json) -> (String, i64) {
     return (str_at(b.view.copy(), "script") ?? String(), int_at(b.view, "script_line") ?? 1)
 }
 
-// The components a view's script can draw by name: loom's templates, the
+// The components a view's script can draw by name: Weave's templates, the
 // person's saved ones (`saved`, each name's source) and the view's own.
 pub fn names_of(view: Json, saved: Json) -> List<String> {
     var sources = List<String>()
@@ -313,7 +313,7 @@ pub fn drawn(had: Json, elements: Json, state: Json, saved: Json) -> Made {
 
 // The view `had`, with logic, ready for what its Worker draws, with the
 // person's `saved` components: its source parsed once, for `drawn_with`. None
-// when a bug of loom's panicked in it, which is logged.
+// when a bug of Weave's panicked in it, which is logged.
 pub fn prepared(had: Json, saved: Json) -> Prepared? {
     let source = str_at(had, "source") ?? String()
     return match isolate(|| wtree.prepare(source, saved)) {
@@ -625,7 +625,7 @@ fn in_theme(view: Json, theme: String) -> Json {
 // --- Live data (docs/weft-spec.md, "Live data") ---
 
 // The bindings in a view's source, by name ({table, where, order, limit,
-// fields, write}), or null when it has none, or when a bug of loom's panicked in
+// fields, write}), or null when it has none, or when a bug of Weave's panicked in
 // reading them, which is logged.
 pub fn bindings(source: String) -> Json {
     return match isolate(|| wtree.bindings(source)) {
@@ -1105,7 +1105,7 @@ fn pictured_block(block: Json, view: Json) -> Json {
         if let w = int_at(p.copy(), "width") { o = o.i("width", w) }
         if let h = int_at(p, "height") { o = o.i("height", h) }
     } else {
-        o = o.s("kind", String("text")).s("text", "{title}: a view this app is too old to show. Update loom to see it.")
+        o = o.s("kind", String("text")).s("text", "{title}: a view this app is too old to show. Update Weave to see it.")
     }
     for key in ["place", "fit", "name_in_reply"] {
         let v = at(block.copy(), key)
@@ -1145,7 +1145,7 @@ fn mark_missing(j: Json, given: Map<String, String>, whys: Map<String, String>) 
                 }
                 if let u = str_at(j.copy(), "url") {
                     let kind = source_kind(u.copy())
-                    let fallback = if kind == "web" { "it hadn't been fetched yet when the view was drawn" } else if kind == "other" { "loom doesn't take this kind of source" } else { "it couldn't be read" }
+                    let fallback = if kind == "web" { "it hadn't been fetched yet when the view was drawn" } else if kind == "other" { "Weave doesn't take this kind of source" } else { "it couldn't be read" }
                     let why = if let w = whys.find(picture_key(u.copy())) { w.copy() } else { String(fallback) }
                     return merge(without(j.copy(), "url"), Obj.new().j("missing", Obj.new().s("src", told_src(u)).s("why", why).done()).done())
                 }
@@ -1242,7 +1242,7 @@ pub fn media_kind(mime: String, name: String) -> str? {
 pub fn media_unplayable(kind: String, mime: String, name: String, size: i64) -> String? {
     let found = media_kind(mime, name)
     if found == none or (kind == "video" and found != some("video")) {
-        return some(String(if kind == "video" { "it isn't a video loom plays: an MP4, a MOV or an M4V" } else { "it isn't a sound loom plays: a WAV, an MP3, an M4A or a FLAC, or a video's sound" }))
+        return some(String(if kind == "video" { "it isn't a video Weave plays: an MP4, a MOV or an M4V" } else { "it isn't a sound Weave plays: a WAV, an MP3, an M4A or a FLAC, or a video's sound" }))
     }
     if size > MEDIA_MOST { return some("it's {size / 1048576} MB, and a view plays {MEDIA_MOST / 1048576} MB at most") }
     return none
@@ -1276,7 +1276,7 @@ fn gather_files(j: Json, out: mut List<String>) {
 }
 
 // A page that draws `view` with Weft's web renderer (design/weft.js), with
-// loom's look, as the chat shows it: what the instance's browser takes a
+// Weave's look, as the chat shows it: what the instance's browser takes a
 // picture of, and lints (preview_view). window.weft.lint(root) gives the
 // lint's findings once it's drawn. The browser fetches nothing for it, so
 // the person's files the view draws are in `files`, each a `data:` address
@@ -1873,7 +1873,7 @@ fn chosen_button(j: Json) -> Json {
 
 // Who the agent is told a press in its view is from, and the note it's given:
 // its person pressed it, but didn't write to it.
-pub const FROM: str = "loom, saying what your person pressed in a view you showed; your person isn't writing this"
+pub const FROM: str = "Weave, saying what your person pressed in a view you showed; your person isn't writing this"
 pub const NOTE: str = "[loom: Your person pressed something in a view you showed, and sees your answer in this chat. Do what it asks, and change the view with update_view when what it shows has changed.]"
 
 // What the agent hears of a press in its view `id`: the value its action gave.
@@ -2363,7 +2363,7 @@ fn a_views_sounds_and_videos_are_the_persons_files_it_plays() {
     kept.insert(media_key(sha.copy()), Obj.new().s("name", String("Voice note.m4a")).done())
     let shown = "{with_pictures(b.view, kept)}"
     assert(shown.contains("\"kind\":\"video\",\"poster\":\"{poster}\"") and shown.contains("\"file\":\"{String("ef").repeat(32)}\"") and shown.contains("\"poster\":\"{String("12").repeat(32)}\"") and not shown.contains("\"url\"") and not shown.contains("poster_url") and shown.contains("\"kind\":\"audio\",\"file\":\"{sha}\",\"loop\":false,\"name\":\"Voice note.m4a\""), shown)
-    // What loom plays.
+    // What Weave plays.
     assert(media_kind(String("video/mp4"), String("a.mp4")) == some("video") and media_kind(String("application/octet-stream"), String("Voice note.M4A")) == some("audio"))
     assert(media_kind(String("audio/ogg"), String("a.ogg")) == none and media_kind(String("video/webm"), String("a.webm")) == none)
     assert(media_unplayable(String("audio"), String("video/mp4"), String("a.mp4"), 1000) == none)
@@ -2535,7 +2535,7 @@ fn dragging_hears_and_fills_what_was_dragged() {
     assert("{Json.Array(order)}" == "[8,3,5]")
 }
 
-// A view whose build panics, a bug of loom's, isn't made, and the agent is told so;
+// A view whose build panics, a bug of Weave's, isn't made, and the agent is told so;
 // the next builds as ever.
 @test
 fn a_panic_in_building_a_view_is_a_problem() {

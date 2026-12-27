@@ -231,7 +231,7 @@ impl Control {
     }
 
     /// The person pressed a key or a mouse button themselves: the agent waits
-    /// until they press Resume. Their presses on loom's own windows, its ring's
+    /// until they press Resume. Their presses on Weave's own windows, its ring's
     /// Resume and Stop among them, aren't using the PC.
     pub fn person(mut self, over_loom: bool, now_ms: i64) -> List<Json> {
         if over_loom { return List<Json>() }
@@ -594,7 +594,7 @@ fn has_word(words: String, w: String) -> bool {
     return padded.contains(" {w} ")
 }
 
-/// Keys held with a click or a scroll: shift, ctrl, alt and super, as loom
+/// Keys held with a click or a scroll: shift, ctrl, alt and super, as Weave
 /// names them, or none if one isn't a key held.
 pub fn held_of(keys: Json) -> List<String>? {
     var out = List<String>()
@@ -619,12 +619,12 @@ fn modifier(name: String) -> String? {
 }
 
 // Named keys, each as it may be written (as xdotool, a browser or a person
-// writes it), and as loom names it to the app.
+// writes it), and as Weave names it to the app.
 const NAMED: str = "return:return enter:return kp_enter:return tab:tab escape:escape esc:escape backspace:backspace back:backspace delete:delete del:delete insert:insert ins:insert home:home end:end pageup:pageup page_up:pageup prior:pageup pagedown:pagedown page_down:pagedown next:pagedown up:up arrowup:up down:down arrowdown:down left:left arrowleft:left right:right arrowright:right space:space menu:menu apps:menu capslock:capslock caps_lock:capslock print:printscreen printscreen:printscreen print_screen:printscreen"
 
 /// A key or a combination (`Return`, `ctrl+s`, `alt+Tab`, `super`, `F5`, `a`),
-/// as loom names its keys to the app: the keys held first, then the key, or
-/// none when one isn't a key loom knows.
+/// as Weave names its keys to the app: the keys held first, then the key, or
+/// none when one isn't a key Weave knows.
 pub fn keys_of(given: String) -> List<String>? {
     if given.len() == 0 or given.len() > 64 { return none }
     var out = List<String>()
@@ -645,7 +645,7 @@ pub fn keys_of(given: String) -> List<String>? {
     return some(out)
 }
 
-// One key that isn't held, as loom names it: a named key, F1 to F24, or one
+// One key that isn't held, as Weave names it: a named key, F1 to F24, or one
 // letter, digit or mark, a letter in lower case.
 fn key_name(part: String, lower: String) -> String? {
     for pair in NAMED.split(" ") {

@@ -26,7 +26,7 @@ import tests.kit.{Instance, check, loom, remove_scratch}
 
 const SHOTS: str = "build/ios/live"
 const APP: str = "no.aaenz.loom"
-const BUILT: str = "build/ios/dd/Build/Products/Debug-iphonesimulator/Loom.app"
+const BUILT: str = "build/ios/dd/Build/Products/Debug-iphonesimulator/Weave.app"
 
 fn wait_ms(ms: u64) {
     unsafe { sleep(ms * 1000000) }
@@ -165,13 +165,13 @@ fn run(inst: mut Instance, phone: Phone) ! Error {
 }
 
 fn main() ! Error {
-    if not fs.is_file(String("ios/Loom.xcodeproj/project.pbxproj")) or not fs.exists(String("build/ios/LoomCore.xcframework")) {
+    if not fs.is_file(String("ios/Weave.xcodeproj/project.pbxproj")) or not fs.exists(String("build/ios/LoomCore.xcframework")) {
         eprintln("make the project with the core first: calx scripts/ios.calx --sim")
         exit(2)
     }
     let simulator = env.variable(String("LOOM_SIMULATOR")) ?? String("iPhone 17 Pro")
     println("building the app for {simulator}")
-    var x = Command.new(String("xcodebuild")).args([String("build"), String("-quiet"), String("-project"), String("ios/Loom.xcodeproj"), String("-scheme"), String("Loom")])
+    var x = Command.new(String("xcodebuild")).args([String("build"), String("-quiet"), String("-project"), String("ios/Weave.xcodeproj"), String("-scheme"), String("Loom")])
     x = x.args([String("-configuration"), String("Debug"), String("-destination"), "platform=iOS Simulator,name={simulator}", String("-derivedDataPath"), String("build/ios/dd")])
     let built = try x.output()
     if not built.status.success() {

@@ -2,7 +2,7 @@ module tests.protocol.stats
 
 // loom.rip's counts (stats/), run as `loom-stats`: downloads by people are
 // counted once a day each, by file and system, and sent on to the release;
-// bots, CI, programs and HEAD go to the bots' count; files that aren't loom's
+// bots, CI, programs and HEAD go to the bots' count; files that aren't Weave's
 // are 404. Daily reports are taken only as the contract says, at most once a
 // day from one place, and added up. The summary has it all, and so does the
 // service started again on the same folder.
@@ -131,7 +131,7 @@ fn run(data: String) ! Error {
     let missing = try ask("GET", "{base}/download/manifest.json", FIREFOX, IPS[0], String())
     let sig = try ask("GET", "{base}/download/loom-setup.exe.sig", FIREFOX, IPS[0], String())
     let bare = try ask("GET", "{base}/download/", FIREFOX, IPS[0], String())
-    try check(missing.status == 404 and sig.status == 404 and bare.status == 404, "a file that isn't one of loom's downloads is 404")
+    try check(missing.status == 404 and sig.status == 404 and bare.status == 404, "a file that isn't one of Weave's downloads is 404")
     let posted = try ask("POST", "{base}/download/loom-setup.exe", FIREFOX, IPS[0], String("x"))
     try check(posted.status == 405, "a download is GET")
 

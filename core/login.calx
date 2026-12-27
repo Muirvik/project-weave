@@ -171,9 +171,9 @@ impl Pending {
             return Outcome.Token(str_at(answer.copy(), "user") ?? String(), str_at(answer, "device") ?? String(), token)
         }
         let e = at(answer, "error")
-        // Something answered that isn't loom: a website, or the wrong port.
+        // Something answered that isn't Weave: a website, or the wrong port.
         if str_at(e.copy(), "code") == none {
-            return Outcome.Refused(String("not_loom"), "There's no loom server at {place_of(self.server.copy())}. Check the address. (It answered {r.status}.)", 0)
+            return Outcome.Refused(String("not_loom"), "There's no Weave server at {place_of(self.server.copy())}. Check the address. (It answered {r.status}.)", 0)
         }
         let code = str_at(e.copy(), "code") ?? "http_{r.status}"
         let words = str_at(e, "message") ?? "The server answered {r.status}."

@@ -5,7 +5,7 @@ module server.sandbox
 // Podman or Docker, which sees their own folder, `sandboxes/<user>` in the data
 // folder, and the instance's downloaded agent programs, `acp/`, read-only, and
 // nothing else of the instance's. Both are mounted at the same paths as outside,
-// so an agent's folder, the files loom copies into it and the links the agent
+// so an agent's folder, the files Weave copies into it and the links the agent
 // sends back mean the same inside and out.
 //
 // The person's container has the internet, but not the server's loopback,
@@ -17,14 +17,14 @@ module server.sandbox
 // among them, or anything else private: its network is fenced (server/
 // fence.calx) before anything runs in it, Podman's between `init` and `start`,
 // Docker's once it runs, while it runs only `sleep`. The
-// person's agent programs run in it with `exec`, and loom's own tools reach them
+// person's agent programs run in it with `exec`, and Weave's own tools reach them
 // through the image's `loom mcp`. It keeps running between agents, so what the
 // person installs in it stays until the instance moves or the person is removed.
 //
 // An agent with an outbound allowlist, or with no network, has a container of
 // its own, `loom-<user>-<agent>`, made with `--network none`: it sees the same
 // folders, but has nothing but its own loopback, where `loom egress` (server/
-// egress.calx) passes loom's tools on to the gate and lets out only what the
+// egress.calx) passes Weave's tools on to the gate and lets out only what the
 // agent's list lets. Its HTTP_PROXY and HTTPS_PROXY name the egress.
 //
 // A secluded agent has a container of its own too, `loom-<user>-<agent>`, which
@@ -34,8 +34,8 @@ module server.sandbox
 // person's sandbox's, or none but its egress, as any agent's is.
 //
 // Each has at most 2 GB of memory, two CPUs and 512 processes, and its own
-// layer at most DISK, where the system's storage lets loom say so (overlay on
-// XFS with project quotas). The person's folder is outside that layer, so loom
+// layer at most DISK, where the system's storage lets Weave say so (overlay on
+// XFS with project quotas). The person's folder is outside that layer, so Weave
 // measures it before each run, and a run doesn't start while it's over DISK.
 import std.env
 import std.fs
@@ -53,11 +53,11 @@ import server.egress
 import server.fence
 
 // The image a sandbox runs, unless `loom serve --sandbox-image` names another:
-// loom's own, which has Node for the agents that start with npx, git, and `loom`
+// Weave's own, which has Node for the agents that start with npx, git, and `loom`
 // for `loom mcp` and `loom egress`. A release runs its own version's (`image_for`).
 pub const IMAGE: str = "ghcr.io/muirvik/project-weave"
 
-// The image of loom `version`'s sandboxes: the one a release of it pushed, tagged
+// The image of Weave `version`'s sandboxes: the one a release of it pushed, tagged
 // with its version, so their `loom mcp` and `loom egress` are the instance's own.
 // A build from source, whose version no image has, takes the newest.
 pub fn image_for(version: String) -> String {
@@ -168,7 +168,7 @@ impl Sandboxes {
         return "http://{self.gate_host}:{self.gate}"
     }
 
-    // Where `place`'s `loom mcp` reaches loom's tools: the gate, or the egress
+    // Where `place`'s `loom mcp` reaches Weave's tools: the gate, or the egress
     // in a sandbox closed to the network.
     pub fn tools_url(self, place: Place) -> String {
         if place.closed { return "http://127.0.0.1:{egress.PORT}" }
@@ -462,7 +462,7 @@ fn a_sandbox_says_the_ports_it_forwards() {
     let now = made_as(String("true 1 http://127.0.0.1:44505 loom 8317,9000 /var/lib/loom/sandboxes/u_1.private/a_9\n"))
     assert(now.running and now.fence == "1" and now.gate == "http://127.0.0.1:44505" and now.runs == "loom" and now.sees == "/var/lib/loom/sandboxes/u_1.private/a_9")
     assert(now.forwards.len() == 2 and now.forwards[0] == 8317 and now.forwards[1] == 9000)
-    // One made before loom forwarded a proxy's port has no such label, and one
+    // One made before Weave forwarded a proxy's port has no such label, and one
     // before 0.5.4 none for its user either; a path may have spaces in it.
     let before = made_as(String("false 1 http://127.0.0.1:44505 loom  /srv/my data/sandboxes/u_2"))
     assert(not before.running and before.runs == "loom" and before.forwards.len() == 0 and before.sees == "/srv/my data/sandboxes/u_2")
@@ -798,7 +798,7 @@ impl Sandboxes {
         let pasta = not closed and self.runtime != "docker"
         var forwards = if pasta { ports.copy() } else { List<u16>() }
         // Made for a gate somewhere else, seeing another folder (an agent's own
-        // that was made secluded, or normal again), by a loom whose sandboxes ran
+        // that was made secluded, or normal again), by a Weave whose sandboxes ran
         // as another user, before the fence, or without a port it now forwards:
         // made again, keeping the folders.
         let looked = try self.command().args([String("inspect"), String("--format"), String(LOOK), box.copy()]).output()
@@ -826,7 +826,7 @@ impl Sandboxes {
         var head = verb
         head.extend([String("--name"), box.copy(), String("--label"), "loom.gate={label}", String("--label"), "loom.sees={home}", String("--label"), "loom.user={user}", String("--label"), "loom.runs={runs_as}", String("--label"), "loom.fence={fenced}", String("--label"), "loom.forwards={ports_text(forwards.copy())}", String("--init")])
         let rest: List<String> = [String("-v"), "{home}:{home}:Z", String("-v"), "{self.acp}:{self.acp}:ro,z", String("-e"), "HOME={home}", String("-w"), home.copy(), String("--entrypoint"), String("sleep"), self.image.copy(), String("infinity")]
-        // With every limit first. Where the system doesn't let loom set one (no
+        // With every limit first. Where the system doesn't let Weave set one (no
         // cgroup controllers delegated to its user, or storage without quotas), the
         // sandbox goes without that one, and still keeps the person apart.
         var limits = true
@@ -856,10 +856,10 @@ impl Sandboxes {
             }
             let lower = why.to_lower_root()
             if disk and (lower.contains("storage-opt") or lower.contains("storage opt") or lower.contains("quota") or lower.contains("size")) {
-                eprintln("loom: {box} has no limit on its own disk, which this system's storage doesn't let loom set (it takes overlay on XFS with project quotas); its person's folder is still kept to 10 GB: {why}")
+                eprintln("loom: {box} has no limit on its own disk, which this system's storage doesn't let Weave set (it takes overlay on XFS with project quotas); its person's folder is still kept to 10 GB: {why}")
                 disk = false
             } else if limits and lower.contains("cgroup") {
-                eprintln("loom: {box} runs without limits on memory and CPU, which this system doesn't let loom set: {why}")
+                eprintln("loom: {box} runs without limits on memory and CPU, which this system doesn't let Weave set: {why}")
                 limits = false
             } else if self.image_id() == none {
                 fail "the sandbox image {self.image} isn't on this server and couldn't be fetched: {why}"
@@ -931,7 +931,7 @@ impl Sandboxes {
             err(_) => true,
         }
         if ok_tmp { return }
-        println("loom: Podman's namespace is from before loom last started, so it's made again (podman system migrate)")
+        println("loom: Podman's namespace is from before Weave last started, so it's made again (podman system migrate)")
         match self.command().args([String("system"), String("migrate")]).output() {
             ok(o) => if not o.status.success() { eprintln("loom: podman system migrate didn't work: {o.error_text().trim()}") },
             err(e) => eprintln("loom: podman system migrate: {e}"),
@@ -1082,7 +1082,7 @@ impl Sandboxes {
     }
 
     // The sandboxes made from another image than `id`, the image's they're made from
-    // now: from an image an older loom ran, whose `loom` is the older one's.
+    // now: from an image an older Weave ran, whose `loom` is the older one's.
     pub fn stale_boxes(self, id: String) -> List<String> {
         let listed = match self.command().args([String("ps"), String("-a"), String("--filter"), String("label=loom.user"), String("--format"), String(#"{{.Names}}"#)]).output() {
             ok(o) => o.text(),

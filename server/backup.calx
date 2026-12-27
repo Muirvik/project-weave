@@ -4,7 +4,7 @@ module server.backup
 // instance's data folder as one .tar.zst, written a file at a time, so a
 // folder bigger than memory fits. It has:
 //
-// - loom.json: the format, loom's version, the instance's id, when, and the
+// - loom.json: the format, Weave's version, the instance's id, when, and the
 //   ACP agents to install again where it lands;
 // - loom.db: the database as a consistent snapshot, from SQLite's VACUUM
 //   INTO, which is safe while the instance runs;
@@ -32,7 +32,7 @@ pub const FORMAT: i64 = 1
 // The top of the data folder that doesn't go: the live database, which goes
 // as its snapshot, and what's made again where it lands: the browser and fonts
 // the instance fetched for itself (server/chrome.calx) are fetched again there,
-// and Deno's cache is made again as scripts run. The folder loom shares with its updater
+// and Deno's cache is made again as scripts run. The folder Weave shares with its updater
 // in a container (server/updater.calx) holds the backups made before each update, which
 // would go into the next one.
 const LEFT_OUT: [str; 8] = ["loom.db", "loom.db-wal", "loom.db-shm", "acp", "plugins", "browser", "deno", "updater"]
@@ -100,10 +100,10 @@ pub fn restore(from: String, data: String) -> Json ! Error {
     let written = try fs.read_text(told.copy()) ?? String()
     let manifest = match parse(written) {
         ok(m) => m,
-        err(_) => fail "{from} isn't a loom backup: it has no loom.json",
+        err(_) => fail "{from} isn't a Weave backup: it has no loom.json",
     }
     let format = (manifest.get(String("format")) ?? Json.Null).as_i64() ?? 0
-    if format != FORMAT { fail "{from} is a backup of format {format}, and this loom reads format {FORMAT}: update loom" }
+    if format != FORMAT { fail "{from} is a backup of format {format}, and this Weave reads format {FORMAT}: update Weave" }
     try fs.remove_file(told)
     if not fs.exists("{data}/loom.db") { fail "{from} has no database in it" }
     if fs.separator() == "/" {

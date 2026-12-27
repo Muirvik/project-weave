@@ -3,7 +3,7 @@ module tests.protocol.chat_apps
 // Chat apps (docs/integrations.md, "Chat apps"), against the fake Discord (tests/fake_discord).
 // A token Discord turns away is bad_token; the fake's is taken, and the bot's
 // server and its text channel show. A place gives the agent a role there. The
-// person links their Discord account with the code loom shows, sent to the bot.
+// person links their Discord account with the code weave shows, sent to the bot.
 // Their own ask from the channel is their message in the agent's chat, with
 // `via`, told it's from Discord; the agent's webhook posts a working message in
 // a thread under the ask, which becomes the answer, and the reply gets `sent_to`.
@@ -133,7 +133,7 @@ fn run(i: Instance, fake: String) ! Error {
     let good = try app.cmd("q_4", "chat.connect", Obj.new().s("app", String("discord")).s("token", String(TOKEN)).done())
     let chat = at(at(good, "value"), "chat")
     try check(str_at(chat.copy(), "state") == some(String("connected")) and str_at(at(chat.copy(), "bot"), "name") == some(String("loom")), "the bot's token is taken, and the bot is the one Discord says")
-    try check((str_at(chat.copy(), "invite") ?? String()).contains("client_id=1144&scope=bot&permissions=310043069504"), "with the invite that adds it with what loom needs")
+    try check((str_at(chat.copy(), "invite") ?? String()).contains("client_id=1144&scope=bot&permissions=310043069504"), "with the invite that adds it with what weave needs")
     try check(not "{chat}".contains(TOKEN), "and the token is never shown")
     var listed = chat
     if not "{at(listed.copy(), "guilds")}".contains("mc-admins") { listed = try chat_with(mut app, "guilds", "mc-admins") }
@@ -156,7 +156,7 @@ fn run(i: Instance, fake: String) ! Error {
     let by_name = try app.cmd("q_6b", "chat.place", Obj.new().j("place", Obj.new().s("id", String("501")).j("people", people).done()).done())
     try check("{at(at(by_name, "value"), "chat")}".contains(#"{"id":"","name":"Sondre"}"#), "someone added by name waits with no id")
     let (search, _) = try call_like(fake.copy(), 0, "GET", "/guilds/77/members/search", "")
-    try check((str_at(search, "query") ?? String()).starts_with("query="), "while loom looks them up in the server")
+    try check((str_at(search, "query") ?? String()).starts_with("query="), "while weave looks them up in the server")
     let looked = try chat_with(mut app, "places", "No one called nobody")
     try check("{at(looked.copy(), "places")}".contains(#"{"id":"9004","name":"sondre_09"}"#) and not "{at(looked, "places")}".contains(#""name":"nobody""#), "and is found by their display name, while no one by a name nobody has is dropped with why")
     let (role, _) = try call_like(fake.copy(), 0, "POST", "/guilds/77/roles", "Minecraft")
@@ -168,7 +168,7 @@ fn run(i: Instance, fake: String) ! Error {
     try dispatch(fake.copy(), "MESSAGE_CREATE", message("d1", "dm1", "", "9001", "elliot", "link {code}", List<String>()))
     let you = try chat_with(mut app, "you", "9001")
     try check(str_at(at(you, "you"), "name") == some(String("elliot")), "sent to the bot, it links the person's Discord account")
-    _ = try call_like(fake.copy(), 0, "POST", "/channels/dm1/messages", "Linked to loom as elliot")
+    _ = try call_like(fake.copy(), 0, "POST", "/channels/dm1/messages", "Linked to Weave as elliot")
 
     // The person's own ask, from the channel.
     let start = (try calls(fake.copy())).len()
@@ -251,7 +251,7 @@ fn run(i: Instance, fake: String) ! Error {
     let (started, _) = try call_like(fake.copy(), before_job, "POST", "/webhooks/", "Started a job: /context")
     try check(str_at(started.copy(), "query") == some(String("wait=true&with_components=true&thread_id=m1")), "said in its thread on Discord")
     let open = "{at(started, "body")}"
-    try check(open.contains(#""label":"Open in loom","url":"https://loom.rip/open/#c="#) and open.contains("#c={task_chat}&i="), "with Open in loom, a link to the task's chat through loom.rip")
+    try check(open.contains(#""label":"Open in Weave","url":"https://loom.rip/open/#c="#) and open.contains("#c={task_chat}&i="), "with Open in Weave, a link to the task's chat through loom.rip")
     let job_reply = try created(mut app, task_chat.copy(), "agent")
     let job_said = "{at(job_reply, "blocks")}"
     try check(job_said.contains("elliot: The server crashed at 03:00") and job_said.contains("ola: Can someone look?"), "told what was said in the thread, the message it was started from first")

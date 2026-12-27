@@ -143,7 +143,7 @@ fn run(i: Instance) ! Error {
     let arrived2 = unsafe { hung_rx.wait_for(20000000000) }
     try check(arrived2 != none, "second hung browser_open is in flight")
 
-    // While it hangs, direct loom tools, search_tools and another run_code all answer at once.
+    // While it hangs, direct weave tools, search_tools and another run_code all answer at once.
     let note2 = try say(mut app, chat.copy(), String("m_7"), String(#"/mcpkeep propose_note {"text":"note while hung"}"#), 15000)
     try see(note2.starts_with("propose_note:"), "propose_note isn't blocked by a hung browser_open", note2)
     let search2 = try say(mut app, chat.copy(), String("m_8"), String(#"/mcpkeep search_tools {"query":"echo"}"#), 15000)

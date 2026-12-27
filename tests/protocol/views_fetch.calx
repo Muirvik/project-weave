@@ -5,7 +5,7 @@ module tests.protocol.views_fetch
 //
 // - A fetch to a host the person hasn't said yes to waits on them, the view's
 //   tab asking (`asks`, "as it's used"), and nothing is asked of the host;
-//   their yes sends it and the script gets its JSON, asked with loom's own
+//   their yes sends it and the script gets its JSON, asked with Weave's own
 //   User-Agent; a host's 404 rejects, saying so; a redirect isn't followed.
 // - Their not now refuses it, for that view; another view asks again.
 // - A secret named in its headers goes only where the person allowed it in
@@ -229,7 +229,7 @@ fn run(i: Instance, fake: String) ! Error {
     try see(at(at(yes.copy(), "value"), "allowed") == Json.Bool(true), "the person says yes on the tab", "{yes}")
     let looked = try kept_with(mut app, chat.copy(), first.copy(), "dict", "said loom:", 8000)
     try see("{looked}".contains("said loom: A frame or machine for weaving thread into cloth.") and at(looked.copy(), "asks") == Json.Null, "and the fetch goes, the script given its JSON, with nothing more to ask", "{looked}")
-    try see("{at(try stats(fake.copy()), "agents")}".contains("loom (+https://loom.rip)"), "asked as loom, never the person", "{try stats(fake.copy())}")
+    try see("{at(try stats(fake.copy()), "agents")}".contains("loom (+https://loom.rip)"), "asked as weave, never the person", "{try stats(fake.copy())}")
     _ = try press(mut app, mut n, first.copy(), hs[1].copy())
     let missing = try kept_with(mut app, chat.copy(), first.copy(), "dict", "answered 404", 8000)
     try see("{missing}".contains("error api.dictionaryapi.dev answered 404"), "a host's 404 rejects, saying so", "{at(missing, "tree")}")

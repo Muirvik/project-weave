@@ -1,11 +1,11 @@
 module core.store
 
 // The iPhone app's updates (docs/updates.md, "Updates and versions"). The app updates
-// through the App Store, not loom's releases, so the core asks the App Store which
+// through the App Store, not Weave's releases, so the core asks the App Store which
 // version it has (`itunes.apple.com/lookup`) ten seconds after it starts, then every
 // six hours while the app runs and when it comes back after that long. It tells the
 // app `core.store`: the App Store's version and page while it's newer than the app,
-// and otherwise the server's version while the server runs a newer loom than the
+// and otherwise the server's version while the server runs a newer Weave than the
 // app, which the App Store doesn't have yet. The person hides either for that
 // version, with anything older, and it shows again for a newer one. The app draws it,
 // and opens the page.

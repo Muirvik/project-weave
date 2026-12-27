@@ -1,7 +1,7 @@
 module server.catalog
 
 // The integrations catalog (docs/acp.md, "The integrations catalog"): MCP servers
-// loom ships a list of, each with what it is, how it's reached, how it signs
+// Weave ships a list of, each with what it is, how it's reached, how it signs
 // in and the tools it offers, each marked as one that only reads or one that
 // changes something, which neither the MCP Registry nor a server says before
 // the person has signed in. `catalog.list` gives it to the apps, and
@@ -70,7 +70,7 @@ const SQUARE: [u8; 447] = embed("catalog/square.svg")
 const AIRTABLE: [u8; 638] = embed("catalog/airtable.svg")
 const DISCORD: [u8; 1361] = embed("catalog/discord.svg")
 
-// The marks loom knows a server by when it isn't an entry, or is a registry
+// The marks Weave knows a server by when it isn't an entry, or is a registry
 // server with no logo of its own: each file in catalog/, the names it goes by
 // (a server's name, or the last part of its registry name, such as
 // `com.foreverworks/notion`, or a word of either) and the hosts its servers
@@ -195,7 +195,7 @@ fn words_of(name: String) -> List<String> {
     return out
 }
 
-// The file of the mark loom knows a server by (KNOWN): first by the host of
+// The file of the mark Weave knows a server by (KNOWN): first by the host of
 // its address, then by its name, whole or by a word of it; or none.
 pub fn known_logo(name: String, address: String) -> String? {
     let known = known_marks()
@@ -228,7 +228,7 @@ pub fn known_marks() -> List<Json> {
 
 // The names an entry goes by, to know a service an agent names (spool first,
 // server/spool_first.calx): its id, its name and its server's name, then the names
-// loom knows its mark by (`known`, KNOWN), each its letters and digits,
+// Weave knows its mark by (`known`, KNOWN), each its letters and digits,
 // lowercased (plain_name), so Home Assistant is homeassistant and hass.
 pub fn aliases_of(entry: Json, known: List<Json>) -> List<String> {
     var out = List<String>()
@@ -248,7 +248,7 @@ pub fn aliases_of(entry: Json, known: List<Json>) -> List<String> {
     return out
 }
 
-// The hosts an entry's service is at: those loom knows its mark by (`known`,
+// The hosts an entry's service is at: those Weave knows its mark by (`known`,
 // KNOWN), and its own address's, where it's a fixed one.
 pub fn hosts_known(entry: Json, known: List<Json>) -> List<String> {
     var out = List<String>()
@@ -380,8 +380,8 @@ fn without_background(svg: String) -> String {
 }
 
 // The mark a tile and a row draw for `entry`, one colour in currentColor, and
-// its file in catalog/ where it's one of loom's own ("" for another), in this
-// order: the entry's own `logo`; the mark loom knows its server by
+// its file in catalog/ where it's one of Weave's own ("" for another), in this
+// order: the entry's own `logo`; the mark Weave knows its server by
 // (known_logo), by its address's host or its name; its server's own SVG icon
 // (`icon_svg`, a registry server's) made one colour (mono); or none, where the
 // apps draw its initial in the same black and white.
@@ -401,7 +401,7 @@ pub fn mark_of(entry: Json) -> (String?, String) {
 }
 
 // The mark the Installed list draws for the person's server `server`: its
-// entry's (mark_of), where it's one of an entry's, else the one loom knows it
+// entry's (mark_of), where it's one of an entry's, else the one Weave knows it
 // by, by its address's host or its name; with its file, as mark_of gives it.
 pub fn server_mark(entry: Json, server: Json) -> (String?, String) {
     if entry != Json.Null {
@@ -837,7 +837,7 @@ pub fn list(j: Json) -> List<Json> {
     return List<Json>()
 }
 
-// A name as loom compares what an agent typed: its letters and digits,
+// A name as Weave compares what an agent typed: its letters and digits,
 // lowercased, so `T3 Code`, `t3-code` and `t3_code` are one.
 fn plain_name(text: String) -> String {
     var out = String()
@@ -924,7 +924,7 @@ pub fn fields_named(entry: Json, given: Json) -> (Json, String) {
 }
 
 // spool_connect's arguments as an agent gave them, with its entry's id and
-// its fields' keys as loom knows them (entry_named, fields_named); or why
+// its fields' keys as Weave knows them (entry_named, fields_named); or why
 // not, with the ids or keys it can give.
 pub fn agent_args(args: Json) -> (Json, String) {
     let asked = (str_at(args.copy(), "entry") ?? String()).trim().copy()
@@ -1053,7 +1053,7 @@ pub fn spec_of(entry: Json, fields: Json, name: String) -> (Json, String) {
 }
 
 // The program a package runs as, and its arguments, each `{field}` filled
-// from `values` (and left as it is without one); or why it isn't one loom runs.
+// from `values` (and left as it is without one); or why it isn't one Weave runs.
 fn program(package: Json, values: List<(String, String)>) -> (String, List<Json>, String) {
     let id = str_at(package.copy(), "name") ?? String()
     let version = str_at(package.copy(), "version") ?? String("latest")
@@ -1075,7 +1075,7 @@ fn program(package: Json, values: List<(String, String)>) -> (String, List<Json>
         args.extend(runtime)
         args.push(Json.Str(if version == "latest" { "{id}@latest" } else { "{id}=={version}" }))
     } else {
-        return (String(), List<Json>(), "A {registry} package isn't one loom runs: only npm and pypi.")
+        return (String(), List<Json>(), "A {registry} package isn't one Weave runs: only npm and pypi.")
     }
     for a in names(at(package, "args")) {
         args.push(Json.Str(filled(a, values.copy())))
@@ -1180,7 +1180,7 @@ pub fn fields_of(asked: Json, url: String) -> Json? {
 }
 
 // Whether a server reached at an address of `entry`'s shape (fields_of) is
-// one of `entry`'s, as what loom knows of it says: the name the metadata of its
+// one of `entry`'s, as what Weave knows of it says: the name the metadata of its
 // sign-in gives it (`resource_name`, RFC 9728) is the entry's, or the tools its
 // last test found are at least half of the entry's, and two or more.
 pub fn recognised(entry: Json, resource_name: String, tools: List<String>) -> bool {
@@ -1241,7 +1241,7 @@ pub fn apps_of(entry: Json) -> List<(String, String)> {
 pub fn listed(entry: Json, have: List<String>, servers: List<String>, icons: (String, String), connecting: Json) -> Json {
     let e = entry.copy()
     // Its mark, in one colour (mark_of), and its file's name without .svg where
-    // it's one of loom's own, which the iPhone has built in.
+    // it's one of Weave's own, which the iPhone has built in.
     let (mark, file) = mark_of(e.copy())
     var o = Obj.new().s("id", str_at(e.copy(), "id") ?? String()).s("name", str_at(e.copy(), "name") ?? String()).s("category", str_at(e.copy(), "category") ?? String()).s("description", str_at(e.copy(), "description") ?? String()).s("maker", str_at(e.copy(), "maker") ?? String()).maybe("website", str_at(e.copy(), "website")).maybe("icon_svg", mark)
     if file.len() > 0 { o = o.s("mark", file.trim_suffix(".svg").copy()) }
@@ -1405,7 +1405,7 @@ fn turns_an_entry_into_a_server() {
     assert("{q}" == #"{"name":"x","command":"uvx","args":["mcp-x==1.2","--key","k1"],"env":{"X_HOME":"k1","X_TOKEN":{"secret":"X_TOKEN"}}}"#)
     let oci = parse(String(#"{"id":"o","server":"o","package":{"registry":"oci","name":"x"}}"#))!
     let (_, no) = spec_of(oci, Json.Null, String())
-    assert(no == "A oci package isn't one loom runs: only npm and pypi.")
+    assert(no == "A oci package isn't one Weave runs: only npm and pypi.")
 }
 
 @test
@@ -1428,7 +1428,7 @@ fn takes_what_an_agent_names_its_way() {
     // Composio's own server's address is one of its fields too.
     let (c, _) = fields_named(find(String("composio"))!, Obj.new().s("MCP address", String("https://backend.composio.dev/v3/mcp/x")).done())
     assert(str_at(c, "address") != none)
-    // spool_connect's arguments, as loom knows them.
+    // spool_connect's arguments, as Weave knows them.
     let (args, _) = agent_args(Obj.new().s("entry", String("t3-code")).j("fields", Obj.new().s("Address", String("https://pc.tail1.ts.net")).done()).s("name", String("t3-pc")).done())
     assert("{args}" == #"{"name":"t3-pc","entry":"t3","fields":{"address":"https://pc.tail1.ts.net"}}"#)
     let (_, unknown) = agent_args(Obj.new().s("entry", String("t4")).done())
@@ -1488,7 +1488,7 @@ fn finds_a_mark_in_order() {
     // The entry's own logo first.
     let (github, file) = mark_of(find(String("github"))!)
     assert(github == logo_svg(String("github.svg")) and file == "github.svg")
-    // Then the one loom knows the server by: by its host, then by its name.
+    // Then the one Weave knows the server by: by its host, then by its name.
     assert(known_logo(String("x"), String("https://mcp.notion.com/mcp")) == some(String("notion.svg")))
     assert(known_logo(String("io.github.someone/linear-mcp"), String()) == some(String("linear.svg")))
     assert(known_logo(String("hass_mcp"), String()) == some(String("home-assistant.svg")))
@@ -1509,7 +1509,7 @@ fn finds_a_mark_in_order() {
     assert(p == none and mono(String("not a picture")) == none)
     let (bare, _) = mark_of(parse(String(#"{"id":"registry:io.github.x/bare","registry":"io.github.x/bare"}"#))!)
     assert(bare == none)
-    // A server of the person's that's no entry's has the one loom knows it by.
+    // A server of the person's that's no entry's has the one Weave knows it by.
     let (s, sf) = server_mark(Json.Null, Obj.new().s("name", String("my-gmail")).s("url", String("https://mail.example.com/mcp")).done())
     assert(s == logo_svg(String("gmail.svg")) and sf == "gmail.svg")
     let (none_known, _) = server_mark(Json.Null, Obj.new().s("name", String("things")).done())

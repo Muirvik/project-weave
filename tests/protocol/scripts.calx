@@ -3,7 +3,7 @@ module tests.protocol.scripts
 // Scripts (docs/agents-that-do-things.md, "Scripts"): the person turns scripts on in the app, which
 // gives a script token, and their scripts on the instance's computer ask an
 // agent and wait for its answer, run a routine, and answer what waits for
-// them, through /api/scripts/ or loom's command line. Only from that computer,
+// them, through /api/scripts/ or Weave's command line. Only from that computer,
 // straight, and never an agent's.
 //
 //     calx tests/protocol/scripts.calx
@@ -95,14 +95,14 @@ fn run(i: Instance) ! Error {
         if str_at(ended, "run") == str_at(ran_body.copy(), "run") { break }
     }
 
-    // loom's command line.
+    // Weave's command line.
     let url = "http://{i.base}"
     let said = try loom(i.data.copy(), [String("ask"), String("Scribe"), String("from"), String("the"), String("command"), String("line"), String("--url"), url.copy(), String("--token"), token.copy()]).output()
-    if not (said.status.success() and said.text().trim() == "from the command line") { fail "loom ask said: {said.text()} {said.error_text()}" }
-    try check(true, "loom ask asks and prints the answer")
+    if not (said.status.success() and said.text().trim() == "from the command line") { fail "weave ask said: {said.text()} {said.error_text()}" }
+    try check(true, "weave ask asks and prints the answer")
     _ = try app.reply()
     let nothing = try loom(i.data.copy(), [String("approvals"), String("--url"), url.copy(), String("--token"), token.copy()]).output()
-    try check(nothing.text().trim() == "Nothing is waiting for you.", "loom approvals says what waits")
+    try check(nothing.text().trim() == "Nothing is waiting for you.", "weave approvals says what waits")
     let no_token = try loom(i.data.copy(), [String("approvals"), String("--url"), url.copy()]).env(String("LOOM_SCRIPTS_TOKEN"), String()).output()
     try check(not no_token.status.success() and no_token.error_text().contains("--token"), "and without a token, says how to get one")
 

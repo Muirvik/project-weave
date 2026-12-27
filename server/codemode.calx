@@ -88,7 +88,7 @@ pub fn ident(name: String) -> String {
     return out
 }
 
-// Where a server's tools are, in a script: loom's own under loom, a plugin's
+// Where a server's tools are, in a script: Weave's own under loom, a plugin's
 // (a server named plugin-ID) under plugins.ID, and the rest under mcp.NAME.
 pub fn space_of(server: String) -> String {
     if server == "loom" { return String("loom") }
@@ -103,7 +103,7 @@ pub fn tools_of(server: String, listed: List<Json>) -> List<Tool> {
     for t in listed {
         let name = str_at(t.copy(), "name") ?? String()
         if name.len() == 0 { continue }
-        // loom's own take the step's line beside their arguments, which a call in
+        // Weave's own take the step's line beside their arguments, which a call in
         // a script, not a step of its own, has no use for.
         let input = if server == "loom" { without_doing(at(t.copy(), "inputSchema")) } else { at(t.copy(), "inputSchema") }
         out.push(Tool { path: "{space}.{ident(name.copy())}", server: server.copy(), name: name, description: str_at(t.copy(), "description") ?? String(), input: input, output: at(t.copy(), "outputSchema"), read_only: bool_at(at(t.copy(), "annotations"), "readOnlyHint") ?? false, sends: str_at(at(t, "_meta"), "loom/sends") ?? String() })
@@ -279,7 +279,7 @@ pub fn used_note(sigs: List<String>) -> String {
     return "[loom: The tools you called in scripts lately, to call in run_code without searching for them again:\n\n{kept.join("\n\n")}]"
 }
 
-// What loom keeps of an agent's scripts and searches (LOO-489), `runs` as the
+// What Weave keeps of an agent's scripts and searches (LOO-489), `runs` as the
 // store gives them, made into what code.stats answers: how many scripts, how
 // many calls each made, how many failed, were refused or cut, and how long
 // their output was; how many searches, and how long theirs was; and each tool
@@ -387,7 +387,7 @@ pub fn brief(text: String, most: usize) -> String {
     return "{text[..used]}…"
 }
 
-// --- What loom knows of some servers' tools (LOO-384) ---
+// --- What Weave knows of some servers' tools (LOO-384) ---
 
 // A note for a tool agents often call wrongly, by its own name, which its
 // signature carries and a failed call to it repeats; or "".
@@ -683,7 +683,7 @@ fn server_named(trouble: String) -> String {
     return trouble[..end].trim().copy()
 }
 
-// A tool as a search gives it, saying so of one of loom's that the agent has
+// A tool as a search gives it, saying so of one of Weave's that the agent has
 // as a tool of its own too (`direct`, their names between spaces): a script
 // that only calls it is a step more, and costs more, than calling it.
 fn found_line(t: Tool, full: bool, direct: String) -> String {
@@ -694,7 +694,7 @@ fn found_line(t: Tool, full: bool, direct: String) -> String {
 
 // search_tools: the tools that best match `query`, up to `limit`, or every
 // tool's name for an empty query. `trouble` says which servers didn't start,
-// `detail` asks for each tool at length, and `direct` names loom's tools the
+// `detail` asks for each tool at length, and `direct` names Weave's tools the
 // agent has directly.
 pub fn search(tools: List<Tool>, query: String, limit: usize, trouble: List<String>, detail: bool, direct: String) -> String {
     var out = List<String>()
@@ -760,7 +760,7 @@ pub const WAIT_IDLE_MS: i64 = 300000
 // The prelude every script runs with: loom, mcp and plugins, whose functions
 // each send a call on standard output and wait for its answer on standard
 // input, and console, whose lines go to loom mcp as what the script logged.
-// Generated here, so loom's code stays Calx; it's the same for every script.
+// Generated here, so Weave's code stays Calx; it's the same for every script.
 pub const PRELUDE: str = ##"
     const enc = new TextEncoder();
     function send(m) {
@@ -904,7 +904,7 @@ fn temp_root() -> String ! Error {
 }
 
 // The prelude, written into `cache` once, under a name of its text, so another
-// version of loom's prelude is beside it rather than in its place. It's written
+// version of Weave's prelude is beside it rather than in its place. It's written
 // to a name of its own first and moved into place, so a Deno never reads half
 // of it. Its path.
 pub fn prelude_in(cache: String) -> String ! Error {
@@ -1173,7 +1173,7 @@ fn a_call_with_arguments_its_tool_doesnt_take_isnt_made() {
     for t in open {
         assert(check_args(t, parse(#"{"q":"x","more":1}"#)!) == "")
     }
-    // loom's own take the step's line, which their signatures leave out.
+    // Weave's own take the step's line, which their signatures leave out.
     let loom_own = catalog_of("loom", String(#"[{"name":"notify","inputSchema":{"type":"object","properties":{"title":{"type":"string"},"doing":{"type":"string"}},"required":["title"]}}]"#))
     assert(check_args(loom_own[0].copy(), parse(#"{"title":"t","doing":"Telling them"}"#)!) == "")
 }
@@ -1216,7 +1216,7 @@ fn knows_whose_tool_a_call_is() {
     assert(server_of_path(String("mcp.t3.t3_thread_send"), servers.copy()) == some(String("t3")))
     assert(server_of_path(String("mcp.t3_vps.t3_thread_send"), servers.copy()) == some(String("t3-vps")))
     assert(server_of_path(String("mcp.t3x.go"), servers) == none)
-    assert(trouble_server(String("t3 didn't start: Loom can't reach vps.tail1.ts.net from where it runs")) == "t3")
+    assert(trouble_server(String("t3 didn't start: Weave can't reach vps.tail1.ts.net from where it runs")) == "t3")
     assert(trouble_server(String("acta: it answered 500")) == "acta")
 }
 

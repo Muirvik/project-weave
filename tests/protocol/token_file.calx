@@ -1,13 +1,13 @@
 module tests.protocol.token_file
 
 // A token an agent has saved to a file (protocol.md, `token.make_to_file`):
-// the agent names a path on loom's computer, the person says yes on one of
-// their devices, and loom makes a status token and writes it there, only its
+// the agent names a path on Weave's computer, the person says yes on one of
+// their devices, and weave makes a status token and writes it there, only its
 // owner's to read, telling the agent only where it went. The token is never
 // in the agent's tools, the chat, the activity log, the events, the server's
 // output or the database. Without a yes, or with a no, nothing is made, a
 // script can't say yes, and paths that aren't straight to a new file outside
-// loom's data folder are refused, when the agent asks and again on the yes.
+// Weave's data folder are refused, when the agent asks and again on the yes.
 //
 //     calx tests/protocol/token_file.calx
 import std.env.{os}
@@ -190,7 +190,7 @@ fn run(i: Instance, out: String) ! Error {
     }
     try check(left.len() == 0, "and nothing is left beside it")
 
-    // --- A folder loom's user can't write in ---
+    // --- A folder Weave's user can't write in ---
     if os() != "windows" {
         try fs.make_dir("{out}/shut")
         try fs.set_mode("{out}/shut", 0o500)
@@ -209,7 +209,7 @@ fn run(i: Instance, out: String) ! Error {
             let card5 = try app.until("event", "approval.needed")
             try app.send(Obj.new().s("t", String("approve")).s("call", str_at(card5, "call") ?? String()).b("allow", true).done())
             let shut = try reply_in(mut app, chat.copy())
-            try check(shut.contains("can't write in") and (try fs.list("{out}/shut")).len() == 0 and try status_with(i.base.copy(), fresh.copy()) == 200, "a folder loom's user can't write in says so, leaves nothing, and keeps the token")
+            try check(shut.contains("can't write in") and (try fs.list("{out}/shut")).len() == 0 and try status_with(i.base.copy(), fresh.copy()) == 200, "a folder Weave's user can't write in says so, leaves nothing, and keeps the token")
         }
         try fs.set_mode("{out}/shut", 0o700)
     } else {

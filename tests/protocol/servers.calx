@@ -1,7 +1,7 @@
 module tests.protocol.servers
 
 // The person's MCP servers (docs/agents.md, "Agents"): set up once, and given to
-// the agents that have them, in each new ACP session, with loom's own. One
+// the agents that have them, in each new ACP session, with Weave's own. One
 // runs a command with its environment, another is reached over HTTP with its
 // headers, and a value can be one of the person's secrets, which is filled in
 // only for the agent's process, and kept sealed. A server that's gone isn't
@@ -79,7 +79,7 @@ fn run(i: Instance) ! Error {
     let listed = "{try app.cmd("q_3", "mcp.list", Obj.new().done())}"
     try check(listed.contains(#""name":"acta""#) and listed.contains(#""url":"https://mcp.example.com/mcp""#), "the person sets up MCP servers")
 
-    try check(code(try app.cmd("q_4", "mcp.put", Obj.new().s("name", String("loom")).s("command", String("x")).done())) == "bad_request", "loom's own name is taken")
+    try check(code(try app.cmd("q_4", "mcp.put", Obj.new().s("name", String("loom")).s("command", String("x")).done())) == "bad_request", "Weave's own name is taken")
     try check(code(try app.cmd("q_5", "mcp.put", Obj.new().s("name", String("both")).s("command", String("x")).s("url", String("https://x")).done())) == "bad_request", "and a server has a command or a url, not both")
     try check(code(try app.cmd("q_6", "mcp.put", Obj.new().s("name", String("odd")).s("url", String("ftp://x")).done())) == "bad_request", "and a url is http or https")
 
@@ -90,7 +90,7 @@ fn run(i: Instance) ! Error {
 
     let got = try servers_of(mut app, main_id.copy(), "q_9")
     try check(got.contains("acta npx -y acta-mcp ACTA_URL=https://acta.example.com ACTA_KEY=s3cret-acta-key") and got.contains("web https://mcp.example.com/mcp Authorization=Bearer t0"), "an agent's session gets its MCP servers, with their settings and secrets")
-    try check(try servers_of(mut app, plain_id, "q_10") == "no servers", "and an agent without any gets only loom's own")
+    try check(try servers_of(mut app, plain_id, "q_10") == "no servers", "and an agent without any gets only Weave's own")
 
     _ = try app.cmd("q_11", "mcp.delete", Obj.new().s("name", String("web")).done())
     let after = try servers_of(mut app, main_id.copy(), "q_12")

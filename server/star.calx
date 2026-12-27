@@ -1,7 +1,7 @@
 module server.star
 
 // The star card (docs/updates.md, "Asking for a star"; GitHub issue #601): once a person has
-// used loom's desktop app on DAYS days, it asks them once, in a small card at the foot of
+// used Weave's desktop app on DAYS days, it asks them once, in a small card at the foot of
 // the sidebar, for a star on GitHub. The instance keeps how many days that was and how
 // they answered, so it asks once across all their devices; nothing is checked on GitHub
 // and nothing is sent anywhere. Not now asks once more, AGAIN_MS later. Star on GitHub and
@@ -33,7 +33,7 @@ pub fn fresh() -> Star {
     return Star { days: 0, day: String(), asks: 0, at: 0, answer: String() }
 }
 
-/// Whether a device of this kind, as it signed in, is loom's desktop app. The iPhone
+/// Whether a device of this kind, as it signed in, is Weave's desktop app. The iPhone
 /// (`ios`), the command line and anything else never get the card.
 pub fn desktop(kind: String) -> bool {
     return kind == "windows" or kind == "macos" or kind == "linux"

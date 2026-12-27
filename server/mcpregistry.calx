@@ -8,7 +8,7 @@ module server.mcpregistry
 // takes a curated one. The registry is asked on a thread of its own (`start`),
 // since an answer can take seconds and the instance's loop never waits.
 //
-// What loom connects: a remote over Streamable HTTP at an https address, its
+// What Weave connects: a remote over Streamable HTTP at an https address, its
 // `{variables}` the person's fields and its secret headers their secrets, or an
 // npm or PyPI package that speaks stdio, run with `npx -y id@version` or `uvx
 // id==version`, its secret variables their secrets and the other variables and
@@ -264,7 +264,7 @@ fn slug(text: String) -> String {
 
 // The name a registry server is added as: the last part of its name, without
 // `mcp` and `server` around it, or its publisher's when that's all there is,
-// as an MCP server's name in loom is (lowercase letters, digits and hyphens).
+// as an MCP server's name in Weave is (lowercase letters, digits and hyphens).
 pub fn server_name(name: String) -> String {
     let slash = name.find("/") ?? name.len()
     let space = name[..slash].copy()
@@ -354,7 +354,7 @@ fn overlap(a: List<String>, b: List<String>) -> bool {
     return false
 }
 
-// The first remote loom speaks to: Streamable HTTP, at an https address.
+// The first remote Weave speaks to: Streamable HTTP, at an https address.
 fn usable_remote(s: Json) -> Json? {
     for r in catalog.list(at(s, "remotes")) {
         if str_at(r.copy(), "type") == some(String("streamable-http")) and (str_at(r.copy(), "url") ?? String()).starts_with("https://") { return some(r.copy()) }
@@ -362,7 +362,7 @@ fn usable_remote(s: Json) -> Json? {
     return none
 }
 
-// The first package loom runs: from npm or PyPI, speaking stdio.
+// The first package Weave runs: from npm or PyPI, speaking stdio.
 fn usable_package(s: Json) -> Json? {
     for p in catalog.list(at(s, "packages")) {
         let kind = str_at(p.copy(), "registryType") ?? String()
@@ -378,7 +378,7 @@ fn either(xs: List<String>) -> String {
     return "{xs[..xs.len() - 1].copy().join(", ")} or {xs[xs.len() - 1]}"
 }
 
-// Why a server with nothing loom speaks to or runs can't be connected.
+// Why a server with nothing Weave speaks to or runs can't be connected.
 fn unsupported_why(s: Json) -> String {
     var kinds = List<String>()
     for r in catalog.list(at(s.copy(), "remotes")) {
@@ -391,7 +391,7 @@ fn unsupported_why(s: Json) -> String {
         if not kinds.contains(kind.copy()) { kinds.push(kind) }
     }
     if kinds.is_empty() { return String("It doesn't say how it's reached or run.") }
-    return "It's only {either(kinds)}. Loom connects to servers over Streamable HTTP, and runs npm and PyPI packages that speak stdio."
+    return "It's only {either(kinds)}. Weave connects to servers over Streamable HTTP, and runs npm and PyPI packages that speak stdio."
 }
 
 // --- Turning a server.json into an entry ---
@@ -414,7 +414,7 @@ impl Making {
             if str_at(f, "name") == some(name.copy()) { return }
         }
         if bool_at(input.copy(), "isSecret") == some(true) {
-            self.why = "It takes a secret, {name}, as part of other text, which loom keeps only in a header or a variable of its own."
+            self.why = "It takes a secret, {name}, as part of other text, which Weave keeps only in a header or a variable of its own."
             return
         }
         var o = Obj.new().s("name", name.copy()).s("label", name).maybe("placeholder", str_at(input.copy(), "placeholder")).maybe("default", str_at(input.copy(), "default")).maybe("description", described(input.copy()))
@@ -452,7 +452,7 @@ impl Making {
             }
             let last = "\{{vars[0]}\}"
             if vars.len() > 1 or not value.ends_with(last.copy()) {
-                self.why = "Its {key} has a secret inside other text, which loom doesn't send."
+                self.why = "Its {key} has a secret inside other text, which Weave doesn't send."
                 return
             }
             prefix = value[..value.len() - last.len()].copy()
@@ -487,7 +487,7 @@ impl Making {
             let value = str_at(a.copy(), "value") ?? String()
             let needed = bool_at(a.copy(), "isRequired") == some(true)
             if bool_at(a.copy(), "isSecret") == some(true) {
-                self.why = String("It takes a secret on its command line, which loom doesn't put there.")
+                self.why = String("It takes a secret on its command line, which Weave doesn't put there.")
                 continue
             }
             if str_at(a.copy(), "type") == some(String("named")) {
@@ -525,8 +525,8 @@ impl Making {
 
 // What `s`, a server.json, is in Spools: an entry as catalog.calx's are,
 // marked `community`, with `registry` (its name), `version` and `updated`
-// (when the registry last changed it), reached by its first remote loom
-// speaks to, or else its first package loom runs; or, with neither, with
+// (when the registry last changed it), reached by its first remote Weave
+// speaks to, or else its first package Weave runs; or, with neither, with
 // `unsupported`, why it can't be connected. The registry says nothing of its
 // tools, so it has none, and nothing of its sign-in: a remote with no secrets
 // signs in with `unknown`, which shows once it's connected.
@@ -710,7 +710,7 @@ fn finds_a_servers_svg_icon() {
     let item = Obj.new().j("server", sample_server("notion.json", "com.foreverworks/notion")).s("icon_svg", String("<svg/>")).done()
     let (entries, _) = found(Obj.new().j("servers", Json.Array([item])).done(), String("notion"))
     assert(str_at(entries[0].copy(), "icon_svg") == some(String("<svg/>")))
-    // Listed, a server named for one loom knows has that one's mark.
+    // Listed, a server named for one Weave knows has that one's mark.
     assert(str_at(catalog.listed(entries[0].copy(), List<String>(), List<String>(), (String(), String()), Json.Null), "icon_svg") == catalog.logo_svg(String("notion.svg")))
 }
 
@@ -766,8 +766,8 @@ fn turns_packages_into_servers() {
 
 @test
 fn says_what_it_cant_connect() {
-    assert(str_at(converted("weather.json", "io.github.Br0ski777/weather-api"), "unsupported") == some(String("It's only a server over HTTP with SSE, the older transport. Loom connects to servers over Streamable HTTP, and runs npm and PyPI packages that speak stdio.")))
-    assert(str_at(converted("weather.json", "io.github.JonJam/accuweather-mcp"), "unsupported") == some(String("It's only a Docker image. Loom connects to servers over Streamable HTTP, and runs npm and PyPI packages that speak stdio.")))
+    assert(str_at(converted("weather.json", "io.github.Br0ski777/weather-api"), "unsupported") == some(String("It's only a server over HTTP with SSE, the older transport. Weave connects to servers over Streamable HTTP, and runs npm and PyPI packages that speak stdio.")))
+    assert(str_at(converted("weather.json", "io.github.JonJam/accuweather-mcp"), "unsupported") == some(String("It's only a Docker image. Weave connects to servers over Streamable HTTP, and runs npm and PyPI packages that speak stdio.")))
     assert((str_at(converted("weather.json", "io.github.EphraimElgrabli/gesher-weather"), "unsupported") ?? String()).starts_with("It's only an MCP bundle."))
     assert((str_at(converted("nuget.json", "com.microsoft/nuget"), "unsupported") ?? String()).starts_with("It's only a NuGet package."))
     assert(str_at(converted("weather.json", "io.github.antuelle78/weather-mcp"), "unsupported") == some(String("It doesn't say how it's reached or run.")))

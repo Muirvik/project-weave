@@ -121,7 +121,7 @@ fn scripted(i: Instance) ! Error {
     _ = try app.cmd("q_3", "agent.update", Obj.new().s("agent", hermes.copy()).s("permission", String("auto")).done())
     let c = try app.cmd("q_4", "conversation.create", Obj.new().s("agent", hermes.copy()).done())
     let chat = str_at(at(c, "value"), "conversation") ?? String()
-    // A first turn, so loom knows the models and efforts its program offers.
+    // A first turn, so Weave knows the models and efforts its program offers.
     try app.send(Obj.new().s("t", String("send")).s("cid", String("m_0")).s("conversation", chat.copy()).s("text", String("/tokens 10\nHi.")).done())
     _ = try app.until("event", "run.finished", 120000)
 

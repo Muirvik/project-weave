@@ -29,7 +29,7 @@ import std.thread.{Task}
 import shared.obj.{Obj, at, bool_at, int_at, str_at}
 import shared.text.{capitalized}
 
-// The kinds of pool loom reads.
+// The kinds of pool Weave reads.
 pub const KINDS: [str; 1] = ["cliproxyapi"]
 // How long a reading is kept before the next look reads the pool again.
 pub const FRESH_MS: i64 = 60000
@@ -125,7 +125,7 @@ pub fn request(kind: String, address: String, key: String) -> (String, List<Head
 pub fn refused(status: u32, error: String) -> String {
     if status == 0 { return error.copy() }
     if status == 401 { return String("The pool didn't take the management key.") }
-    if status == 403 { return String("The pool doesn't let loom in from here: turn on its remote management, or read it on its own machine.") }
+    if status == 403 { return String("The pool doesn't let Weave in from here: turn on its remote management, or read it on its own machine.") }
     if status == 404 { return String("The pool has no management API here: set its management key in its config.") }
     if error.len() > 0 { return error.copy() }
     return "The pool answered {status}."

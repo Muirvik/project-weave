@@ -2,7 +2,7 @@ module tests.protocol.push
 
 // Push (docs/notifications.md, "Notifications and push"): a phone hands the instance its
 // APNs token with push.register, only for itself, and the owner sets up the
-// APNs key with `loom push key`, kept sealed, which `loom status` reports.
+// APNs key with `weave push key`, kept sealed, which `loom status` reports.
 // Then, to a fake APNs: an agent's reply comes to the phone when the person
 // is on none of their devices, a question with Allow and Deny and a notify
 // come to each phone that isn't connected, each with a provider token
@@ -25,7 +25,7 @@ import tests.kit.{Instance, check, device, loom}
 const TOKEN: str = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
 const GONE: str = "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100"
 
-// APNs, as far as loom sees it: each request is told to the test, and
+// APNs, as far as weave sees it: each request is told to the test, and
 // answered 200, or 410 Unregistered for the GONE token.
 struct FakeApns {
     server: Server
@@ -96,7 +96,7 @@ fn set_up(i: Instance) ! Error {
 
     // The owner's APNs key, from the command line.
     let before = try loom(i.data.copy(), [String("status")]).output()
-    try check(before.text().contains("push: the push relay at https://push.loom.rip"), "with no APNs key, push goes through loom's own relay")
+    try check(before.text().contains("push: the push relay at https://push.loom.rip"), "with no APNs key, push goes through Weave's own relay")
     let not_key = "{i.data}/not-a-key.txt"
     try fs.write_text(not_key.copy(), String("-----BEGIN PRIVATE KEY-----\nMIGTAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBHkwdwIBAQQg\n-----END PRIVATE KEY-----\n"))
     let refused = try loom(i.data.copy(), [String("push"), String("key"), not_key, String("K"), String("T"), String("B")]).output()
@@ -110,7 +110,7 @@ fn sending(i: Instance, seen: mut Receiver<String>) ! Error {
     try fs.write_text(key_file.copy(), key.pem())
     let set = try loom(i.data.copy(), [String("push"), String("key"), key_file, String("TESTKEY123"), String("TEAM123456"), String("no.aaenz.loom")]).output()
     let after = try loom(i.data.copy(), [String("status")]).output()
-    try check(set.status.success() and after.text().contains("push: APNs, for no.aaenz.loom"), "loom push key sets it up")
+    try check(set.status.success() and after.text().contains("push: APNs, for no.aaenz.loom"), "weave push key sets it up")
     var kept = List<u8>()
     for name in ["loom.db", "loom.db-wal"] {
         if fs.exists("{i.data}/{name}") { kept.extend(try fs.read("{i.data}/{name}")) }
@@ -143,9 +143,9 @@ fn sending(i: Instance, seen: mut Receiver<String>) ! Error {
     try check(alert(reply.copy(), "title") == "Main" and alert(reply.copy(), "body") == "All done." and loom_at(reply.copy(), "kind") == "reply" and loom_at(reply.copy(), "conversation") == conversation and str_at(at(at(reply.copy(), "body"), "aps"), "thread-id") == some(conversation.copy()), "with the agent's name and its words, and which conversation it's in")
     let instance = loom_at(reply.copy(), "instance")
     try check(instance.len() == 16 and instance == loom_at(gone.copy(), "instance"), "and which instance it's from, as loom://chat links name it, for a phone signed in to several")
-    try check(alert(gone.copy(), "title") == "work · Main" and str_at(at(at(gone.copy(), "body"), "aps"), "thread-id") == some("work/{conversation}"), "and a phone that names the loom gets its name first, grouped apart from another loom's")
+    try check(alert(gone.copy(), "title") == "work · Main" and str_at(at(at(gone.copy(), "body"), "aps"), "thread-id") == some("work/{conversation}"), "and a phone that names the weave gets its name first, grouped apart from another Weave's")
     try check(str_at(reply.copy(), "topic") == some(String("no.aaenz.loom")) and str_at(reply.copy(), "type") == some(String("alert")) and signed_by(str_at(reply, "auth") ?? String(), key), "as an alert for the app, with a provider token signed with the key")
-    try check(str_at(at(at(reply.copy(), "body"), "aps"), "sound") == some(String("loom-reply.wav")), "it sounds with loom's Reply arrived, for a phone that never said its sound prefs")
+    try check(str_at(at(at(reply.copy(), "body"), "aps"), "sound") == some(String("loom-reply.wav")), "it sounds with Weave's Reply arrived, for a phone that never said its sound prefs")
 
     // At the desk, with the phone away: a question comes to the phone too.
     var desk = try Session.connect(i.base.copy(), i.token.copy(), 0)

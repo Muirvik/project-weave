@@ -40,7 +40,7 @@ fn run(i: Instance) ! Error {
     let kept = try app.cmd("q_2", "acp.api_key", Obj.new().s("name", String("opencode")).s("provider", String("openrouter")).s("key", String("sk-or-test")).done())
     let login = at(at(kept, "value"), "login")
     let openrouter = provider(login.copy(), "openrouter")
-    try check(at(openrouter.copy(), "connected") == Json.Bool(true) and at(openrouter, "kept") == Json.Bool(true), "a provider's key makes it connected, kept by loom")
+    try check(at(openrouter.copy(), "connected") == Json.Bool(true) and at(openrouter, "kept") == Json.Bool(true), "a provider's key makes it connected, kept by weave")
     try check(str_at(login.copy(), "state") == some(String("signed_in")) and (str_at(login, "account") ?? String()).contains("OpenRouter"), "and the program signed in, with it named")
     let listed = try app.cmd("q_3", "acp.list", Obj.new().done())
     try check(not "{listed}".contains("sk-or-test"), "the key is never sent back")

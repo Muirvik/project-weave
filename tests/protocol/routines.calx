@@ -91,7 +91,7 @@ fn run(i: Instance) -> i64 ! Error {
     try check(str_at(weekly.copy(), "when") == some(String("on weekdays at 09:30")) and str_at(weekly.copy(), "tz") == some(String("America/New_York")) and weekly_gap > 0 and weekly_gap <= 4 * 86400000, "one on weekdays takes the time zone it's given")
     let no_zone = try app.cmd("q_d3", "routine.put", Obj.new().s("name", String("X")).s("agent", String("Main")).s("prompt", String("x")).s("tz", String("Mars/Base")).j("schedule", Obj.new().s("daily", String("08:00")).done()).done())
     let no_time = try app.cmd("q_d4", "routine.put", Obj.new().s("name", String("X")).s("agent", String("Main")).s("prompt", String("x")).j("schedule", Obj.new().s("daily", String("25:00")).done()).done())
-    try check(bool_at(no_zone, "ok") == some(false) and bool_at(no_time, "ok") == some(false), "a time zone loom doesn't know, or a time that isn't one, is refused")
+    try check(bool_at(no_zone, "ok") == some(false) and bool_at(no_time, "ok") == some(false), "a time zone weave doesn't know, or a time that isn't one, is refused")
 
     // Chosen days at several times, kept in order, with its next three runs.
     let chosen = at(at(try app.cmd("q_t1", "routine.put", Obj.new().s("name", String("Checks")).s("agent", String("Main")).s("prompt", String("check")).s("tz", String("Europe/Oslo")).j("schedule", parse(#"{"times":["17:00","08:00"],"days":["fri","mon","wed"]}"#)!).done()), "value"), "routine")

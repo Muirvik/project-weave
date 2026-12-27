@@ -161,7 +161,7 @@ pub fn ended(shown: own Json) -> Json {
 // What every session is told once, with its first prompt, and its revision,
 // kept with the session's told notes as `access`.
 pub const TOLD_REV: str = "1"
-pub const TOLD: str = "[loom: When something you need is off or missing, such as a tool that's off on one of your person's devices, commands on one of their hosts, or a secret they don't keep yet, make the call anyway: loom puts a card in your reply that lets your person grant it in one click, your call waits for their answer, and it goes on as soon as they allow it. Never tell your person to go to Settings for something a card can do, and never ask for the access in your words first. If they say not now, the call tells you: don't ask again in that chat unless they bring it up.]"
+pub const TOLD: str = "[loom: When something you need is off or missing, such as a tool that's off on one of your person's devices, commands on one of their hosts, or a secret they don't keep yet, make the call anyway: Weave puts a card in your reply that lets your person grant it in one click, your call waits for their answer, and it goes on as soon as they allow it. Never tell your person to go to Settings for something a card can do, and never ask for the access in your words first. If they say not now, the call tells you: don't ask again in that chat unless they bring it up.]"
 
 @test
 fn the_card_says_what_it_lets_the_agent_do() {

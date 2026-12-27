@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Activity,
   Bot,
@@ -11,17 +12,24 @@ import {
   LogOut,
   MessageSquare,
   Moon,
+  MoreHorizontal,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pin,
   Plus,
   Search,
   Settings,
+  ShoppingBag,
   Sun,
   Users,
   X,
 } from 'lucide-react';
 import { errorText, formatTime, threadColorCss, threadName } from '../lib/format';
 import { useWeave, type NavSection } from '../state/store';
-import { agentThreadState, ThreadLine } from './ThreadLine';
+import { agentThreadState } from './ThreadLine';
+import { AgentAvatar } from './AgentAvatar';
+import { RailTooltip } from './RailTooltip';
+import { UsageDock } from './UsageDock';
 import { WeaveLogo } from './WeaveLogo';
 import { LanguageSwitch, serverText, t } from '../i18n';
 
@@ -71,6 +79,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     section,
     setSection,
     openSettings,
+    openMemory,
+    programs,
     agents,
     groups,
     conversations,
@@ -88,27 +98,93 @@ export const Sidebar: React.FC<SidebarProps> = ({
   } = useWeave();
 
   const [query, setQuery] = useState('');
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem('weave.sidebar.collapsed.v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  // On a phone the sidebar is a drawer, and that always shows everything.
+  const rail = collapsed && !open;
+  const [moreAt, setMoreAt] = useState<{ left: number; top: number } | null>(null);
+  const moreOpen = moreAt !== null;
+  const asideRef = useRef<HTMLElement | null>(null);
+  const moreRef = useRef<HTMLButtonElement | null>(null);
   const [allThreads, setAllThreads] = useState(false);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const wantSearch = useRef(false);
 
-  // Cmd+K or Ctrl+K goes to the agent filter. On a phone the drawer opens first.
+  useEffect(() => {
+    try {
+      localStorage.setItem('weave.sidebar.collapsed.v1', collapsed ? '1' : '0');
+    } catch {
+      // The rail still works for this tab when storage is unavailable.
+    }
+    document.querySelector('.app-shell')?.classList.toggle('sidebar-collapsed', collapsed);
+  }, [collapsed]);
+
+  // Cmd/Ctrl+B toggles the rail; Cmd/Ctrl+K always reveals the agent filter.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
-        if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      if (document.querySelector('[aria-modal="true"], [role="alertdialog"]')) return;
+      const target = e.target as HTMLElement | null;
+      const typing = target instanceof HTMLElement && target.matches('input, textarea, select, [contenteditable="true"]');
+      if (e.key.toLowerCase() === 'b' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && !typing) {
+        e.preventDefault();
+        if (window.innerWidth <= 900) {
+          if (open) onClose();
+          else onOpen();
+        } else {
+          setCollapsed((value) => !value);
+        }
+      } else if (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
         e.preventDefault();
         wantSearch.current = true;
+        setCollapsed(false);
         onOpen();
         searchRef.current?.focus();
         searchRef.current?.select();
-      } else if (e.key === 'Escape' && open && !document.querySelector('[role="dialog"], [role="alertdialog"]')) {
-        onClose();
+        window.requestAnimationFrame(() => {
+          searchRef.current?.focus();
+          searchRef.current?.select();
+        });
+      } else if (e.key === 'Escape') {
+        if (open) onClose();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onOpen, onClose]);
+  useEffect(() => {
+    if (!moreOpen) return;
+    document.querySelector<HTMLElement>('#morePopover [role="menuitem"]')?.focus();
+    const close = () => setMoreAt(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        close();
+        moreRef.current?.focus();
+      }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      const items = [...document.querySelectorAll<HTMLElement>('#morePopover [role="menuitem"]')];
+      const at = items.indexOf(document.activeElement as HTMLElement);
+      if (!items.length) return;
+      e.preventDefault();
+      items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+    };
+    const onPointer = (e: PointerEvent) => {
+      const target = e.target as Element | null;
+      if (!target?.closest('#morePopover') && !moreRef.current?.contains(target)) close();
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onPointer);
+    window.addEventListener('resize', close);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onPointer);
+      window.removeEventListener('resize', close);
+    };
+  }, [moreOpen]);
   useEffect(() => {
     if (open && wantSearch.current) searchRef.current?.focus();
     wantSearch.current = false;
@@ -193,9 +269,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     onClose();
   };
 
-  const goSection = (next: NavSection) => {
-    if (next === 'settings') openSettings('');
+  const goSection = (next: NavSection | 'marketplace') => {
+    if (next === 'marketplace') openMemory('library');
+    else if (next === 'settings') openSettings('');
     else setSection(next);
+    setMoreAt(null);
     onClose();
   };
 
@@ -204,14 +282,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const activeConv = conversations.find((c) => c.id === activeConversationId);
 
-  const navItems: { id: NavSection; label: string; icon: React.ReactNode; badge?: number }[] = [
-    { id: 'secrets', label: t('Secrets Vault'), icon: <KeyRound size={14} /> },
+  const navItems: { id: NavSection | 'marketplace'; label: string; icon: React.ReactNode; badge?: number; hideInRail?: boolean }[] = [
+    { id: 'marketplace', label: t('Marketplace'), icon: <ShoppingBag size={14} /> },
+    { id: 'brains', label: t('Brains & MCP'), icon: <Cpu size={14} /> },
     { id: 'routines', label: t('Routines'), icon: <Clock size={14} /> },
     { id: 'memory', label: t('Memory & Skills'), icon: <BookOpen size={14} /> },
-    { id: 'brains', label: t('Brains & MCP'), icon: <Cpu size={14} /> },
-    { id: 'people', label: canManagePeople ? t('People & Devices') : t('Devices'), icon: <Users size={14} />, badge: linkAsks.length },
     { id: 'activity', label: t('Activity Log'), icon: <Activity size={14} /> },
-    { id: 'settings', label: t('Settings'), icon: <Settings size={14} /> },
+    { id: 'secrets', label: t('Secrets Vault'), icon: <KeyRound size={14} />, hideInRail: true },
+    { id: 'people', label: canManagePeople ? t('People & Devices') : t('Devices'), icon: <Users size={14} />, badge: linkAsks.length, hideInRail: true },
+    { id: 'settings', label: t('Settings'), icon: <Settings size={14} />, hideInRail: true },
   ];
 
   const agentPreview = (agentId: string, state: ReturnType<typeof agentThreadState>) => {
@@ -263,9 +342,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
           className={`agent-row ${isActive ? 'active' : ''}`}
           aria-current={isActive ? 'page' : undefined}
           onClick={() => openAgentChat(agent.id)}
-          title={agent.name}
+          aria-label={rail ? (pending > 0 ? `${agent.name}: ${t('{count} pending', { count: pending })}` : agent.name) : undefined}
+          title={rail ? undefined : agent.name}
+          data-tooltip={agent.name}
         >
-          <ThreadLine color={agent.color} state={state} />
+          <AgentAvatar agent={agent} size={rail ? 28 : 24} state={state} />
           <span className="agent-row-name">{agent.name}</span>
           <span className="agent-row-meta tabular">
             {pending > 0 ? (
@@ -332,18 +413,62 @@ export const Sidebar: React.FC<SidebarProps> = ({
             ? t('Connecting...')
             : t('Reconnecting...');
 
+  const renderNavItem = (item: typeof navItems[number]) => (
+    <button
+      key={item.id}
+      type="button"
+      className={`nav-item ${section === item.id ? 'active' : ''} ${item.hideInRail ? 'hide-in-rail' : ''}`}
+      aria-current={section === item.id ? 'page' : undefined}
+      aria-label={item.badge ? `${item.label} (${item.badge})` : item.label}
+      data-tooltip={item.label}
+      onClick={() => goSection(item.id)}
+    >
+      {item.icon}
+      <span className="nav-item-label">{item.label}</span>
+      {item.badge ? <span className="badge badge-accent tabular">{item.badge}</span> : null}
+    </button>
+  );
+
+  const themeButton = (
+    <button
+      type="button"
+      className="btn-icon"
+      onClick={toggleTheme}
+      aria-label={theme === 'dark' ? t('Switch to light theme') : t('Switch to dark theme')}
+      title={theme === 'dark' ? t('Light theme') : t('Dark theme')}
+    >
+      {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+    </button>
+  );
+  const signOutButton = (
+    <button type="button" className="btn-icon" onClick={signOut} aria-label={t('Sign out')} title={t('Sign out')}>
+      <LogOut size={14} />
+    </button>
+  );
+
   return (
     <>
       <div className={`drawer-scrim ${open ? 'open' : ''}`} onClick={onClose} aria-hidden="true" />
-      <aside className={`sidebar ${open ? 'open' : ''}`} aria-label={t('Workspace navigation')}>
+      <aside ref={asideRef} className={`sidebar ${open ? 'open' : ''} ${collapsed ? 'sidebar-collapsed' : ''}`} aria-label={t('Workspace navigation')}>
         <div className="sidebar-top">
           <div className="brand-lockup">
             <WeaveLogo size={24} />
             <span className="brand-name">Weave</span>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+          <div className="sidebar-top-actions">
+            <button
+              type="button"
+              className="btn-icon desktop-collapse-btn"
+              aria-expanded={!collapsed}
+              aria-label={collapsed ? t('Expand sidebar') : t('Collapse sidebar')}
+              title={rail ? undefined : t('Collapse sidebar')}
+              data-tooltip={collapsed ? t('Expand sidebar') : t('Collapse sidebar')}
+              onClick={() => setCollapsed((value) => !value)}
+            >
+              {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+            </button>
             {pendingApprovalsCount > 0 && (
-              <span className="badge badge-warn tabular" title={t('{count} pending', { count: pendingApprovalsCount })}>
+              <span className="badge badge-warn tabular sidebar-expanded-only" title={t('{count} pending', { count: pendingApprovalsCount })}>
                 {t('{count} pending', { count: pendingApprovalsCount })}
               </span>
             )}
@@ -352,7 +477,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
               className="btn-icon"
               onClick={onOpenNewAgent}
               aria-label={t('New agent')}
-              title={t('New agent')}
+              title={rail ? undefined : t('New agent')}
+              data-tooltip={t('New agent')}
             >
               <Plus size={16} />
             </button>
@@ -372,6 +498,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <Search size={13} aria-hidden="true" />
             <input
               ref={searchRef}
+              id="agentFilterInput"
               type="search"
               aria-keyshortcuts="Meta+K Control+K"
               className="search-input"
@@ -383,6 +510,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {!query && <kbd className="search-kbd" aria-hidden="true">⌘K</kbd>}
           </div>
         </div>
+
+        <div className="nav-list sidebar-shortcut">{navItems.filter((item) => item.id === 'marketplace').map(renderNavItem)}</div>
 
         <div className="sidebar-scroll">
           <div>
@@ -402,6 +531,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <button
                       type="button"
                       className="nav-item"
+                      aria-label={folder.name}
+                      data-tooltip={folder.name}
                       aria-expanded={!folder.collapsed}
                       onClick={() =>
                         act(
@@ -417,7 +548,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       <span className="nav-count">{folderAgents.length}</span>
                     </button>
                     {!folder.collapsed && (
-                      <div style={{ paddingLeft: 8 }}>
+                      <div className="folder-agents">
                         {folderAgents.map(renderAgentRow)}
                       </div>
                     )}
@@ -426,7 +557,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               })}
 
               {visibleAgents.length === 0 && (
-                <button type="button" className="nav-item" onClick={onOpenNewAgent}>
+                <button type="button" className="nav-item" aria-label={t('Create your first agent')} data-tooltip={t('Create your first agent')} onClick={onOpenNewAgent}>
                   <Bot size={14} />
                   <span className="nav-item-label">{t('Create your first agent')}</span>
                 </button>
@@ -458,7 +589,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     className={`nav-item ${active ? 'active' : ''}`}
                     aria-current={active ? 'page' : undefined}
                     onClick={() => openRoom(r.id)}
-                    title={r.room?.name || r.title}
+                    aria-label={r.room?.name || r.title || t('Group chat')}
+                    title={rail ? undefined : r.room?.name || r.title}
+                    data-tooltip={r.room?.name || r.title || t('Group chat')}
                   >
                     <MessageSquare
                       size={14}
@@ -469,34 +602,65 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 );
               })}
               {rooms.length === 0 && (
-                <span style={{ padding: '4px 8px', fontSize: 12, color: 'var(--ink-3)' }}>
+                <span className="sidebar-expanded-only" style={{ padding: '4px 8px', fontSize: 12, color: 'var(--ink-3)' }}>
                   {t('No group chats yet')}
                 </span>
               )}
             </div>
           </div>
 
+          <div className="rail-divider" aria-hidden="true" />
+
           <div>
             <div className="sidebar-section-head">
               <span>{t('Workspace')}</span>
             </div>
             <div className="nav-list">
-              {navItems.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`nav-item ${section === item.id ? 'active' : ''}`}
-                  aria-current={section === item.id ? 'page' : undefined}
-                  onClick={() => goSection(item.id)}
-                >
-                  {item.icon}
-                  <span className="nav-item-label">{item.label}</span>
-                  {item.badge ? <span className="badge badge-accent tabular">{item.badge}</span> : null}
-                </button>
-              ))}
+              {navItems.filter((item) => item.id !== 'marketplace').map(renderNavItem)}
+              <button
+                type="button"
+                ref={moreRef}
+                className="nav-item sidebar-collapsed-only"
+                aria-haspopup="menu"
+                aria-expanded={moreOpen}
+                aria-label={t('More')}
+                data-tooltip={t('More')}
+                onClick={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  setMoreAt((at) => (at ? null : { left: rect.right + 10, top: Math.max(12, Math.min(rect.top, window.innerHeight - 230)) }));
+                }}
+              >
+                <MoreHorizontal size={16} />
+                <span className="nav-item-label">{t('More')}</span>
+              </button>
             </div>
           </div>
         </div>
+
+        {moreAt && rail && createPortal(
+          <div id="morePopover" className="floating-popover more-popover open" role="menu" aria-label={t('More')} style={moreAt}>
+            {navItems.filter((item) => item.hideInRail).map((item) => (
+              <button key={item.id} type="button" role="menuitem" className="nav-item" onClick={() => goSection(item.id)}>
+                {item.icon}
+                <span className="nav-item-label">{item.label}</span>
+                {item.badge ? <span className="badge badge-accent tabular">{item.badge}</span> : null}
+              </button>
+            ))}
+            <button type="button" role="menuitem" className="nav-item" onClick={() => { setMoreAt(null); onOpenNewRoom(); }}>
+              <MessageSquare size={14} />
+              <span className="nav-item-label">{t('New group chat')}</span>
+            </button>
+            <div className="more-popover-actions">
+              <LanguageSwitch />
+              {themeButton}
+              {signOutButton}
+            </div>
+          </div>,
+          document.body
+        )}
+        <RailTooltip container={asideRef} active={rail && !moreOpen} />
+
+        <UsageDock programs={programs} onManage={() => goSection('brains')} />
 
         <div className="sidebar-footer">
           <div className="user-chip" title={`${welcome?.username || t('Signed in')} (${isOwner ? t('Owner') : canManagePeople ? t('Admin') : t('Member')}) - ${connectionLabel}`}>
@@ -511,26 +675,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </span>
             </div>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+          <div className="sidebar-footer-actions">
             <LanguageSwitch />
-            <button
-              type="button"
-              className="btn-icon"
-              onClick={toggleTheme}
-              aria-label={theme === 'dark' ? t('Switch to light theme') : t('Switch to dark theme')}
-              title={theme === 'dark' ? t('Light theme') : t('Dark theme')}
-            >
-              {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
-            </button>
-            <button
-              type="button"
-              className="btn-icon"
-              onClick={signOut}
-              aria-label={t('Sign out')}
-              title={t('Sign out')}
-            >
-              <LogOut size={14} />
-            </button>
+            {themeButton}
+            {signOutButton}
           </div>
         </div>
       </aside>

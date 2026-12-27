@@ -49,7 +49,7 @@ const FEDORA_FILE: [u8; 2484] = embed("computer/fedora.Containerfile")
 
 // What the agent sees of the screen, whatever its size, and gives its x and y in:
 // 1280 × 720, which every model takes as it is (1,196 tokens on Claude) rather than
-// making it smaller on the way, which would put each click somewhere else. Loom
+// making it smaller on the way, which would put each click somewhere else. Weave
 // maps each point to the screen's own pixels (on_screen).
 pub const VIEW_WIDTH: i64 = 1280
 pub const VIEW_HEIGHT: i64 = 720
@@ -140,10 +140,10 @@ pub struct Runtime {
     // namespace's own routing, so the fence wouldn't hold there (LOO-566).
     pub oci: String
     pub tmp: String     // where rootless Podman keeps its temporary files, as sandboxes have it (LOO-468), or ""
-    pub host: String    // where it runs: "" on this Linux, "desktop" for an engine in a VM of its own (Docker Desktop, Podman Desktop, OrbStack), or "wsl" for loom's own WSL distro
+    pub host: String    // where it runs: "" on this Linux, "desktop" for an engine in a VM of its own (Docker Desktop, Podman Desktop, OrbStack), or "wsl" for Weave's own WSL distro
 }
 
-// The WSL distro loom runs computers in on Windows where there's no Docker or
+// The WSL distro Weave runs computers in on Windows where there's no Docker or
 // Podman Desktop (docs/computers.md, "Desktop instances"). LOOM_COMPUTER_DISTRO names
 // another, for a test.
 pub fn distro() -> String {
@@ -153,7 +153,7 @@ pub fn distro() -> String {
     return String("loom")
 }
 
-// The runtime in loom's WSL distro, `d`.
+// The runtime in Weave's WSL distro, `d`.
 fn in_distro(d: String) -> Runtime {
     return Runtime { program: String("wsl.exe"), before: [String("-d"), d.copy(), String("-u"), String("loom"), String("-e"), String("podman")], kind: String("podman"), oci: String(), tmp: String(), host: String("wsl") }
 }
@@ -184,7 +184,7 @@ impl Runtime {
 pub struct Found {
     pub runtime: Runtime?
     pub why: String
-    pub setup: String    // what computer.setup does where there's none: "wsl" installs WSL, "distro" makes loom's own WSL distro; "" for nothing
+    pub setup: String    // what computer.setup does where there's none: "wsl" installs WSL, "distro" makes Weave's own WSL distro; "" for nothing
 }
 
 fn none_here(why: str, setup: str) -> Found {
@@ -214,7 +214,7 @@ pub fn find(sandboxes: String, tmp: String) -> Found {
     let os = env.os()
     if os == "windows" { return find_on_windows() }
     if os == "macos" { return find_on_mac() }
-    if env.variable(String("LOOM_SERVICE")) == some(String("docker")) { return none_here("Loom's Docker image can't run computers inside it. Loom installed with its install script can.", "") }
+    if env.variable(String("LOOM_SERVICE")) == some(String("docker")) { return none_here("Weave's Docker image can't run computers inside it. Weave installed with its install script can.", "") }
     var kinds = List<String>()
     if sandboxes.len() > 0 { kinds.push(sandboxes.copy()) }
     for k in ["podman", "docker"] {
@@ -230,7 +230,7 @@ pub fn find(sandboxes: String, tmp: String) -> Found {
 }
 
 // On Windows: Docker Desktop's or Podman Desktop's engine, each in a VM of its
-// own, or loom's own WSL distro; or what would make one.
+// own, or Weave's own WSL distro; or what would make one.
 fn find_on_windows() -> Found {
     for kind in ["docker", "podman"] {
         if which(String(kind)) == none { continue }
@@ -245,10 +245,10 @@ fn find_on_windows() -> Found {
         // WSL itself: `--status` answers once it's installed and on.
         let (wsl_on, _, _) = Runtime { program: String("wsl.exe"), before: List<String>(), kind: String("podman"), oci: String(), tmp: String(), host: String("wsl") }.output([String("--status")])
         if not wsl_on { return none_here("Computers on this PC need WSL. Set up installs it, which asks for an administrator's yes and may restart the PC.", "wsl") }
-        return none_here("Computers on this PC run in a Linux of loom's own, in WSL. Set up makes it, a few minutes the first time.", "distro")
+        return none_here("Computers on this PC run in a Linux of Weave's own, in WSL. Set up makes it, a few minutes the first time.", "distro")
     }
     if answers(rt.copy()) { return Found { runtime: some(rt), why: String(), setup: String() } }
-    return none_here("Loom's Linux for computers isn't answering. Set up makes it again.", "distro")
+    return none_here("Weave's Linux for computers isn't answering. Set up makes it again.", "distro")
 }
 
 // On a Mac: Docker Desktop's, OrbStack's or Podman's engine, wherever they put
@@ -271,10 +271,10 @@ fn find_on_mac() -> Found {
     return none_here("Computers on this Mac need Docker Desktop, OrbStack or Podman, running.", "")
 }
 
-// What makes loom's WSL distro for computers, as root in it, once WSL has
+// What makes Weave's WSL distro for computers, as root in it, once WSL has
 // installed it: its user, Podman, and WSL's settings, so that none of Windows'
 // drives are mounted in it and it runs no Windows program. It runs systemd, with
-// loom's user lingering, so Podman has cgroups of its own to hold a computer to
+// Weave's user lingering, so Podman has cgroups of its own to hold a computer to
 // its CPU and memory and to pause it. Its mounts are shared from boot, so an
 // agent's folder, mounted once Podman is running, reaches Podman's own
 // namespace, and so the computer.
@@ -293,7 +293,7 @@ mkdir -p /mnt/loom
 echo ready
 "#
 
-// Makes loom's WSL distro for computers, waiting for it: WSL's own Ubuntu 24.04,
+// Makes Weave's WSL distro for computers, waiting for it: WSL's own Ubuntu 24.04,
 // under `data`, then DISTRO_SETUP in it, and the distro started again with its
 // settings. Gives why it couldn't, or "".
 pub fn make_distro(data: String) -> String {
@@ -330,7 +330,7 @@ fn utf16_text(s: String) -> String {
     return s.replace(String("\u{0}"), String())
 }
 
-// Where a computer's folder is mounted in loom's WSL distro, which mounts each
+// Where a computer's folder is mounted in Weave's WSL distro, which mounts each
 // agent's folder alone, none of the rest of Windows.
 fn distro_mount(box: String) -> String {
     return "/mnt/loom/{box}"
@@ -352,7 +352,7 @@ fn containerfile(id: String) -> List<u8> {
 }
 
 // The images to try for a release `version`'s computers on system `id`, in order:
-// its own, from loom's registry, then the one built here from its Containerfile,
+// its own, from Weave's registry, then the one built here from its Containerfile,
 // which is last.
 pub fn images_for(version: String, id: String) -> List<String> {
     var out = List<String>()
@@ -362,7 +362,7 @@ pub fn images_for(version: String, id: String) -> List<String> {
     return out
 }
 
-// The tag of `id`'s image built here, from the Containerfile this loom carries, so
+// The tag of `id`'s image built here, from the Containerfile this Weave carries, so
 // a change to it builds again. Debian's keeps the name it had before there were others.
 pub fn built_tag(id: String) -> String {
     let name = if id == "debian" { String("loom-computer") } else { "loom-computer-{id}" }
@@ -407,7 +407,7 @@ set -u
 if [ "${LOOM_NET:-}" = wait ]; then
   n=0
   until [ -e /run/loom/net ]; do
-    n=$((n+1)); [ "$n" -gt 600 ] && { echo "loom never said its network was fenced"; exit 1; }
+    n=$((n+1)); [ "$n" -gt 600 ] && { echo "Weave never said its network was fenced"; exit 1; }
     sleep 0.1
   done
 fi
@@ -489,7 +489,7 @@ pub fn run_args(kind: String, oci: String, name: String, user: String, agent: St
 // are made with: the first 12 hex digits of the SHA-256 of run_args for one made
 // with nothing of its own, its start (START) among them, whatever its screen's
 // size. A container's options are kept from when it was made, so one made with
-// others, by an older loom, is made again from its image when it next wakes, its
+// others, by an older Weave, is made again from its image when it next wakes, its
 // home kept (Worker.awake), as SYS_CHROOT reached every computer (LOO-577).
 pub fn options_tag(kind: String, oci: String, host: String) -> String {
     let args = args_of(kind, oci, String("loom-computer"), String("user"), String("agent"), String("image"), String(), String("1000"), host, String("screen"), String())
@@ -578,7 +578,7 @@ fn a_computer_is_kept_to_its_own() {
     // Podman Desktop's engine, in a VM of its own, is fenced once it runs.
     let podman_desktop = run_args(String("podman"), String(), String("b"), String("u_1"), String("a_2"), String("img"), String(), String("1000"), String("desktop"), String("1280x720")).join(" ")
     assert(podman_desktop.starts_with("run -d ") and podman_desktop.contains("LOOM_NET=wait"))
-    // Loom's WSL distro, with the folder it mounted on its own, fenced before it starts.
+    // Weave's WSL distro, with the folder it mounted on its own, fenced before it starts.
     let wsl = run_args(String("podman"), String(), String("b"), String("u_1"), String("a_2"), String("img"), distro_mount(String("b")), String("1000"), String("wsl"), String("1600x900")).join(" ")
     assert(wsl.starts_with("create ") and wsl.contains("-v /mnt/loom/b:/home/agent/loom ") and wsl.contains("--network pasta"))
     assert(START.contains("until [ -e {NET_DONE} ]") and (START.find("LOOM_NET") ?? 999) < (START.find("Xvfb") ?? 0))
@@ -677,7 +677,7 @@ pub fn typing_refused(class: String) -> String? {
     if class.len() == 0 { return some(String("Nothing on your computer's screen has the focus. Click the field the secret goes in first, then type it.")) }
     let lower = class.to_lower_root()
     if SHOWS_TYPING.contains(" {lower} ") or lower.contains("terminal") {
-        return some("The focus is in {class}, where what's typed shows, so loom won't type a secret there: the next picture of the screen would show it to you. Click a password field in a browser or an app first. For a command, give computer_run the secret in secrets.")
+        return some("The focus is in {class}, where what's typed shows, so Weave won't type a secret there: the next picture of the screen would show it to you. Click a password field in a browser or an app first. For a command, give computer_run the secret in secrets.")
     }
     return none
 }
@@ -1363,7 +1363,7 @@ impl Worker {
     }
 
     // Whether it was made from another system's image, an older release's, with
-    // options an older loom made it with (options_tag), or with another screen.
+    // options an older Weave made it with (options_tag), or with another screen.
     fn stale(self) -> bool {
         return made_stale(self.spec.images.copy(), self.made_from(), self.label("loom.computer.options"), options_tag(self.rt.kind.copy(), self.rt.oci.copy(), self.rt.host.copy())) or self.label("loom.computer.screen") != self.spec.screen
     }
@@ -1378,7 +1378,7 @@ impl Worker {
             if not ok_un { fail "your computer didn't wake: {why}" }
         }
         // Running since before this thread, as after the instance started again, or
-        // made by a loom before the fence: fenced now, or started again where that
+        // made by a Weave before the fence: fenced now, or started again where that
         // can't be done while it runs.
         if (was == "running" or was == "paused") and not self.fenced {
             if let err(e) = self.close_network(false, String()) {
@@ -1453,9 +1453,9 @@ impl Worker {
                 fail "your computer couldn't be made: {why}"
             }
             try self.wait_ready()
-            self.back.send(Back.Note(self.key.copy(), String(if remade { "Made its computer again from loom's image, its home kept" } else { "Made its computer" })))
+            self.back.send(Back.Note(self.key.copy(), String(if remade { "Made its computer again from Weave's image, its home kept" } else { "Made its computer" })))
             told = "[loom: Your computer was made just now: {self.spec.system.desktop}, its screen {self.width} × {self.height}, which you see at {VIEW_WIDTH} × {VIEW_HEIGHT}, with Firefox, LibreOffice, a terminal and a file manager. Your folder is ~/loom in it.]"
-            if remade { told = "{told[..told.len() - 1]} It was made again from loom's image as it woke, so your home folder is as it was, but what you installed outside it, and the windows it had open, are gone.]" }
+            if remade { told = "{told[..told.len() - 1]} It was made again from Weave's image as it woke, so your home folder is as it was, but what you installed outside it, and the windows it had open, are gone.]" }
         }
         try self.ensure_helper()
         self.back.send(Back.State(self.key.copy(), String("running")))
@@ -1496,7 +1496,7 @@ impl Worker {
     }
 
     // The agent's folder as the runtime names it, for ~/loom, or "" for none. In
-    // loom's WSL distro, which mounts none of Windows' drives, it mounts the
+    // Weave's WSL distro, which mounts none of Windows' drives, it mounts the
     // folder alone first (drvfs), each time the distro may have started again.
     fn mount_folder(self) -> String ! Error {
         let folder = self.spec.folder.copy()
@@ -1646,7 +1646,7 @@ impl Worker {
         }
         let tag = images[images.len() - 1].copy()
         self.back.send(Back.Note(self.key.copy(), "Building the {self.spec.system.name} image for computers, once"))
-        // An empty folder the runtime sees: in loom's WSL distro, one of its own.
+        // An empty folder the runtime sees: in Weave's WSL distro, one of its own.
         var context = "{self.spec.data}/computers/.build"
         let file = containerfile(self.spec.system.id.copy())
         var from = String("-")
@@ -1875,7 +1875,7 @@ impl Worker {
         if name == "run" { return try self.background(args) }
         if name == "read_file" { return try self.read_file(args) }
         if name == "write_file" { return try self.write_file(args) }
-        return failed("loom has no tool computer_{name}.")
+        return failed("Weave has no tool computer_{name}.")
     }
 
     // One of the person's secrets, or several, typed where the focus is (docs/agents-that-do-things.md,
@@ -2212,7 +2212,7 @@ fn a_cut_keeps_whole_characters() {
 
 // Whether a computer made from `image`, with options `options`, is made again
 // from one of `images` as it wakes: it was made from none of them, or with options
-// other than `want` (options_tag), as by a loom from before the label.
+// other than `want` (options_tag), as by a Weave from before the label.
 pub fn made_stale(images: List<String>, image: String, options: String, want: String) -> bool {
     return not images.contains(image) or options != want
 }
@@ -2235,7 +2235,7 @@ const WATCH_MS: i64 = 10000
 
 // What the crash watch counts in a computer, as `agent`: Firefox's crash reports
 // waiting to be sent, other browsers', and in the logs of what the agent started
-// (computer_run's, and Firefox started again by loom), the lines that say one of
+// (computer_run's, and Firefox started again by Weave), the lines that say one of
 // Firefox's processes died of a signal that isn't a kill, or its sandbox was
 // refused something; whether its user namespaces are off already, and whether it
 // runs.
@@ -2334,8 +2334,8 @@ pub fn crash_told(fresh: Crashes, fell_back: bool, restarted: bool) -> (String, 
         let how = if n == 1 { String("one of its processes") } else { "{n} of its processes" }
         if fell_back {
             let then = if restarted { "and started Firefox again, which brings its tabs back. Reload a tab that still shows the crash page" } else { "for when Firefox next starts" }
-            told.push("[loom: Firefox crashed in your computer since your last call ({how}), so its tabs may show \"Gah. Your tab just crashed.\". Part of Firefox's own sandbox kept failing in the computer, so loom turned it off (its user namespaces; the computer itself still keeps Firefox apart), {then}.]")
-            notes.push(String(if restarted { "Firefox crashed on its computer, so loom started it again with part of its sandbox off" } else { "Firefox crashed on its computer, so loom turned part of its sandbox off" }))
+            told.push("[loom: Firefox crashed in your computer since your last call ({how}), so its tabs may show \"Gah. Your tab just crashed.\". Part of Firefox's own sandbox kept failing in the computer, so Weave turned it off (its user namespaces; the computer itself still keeps Firefox apart), {then}.]")
+            notes.push(String(if restarted { "Firefox crashed on its computer, so Weave started it again with part of its sandbox off" } else { "Firefox crashed on its computer, so Weave turned part of its sandbox off" }))
         } else {
             told.push("[loom: Firefox crashed in your computer since your last call ({how}). Reload a tab that shows \"Gah. Your tab just crashed.\", or start Firefox again if it closed.]")
             notes.push(String("Firefox crashed on its computer"))
@@ -2378,7 +2378,7 @@ fn the_crash_watch_tells_what_crashed_and_falls_back() {
 
 // --- Computers left from before ---
 
-// Stops each computer a loom left running or paused, as the instance starts: none
+// Stops each computer a Weave left running or paused, as the instance starts: none
 // of them runs until something needs it. On a thread of its own, since a runtime
 // takes a moment for each.
 pub fn stop_leftovers_on_thread(rt: Runtime) -> Thread {
@@ -2402,7 +2402,7 @@ impl Task for Leftovers {
     }
 }
 
-// Sets up what runs computers on Windows (Found's `setup`): WSL itself, or loom's
+// Sets up what runs computers on Windows (Found's `setup`): WSL itself, or Weave's
 // own distro, on a thread of its own numbered `n`, which takes minutes; it says
 // how it went with Back.SetUp, "" when it did, then Ended.
 pub fn set_up_on_thread(n: u64, what: String, data: String, back: BackTo) -> Thread {
@@ -2425,13 +2425,13 @@ impl Task for SetUp {
     }
 }
 
-// Keeps loom's WSL distro `d` running: WSL stops a distro a little while after
+// Keeps Weave's WSL distro `d` running: WSL stops a distro a little while after
 // its last wsl.exe ends, and its computers with it.
 pub fn keep_distro(d: String) -> Child? {
     return match Command.new(String("wsl.exe")).args([String("-d"), d.copy(), String("-u"), String("loom"), String("-e"), String("sleep"), String("infinity")]).stdin(Stdio.Null).stdout(Stdio.Null).stderr(Stdio.Null).spawn() {
         ok(c) => some(c),
         err(e) => {
-            eprintln("loom: keeping loom's WSL distro running: {e}")
+            eprintln("loom: keeping Weave's WSL distro running: {e}")
             none
         },
     }
@@ -2454,7 +2454,7 @@ pub struct Fleet {
     pub next_sweep: i64
     pub disk: Map<String, i64>    // "user/agent" -> the bytes its computer's disk held when last measured
     pub leftovers: Thread?
-    pub keep: Child?    // in loom's WSL distro, a wsl.exe kept running while it has computers, so WSL doesn't stop it
+    pub keep: Child?    // in Weave's WSL distro, a wsl.exe kept running while it has computers, so WSL doesn't stop it
     pub setting_up: bool
     pub watchers: Map<u32, Watcher>    // a session -> the computer it watches
 }

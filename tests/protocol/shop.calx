@@ -8,12 +8,12 @@ module tests.protocol.shop
 // at once; a takedown is in the shop's signed list, and a version the key
 // didn't sign, or one already there, is refused.
 //
-// Signing in and linking a loom (shop/accounts.calx) run against a GitHub
-// and a mail service the test serves itself: a loom asks for a link code and
+// Signing in and linking a weave (shop/accounts.calx) run against a GitHub
+// and a mail service the test serves itself: a weave asks for a link code and
 // waits on it, hearing each step that's left, an email's link is sent,
 // GitHub's sign-in is sent there with its state and comes back signed in, or
-// not when it's turned down or its code is bad, a loom's code is linked
-// through GitHub, and a loom unlinks itself with a signature. Last, the same
+// not when it's turned down or its code is bad, a Weave's code is linked
+// through GitHub, and a weave unlinks itself with a signature. Last, the same
 // shop without github.json and mail.json says no one can sign in.
 //
 // The admin area's API (docs/weft-spec.md, "Moderation") is used as an author
@@ -144,7 +144,7 @@ fn run(data: String) ! Error {
     if let f = failure { fail "{f}" }
 }
 
-// A shop with no way to sign in says so to loom.rip's pages, and to a loom
+// A shop with no way to sign in says so to loom.rip's pages, and to a weave
 // that asks for a link code, which can then say why it can't be linked.
 fn closed_steps(base: String) ! Error {
     let (_, me, _) = try fetch("{base}/shop/api/me")
@@ -153,7 +153,7 @@ fn closed_steps(base: String) ! Error {
     var asked = post("{base}/api/link", [json_header()], "{Obj.new().s("key", key.copy()).s("label", String("Laptop")).done()}".to_bytes(), 20000, 65536)
     let started = json_of(try asked.wait())
     let code = str_at(started.copy(), "code") ?? String()
-    try check(bool_at(started, "sign_in") == some(false), "a loom asking for a link code hears no one can sign in to say yes to it")
+    try check(bool_at(started, "sign_in") == some(false), "a weave asking for a link code hears no one can sign in to say yes to it")
     let (_, waiting, _) = try fetch("{base}/api/link/{code}?key={http_encode(key)}")
     try check(str_at(waiting.copy(), "step") == some(String("sign_in")) and bool_at(waiting, "sign_in") == some(false), "and so does one asking about its code")
 }
@@ -219,17 +219,17 @@ fn accounts_steps(base: String, site: String, fake: mut Server) -> String ! Erro
     // Signed out, the page hears how it can sign in.
     let me = json_of(try ask(mut fake, mut seen, get("{base}/shop/api/me", List<Header>(), 20000, 65536)))
     try check("{me}".contains("\"signed_in\":false") and "{me}".contains("\"github\":true") and "{me}".contains("\"email\":true"), "signed out, /shop/api/me says GitHub and email sign in")
-    // A loom asks for a link code and waits on it.
+    // A weave asks for a link code and waits on it.
     let loom_key = Ed25519Key.generate()
     let key = package.key_text(loom_key.public_key())
     let started = json_of(try ask(mut fake, mut seen, post("{base}/api/link", [json_header()], "{Obj.new().s("key", key.copy()).s("label", String("Laptop")).done()}".to_bytes(), 20000, 65536)))
     let code = str_at(started.copy(), "code") ?? String()
-    try check(code.len() == 8 and str_at(started.copy(), "url") == some("{site}/shop/link?code={code}") and str_at(started, "state") == some(String("waiting")), "a loom gets a link code and the page to say yes on")
+    try check(code.len() == 8 and str_at(started.copy(), "url") == some("{site}/shop/link?code={code}") and str_at(started, "state") == some(String("waiting")), "a weave gets a link code and the page to say yes on")
     try check(bool_at(started.copy(), "sign_in") == some(true), "and hears it can be signed in to")
     let waiting = json_of(try ask(mut fake, mut seen, get("{base}/api/link/{code}?key={http_encode(key.copy())}", List<Header>(), 20000, 65536)))
-    try check(str_at(waiting.copy(), "state") == some(String("waiting")) and str_at(waiting, "step") == some(String("sign_in")), "the loom hears its code is waiting for someone to sign in")
+    try check(str_at(waiting.copy(), "state") == some(String("waiting")) and str_at(waiting, "step") == some(String("sign_in")), "the weave hears its code is waiting for someone to sign in")
     let other = try ask(mut fake, mut seen, get("{base}/api/link/{code}?key=AAAA", List<Header>(), 20000, 65536))
-    try check(other.status == 404, "only the loom that asked hears about its code")
+    try check(other.status == 404, "only the weave that asked hears about its code")
     let not_signed_in = try ask(mut fake, mut seen, get("{base}/shop/api/me/link/{code}", List<Header>(), 20000, 65536))
     try check(not_signed_in.status == 401, "the link page needs someone signed in")
     // An email's link: from loom.rip only, sent by the mail service.
@@ -249,15 +249,15 @@ fn accounts_steps(base: String, site: String, fake: mut Server) -> String ! Erro
     let me_in = json_of(try ask(mut fake, mut seen, get("{base}/shop/api/me", [cookie.copy()], 20000, 65536)))
     try check(bool_at(me_in.copy(), "signed_in") == some(true) and str_at(me_in, "handle") == some(String("ada")), "signed in, /shop/api/me says who, ada, from the address")
     let shown = json_of(try ask(mut fake, mut seen, get("{base}/shop/api/me/link/{code}", [cookie.copy()], 20000, 65536)))
-    try check(str_at(shown.copy(), "state") == some(String("waiting")) and str_at(shown, "label") == some(String("Laptop")), "the link page has the loom's code and name")
+    try check(str_at(shown.copy(), "state") == some(String("waiting")) and str_at(shown, "label") == some(String("Laptop")), "the link page has the Weave's code and name")
     let seen_open = json_of(try ask(mut fake, mut seen, get("{base}/api/link/{code}?key={http_encode(key.copy())}", List<Header>(), 20000, 65536)))
-    try check(str_at(seen_open.copy(), "step") == some(String("confirm")) and str_at(seen_open, "handle") == some(String("ada")), "once ada has its page open, the loom hears Link is what's left, and whose page it is")
+    try check(str_at(seen_open.copy(), "step") == some(String("confirm")) and str_at(seen_open, "handle") == some(String("ada")), "once ada has its page open, the weave hears Link is what's left, and whose page it is")
     let link_body = "{Obj.new().s("answer", String("link")).done()}"
     let not_from_site = try ask(mut fake, mut seen, post("{base}/shop/api/me/link/{code}", [json_header(), cookie.copy()], link_body.to_bytes(), 20000, 65536))
     try check(not_from_site.status == 403, "saying Link is taken from loom.rip's pages only")
     let said = json_of(try ask(mut fake, mut seen, post("{base}/shop/api/me/link/{code}", [json_header(), origin.copy(), cookie.copy()], link_body.to_bytes(), 20000, 65536)))
     let heard = json_of(try ask(mut fake, mut seen, get("{base}/api/link/{code}?key={http_encode(key.copy())}", List<Header>(), 20000, 65536)))
-    try check(str_at(said, "state") == some(String("linked")) and str_at(heard.copy(), "state") == some(String("linked")) and str_at(heard, "author") == some(String("ada")), "saying Link links the loom, which hears whose it is")
+    try check(str_at(said, "state") == some(String("linked")) and str_at(heard.copy(), "state") == some(String("linked")) and str_at(heard, "author") == some(String("ada")), "saying Link links the weave, which hears whose it is")
     let out = try ask(mut fake, mut seen, post("{base}/shop/api/me/sign-out", [json_header(), origin.copy(), cookie.copy()], "{Obj.new().done()}".to_bytes(), 20000, 65536))
     let gone = json_of(try ask(mut fake, mut seen, get("{base}/shop/api/me", [cookie], 20000, 65536)))
     try check(out.status == 200 and bool_at(gone, "signed_in") == some(false), "signing out ends the session")
@@ -281,27 +281,27 @@ fn accounts_steps(base: String, site: String, fake: mut Server) -> String ! Erro
     try check(moved(denied.copy()) and header_of(denied.copy(), "location").ends_with("/shop/sign-in?error=github") and cookie_of(denied, "loom_shop").len() == 0, "turning GitHub down on its page signs no one in")
     let unknown = try ask(mut fake, mut seen, get("{base}/shop/auth/github/done?code=bad&state={state}", [state_cookie], 20000, 65536, redirects: 0))
     try check(moved(unknown.copy()) and header_of(unknown.copy(), "location").ends_with("/shop/sign-in?error=github") and cookie_of(unknown, "loom_shop").len() == 0 and last(seen, "token").contains("code=bad"), "a code GitHub won't trade for a token signs no one in")
-    // A loom's code, from signing in with GitHub to Link: the loom hears each step.
+    // A Weave's code, from signing in with GitHub to Link: the weave hears each step.
     let desk = package.key_text(Ed25519Key.generate().public_key())
     let second = json_of(try ask(mut fake, mut seen, post("{base}/api/link", [json_header()], "{Obj.new().s("key", desk.copy()).s("label", String("Desk")).done()}".to_bytes(), 20000, 65536)))
     let desk_code = str_at(second, "code") ?? String()
     let to_github = try ask(mut fake, mut seen, get("{base}/shop/auth/github?next={http_encode("/shop/link?code={desk_code}")}", List<Header>(), 20000, 65536, redirects: 0))
     let desk_state = Header { name: String("Cookie"), value: "loom_shop_state={cookie_of(to_github.copy(), "loom_shop_state")}" }
     let from_github = try ask(mut fake, mut seen, get("{base}/shop/auth/github/done?code=good&state={after(header_of(to_github, "location"), "state=", 0)}", [desk_state], 20000, 65536, redirects: 0))
-    try check(header_of(from_github.copy(), "location").ends_with("/shop/link?code={desk_code}"), "signing in with GitHub from a loom's code comes back to its page")
+    try check(header_of(from_github.copy(), "location").ends_with("/shop/link?code={desk_code}"), "signing in with GitHub from a Weave's code comes back to its page")
     let desk_cookie = Header { name: String("Cookie"), value: "loom_shop={cookie_of(from_github, "loom_shop")}" }
     _ = try ask(mut fake, mut seen, get("{base}/shop/api/me/link/{desk_code}", [desk_cookie.copy()], 20000, 65536))
     let desk_left = json_of(try ask(mut fake, mut seen, get("{base}/api/link/{desk_code}?key={http_encode(desk.copy())}", List<Header>(), 20000, 65536)))
-    try check(str_at(desk_left.copy(), "step") == some(String("confirm")) and str_at(desk_left, "handle") == some(String("acme-dev")), "its page open, the loom hears acme-dev only has Link left to press")
+    try check(str_at(desk_left.copy(), "step") == some(String("confirm")) and str_at(desk_left, "handle") == some(String("acme-dev")), "its page open, the weave hears acme-dev only has Link left to press")
     _ = try ask(mut fake, mut seen, post("{base}/shop/api/me/link/{desk_code}", [json_header(), origin.copy(), desk_cookie], link_body.to_bytes(), 20000, 65536))
     let desk_linked = json_of(try ask(mut fake, mut seen, get("{base}/api/link/{desk_code}?key={http_encode(desk)}", List<Header>(), 20000, 65536)))
     try check(str_at(desk_linked.copy(), "state") == some(String("linked")) and str_at(desk_linked, "author") == some(String("acme-dev")), "and once Link is pressed, that it publishes as acme-dev")
-    // A loom unlinks itself with a signature; a stale one is refused.
+    // A weave unlinks itself with a signature; a stale one is refused.
     let when = now()
     let sig = base64(loom_key.sign(accounts.unlink_text(key.copy(), when).to_bytes()))
     let headers: List<Header> = [Header { name: String("X-Loom-Key"), value: key.copy() }, Header { name: String("X-Loom-Signature"), value: sig }, Header { name: String("X-Loom-At"), value: "{when}" }]
     let unlinked = try ask(mut fake, mut seen, post("{base}/api/unlink", headers, List<u8>(), 20000, 65536))
-    try check(unlinked.status == 200, "a loom unlinks itself with its key's signature")
+    try check(unlinked.status == 200, "a weave unlinks itself with its key's signature")
     let stale = base64(loom_key.sign(accounts.unlink_text(key.copy(), when - 3600000).to_bytes()))
     let old: List<Header> = [Header { name: String("X-Loom-Key"), value: key }, Header { name: String("X-Loom-Signature"), value: stale }, Header { name: String("X-Loom-At"), value: "{when - 3600000}" }]
     try check((try ask(mut fake, mut seen, post("{base}/api/unlink", old, List<u8>(), 20000, 65536))).status == 401, "an hour-old unlink is refused")

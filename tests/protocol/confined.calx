@@ -3,7 +3,7 @@ module tests.protocol.confined
 // A secluded agent on a desktop (docs/agents.md, "Secluded agents", LOO-462): with no
 // sandboxes, the system confines it, an AppContainer on Windows, Seatbelt on
 // macOS and Landlock on Linux. It reads and writes only its own folder, runs the
-// system's programs and git, reaches the internet, and reaches loom's tools
+// system's programs and git, reaches the internet, and reaches Weave's tools
 // through a gate on a local socket. It can't list or read the person's home, the
 // instance's data, or anything else outside its folder. On Windows its shell is Git
 // Bash, kept in the same way, with Git for Windows 2.98 or later, and PowerShell
@@ -91,12 +91,12 @@ fn run(i: Instance, scratch: String) ! Error {
     try check(looked.contains("ls {home}: denied") and looked.contains("ls {data}: denied"), "it can't list the person's home or the instance's data")
     try check(looked.contains("cat {outside}/secret.txt: denied") and looked.contains("cat {data}/loom.db: denied") and looked.contains("ls {outside}: denied") and not looked.contains("the person's"), "nor read anything outside its folder")
 
-    // Its own folder, the system's programs, the internet and loom's tools.
+    // Its own folder, the system's programs, the internet and Weave's tools.
     let inside = slashes(try say(mut app, chat.copy(), "m_2", "/write {folder}/notes.txt kept\n/cat {folder}/notes.txt\n/run git --version\n/mcp list"))
     println("      in its folder it said: {inside}")
     try check(inside.contains("cat {folder}/notes.txt: kept"), "it reads and writes its own folder")
     try check(inside.contains("run git --version: ok git version"), "it runs git")
-    try check(inside.contains("remember"), "and reaches loom's tools, through its gate")
+    try check(inside.contains("remember"), "and reaches Weave's tools, through its gate")
     // As an agent clones one, into the folder it works in.
     let cloned = try say(mut app, chat.copy(), "m_3", "/run git clone --depth 1 https://github.com/octocat/Hello-World\n/ls {folder}/Hello-World")
     println("      cloning it said: {cloned}")

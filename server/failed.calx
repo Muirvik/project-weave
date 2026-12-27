@@ -1,6 +1,6 @@
 module server.failed
 
-// A turn that failed (docs/agents-that-do-things.md, "When a turn fails"): loom's `run_failed` card,
+// A turn that failed (docs/agents-that-do-things.md, "When a turn fails"): Weave's `run_failed` card,
 // which goes where the reply would have been, with why in one plain line, what
 // the program said behind Details, and the ways on from it; and what the agent
 // is told of it with its next turn. The instance does the rest; what's here
@@ -57,7 +57,7 @@ pub fn said_nothing(error: String) -> bool {
 }
 
 // Whether a turn that ended `status` with `error` ended well after all: one
-// loom started with a lead's workers' notes (`from_workers`), which says
+// Weave started with a lead's workers' notes (`from_workers`), which says
 // nothing when nothing in them is new to the person (docs/agents.md, "What
 // workers tell the lead"), even where its program calls saying nothing an
 // error (#744). A turn answering the person that says nothing still failed.
@@ -66,7 +66,7 @@ pub fn quiet_after_all(from_workers: bool, status: String, error: String) -> boo
 }
 
 // The card's one line, by its kind, `program` as the chat names it. A reason
-// loom wrote itself, which already says what to do, is kept as it is.
+// Weave wrote itself, which already says what to do, is kept as it is.
 pub fn line_of(kind: str, program: String, error: String) -> String {
     let p = brains.title(program)
     if kind == "auth" { return "{p}'s sign-in ran out, so this reply stopped." }
@@ -76,11 +76,11 @@ pub fn line_of(kind: str, program: String, error: String) -> String {
     if kind == "timeout" { return "{p} took too long to answer, so this reply stopped." }
     if kind == "network" { return "{p} couldn't reach its provider." }
     if kind == "stopped" { return "{p} stopped in the middle of this reply." }
-    if kind == "restarted" { return String("Loom restarted in the middle of this reply.") }
+    if kind == "restarted" { return String("Weave restarted in the middle of this reply.") }
     if kind == "refused" { return String("The model declined to answer this.") }
     if kind == "limit" { return String("This reply got as long as one turn can be.") }
     if kind == "start" { return "{p} didn't start." }
-    // Loom's own reasons are written for the person: one line of them is the line.
+    // Weave's own reasons are written for the person: one line of them is the line.
     let first = first_line(error)
     if first.len() > 0 and first.len() <= 200 and not looks_technical(first.copy()) { return first }
     return "{p} stopped with an error."
@@ -118,7 +118,7 @@ pub fn unreachable_line(proxy: Proxy) -> String {
     return "The model proxy at {proxy.at} isn't reachable from the sandbox, which reaches only the internet."
 }
 
-// Loom's `run_failed` card for a turn of `program`'s that ended `status`
+// Weave's `run_failed` card for a turn of `program`'s that ended `status`
 // (`failed` or `limit`) with `error`, answering the person's message `answering`
 // (or "" when nothing the person sent started it): `id`, `type`, `title` (its
 // one line), `kind`, `details` (what was said, for Details, with no stack),
@@ -237,7 +237,7 @@ fn a_workers_turn_may_say_nothing() {
 @test
 fn the_line_is_plain() {
     assert(line_of("auth", String("claude"), String()) == "Claude Code's sign-in ran out, so this reply stopped.")
-    // Loom's own reasons are kept; a program's error isn't.
+    // Weave's own reasons are kept; a program's error isn't.
     assert(line_of("other", String("claude"), String("Its files are moving; try again in a moment.")) == "Its files are moving; try again in a moment.")
     assert(line_of("other", String("codex"), String(#"Error: {"code":-32603}"#)) == "Codex stopped with an error.")
     assert(line_of("other", String("codex"), String()) == "Codex stopped with an error.")
@@ -265,7 +265,7 @@ fn a_sandbox_that_cant_reach_its_proxy_says_so() {
     assert(str_at(forwarded.copy(), "kind") == some(String("network")) and str_at(forwarded, "details") == some(error.copy()))
     let fenced = card(String("card_4"), String("failed"), error.copy(), String("claude"), String("msg_1"), some(Proxy { at: String("10.0.0.5:8317"), port: 0 }))
     assert(str_at(fenced, "title") == some(String("The model proxy at 10.0.0.5:8317 isn't reachable from the sandbox, which reaches only the internet.")))
-    // Any other failure, or none of loom's own address for the model, reads as before.
+    // Any other failure, or none of Weave's own address for the model, reads as before.
     let auth = card(String("card_5"), String("failed"), String("OAuth token has expired."), String("claude"), String("msg_1"), some(Proxy { at: String("100.106.70.96:8317"), port: 8317 }))
     assert(str_at(auth, "title") == some(String("Claude Code's sign-in ran out, so this reply stopped.")))
     assert(str_at(card(String("card_6"), String("failed"), error, String("claude"), String("msg_1"), none), "title") == some(String("Claude Code couldn't reach its provider.")))

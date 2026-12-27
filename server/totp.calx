@@ -53,7 +53,7 @@ pub fn seed_of(value: String) -> (Seed?, String) {
                 } else if a == "SHA512" {
                     algorithm = Algorithm.Sha512
                 } else {
-                    return (none, "its address says the algorithm {given}, and loom makes codes with SHA1, SHA256 or SHA512")
+                    return (none, "its address says the algorithm {given}, and Weave makes codes with SHA1, SHA256 or SHA512")
                 }
             } else if n == "digits" {
                 let d = u32.parse(given.trim().copy()) ?? 0

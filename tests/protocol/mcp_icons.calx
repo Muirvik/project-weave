@@ -72,7 +72,7 @@ fn added(app: mut Session, chat: String, n: i64, name: str, icon: str) -> Json !
     return at(ready, "badge")
 }
 
-// The SHA-256 loom keeps the fake's one-colour picture under, once it's made
+// The SHA-256 weave keeps the fake's one-colour picture under, once it's made
 // an icon (`files.icon_png`).
 fn kept_sha(r: u8, g: u8, b: u8) -> String ! Error {
     let png = try files.icon_png(Image.new(64, 64, Kind.Rgba, Color.rgba(r, g, b, 255)).encode_png())
@@ -109,7 +109,7 @@ fn run(i: Instance) ! Error {
     let bad = try added(mut app, chat.copy(), 2, "broken", "bad")
     try check(str_at(bad.copy(), "icon") == none and str_at(bad, "initial") == some(String("B")), "an icon that isn't a picture leaves the badge its initial")
     let huge = try added(mut app, chat.copy(), 3, "huge", "huge")
-    try check(str_at(huge, "icon") == none, "and so does one over what loom fetches")
+    try check(str_at(huge, "icon") == none, "and so does one over what weave fetches")
     let svg = try added(mut app, chat.copy(), 4, "drawn", "svg")
     try check(str_at(svg, "icon") == none, "and one that's only an SVG")
     let plain = try added(mut app, chat.copy(), 5, "plain", "")

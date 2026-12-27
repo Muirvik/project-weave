@@ -1,7 +1,7 @@
 module server.gates
 
 // Ready-made gates (docs/routines.md, "Routines"): the checks most routines need,
-// built into `loom` itself, so they run wherever a routine's gate runs, on a
+// built into Weave itself, so they run wherever a routine's gate runs, on a
 // server without Calx, in the desktop app and in a sandbox, and an agent
 // writes no script for them. A routine keeps one as its gate, with `kind`:
 //

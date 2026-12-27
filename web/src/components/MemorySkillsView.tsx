@@ -9,8 +9,7 @@ import { MemoryApps } from './MemoryApps';
 import { SkillLibrary } from './SkillLibrary';
 
 export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu }) => {
-  const { memories, skills, agents, refreshMemories, refreshSkills, cmd, act, pushToast } = useWeave();
-  const [tab, setTab] = useState<'memory' | 'apps' | 'skills' | 'library'>('memory');
+  const { memories, skills, agents, refreshMemories, refreshSkills, cmd, act, pushToast, memoryTab: tab, setMemoryTab: setTab, setSection } = useWeave();
 
   const [memText, setMemText] = useState('');
   const [memAgent, setMemAgent] = useState('');
@@ -119,6 +118,7 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
 
       <div className="page-scroll">
         <div className="page-inner">
+          <div className="market-tabs-row">
           <Tabs
             name="memory"
             label={t('Memory and skills')}
@@ -133,6 +133,10 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
               { id: 'library', label: t('Skill library') },
             ]}
           />
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSection('brains')}>
+            {t('ACP Registry & MCP')}
+          </button>
+          </div>
 
           <TabPanel name="memory" value={tab} className="tab-panel">
           {tab === 'memory' ? (

@@ -4,6 +4,7 @@ import { errorText } from '../lib/format';
 import { useWeave } from '../state/store';
 import type { Agent, Defaults } from '../types/protocol';
 import { LoadNote, useLoad } from './ui';
+import { BrainDefaults } from './BrainDefaults';
 import { msg, t } from '../i18n';
 
 type SwitchName = 'memory' | 'memory_review' | 'auto_title' | 'auto_threads';
@@ -183,6 +184,8 @@ export const SettingsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu 
           </div>
 
           <LoadNote load={defaultsLoad} empty={false} what={msg('the settings')} />
+
+          {!agent && <BrainDefaults />}
 
           <section className="panel-card">
             <h2 className="panel-title">{t('Memory')}</h2>

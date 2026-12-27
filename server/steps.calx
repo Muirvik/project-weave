@@ -6,13 +6,13 @@ module server.steps
 // done ("Checked the VPS's Tailscale setup"), with the kind of step it is, for
 // the icon the apps draw before them. The words are the agent's own line for
 // the step where it wrote one: the call's title, the tool's own description
-// (Claude's for a shell command) or the `doing` loom's own tools take. Without
+// (Claude's for a shell command) or the `doing` Weave's own tools take. Without
 // one, they come from the agent's sentence just before the call, where it said
 // what it's about to do, or else from the call's title when that says what it
 // does, or a template for the tool. No model is asked, so they cost nothing
 // and keep nothing waiting.
 //
-// Wording a step only reads, so a panic in it, a bug in loom's wording such as
+// Wording a step only reads, so a panic in it, a bug in Weave's wording such as
 // one that cut a rune apart (#621), is caught there and logged, and the step keeps
 // the title its program gave it (server/panics.calx).
 import std.json.{Json}
@@ -36,14 +36,14 @@ pub struct Words {
 // Every kind of step, as `icon` names them.
 pub const KINDS: str = "command script web page device mail calendar file edit delete search board thread agent memory skill plan table voice notify routine plugin connect think tool"
 
-// The kind of step each tool is, by name: loom's own, and the agent programs'
-// built-in ones. loom's browser_ tools are all `web`.
+// The kind of step each tool is, by name: Weave's own, and the agent programs'
+// built-in ones. Weave's browser_ tools are all `web`.
 const ICONS: str = "run_code:script|search_tools:search|loom_status:search|recent_problems:search|find_loom_issues:search|report_loom_bug:page|use_device:device|list_devices:device|run_command:command|list_commands:command|show_card:page|show_view:page|update_view:page|preview_view:web|weft_guide:skill|save_component:skill|export_view:file|html_render:page|html_preview:web|draft_message:mail|attach_files:file|react_to_message:notify|message_agent:agent|hand_off:agent|list_agents:agent|create_agent:agent|update_agent:agent|delete_agent:agent|edit_instructions:agent|list_acp_agents:agent|set_permission:agent|start_task:agent|search_messages:search|list_skills:skill|read_skill:skill|save_skill:skill|propose_skill:skill|skill_failed:skill|fix_skill:skill|delete_skill:skill|propose_note:memory|remember:memory|recall:memory|forget:memory|update_profile:memory|notify:notify|open_topic:page|say:voice|voice_settings:voice|voice_setup:voice|schedule:routine|list_routines:routine|status_since:routine|delete_routine:routine|routine_post:routine|routine_quiet:routine|routine_failed:routine|pause_routine:routine|list_plugins:plugin|read_plugin:plugin|save_plugin:plugin|delete_plugin:plugin|list_tables:table|create_table:table|write_rows:table|query_rows:table|delete_rows:table|drop_table:table|add_server:connect|install_server:connect|add_mcp_server:connect|spool_connect:connect|check_access:connect|move_instance:connect|t3_answer:thread|create_threads:thread|delegate_task:thread|Bash:command|BashOutput:command|KillShell:command|Read:file|NotebookRead:file|LS:file|Write:edit|Edit:edit|MultiEdit:edit|NotebookEdit:edit|Grep:search|Glob:search|WebSearch:search|WebFetch:web|TodoWrite:plan|ExitPlanMode:plan|Task:agent|Agent:agent|Skill:skill|save_view:skill|list_apps:skill|remove_app:skill|read_view:page|view_call:page"
 
 // Acta's tools, whose steps are the board's wherever its server is.
 const ACTA: str = "create_tasks create_task update_task update_tasks get_task get_tasks list_tasks search_tasks add_comment edit_comment get_board list_boards"
 
-// Titles loom gives a call that has none (server/acp.calx, tool_title), which
+// Titles Weave gives a call that has none (server/acp.calx, tool_title), which
 // aren't the agent's own line.
 const MADE: str = "Run a command|Search|Fetch a page|Think|Use a tool|Read a file|Edit a file|Delete a file|Move a file"
 
@@ -74,9 +74,9 @@ const DOUBLED: str = "commit submit debug begin rerun unzip refer permit omit fo
 // Past tenses that don't end in -ed.
 const PAST: str = "be:was begin:began bring:brought build:built buy:bought catch:caught choose:chose come:came cut:cut dig:dug do:did draw:drew feed:fed feel:felt find:found forget:forgot get:got give:gave go:went hang:hung have:had hear:heard hide:hid hit:hit hold:held keep:kept know:knew lay:laid lead:led leave:left let:let lose:lost make:made mean:meant meet:met pay:paid put:put read:read rebuild:rebuilt redo:redid rerun:reran reset:reset rewrite:rewrote run:ran say:said see:saw seek:sought sell:sold send:sent set:set shut:shut sit:sat speak:spoke spend:spent split:split stand:stood stick:stuck take:took teach:taught tell:told think:thought throw:threw understand:understood undo:undid upset:upset wake:woke win:won write:wrote shrink:shrank"
 
-// Templates for tools with names that say little: loom's own, Acta's, T3's
+// Templates for tools with names that say little: Weave's own, Acta's, T3's
 // and the agent programs' built-in ones, by name.
-const TEMPLATES: str = "run_code:Run a script|search_tools:Look for a tool|loom_status:Check how loom stands|recent_problems:Look over loom's recent problems|find_loom_issues:Look for loom issues|report_loom_bug:Offer a loom bug report|run_with_secrets:Run a command with a secret|fetch_with_secrets:Call an API with a secret|ask_secret:Ask you for a secret|list_secrets:List your secrets|check_access:Check what reaches a service|use_device:Use a device|list_devices:List the devices|run_command:Run a command|screenshot:Take a screenshot|read_clipboard:Read the clipboard|write_clipboard:Copy to the clipboard|show_card:Show a card|show_view:Show a view|update_view:Change a view|preview_view:Check how a view looks|weft_guide:Read how views are written|save_component:Save a view component|export_view:Export a view|message_agent:Message another agent|propose_note:Note something to remember|skill_failed:Note a skill that failed|fix_skill:Fix a skill|open_topic:Open a thread for this|say:Say a short update|attach_files:Attach files|react_to_message:React to your message|install_loom:Install loom|create_tasks:Make an Acta card|create_task:Make an Acta card|update_task:Update an Acta card|update_tasks:Update Acta cards|get_task:Read an Acta card|list_tasks:Look at the Acta board|search_tasks:Search Acta|add_comment:Comment on an Acta card|edit_comment:Edit a comment on Acta|get_board:Look at the Acta board|list_boards:List the Acta boards|t3_thread_launch:Start a T3 thread|create_threads:Start T3 threads|t3_thread_send:Message a T3 thread|t3_thread_read:Read a T3 thread|t3_thread_list:List the T3 threads|delegate_task:Hand a task to another agent|WebSearch:Search the web|WebFetch:Read a web page|Grep:Search the files|Glob:Look for files|TodoWrite:Update the plan|NotebookEdit:Edit a notebook|Bash:Run a command|Read:Read a file|Write:Write a file|Edit:Edit a file|Task:Hand work to a subagent|Agent:Hand work to a subagent|save_view:Save a view as an app|list_apps:List the apps|remove_app:Remove an app|read_view:Read a view|view_call:Make a move in a view"
+const TEMPLATES: str = "run_code:Run a script|search_tools:Look for a tool|loom_status:Check how Weave stands|recent_problems:Look over Weave's recent problems|find_loom_issues:Look for Weave issues|report_loom_bug:Offer a Weave bug report|run_with_secrets:Run a command with a secret|fetch_with_secrets:Call an API with a secret|ask_secret:Ask you for a secret|list_secrets:List your secrets|check_access:Check what reaches a service|use_device:Use a device|list_devices:List the devices|run_command:Run a command|screenshot:Take a screenshot|read_clipboard:Read the clipboard|write_clipboard:Copy to the clipboard|show_card:Show a card|show_view:Show a view|update_view:Change a view|preview_view:Check how a view looks|weft_guide:Read how views are written|save_component:Save a view component|export_view:Export a view|message_agent:Message another agent|propose_note:Note something to remember|skill_failed:Note a skill that failed|fix_skill:Fix a skill|open_topic:Open a thread for this|say:Say a short update|attach_files:Attach files|react_to_message:React to your message|install_loom:Install Weave|create_tasks:Make an Acta card|create_task:Make an Acta card|update_task:Update an Acta card|update_tasks:Update Acta cards|get_task:Read an Acta card|list_tasks:Look at the Acta board|search_tasks:Search Acta|add_comment:Comment on an Acta card|edit_comment:Edit a comment on Acta|get_board:Look at the Acta board|list_boards:List the Acta boards|t3_thread_launch:Start a T3 thread|create_threads:Start T3 threads|t3_thread_send:Message a T3 thread|t3_thread_read:Read a T3 thread|t3_thread_list:List the T3 threads|delegate_task:Hand a task to another agent|WebSearch:Search the web|WebFetch:Read a web page|Grep:Search the files|Glob:Look for files|TodoWrite:Update the plan|NotebookEdit:Edit a notebook|Bash:Run a command|Read:Read a file|Write:Write a file|Edit:Edit a file|Task:Hand work to a subagent|Agent:Hand work to a subagent|save_view:Save a view as an app|list_apps:List the apps|remove_app:Remove an app|read_view:Read a view|view_call:Make a move in a view"
 
 // The words for a tool call, and its kind of step: `said` is the agent's words
 // just before it ("" for none), `title` its title, `name` the tool's name (""
@@ -86,7 +86,7 @@ pub fn words(said: String, title: String, name: String, kind: String, input: Jso
 }
 
 // As `words`, where a title with `trap` in it panics while it's worded, as a bug in
-// the wording would: loom's tests give it (`--test-panic`), and "" never panics.
+// the wording would: Weave's tests give it (`--test-panic`), and "" never panics.
 pub fn words_or_trap(said: String, title: String, name: String, kind: String, input: Json, trap: String) -> Words {
     return match isolate(|| wording(said, title, name, kind, input, trap)) {
         ok(w) => w,
@@ -119,7 +119,7 @@ fn worded(said: String, title: String, name: String, kind: String, input: Json) 
 // the train times to Voss"), not a command, a path or a tool's name; the
 // tool's own description, for a program's own tool (Claude writes one for each
 // shell command), not an MCP tool's argument of that name; or the `doing`
-// loom's own tools take (shared/tools.calx).
+// Weave's own tools take (shared/tools.calx).
 fn own_line(title: String, name: String, input: Json) -> Words? {
     let t = title.trim()
     let tool = name_of(title.copy(), name.copy())
@@ -160,7 +160,7 @@ fn alpha(b: u8) -> bool {
     return (b >= 97 and b <= 122) or (b >= 65 and b <= 90)
 }
 
-// Whether `t` starts with a verb loom knows: "Check…", "Checking…" or "Checks…".
+// Whether `t` starts with a verb Weave knows: "Check…", "Checking…" or "Checks…".
 fn opens_with_verb(t: String) -> bool {
     let (first, _) = t.split_once(" ") ?? (t.copy(), String())
     let low = first.to_lower_root()
@@ -199,7 +199,7 @@ fn as_line(line: String) -> Words {
     return Words { doing: capitalized(l.copy()), did: capitalized(l), said: false, icon: String() }
 }
 
-// A verb loom knows from its -s form: "lists" is "list", "fetches" "fetch",
+// A verb Weave knows from its -s form: "lists" is "list", "fetches" "fetch",
 // "tallies" "tally".
 fn third_person(word: String) -> String? {
     let n = word.len()
@@ -218,7 +218,7 @@ fn third_person(word: String) -> String? {
     return none
 }
 
-// The past of a verb's -ing form, whether loom knows the verb or not:
+// The past of a verb's -ing form, whether Weave knows the verb or not:
 // "checking" is "checked", "tallying" "tallied", "writing" "wrote".
 fn past_of_ing(word: String) -> String {
     if let base = from_ing(word.copy()) { return past(base) }
@@ -233,7 +233,7 @@ fn past_of_ing(word: String) -> String {
 }
 
 // The kind of step a call is, for the icon the apps draw before its words
-// (KINDS): by its tool (loom's own, Acta's, T3's and the agent programs'
+// (KINDS): by its tool (Weave's own, Acta's, T3's and the agent programs'
 // built-in ones), by what its MCP server or tool is for (mail, a calendar, a
 // browser), or by the call's kind.
 pub fn icon_of(title: String, name: String, kind: String) -> String {
@@ -582,7 +582,7 @@ fn past(v: String) -> String {
     return "{v}ed"
 }
 
-// A verb from its -ing form, where it's one loom knows: "checking" is "check",
+// A verb from its -ing form, where it's one Weave knows: "checking" is "check",
 // "making" "make", "running" "run".
 fn from_ing(word: String) -> String? {
     if not word.ends_with("ing") or word.len() < 5 or not letters(word.copy()) { return none }
@@ -670,8 +670,8 @@ fn the_agents_own_line_is_the_step() {
     // The call's title, where it's a line of words: before the sentence ahead of it.
     let t = words(String("Let me look at the trains."), String("Check train times from Oslo to Voss"), String("Task"), String("think"), Json.Null)
     assert(t.doing == "Checking train times from Oslo to Voss" and t.did == "Checked train times from Oslo to Voss" and not t.said)
-    // A shell command's description, as Claude writes one, also with a verb loom
-    // doesn't know, and loom's own `doing`, written as it's going on.
+    // A shell command's description, as Claude writes one, also with a verb Weave
+    // doesn't know, and Weave's own `doing`, written as it's going on.
     let d = words(String(), String("curl -s https://api.entur.io"), String("Bash"), String("execute"), Obj.new().s("command", String("curl -s https://api.entur.io")).s("description", String("Curl the Entur API for trains to Voss.")).done())
     assert(d.doing == "Curl the Entur API for trains to Voss" and d.did == "Curl the Entur API for trains to Voss", d.doing)
     let s = words(String("Now let me compare them."), String("mcp__loom__run_code"), String(), String("other"), Obj.new().s("code", String("return 1")).s("doing", String("Comparing the three cabins by price and distance")).done())
@@ -683,7 +683,7 @@ fn the_agents_own_line_is_the_step() {
     // An MCP tool's argument named description isn't the step's.
     let a = words(String(), String("mcp__acta__update_task"), String(), String("other"), Obj.new().s("description", String("## Decided\nC.")).done())
     assert(a.doing == "Updating an Acta card")
-    // A command, a path and a tool's name aren't lines, nor a title loom made.
+    // A command, a path and a tool's name aren't lines, nor a title Weave made.
     for title in ["find . -name notes", "Read notes.md", "Fetch https://loom.rip", "get_task"] {
         assert(words(String("Let me check the notes."), String(title), String(), String("read"), Json.Null).doing == "Checking the notes", title)
     }

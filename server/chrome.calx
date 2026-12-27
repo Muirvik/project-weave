@@ -1,6 +1,6 @@
 module server.chrome
 
-// A browser and fonts loom fetches for itself (docs/agents-that-do-things.md, "The agent's browser"),
+// A browser and fonts Weave fetches for itself (docs/agents-that-do-things.md, "The agent's browser"),
 // for a Linux server that has neither and wasn't set up with `loom install`,
 // which installs them as packages. The service runs as the loom user, without
 // root, so it fetches them into its own data, in browser/:
@@ -21,7 +21,7 @@ module server.chrome
 // A Mac with neither Chrome nor Edge fetches the headless shell too, on the
 // agents' first browser call, as Code Mode's Deno is fetched: one pinned build,
 // checked against its SHA-256, into the same browser/ folder. A new pin comes
-// with a release of loom.
+// with a release of Weave.
 import std.bytes
 import std.env
 import std.fs
@@ -52,7 +52,7 @@ pub struct Pin {
     pub sha256: String
 }
 
-/// The pinned build for a Mac of `arch`, or none where there isn't one. loom's
+/// The pinned build for a Mac of `arch`, or none where there isn't one. Weave's
 /// Mac app is built for Apple silicon only.
 pub fn mac_pin(arch: String) -> Pin? {
     if arch != "aarch64" { return none }
@@ -210,7 +210,7 @@ pub fn fetch_pinned(data: String, pin: Pin) -> String ! Error {
             ok(body) => {
                 let digest = bytes.hex(sha256(body.copy()))
                 if digest != pin.sha256.to_lower_root() {
-                    failed = "the download isn't the headless shell loom pins: its SHA-256 is {digest}"
+                    failed = "the download isn't the headless shell Weave pins: its SHA-256 is {digest}"
                 } else if let err(e) = unpack(root.copy(), body, dir.copy(), pin.build.copy()) {
                     failed = "{e}"
                 }
@@ -323,7 +323,7 @@ pub fn not_found(ldd: String) -> List<String> {
     return names
 }
 
-// The lock on `path`, once no other thread or loom holds it.
+// The lock on `path`, once no other thread or Weave holds it.
 fn locked(path: String) -> fs.FileLock ! Error {
     let until = now() + DOWNLOAD_MS
     loop {

@@ -163,14 +163,14 @@ fn run(i: Instance, fake: String) ! Error {
     let named_card = spool_card(named.copy())
     try check(reply_text(named.copy()).contains("connect T3 Code as t3-alias") and str_at(named_card.copy(), "entry") == some(String("t3")) and str_at(named_card, "address") == some("{fake}/mcp"), "t3-code is T3 Code, and Address is its address field")
     // The warning names the actual test host: a Docker container here, or the machine elsewhere.
-    let own_place = if reach.in_docker() { String("is loom's own container") } else { String("is loom's own machine") }
+    let own_place = if reach.in_docker() { String("is Weave's own container") } else { String("is Weave's own machine") }
     let warning = reply_text(named.copy())
     try check(warning.contains("Careful: 127.0.0.1:{port_of(fake.copy())} {own_place}. Your person signs in in their browser"), "an address only the instance's machine reaches is pointed out to the agent")
 
     // --- T3 found on its own (docs/acp.md, "T3 Code, found on its own") ---
     let looked = try say(mut app, chat.copy(), "m_0", ask("t3", Json.Null, "", List<String>()))
     let looked_card = spool_card(looked.copy())
-    try check(reply_text(looked.copy()).contains("which loom found by itself") and str_at(looked_card.copy(), "address") == some("{fake}/mcp") and str_at(looked_card.copy(), "server") == some(String("t3")) and at(looked_card, "manual") == Json.Null, "with no address, loom finds the T3 its runtime file names, and the card signs in to it")
+    try check(reply_text(looked.copy()).contains("which Weave found by itself") and str_at(looked_card.copy(), "address") == some("{fake}/mcp") and str_at(looked_card.copy(), "server") == some(String("t3")) and at(looked_card, "manual") == Json.Null, "with no address, Weave finds the T3 its runtime file names, and the card signs in to it")
 
     // --- The card, and nothing kept ---
     let asked = try say(mut app, chat.copy(), "m_4", ask("t3", address_is("{fake}/"), "t3-fake", [String("Helper"), builder.copy()]))
@@ -215,8 +215,8 @@ fn run(i: Instance, fake: String) ! Error {
     mark = app.frames.len()
     _ = try app.cmd("q_11", "spool.connect", Obj.new().s("message", down_id.copy()).s("card", str_at(down_card, "id") ?? String()).done())
     let failed = try card_in(mut app, mark, down_id, "failed")
-    let unreached = String("Loom can't reach 127.0.0.1:9 from where it runs: nothing answered at that address and port.")
-    try check((str_at(failed, "said") ?? String()).starts_with(unreached.copy()), "one whose address doesn't answer fails, saying in plain words that loom can't reach it from where it runs, for Try again")
+    let unreached = String("Weave can't reach 127.0.0.1:9 from where it runs: nothing answered at that address and port.")
+    try check((str_at(failed, "said") ?? String()).starts_with(unreached.copy()), "one whose address doesn't answer fails, saying in plain words that weave can't reach it from where it runs, for Try again")
     let told = reply_text(try reply_in(mut app, mark, chat))
     try check(told.contains("Connecting T3 Code as t3-down failed: {unreached}"), "and the agent is woken to hear why")
 

@@ -16,7 +16,7 @@ module tests.protocol.weft_web
 // and it finds text a row squeezes narrower than its words, which Steps no longer
 // does with a long meta (#588).
 //
-// It uses the browser loom would (server/browser.calx, `find`), and without
+// It uses the browser weave would (server/browser.calx, `find`), and without
 // one it's skipped, and says so.
 //
 //     calx tests/protocol/weft_web.calx

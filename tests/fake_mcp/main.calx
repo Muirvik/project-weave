@@ -1,7 +1,7 @@
 module tests.fake_mcp.main
 
 // A fake MCP server, for testing Code Mode (docs/acp.md, "Code Mode") and the
-// versions of MCP loom speaks (docs/acp.md, "MCP versions") without a real one. It
+// versions of MCP weave speaks (docs/acp.md, "MCP versions") without a real one. It
 // speaks MCP over standard input and output, one message a line, and offers
 // three tools:
 //
@@ -17,7 +17,7 @@ module tests.fake_mcp.main
 // it was given to that file, or fails for an address with "bounce" in it.
 // With FAKE_ISSUES set to a file, it offers `issue_write {method, owner, repo,
 // title, body, labels?}` too, as GitHub's MCP server does, for a report of a bug
-// in loom filed from its card (docs/agents-that-do-things.md, "Diagnosis and bug
+// in Weave filed from its card (docs/agents-that-do-things.md, "Diagnosis and bug
 // reports"): it adds a line of JSON with what it was given to that file and
 // answers with the issue's page, numbered from 742; it refuses a title with
 // "refuse" in it as GitHub refuses a token that can't open issues, and takes two
@@ -37,7 +37,7 @@ module tests.fake_mcp.main
 // always has. Set, it's one of these, and offers three tools more: `spoke`,
 // which says the version of MCP its call came in, `region {region}`, which
 // says the Mcp-Param-Region header it was given (`none` over stdio), and
-// `header_bad`, whose x-mcp-header breaks MCP's rules, so loom leaves it out
+// `header_bad`, whose x-mcp-header breaks MCP's rules, so weave leaves it out
 // over HTTP in the modern era.
 //
 //     legacy   initialize, in the version asked for when it's 2025-11-25 to
@@ -50,7 +50,7 @@ module tests.fake_mcp.main
 //     modern   only 2026-07-28: a request says its version in _meta, and
 //              initialize is a method it doesn't know
 //     dual     both, as each request comes
-//     newer    a version of the modern era loom doesn't speak, 2027-01-01, and
+//     newer    a version of the modern era weave doesn't speak, 2027-01-01, and
 //              2025-11-25 after initialize
 //     slow     modern, but it reads nothing for its first 6 seconds, as a
 //              server whose package is fetched first
@@ -70,7 +70,7 @@ module tests.fake_mcp.main
 // more, and says so; /test/drop ends every stream, as a server that went away
 // would.
 //
-// It ends when its input does. It needs only the standard library, since loom
+// It ends when its input does. It needs only the standard library, since weave
 // mcp starts it from an agent's folder.
 //
 //     calx tests/fake_mcp/main.calx [--http]
@@ -235,7 +235,7 @@ fn icon(src: own Json, mime: str, theme: str) -> Json {
 
 // The icons its serverInfo gives, as FAKE_ICON says: `good` (one for a light
 // background and one for a dark), `blue`, `bad` (not a picture), `huge` (over
-// what loom fetches), `svg` (only an SVG), `ring` (a shape on a clear ground), or none.
+// what weave fetches), `svg` (only an SVG), `ring` (a shape on a clear ground), or none.
 fn icons() -> Json {
     let which = env.variable(String("FAKE_ICON")) ?? String()
     if which == "good" { return Json.Array([icon(data_uri("image/png", picture(220, 80, 40)), "image/png", ""), icon(data_uri("image/png", picture(240, 240, 240)), "image/png", "dark")]) }

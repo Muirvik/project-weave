@@ -81,7 +81,7 @@ usage: loom <command>
                             export does, and keeps the newest 7 (--backups-keep N). --lan, on a PC, lets
                             phones reach it on the network over Noise, once the owner turns them on.
                             --sandboxes podman (or docker) runs the agents of everyone but the owner in a sandbox
-                            each, from loom's image or --sandbox-image IMAGE: without, only the owner's run
+                            each, from Weave's image or --sandbox-image IMAGE: without, only the owner's run
   user add NAME             add an account; the password comes on standard input
   user list                 list the accounts
   link [NAME]               a link code, once, for 15 minutes, for an agent's add_server: on an instance no
@@ -99,7 +99,7 @@ usage: loom <command>
   files limit MB|off        cap the files each person can keep, in megabytes
   push key FILE KEY_ID TEAM_ID BUNDLE_ID
                             send push to the iPhone app through APNs, signed with Apple's AuthKey_<id>.p8
-  push off                  stop sending push with the APNs key: it goes through the push relay, loom's own unless
+  push off                  stop sending push with the APNs key: it goes through the push relay, Weave's own unless
                             the owner set another or turned it off
   export FILE               write the whole instance to FILE, a .tar.zst, while it runs or not: a backup, which
                             holds the key to its secrets, so keep it as safe
@@ -122,36 +122,36 @@ usage: loom <command>
   approvals                 list what waits for your yes
   approve CALL yes|no       answer one of them
   shop publish FOLDER       publish the package in FOLDER (weft.toml, README.md, components/, examples/,
-                            pictures/) to the component shop as yours, with your loom's key. Link it in the
+                            pictures/) to the component shop as yours, with your Weave's key. Link it in the
                             app's Shop first
                             These five reach the running instance on this computer, at --url (or LOOM_URL,
                             or 127.0.0.1 at --port), with the script token you made in the app's server
                             settings: --token, or LOOM_SCRIPTS_TOKEN
   status                    say what the instance holds, and what the agents' browser lacks here
-  install                   set loom up on a Linux server, as root: the loom user, a systemd service,
+  install                   set Weave up on a Linux server, as root: the loom user, a systemd service,
                             and Caddy for TLS with --domain DOMAIN, or Tailscale without one, and Podman
                             for the sandboxes of everyone but the owner, unless given --no-sandboxes, and a browser
                             and fonts for the agents' browsers, when they're missing. Tailscale keeps
-                            what it serves: loom takes the first HTTPS port with nothing at / or /api (443, then
+                            what it serves: Weave takes the first HTTPS port with nothing at / or /api (443, then
                             8443, 10000 and on), or --https-port N; --no-tailscale leaves it out. --import
                             openbot[:USER] stages OpenBot's data from USER (openbot) for the owner
   update                    update this program to the newest signed release (--check: only say if there's one).
                             On a server loom install set up, the service updates its own copy, and its unit
                             runs update --follow-service as root before each start, so this one takes the
                             same signed release
-  updater --service NAME    loom's updater, in a container of loom's image beside loom's, with the runtime's
-                            socket: it swaps NAME, loom's compose service, for each release the instance asks
+  updater --service NAME    Weave's updater, in a container of Weave's image beside Weave's, with the runtime's
+                            socket: it swaps NAME, Weave's compose service, for each release the instance asks
                             for, and goes back if it doesn't answer (--data, default /data; --check URL,
                             default http://NAME:8790; --wait SECONDS, default 180)
-  version                  print loom's version and the protocol versions it speaks
-  mcp                       loom's own tools as an MCP server on standard input and output, which the instance starts for its agents
+  version                  print Weave's version and the protocol versions it speaks
+  mcp                       Weave's own tools as an MCP server on standard input and output, which the instance starts for its agents
   tool SERVER [TOOL [JSON | KEY=VALUE ...]]
                             in a routine's script: a tool of one of the person's MCP servers, called as them under
                             the routine's agent's rules, printing what it gives; without TOOL, the tools there
   state get KEY | set KEY VALUE | delete KEY | list
                             in a routine's script: what it keeps between its runs
   post [--notify] TEXT      in a routine's script: TEXT in the chat the routine posts in
-  egress                    in a sandbox closed to the network: carries loom's tools and the proxy on 127.0.0.1:3128
+  egress                    in a sandbox closed to the network: carries Weave's tools and the proxy on 127.0.0.1:3128
                             to the instance, over standard input and output
 
 Every command but version and mcp takes --data DIR, the instance's folder (default: loom-data).
@@ -160,7 +160,7 @@ Every command but serve and mcp takes --json, to answer in JSON: an object, or {
 }
 
 fn version_line() -> String {
-    return "loom {VERSION}, protocol {protocol.OLDEST}-{protocol.NEWEST}"
+    return "Weave {VERSION}, protocol {protocol.OLDEST}-{protocol.NEWEST}"
 }
 
 // The arguments, with `--name value` options taken out.
@@ -189,7 +189,7 @@ struct Args {
     url: String    // for scripts: the instance's address
     token: String    // and the person's script token
     conversation: String
-    release: String    // for tests only: a manifest's address, in place of loom's releases
+    release: String    // for tests only: a manifest's address, in place of Weave's releases
     release_key: String    // and the public key, in hex, its releases are signed with
     version: String    // for tests only: the version the instance says it runs, in place of its own
     env: List<String>    // acp install: settings, as NAME=value
@@ -200,7 +200,7 @@ struct Args {
     no_tailscale: bool
     import_from: String    // install: openbot[:USER], staged for the owner
     acta: String    // for tests only: a fake Acta's MCP server, which counts as Acta's
-    t3_home: String    // for tests only: the T3 home loom looks for T3 in
+    t3_home: String    // for tests only: the T3 home Weave looks for T3 in
     composio: String    // for tests only: the address Composio's entry connects to
     outside: String    // for tests only: a fake that views' reads from outside go to
     counts: String    // for tests only: a fake of loom.rip that usage reports go to
@@ -337,7 +337,7 @@ fn read_args(given: List<String>) -> Args ! Error {
         }
         // For tests only: a fake Acta, whose MCP server at this address counts as Acta's,
         // for the card pills in messages (docs/chat.md, "Cards in messages").
-        // For tests only: the only T3 home loom looks for T3 in, as its
+        // For tests only: the only T3 home Weave looks for T3 in, as its
         // server-runtime.json there says, and not on the tailnet.
         // For tests only: a fake Composio, at this address, that Composio's entry
         // connects to instead of connect.composio.dev.
@@ -364,7 +364,7 @@ fn read_args(given: List<String>) -> Args ! Error {
             continue
         }
         // For tests only: a step titled with these words panics while it's worded, as a
-        // bug in loom's wording would, so a test sees the panic caught (server/panics.calx).
+        // bug in Weave's wording would, so a test sees the panic caught (server/panics.calx).
         // serve refuses it without --test-fast-hashes, as --test-release.
         if w == "--test-panic" {
             if i + 1 >= given.len() { fail "{w} needs words" }
@@ -417,7 +417,7 @@ fn read_args(given: List<String>) -> Args ! Error {
         }
         // For tests only: releases from a test's own manifest, signed with its own key.
         // serve refuses it without --test-fast-hashes, so one stray flag can't point a
-        // real instance at releases loom didn't sign.
+        // real instance at releases Weave didn't sign.
         if w == "--test-release" {
             if i + 2 >= given.len() { fail "{w} needs a manifest's address and a public key in hex" }
             a.release = given[i + 1].copy()
@@ -469,7 +469,7 @@ fn open_store(a: Args) -> Store ! Error {
 }
 
 // The calx agents and gates get on the instance in `data`, for `loom status`
-// (docs/agents-that-do-things.md, "Calx for agents"): its path, when there is one; else loom's
+// (docs/agents-that-do-things.md, "Calx for agents"): its path, when there is one; else Weave's
 // version it fetches the first time it's needed, or "" where Calx has no
 // release for this computer; and what the computer lacks for it.
 fn calx_status(data: String) -> (String, String, List<String>) {
@@ -501,29 +501,29 @@ fn elevated_refusal() -> String {
     if env.os() == "windows" {
         return "loom: refusing to serve as {name} with an Administrator's full rights, which every agent would get too.\nStart it from a terminal that isn't \"Run as administrator\", or pass --allow-root to serve anyway."
     }
-    return "loom: refusing to serve as {name}, with root's rights, which every agent would get too.\nRun it as an ordinary user, such as one named loom of its own (sudo -u loom loom serve), or pass --allow-root to serve anyway."
+    return "loom: refusing to serve as {name}, with root's rights, which every agent would get too.\nRun it as an ordinary user, such as one named Weave of its own (sudo -u loom loom serve), or pass --allow-root to serve anyway."
 }
 
 fn serve(a: Args) ! Error {
     // A mistake in the arguments is said first, before anything about how it runs.
     if a.release.len() > 0 and not a.fast_hashes {
-        eprintln("loom: --test-release is for loom's own tests, which give --test-fast-hashes too: it points the instance at releases loom didn't sign")
+        eprintln("loom: --test-release is for Weave's own tests, which give --test-fast-hashes too: it points the instance at releases Weave didn't sign")
         exit(2)
     }
     if a.version.len() > 0 and not a.fast_hashes {
-        eprintln("loom: --test-version is for loom's own tests, which give --test-fast-hashes too")
+        eprintln("loom: --test-version is for Weave's own tests, which give --test-fast-hashes too")
         exit(2)
     }
     if a.counts.len() > 0 and not a.fast_hashes {
-        eprintln("loom: --test-counts is for loom's own tests, which give --test-fast-hashes too: it sends usage counts somewhere other than loom.rip")
+        eprintln("loom: --test-counts is for Weave's own tests, which give --test-fast-hashes too: it sends usage counts somewhere other than loom.rip")
         exit(2)
     }
     if a.private_unconfined and not a.fast_hashes {
-        eprintln("loom: --test-private-unconfined is for loom's own tests, which give --test-fast-hashes too: it lets a secluded agent run as the person")
+        eprintln("loom: --test-private-unconfined is for Weave's own tests, which give --test-fast-hashes too: it lets a secluded agent run as the person")
         exit(2)
     }
     if a.test_panic.len() > 0 and not a.fast_hashes {
-        eprintln("loom: --test-panic is for loom's own tests, which give --test-fast-hashes too")
+        eprintln("loom: --test-panic is for Weave's own tests, which give --test-fast-hashes too")
         exit(2)
     }
     if env.is_elevated() and not a.allow_root {
@@ -532,7 +532,7 @@ fn serve(a: Args) ! Error {
     }
     let source = if a.release.len() > 0 { update.Source { manifest: a.release.copy(), key: a.release_key.copy() } } else { update.Source.official() }
     let version = if a.version.len() > 0 { a.version.copy() } else { String(VERSION) }
-    // A panic nothing caught says which loom it was and what it does to the runs
+    // A panic nothing caught says which Weave it was and what it does to the runs
     // going, after the runtime writes it (server/panics.calx).
     unsafe { on_panic(panics.Report { version: version.copy() }) }
     let config = Config { data: a.data.copy(), port: a.port, host: a.host.copy(), hasher: hasher(a.copy()), events: event_life(a.copy()), registry: a.registry.copy(), mcp_registry: a.mcp_registry.copy(), minute_ms: a.minute_ms, apns: a.apns.copy(), version: version, lan: a.lan, sandboxes: a.sandboxes.copy(), sandbox_image: a.sandbox_image.copy(), release: source, in_app: false, mcp: String(), acta: a.acta.copy(), t3_home: a.t3_home.copy(), composio: a.composio.copy(), outside: a.outside.copy(), discord: a.discord.copy(), telegram: a.telegram.copy(), voice: a.voice.copy(), counts: a.counts.copy(), private_unconfined: a.private_unconfined, test_panic: a.test_panic.copy() }
@@ -551,7 +551,7 @@ fn serve(a: Args) ! Error {
     if let code = try i.setup_code() {
         println("loom: no owner yet. Set one up with POST /api/setup and this code:")
         println("setup code: {code}")
-        println("Weave: maak je eigenaarsaccount aan in de webapp met de eenmalige code hierboven.")
+        println("loom: maak je eigenaarsaccount aan in de webapp met de eenmalige code hierboven.")
     }
     io.flush()
     try i.serve()
@@ -597,11 +597,11 @@ fn main() ! Error {
     if given.len() > 0 and mcp.is_gate_command(given[0].copy()) { exit(mcp.gate_command(given)) }
     // The call fetch_with_secrets makes, where an agent's commands run (docs/agents-that-do-things.md, "Secrets").
     if given.len() > 0 and given[0] == "fetch" { exit(fetch.fetch_command()) }
-    // The calx loom gives its agents and gates, fetched the first time (docs/agents-that-do-things.md, "Calx for agents").
+    // The calx Weave gives its agents and gates, fetched the first time (docs/agents-that-do-things.md, "Calx for agents").
     if given.len() > 0 and given[0] == "calx" { exit(calx_kit.calx_command(given)) }
     // Claude Code's PostToolUse hook, which cuts a long MCP result (docs/acp.md, "Brief answers").
     if given.len() > 0 and given[0] == "hook" { exit(hook.hook_command()) }
-    // loom's updater, beside loom's container, which swaps it for a newer release (docs/updates.md, "In a container").
+    // Weave's updater, beside Weave's container, which swaps it for a newer release (docs/updates.md, "In a container").
     if given.len() > 0 and given[0] == "updater" { exit(updater.command(given, String(VERSION))) }
     let a = try read_args(env.args())
     if a.words.len() == 0 {
@@ -624,7 +624,7 @@ fn main() ! Error {
         return
     }
     if cmd != "install" and cmd != "update" {
-        // On a server loom install set up, the service updates its own copy of loom, and
+        // On a server loom install set up, the service updates its own copy of Weave, and
         // this one, the command line's, follows it at the service's next start
         // (server/setup.calx, FOLLOW). An install from before that gets it the first time
         // root runs this, and until then the loom user is told how.
@@ -891,7 +891,7 @@ fn run(a: Args) -> Said ! Error {
         return said(lines.join("\n"), Obj.new().j("programs", Json.Array(programs)).done())
     }
     if cmd == "push" and sub == "key" and a.words.len() == 6 {
-        // The APNs key (Apple's AuthKey_<id>.p8) loom signs push with, kept sealed.
+        // The APNs key (Apple's AuthKey_<id>.p8) Weave signs push with, kept sealed.
         let store = try open_store(a.copy())
         let pem = try fs.read_text(a.words[2].copy()) ?? String()
         if not push.is_key(pem.copy()) { fail "{a.words[2]} isn't an APNs key, a P-256 key in PKCS#8: Apple gives it as AuthKey_<key id>.p8" }
@@ -951,11 +951,11 @@ fn run(a: Args) -> Said ! Error {
             if parts[0] != "openbot" or parts.len() > 2 { fail "--import takes openbot or openbot:USER, not {a.import_from}" }
             import_user = if parts.len() == 2 { parts[1].copy() } else { String("openbot") }
         }
-        // For loom's own tests: the service takes its updates from a test's releases, and
+        // For Weave's own tests: the service takes its updates from a test's releases, and
         // the command line follows them, both checked with the test's key.
         var test = String()
         if a.release.len() > 0 {
-            if not a.fast_hashes { fail "--test-release is for loom's own tests, which give --test-fast-hashes too: it points the service at releases loom didn't sign" }
+            if not a.fast_hashes { fail "--test-release is for Weave's own tests, which give --test-fast-hashes too: it points the service at releases Weave didn't sign" }
             test = " --test-fast-hashes --test-release {a.release} {a.release_key}"
         }
         var d = try setup.install(setup.Plan { domain: a.domain.copy(), port: a.port, sandboxes: not a.no_sandboxes, tailscale: not a.no_tailscale, https_port: a.https_port, version: String(VERSION), test: test })
@@ -1014,7 +1014,7 @@ fn run(a: Args) -> Said ! Error {
         let (calx_path, calx_fetch, calx_gaps) = calx_status(try fs.absolute(a.data.copy()))
         var calx_gap_list = List<Json>()
         for g in calx_gaps.copy() { calx_gap_list.push(Json.Str(g.copy())) }
-        let calx_found = if calx_path.len() > 0 { calx_path.copy() } else if calx_fetch.len() > 0 { "loom's Calx {calx_fetch}, fetched the first time an agent or a gate runs calx" } else { String("none") }
+        let calx_found = if calx_path.len() > 0 { calx_path.copy() } else if calx_fetch.len() > 0 { "Weave's Calx {calx_fetch}, fetched the first time an agent or a gate runs calx" } else { String("none") }
         let calx_line = if calx_gaps.len() > 0 { "{calx_found}, lacking {calx_gaps.join(", ")}" } else { calx_found }
         let text = "{version_line()}\ndata: {a.data}\naccounts: {accounts}\nACP agents: {programs.len()}\nruns as: {runs_as()}\npush: {pushing}\nbrowser: {browser_line}\ncalx: {calx_line}"
         return said(text, Obj.new().s("version", String(VERSION)).s("data", a.data.copy()).i("accounts", accounts).i("acp_agents", i64.wrap(programs.len())).s("user", env.user_name() ?? String()).b("elevated", env.is_elevated()).j("push", if apns != none { Obj.new().s("topic", topic).done() } else { Json.Null }).j("browser", Obj.new().s("path", browser_exe).j("missing", Json.Array(gap_list)).done()).j("calx", Obj.new().s("path", calx_path).s("fetch", calx_fetch).j("missing", Json.Array(calx_gap_list)).done()).done())
@@ -1034,7 +1034,7 @@ fn reads_options_anywhere() {
     assert(a.data == "d" and a.words.len() == 3 and a.words[2] == "ann")
 }
 
-// --- Commands that work on the data folder for an agent setting loom up (docs/agents.md, "Agents can do anything the app can") ---
+// --- Commands that work on the data folder for an agent setting Weave up (docs/agents.md, "Agents can do anything the app can") ---
 
 // Gives files root wrote in the instance's folder to whoever owns that folder (the
 // loom user, on a server loom install set up), so the instance can read and change them.
@@ -1097,7 +1097,7 @@ fn keep_registry(data: String, address: String, registry: Json) ! Error {
 fn acp_update(a: Args, name: String) -> Said ! Error {
     let store = try open_store(a.copy())
     let program = try store.acp_agent(name.copy()) else { fail "There's no ACP agent {name}: loom acp list lists them." }
-    if (try store.meta("follows:{name}") ?? String()).len() > 0 { fail "loom keeps {name} up to date itself, each time it reads the ACP Registry." }
+    if (try store.meta("follows:{name}") ?? String()).len() > 0 { fail "Weave keeps {name} up to date itself, each time it reads the ACP Registry." }
     let registry = try installer.read_registry(a.registry.copy())
     let root = "{try fs.absolute(a.data.copy())}/acp"
     let vs = installer.versions(registry.copy(), installer.Kept { name: program.name.copy(), command: program.command.copy(), args: program.args.copy(), source: program.source.copy(), version: program.version.copy(), follows: String() }, root) else { fail "{name} wasn't installed from the ACP Registry, or was changed by hand since, so it stays at the version it has." }
@@ -1227,8 +1227,8 @@ fn import_from_user(a: Args) -> Said ! Error {
     let (answered, _) = client.version(base.copy())
     let set_up = bool_at(answered, "set_up")
     let waiting = Obj.new().s("from", String("openbot")).s("user", a.from_user.copy()).j("staged", staged.copy()).b("pending", true)
-    if set_up == none { return said("Staged OpenBot's data from {a.from_user} in {where} ({brought}). No instance answers at {base}, so it comes in once loom runs and has its owner.", waiting.done()) }
-    if set_up == some(false) { return said("Staged OpenBot's data from {a.from_user} in {where} ({brought}). It comes into the owner's account once they set loom up.", waiting.done()) }
+    if set_up == none { return said("Staged OpenBot's data from {a.from_user} in {where} ({brought}). No instance answers at {base}, so it comes in once Weave runs and has its owner.", waiting.done()) }
+    if set_up == some(false) { return said("Staged OpenBot's data from {a.from_user} in {where} ({brought}). It comes into the owner's account once they set Weave up.", waiting.done()) }
     // The instance takes it within a second, and writes what came.
     let instance = (try fs.absolute(a.data.copy())).replace("\\", "/")
     let done = "{instance}/{stage.DONE}"
@@ -1272,9 +1272,9 @@ fn service_version() -> String? {
     return str_at(answer, "version")
 }
 
-// The version of loom that last served the instance in `data`, as the instance keeps it
+// The version of Weave that last served the instance in `data`, as the instance keeps it
 // (server/store.calx, SERVED_VERSION), or none where there's none or it can't be read.
-// Read without opening the store, which would bring its tables up to this loom's.
+// Read without opening the store, which would bring its tables up to this Weave's.
 fn data_version(data: String) -> String? {
     let path = "{data}/loom.db"
     if not fs.exists(path.copy()) { return none }
@@ -1292,7 +1292,7 @@ fn data_version(data: String) -> String? {
 }
 
 // Whether the command `words` changes an instance's data: in --data, or through the
-// instance for an import. A loom older than the instance doesn't, as the newer one may
+// instance for an import. A Weave older than the instance doesn't, as the newer one may
 // keep what it doesn't know.
 fn writes_data(words: List<String>) -> bool {
     if words.len() == 0 { return false }
@@ -1318,18 +1318,18 @@ fn from_source(version: String) -> bool {
     return version.len() == 0 or version.contains("-dev") or version.starts_with("0.0.0")
 }
 
-// Why this command, loom VERSION (or --test-version's, for loom's own tests), is behind
-// the instance it's pointed at: the service runs a newer loom, or for a command that reads
-// --data, a newer loom last served it. And whether both are releases, so it's sure of
+// Why this command, Weave VERSION (or --test-version's, for Weave's own tests), is behind
+// the instance it's pointed at: the service runs a newer Weave, or for a command that reads
+// --data, a newer Weave last served it. And whether both are releases, so it's sure of
 // it. None when it isn't behind.
 fn behind(a: Args) -> (String, bool)? {
     let mine = if a.version.len() > 0 and a.fast_hashes { a.version.copy() } else { String(VERSION) }
     if let v = service_version() {
-        if newer(v.copy(), mine.copy()) { return some(("the service runs loom {v}, and this command is {mine}", not from_source(v) and not from_source(mine))) }
+        if newer(v.copy(), mine.copy()) { return some(("the service runs Weave {v}, and this command is {mine}", not from_source(v) and not from_source(mine))) }
     }
     if not reads_data(a.words.copy()) { return none }
     let v = data_version(a.data.copy()) else return none
-    if newer(v.copy(), mine.copy()) { return some(("loom {v} last served {a.data}, and this command is {mine}", not from_source(v) and not from_source(mine))) }
+    if newer(v.copy(), mine.copy()) { return some(("Weave {v} last served {a.data}, and this command is {mine}", not from_source(v) and not from_source(mine))) }
     return none
 }
 
@@ -1348,7 +1348,7 @@ fn same_file(a: String, b: String) -> bool {
 // `loom update`: the newest release, if its manifest is signed with the release key and
 // it's newer, takes this program's place once its SHA-256 is the manifest's
 // (server/update.calx, which the instance's instance.update uses too). The old
-// program stays beside it, as .old, until the next update. Run as root on a server loom
+// program stays beside it, as .old, until the next update. Run as root on a server Weave
 // install set up, the service's own copy gets the same program, and one that's behind the
 // command line, newest already, gets it too, and the service restarts to run it. An
 // instance run by hand runs the new one once it's restarted; the app's Update restarts it too.
@@ -1369,12 +1369,12 @@ fn update_self(check_only: bool) -> Said ! Error {
     if not newer(version.copy(), String(VERSION)) {
         if command_line and not check_only and not same_file(String(setup.BIN), String(setup.SERVICE_BIN)) {
             try setup.give_service(String(setup.BIN))
-            return said("loom {VERSION} is the newest, and the service's own copy is too now{restarted_service()}{follows}", answer.b("updated", false).b("service", true).done())
+            return said("Weave {VERSION} is the newest, and the service's own copy is too now{restarted_service()}{follows}", answer.b("updated", false).b("service", true).done())
         }
-        return said("loom {VERSION} is the newest{if follows.len() > 0 { "." } else { "" }}{follows}", answer.b("updated", false).done())
+        return said("Weave {VERSION} is the newest{if follows.len() > 0 { "." } else { "" }}{follows}", answer.b("updated", false).done())
     }
     if check_only {
-        return said("loom {version} is out; this is {VERSION}. `loom update` takes it.", answer.b("updated", false).done())
+        return said("Weave {version} is out; this is {VERSION}. `loom update` takes it.", answer.b("updated", false).done())
     }
     let exe = current_exe()
     try update.writable(exe.copy())
@@ -1384,11 +1384,11 @@ fn update_self(check_only: bool) -> Said ! Error {
     if command_line {
         // The service may have updated itself to it already: its program stays as it is,
         // so the running service still has it.
-        if same_file(String(setup.BIN), String(setup.SERVICE_BIN)) { return said("updated loom {VERSION} to {version}, which the service runs already{if follows.len() > 0 { "." } else { "" }}{follows}", answer.b("updated", true).b("service", true).done()) }
+        if same_file(String(setup.BIN), String(setup.SERVICE_BIN)) { return said("updated Weave {VERSION} to {version}, which the service runs already{if follows.len() > 0 { "." } else { "" }}{follows}", answer.b("updated", true).b("service", true).done()) }
         try setup.give_service(String(setup.BIN))
-        return said("updated loom {VERSION} to {version}, and the service's own copy{restarted_service()}{follows}", answer.b("updated", true).b("service", true).done())
+        return said("updated Weave {VERSION} to {version}, and the service's own copy{restarted_service()}{follows}", answer.b("updated", true).b("service", true).done())
     }
-    return said("updated loom {VERSION} to {version}; restart the instance to run it", answer.b("updated", true).done())
+    return said("updated Weave {VERSION} to {version}; restart the instance to run it", answer.b("updated", true).done())
 }
 
 // Restarts the service, once `loom update` has put a new program in its place, and says
@@ -1410,19 +1410,19 @@ fn follow_service(a: Args) -> Said ! Error {
     if not setup.is_command_line() or not env.is_elevated() { fail "loom update --follow-service is what the service's unit runs as root, on a server loom install set up" }
     var key = update.Source.official().key
     if a.release_key.len() > 0 {
-        if not a.fast_hashes { fail "--test-release is for loom's own tests, which give --test-fast-hashes too: it has the command line take releases loom didn't sign" }
+        if not a.fast_hashes { fail "--test-release is for Weave's own tests, which give --test-fast-hashes too: it has the command line take releases Weave didn't sign" }
         key = a.release_key.copy()
     }
     let answer = Obj.new().s("version", String(VERSION))
     if key.len() == 0 { return said(String(), answer.b("updated", false).done()) }
     return match try update.follow(String(setup.SERVICE_BIN), String(setup.BIN), String(VERSION), key) {
-        update.Followed.Took(v) => said("{setup.BIN} is loom {v} now, the release the service updated itself to, rather than {VERSION}", answer.s("now", v).b("updated", true).done()),
+        update.Followed.Took(v) => said("{setup.BIN} is Weave {v} now, the release the service updated itself to, rather than {VERSION}", answer.s("now", v).b("updated", true).done()),
         _ => said(String(), answer.b("updated", false).done()),
     }
 }
 
 // The push relay an instance with no APNs key of its own sends through: the one its
-// owner set, loom's own if they never set one, or "" once they turned it off
+// owner set, Weave's own if they never set one, or "" once they turned it off
 // (Instance.relay).
 fn relay_shown(store: Store) -> String ! Error {
     if let url = try store.meta("relay_url") { return url }

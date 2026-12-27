@@ -1,6 +1,7 @@
 import { browserTimeZone } from './format';
 import type {
   AcpProgram,
+  AccountPool,
   ActivityEntry,
   Agent,
   ApprovalRequest,
@@ -11,10 +12,13 @@ import type {
   McpServerItem,
   MemoryItem,
   Message,
+  PickerResponse,
   RoutineItem,
   SecretItem,
   SkillItem,
   ToolCallState,
+  ProgramUsage,
+  UsageWindow,
   UserItem,
 } from '../types/protocol';
 import { t } from '../i18n';
@@ -24,6 +28,7 @@ export interface DemoDataset {
   groups: GroupFolder[];
   conversations: Conversation[];
   messages: Record<string, Message[]>;
+  runs: Record<string, import('../types/protocol').ActiveRun>;
   tools: Record<string, ToolCallState>;
   approvals: Record<string, ApprovalRequest>;
   secrets: SecretItem[];
@@ -36,6 +41,158 @@ export interface DemoDataset {
   invites: InviteItem[];
   devices: DeviceItem[];
   activity: ActivityEntry[];
+}
+
+export const demoBrainConfig = {
+  'antigravity-acp': { model: 'gemini-neon', effort: 'medium', mode: 'default' },
+  'claude-acp': { model: 'claude-sonnet-4-6', effort: 'high', mode: 'default' },
+  'codex-acp': { model: 'gpt-5.3-codex', effort: 'medium', mode: 'default' },
+  'qwen-code': { model: 'qwen3-coder', mode: 'default' },
+  opencode: { model: 'local', effort: 'medium', mode: 'build' },
+};
+
+const effortOption = (values: string[], current = 'medium') => ({
+  id: 'effort',
+  name: 'Thinking effort',
+  category: 'thought_level',
+  value: current,
+  options: values.map((value) => ({ value, name: value === 'xhigh' ? 'Extra' : value.charAt(0).toUpperCase() + value.slice(1) })),
+});
+
+const modelOption = (models: { value: string; name: string; description?: string }[], current: string) => ({
+  id: 'model',
+  name: 'Model',
+  category: 'model',
+  value: current,
+  options: models,
+});
+
+const modeOption = (values: string[], current = 'default') => ({
+  id: 'mode',
+  name: 'Work mode',
+  category: 'mode',
+  value: current,
+  options: values.map((value) => ({ value, name: value === 'accept-edits' ? 'Allow edits' : value === 'default' ? 'Default' : value === 'plan' ? 'Plan' : value === 'build' ? 'Build' : value })),
+});
+
+export function demoOptions(program: string, model = '') {
+  if (program === 'claude-acp') {
+    return [
+      modelOption([
+        { value: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6' },
+        { value: 'claude-opus-4-6', name: 'Claude Opus 4.6' },
+      ], model || 'claude-sonnet-4-6'),
+      effortOption(['low', 'medium', 'high'], 'high'),
+      modeOption(['default', 'accept-edits', 'plan']),
+    ];
+  }
+  if (program === 'codex-acp') {
+    return [
+      modelOption([
+        { value: 'gpt-5.3-codex', name: 'GPT-5.3 Codex' },
+        { value: 'gpt-5.3-mini', name: 'GPT-5.3 Mini' },
+      ], model || 'gpt-5.3-codex'),
+      effortOption(['low', 'medium', 'high']),
+      modeOption(['default', 'accept-edits', 'plan']),
+    ];
+  }
+  if (program === 'qwen-code') {
+    return [modelOption([{ value: 'qwen3-coder', name: 'Qwen3 Coder' }], model || 'qwen3-coder')];
+  }
+  if (program === 'opencode') {
+    return [
+      modelOption([{ value: 'local', name: 'Local model' }], model || 'local'),
+      effortOption(['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'default']),
+      modeOption(['build', 'plan'], 'build'),
+    ];
+  }
+  return [
+    modelOption([
+      { value: 'gemini-neon', name: 'Gemini Neon', description: 'Fast everyday model' },
+      { value: 'gemini-carbon', name: 'Gemini Carbon', description: 'Deep reasoning' },
+      { value: 'gemini-flash-lite', name: 'Gemini Flash Lite' },
+    ], model || 'gemini-neon'),
+    ...(model === 'gemini-flash-lite' ? [] : [effortOption(['low', 'medium', 'high', 'xhigh'])]),
+    modeOption(['default', 'accept-edits', 'plan']),
+  ];
+}
+
+export const demoPicker: PickerResponse = {
+  current: 'antigravity-acp',
+  chat: 'antigravity-acp',
+  preview: true,
+  programs: [
+    { name: 'antigravity-acp', title: 'Google Antigravity', options: demoOptions('antigravity-acp'), defaults: demoBrainConfig['antigravity-acp'], config: {} },
+    { name: 'claude-acp', title: 'Claude Agent', options: demoOptions('claude-acp'), defaults: demoBrainConfig['claude-acp'], config: {} },
+    { name: 'codex-acp', title: 'Codex', options: demoOptions('codex-acp'), defaults: demoBrainConfig['codex-acp'], config: {} },
+    { name: 'qwen-code', title: 'Qwen Code', options: demoOptions('qwen-code'), defaults: demoBrainConfig['qwen-code'], config: {} },
+    { name: 'opencode', title: 'OpenCode', options: demoOptions('opencode'), defaults: demoBrainConfig.opencode, config: {} },
+  ],
+};
+
+export interface DemoMove {
+  program: string;
+  config: Record<string, string>;
+}
+
+/** The demo keeps what was chosen for a chat, as the server does. */
+export function demoPickerFor(move: DemoMove | undefined, agent: string): PickerResponse {
+  const home = createDemoDataset().agents.find((row) => row.id === agent)?.acp_agent || demoPicker.current;
+  const current = demoPicker.programs.some((row) => row.name === (move?.program || home)) ? move?.program || home : demoPicker.current;
+  const programs = demoPicker.programs.map((row) => (row.name === current ? { ...row, config: move?.config || {} } : row));
+  return { ...demoPicker, current, chat: current, programs: programs.sort((a, b) => Number(b.name === current) - Number(a.name === current)) };
+}
+
+function demoAccount(profile: string, account: string, state: string, shortUsed: number | undefined, weekUsed: number | undefined, now: number, until = 0, retryAt = 0) {
+  const windows = [
+    shortUsed === undefined ? undefined : { id: 'session', label: '5 hours', minutes: 300, used: shortUsed, resets: until || now + 3600000, state: shortUsed === 100 ? 'exhausted' : 'available' },
+    weekUsed === undefined ? undefined : { id: 'week', label: 'Week', minutes: 10080, used: weekUsed, resets: now + 7 * 86400000, state: weekUsed === 100 ? 'exhausted' : 'available' },
+  ].filter(Boolean) as UsageWindow[];
+  return {
+    profile,
+    account,
+    state,
+    until,
+    retryAt,
+    usage: { profile, measuredAt: now, unknown: windows.every((window) => window.used === undefined), windows },
+  };
+}
+
+function demoUsage(now: number): Record<string, AccountPool> {
+  const codexAccounts = [
+    demoAccount('/tmp/weave-demo/codex-work', 'werk@example.com', 'over', 100, 24, now, now + 2520000),
+    demoAccount('/tmp/weave-demo/codex-private', 'prive@example.com', 'ready', 86, 44, now),
+    demoAccount('/tmp/weave-demo/codex-lab', 'lab@example.com', 'ready', 12, 9, now),
+  ];
+  const claudeAccounts = [
+    demoAccount('/tmp/weave-demo/claude-work', 'werk@example.com', 'ready', 66, 22, now),
+    demoAccount('/tmp/weave-demo/claude-private', 'prive@example.com', 'ready', 0, 8, now),
+  ];
+  const expired = demoAccount('/tmp/weave-demo/anti', 'anti@example.com', 'over', 100, 21, now, now - 1000);
+  expired.usage.windows[0].resets = now - 1000;
+  expired.usage.windows[1].resets = now - 1000;
+  const unknown = demoAccount('/tmp/weave-demo/qwen', 'key@example.com', 'unknown', undefined, undefined, now);
+  const signedOut = demoAccount('', 'Not signed in', 'signed_out', undefined, undefined, now);
+  return {
+    'codex-acp': { program: 'codex-acp', enabled: true, supported: true, current: '/tmp/weave-demo/codex-private', accounts: codexAccounts, unknown: false },
+    'claude-acp': { program: 'claude-acp', enabled: false, supported: true, current: '/tmp/weave-demo/claude-work', accounts: claudeAccounts, unknown: false },
+    'antigravity-acp': { program: 'antigravity-acp', enabled: false, supported: false, current: '/tmp/weave-demo/anti', accounts: [expired], unknown: true },
+    'copilot': { program: 'copilot', enabled: false, supported: false, current: '/tmp/weave-demo/copilot', accounts: [demoAccount('/tmp/weave-demo/copilot', 'copilot@example.com', 'ready', 32, undefined, now)], unknown: false },
+    'qwen-code': { program: 'qwen-code', enabled: false, supported: false, current: '/tmp/weave-demo/qwen', accounts: [unknown], unknown: true },
+    opencode: { program: 'opencode', enabled: false, supported: false, current: '', accounts: [signedOut], unknown: true },
+  };
+}
+
+function demoPrograms(now: number): AcpProgram[] {
+  const pools = demoUsage(now);
+  return [
+    { name: 'antigravity-acp', title: 'Google Antigravity', source: 'antigravity-acp', version: '1.6.2', latest: '1.6.2', settings: [], login: { state: 'signed_in', account: 'anti@example.com', profile: '/tmp/weave-demo/anti' }, accountPool: pools['antigravity-acp'], usage: pools['antigravity-acp'] },
+    { name: 'claude-acp', title: 'Claude Agent', source: 'claude-acp', version: '0.120.1', latest: '0.120.1', settings: [], login: { state: 'signed_in', account: 'werk@example.com', profile: '/tmp/weave-demo/claude-work', profiles: [{ dir: '/tmp/weave-demo/claude-work', account: 'werk@example.com' }, { dir: '/tmp/weave-demo/claude-private', account: 'prive@example.com' }] }, accountPool: pools['claude-acp'], usage: pools['claude-acp'] },
+    { name: 'codex-acp', title: 'Codex', source: 'codex-acp', version: '2.18.0', latest: '2.18.0', settings: [], login: { state: 'signed_in', account: 'prive@example.com', profile: '/tmp/weave-demo/codex-private', profiles: [{ dir: '/tmp/weave-demo/codex-work', account: 'werk@example.com' }, { dir: '/tmp/weave-demo/codex-private', account: 'prive@example.com' }, { dir: '/tmp/weave-demo/codex-lab', account: 'lab@example.com' }] }, accountPool: pools['codex-acp'], usage: pools['codex-acp'] },
+    { name: 'copilot', title: 'GitHub Copilot', source: 'copilot', version: '1.0.129', latest: '1.0.129', settings: [], login: { state: 'signed_in', account: 'copilot@example.com' }, accountPool: pools.copilot, usage: pools.copilot },
+    { name: 'qwen-code', title: 'Qwen Code', source: 'qwen-code', version: '0.32.0', latest: '0.32.0', settings: [], login: { state: 'api_key', api_key: true, account: 'key@example.com' }, accountPool: pools['qwen-code'], usage: pools['qwen-code'] },
+    { name: 'opencode', title: 'OpenCode', source: 'opencode', version: '2.6.7', latest: '2.6.7', settings: ['OPENAI_BASE_URL'], login: { state: 'signed_out' }, accountPool: pools.opencode, usage: pools.opencode, share: { tokens: 500000, per: 'day', left: 482000 } },
+  ];
 }
 
 export function createDemoDataset(worstCase = false): DemoDataset {
@@ -80,6 +237,8 @@ export function createDemoDataset(worstCase = false): DemoDataset {
           name: 'Robin',
           acp_agent: 'antigravity-acp',
           color: 'apricot',
+          shape: 'Pip',
+          config: { effort: 'high' },
           permission: 'ask',
           instructions: t('Personal assistant for research and daily work.'),
           pinned: now - 500000,
@@ -90,6 +249,8 @@ export function createDemoDataset(worstCase = false): DemoDataset {
           name: t('Reviewer'),
           acp_agent: 'claude-acp',
           color: 'periwinkle',
+          shape: 'Sprout',
+          config: { effort: 'medium', mode: 'plan' },
           permission: 'auto',
           instructions: t('Reviews code and explains what to change.'),
           group: 'g_1',
@@ -99,10 +260,31 @@ export function createDemoDataset(worstCase = false): DemoDataset {
           name: t('Local Runner'),
           acp_agent: 'opencode',
           color: 'mint',
+          shape: 'Rook',
           permission: 'ask',
           instructions: t('Runs small jobs on a local model.'),
           group: 'g_1',
           isolated: true,
+        },
+        {
+          id: 'a_4',
+          name: 'Magnum',
+          acp_agent: 'claude-acp',
+          color: 'lavender',
+          shape: 'picture',
+          picture: 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#23293A"/><circle cx="32" cy="25" r="11" fill="#E8C7A8"/></svg>'),
+          permission: 'auto',
+          instructions: t('Reviews the deployment and keeps backups.'),
+        },
+        {
+          id: 'a_5',
+          name: 'Server-Wacht',
+          acp_agent: 'qwen-code',
+          color: 'coral',
+          shape: 'drawn',
+          drawing: [[-0.7, 0.4], [-0.4, -0.5], [0.2, -0.4], [0.6, 0.3], [0, 0.6], [-0.7, 0.4]],
+          permission: 'ask',
+          instructions: t('Watches the local server.'),
         },
       ];
 
@@ -180,6 +362,7 @@ export function createDemoDataset(worstCase = false): DemoDataset {
         at: now - 180000,
         status: 'done',
         blocks: [
+          ...Array.from({ length: 12 }, (_, index) => ({ kind: 'thought' as const, text: `Checking step ${index + 1}` })),
           {
             kind: 'thought',
             text: t('Reading memory and disk use before I answer.'),
@@ -272,6 +455,24 @@ export function createDemoDataset(worstCase = false): DemoDataset {
       : [],
   };
 
+  const runs: DemoDataset['runs'] = {
+    run_live: { run: 'run_live', conversation: 'c_1', agent: 'a_1', message: 'msg_live' },
+    run_work: { run: 'run_work', conversation: 'c_2', agent: 'a_2', message: 'msg_work' },
+    run_fail: { run: 'run_fail', conversation: 'c_4', agent: 'a_5', message: 'msg_fail' },
+  };
+  messages.c_1.push({
+    id: 'msg_live', conversation: 'c_1', role: 'agent', agent: 'a_1', run: 'run_live', at: now - 1000, status: 'streaming',
+    blocks: [{ kind: 'tool', call: 'tc_live' }, { kind: 'card', card: { id: 'approval_demo', type: 'choices', title: 'Delete the old cache?', options: ['Keep it', 'Delete it'] } }],
+  });
+  messages.c_2.push({
+    id: 'msg_work', conversation: 'c_2', role: 'agent', agent: 'a_2', run: 'run_work', at: now - 2000, status: 'streaming',
+    blocks: [{ kind: 'thought', text: 'Checking the web app.' }, { kind: 'tool', call: 'tc_work' }],
+  });
+  messages.c_4.push({
+    id: 'msg_fail', conversation: 'c_4', role: 'agent', agent: 'a_5', run: 'run_fail', at: now - 3000, status: 'failed', error: 'The server connection failed.',
+    blocks: [{ kind: 'tool', call: 'tc_fail' }],
+  });
+
   const tools: Record<string, ToolCallState> = {
     tc_1: {
       call: 'tc_1',
@@ -285,6 +486,12 @@ export function createDemoDataset(worstCase = false): DemoDataset {
       output: t('Mem: 22Gi total, 8.6Gi used, 13.4Gi free\n/data: 466G total, 115G used, 351G avail'),
     },
   };
+
+  Object.assign(tools, {
+    tc_live: { call: 'tc_live', run: 'run_live', tool: 'execute', name: 'run_command', doing: 'Checking the server config', status: 'running', input: { command: 'cat weave.toml' } },
+    tc_work: { call: 'tc_work', run: 'run_work', tool: 'search_tools', name: 'search_tools', doing: 'Reading the web components', status: 'running' },
+    tc_fail: { call: 'tc_fail', run: 'run_fail', tool: 'execute', name: 'run_command', did: 'Checking the server connection', status: 'failed', output: 'Connection reset by peer.' },
+  });
 
   const approvals: Record<string, ApprovalRequest> = worstCase
     ? {
@@ -325,7 +532,17 @@ export function createDemoDataset(worstCase = false): DemoDataset {
           },
         },
       }
-    : {};
+    : {
+        tc_live: {
+          run: 'run_live',
+          call: 'tc_live',
+          tool: 'execute',
+          title: 'Delete the old cache?',
+          detail: { command: 'rm /tmp/weave-demo/old-index.tmp' },
+          can_always: false,
+          risky: true,
+        },
+      };
 
   const secrets: SecretItem[] = [
     {
@@ -401,26 +618,7 @@ export function createDemoDataset(worstCase = false): DemoDataset {
     },
   ];
 
-  const programs: AcpProgram[] = [
-    {
-      name: 'antigravity-acp',
-      title: 'Google Antigravity',
-      source: 'antigravity-acp',
-      version: '1.6.2',
-      latest: '1.6.2',
-      settings: [],
-      login: { state: 'signed_in', account: 'robin@example.com' },
-    },
-    {
-      name: 'opencode',
-      title: 'OpenCode',
-      source: 'opencode',
-      version: '2.6.7',
-      latest: '2.6.7',
-      settings: ['OPENAI_BASE_URL'],
-      share: { tokens: 500000, per: 'day', left: 482000 },
-    },
-  ];
+  const programs = demoPrograms(now);
 
   const mcpServers: McpServerItem[] = [
     { name: 'notes', url: 'http://127.0.0.1:8765/mcp', status: 'connected', tools: ['notes_search', 'notes_add'], agents: ['a_1', 'a_2', 'a_3'] },
@@ -448,6 +646,7 @@ export function createDemoDataset(worstCase = false): DemoDataset {
     groups,
     conversations,
     messages,
+    runs,
     tools,
     approvals,
     secrets,

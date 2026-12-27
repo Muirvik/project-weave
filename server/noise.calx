@@ -251,7 +251,7 @@ fn handle(server: Server, p: mut Peer, message: List<u8>, instance: u16, w: Wake
         p.calls.push(Call { id: id, req: req })
         return none
     }
-    return some(String("a message of a kind loom doesn't send"))
+    return some(String("a message of a kind Weave doesn't send"))
 }
 
 // What the instance said to the phone since the last turn: frames on its /ws,

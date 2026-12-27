@@ -1,6 +1,6 @@
 module tests.protocol.tools
 
-// Loom's own tools (docs/acp.md, "Loom's own tools"): every ACP session is given
+// Weave's own tools (docs/acp.md, "Weave's own tools"): every ACP session is given
 // `loom mcp`, and the fake agent calls it as a real agent would. An agent
 // lists the tools and the agents, hands work to another agent and gets its
 // reply, edits its own instructions, makes and changes agents but never their
@@ -53,7 +53,7 @@ fn last(app: Session, kind: str) -> Json {
 
 fn run(i: Instance) ! Error {
     var req = get("http://{i.base}/api/mcp/tools", List<Header>(), 10000, 65536)
-    try check((try req.wait()).status == 401, "loom's tools need an agent's token")
+    try check((try req.wait()).status == 401, "Weave's tools need an agent's token")
 
     var app = try Session.connect(i.base.copy(), i.token.copy(), 0)
     let main_id = try agent(mut app, "q_1", "Main")
@@ -62,7 +62,7 @@ fn run(i: Instance) ! Error {
     let conversation = str_at(at(c, "value"), "conversation") ?? String()
 
     let listed = try say(mut app, conversation.copy(), "m_1", String("/mcp list"))
-    try check(listed.contains("message_agent") and listed.contains("edit_instructions") and listed.contains("notify"), "an agent's session has loom's tools")
+    try check(listed.contains("message_agent") and listed.contains("edit_instructions") and listed.contains("notify"), "an agent's session has Weave's tools")
     let agents = try say(mut app, conversation.copy(), "m_2", String("/mcp list_agents"))
     try check(agents.contains("Helper") and agents.contains("Main"), "list_agents gives the person's agents")
 

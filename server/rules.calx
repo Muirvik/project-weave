@@ -13,7 +13,7 @@ module server.rules
 //   (`rm -rf *`), checked against each command a line chains together;
 // - `tool`: an MCP tool, as `server.tool` (`github.create_issue`), a glob
 //   (`github.delete_*`), or a server's name alone for all of its tools.
-//   Loom's own tools are `loom.<name>`;
+//   Weave's own tools are `loom.<name>`;
 // - `effect`: what the action does, `read` (it only looks) or `write`;
 // - `started_by`: who started the turn: `person` (from one of their
 //   devices), `owner`, `admin` or `member` (the person, by their role),
@@ -508,7 +508,7 @@ pub fn of_args(args: Json) -> Act {
 
 // Whether what an agent asks the person about is risky (docs/acp.md,
 // "Permissions"), so the apps have them hold Allow rather than click it: it
-// deletes (`kind` is delete), it's one of loom's own commands (`action`) that
+// deletes (`kind` is delete), it's one of Weave's own commands (`action`) that
 // changes an agent's permission mode or moves the instance, or `command` does
 // what can't be undone: deletes a folder and what's in it, wipes or formats a
 // disk, throws away git history or work, or drops a database's tables.

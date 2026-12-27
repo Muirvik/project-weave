@@ -208,12 +208,12 @@ pub fn lookable(url: String) -> bool {
 pub fn why_not_looked_up(url: String) -> String {
     let u = match Url.parse(url) {
         ok(x) => x,
-        err(_) => return String("it isn't an address loom can read"),
+        err(_) => return String("it isn't an address Weave can read"),
     }
-    if u.scheme != "https" { return "loom fetches over https only, and this is {u.scheme}" }
+    if u.scheme != "https" { return "Weave fetches over https only, and this is {u.scheme}" }
     if let _ = u.user { return String("it has a name and a password in it") }
     if let port = u.port {
-        if port != 443 { return "loom fetches from https's own port, 443, and this names {port}" }
+        if port != 443 { return "Weave fetches from https's own port, 443, and this names {port}" }
     }
     let host = (u.host ?? String()).trim_suffix(".").copy()
     if host.len() == 0 or local_name(host.copy()) { return String("its host isn't a public name on the internet") }
@@ -484,7 +484,7 @@ pub fn bare_address(url: String) -> String {
 // --- oEmbed ---
 
 /// The oEmbed address for a page on a site whose page may not carry its title
-/// without its script, which loom asks first: a YouTube video's, short's or
+/// without its script, which Weave asks first: a YouTube video's, short's or
 /// list's, or none.
 pub fn oembed_for(url: String) -> String? {
     let site = site_of(url.copy())
@@ -539,7 +539,7 @@ pub fn embed_of(body: String) -> Embed {
     return e
 }
 
-/// Where a page's icon may be, best first: the icons it names that loom can
+/// Where a page's icon may be, best first: the icons it names that Weave can
 /// draw (not an SVG), then the site's `/favicon.ico`. Each an https address.
 pub fn icons_of(html: String, page: String) -> List<String> {
     let base = match Url.parse(page) {
@@ -631,13 +631,13 @@ impl Task for Worker {
     fn run(own self) {
         var w = self
         while let job = w.jobs.wait() {
-            // A page whose reading panics, a bug of loom's, comes back with nothing
+            // A page whose reading panics, a bug of Weave's, comes back with nothing
             // found, and the next is looked up (server/panics.calx).
             let done = match isolate(|| look_up(job)) {
                 ok(d) => d,
                 err(p) => {
                     panics.caught("looking a link up", p)
-                    Done { url: job.url.copy(), title: String(), icon: List<u8>(), icon_asked: job.icon, picture: List<u8>(), picture_asked: job.picture, direct: job.direct, why: String("loom hit a bug of its own reading it") }
+                    Done { url: job.url.copy(), title: String(), icon: List<u8>(), icon_asked: job.icon, picture: List<u8>(), picture_asked: job.picture, direct: job.direct, why: String("Weave hit a bug of its own reading it") }
                 },
             }
             w.done.send(done)
@@ -668,7 +668,7 @@ fn view_picture_at(url: String) -> List<u8> ! Error {
     var req = get(url, [Header { name: String("Accept"), value: String("image/*") }, Header { name: String("User-Agent"), value: String("Mozilla/5.0 (compatible; loom)") }], WAIT_MS, PICTURE_MOST)
     let r = match req.wait() {
         ok(r) => r,
-        err(HttpError.TooLong) => fail "it's over {PICTURE_MOST / 1048576} MB, the most loom fetches for a view",
+        err(HttpError.TooLong) => fail "it's over {PICTURE_MOST / 1048576} MB, the most Weave fetches for a view",
         err(HttpError.Timeout) => fail "it didn't come within {WAIT_MS / 1000} seconds",
         err(e) => fail "it couldn't be fetched: {e}",
     }
@@ -812,7 +812,7 @@ fn looks_up_only_public_https_pages() {
     assert(not lookable(String("https://me:pw@example.com/")))
     // What a view's picture's agent is told of one that isn't.
     assert(why_not_looked_up(String("https://9to5google.com/neon")) == "")
-    assert(why_not_looked_up(String("http://9to5google.com/a.jpg")) == "loom fetches over https only, and this is http")
+    assert(why_not_looked_up(String("http://9to5google.com/a.jpg")) == "Weave fetches over https only, and this is http")
     assert(why_not_looked_up(String("https://192.168.1.1/a.jpg")).contains("IP address"))
     assert(why_not_looked_up(String("https://nas.local/a.jpg")).contains("isn't a public name"))
     assert(why_not_looked_up(String("https://example.com:8443/a.jpg")).contains("8443"))
@@ -828,7 +828,7 @@ fn says_why_a_views_picture_couldnt_be_had() {
     }
     assert(refused == "its host isn't a public name on the internet", refused)
     let done = look_up(Job { url: String("http://example.org/a.jpg"), icon: false, picture: false, direct: true })
-    assert(done.picture.len() == 0 and done.why.starts_with("loom fetches over https only"), done.why)
+    assert(done.picture.len() == 0 and done.why.starts_with("Weave fetches over https only"), done.why)
 }
 
 @test

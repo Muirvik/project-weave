@@ -288,7 +288,7 @@ pub fn form_answered(card: Json, answers: Json, at_ms: i64) -> Json {
     return merge(card, Obj.new().j("answers", answers).i("answered", at_ms).done())
 }
 
-// The card loom itself puts in a reply when the agent found that one of its
+// The card Weave itself puts in a reply when the agent found that one of its
 // MCP servers needs its person to sign in (docs/acp.md, "Signing in to MCP
 // servers"): the apps draw it with Sign in, and the server's badge
 // (`shared/badge.calx`). Agents can't make one with show_card, whose types
@@ -297,7 +297,7 @@ pub fn sign_in_card(server: String, icon: String, dark: String) -> Json {
     return Obj.new().s("id", "sign_in_{server}").s("type", String("sign_in")).s("title", tidy("Sign in to {server}", TITLE_MOST)).s("server", server.copy()).j("badge", badge.badge(server, icon, dark)).done()
 }
 
-// The card loom puts in a reply when its agent makes or changes a routine
+// The card Weave puts in a reply when its agent makes or changes a routine
 // with schedule (docs/routines.md, "Routines"): its name, whether it's on, where it
 // posts, and what it will cost, from routine.list's `estimate`: when it runs
 // (`when`, `hours`), what its gate wakes its agent for (`gate`, with what it
@@ -331,7 +331,7 @@ pub fn routine_card(r: Json, icon: String, dark: String) -> Json {
 // (kept, but it didn't start, with why) and `cancelled`.
 pub const MCP_ADD_STATES: str = "asking adding sign_in later ready added failed cancelled"
 
-// The card loom puts in a reply for add_mcp_server (docs/acp.md, "Signing in to
+// The card Weave puts in a reply for add_mcp_server (docs/acp.md, "Signing in to
 // MCP servers"): what would be added, as mcp.put takes it (`spec`), and how
 // it stands. Each of its settings is shown as it is, or, for a secret, by
 // name, with whether the person has it (`have`, their secrets' names), never
@@ -397,7 +397,7 @@ pub fn secrets_missing(spec: Json, have: List<String>) -> List<String> {
 // and `failed` (with why, and Try again).
 pub const SPOOL_STATES: str = "asking connecting sign_in connected failed"
 
-// The card loom puts in a reply for spool_connect: Spools' card for the
+// The card Weave puts in a reply for spool_connect: Spools' card for the
 // catalog entry `entry` (as catalog.listed gives it, with its mark), the
 // server it becomes (`spec`, as mcp.put takes it) and the `fields` the agent
 // filled in, the agents that get it (`agents`, each `{id, name}`), the
@@ -429,7 +429,7 @@ pub fn spool_card(call: String, entry: Json, spec: Json, fields: Json, agents: L
 // `asking` (the person adds its key on the card) or `set`.
 pub const VOICE_STATES: str = "asking set"
 
-// The card loom puts in a reply for voice_setup: the engine's tile and the
+// The card Weave puts in a reply for voice_setup: the engine's tile and the
 // rows of its kind, as Settings › Voice shows them (`tile` as
 // shared/voice.calx's tiles give one, `settings` that kind's settings as they
 // are once it's set), the service whose key it needs (`service`, or "" for

@@ -74,7 +74,7 @@ pub fn thumb_of(data: List<u8>) -> (List<u8>, String) ! Error {
     let turn = if sniff(data[..if data.len() < 12 { data.len() } else { 12 }]) == some(String("image/jpeg")) { jpeg_orientation(data.copy()) } else { 1u16 }
     let im = match Image.decode(data) {
         ok(i) => i,
-        err(why) => fail "it isn't an image loom can read: {why}",
+        err(why) => fail "it isn't an image Weave can read: {why}",
     }
     let small = upright(im.thumbnail(THUMB, THUMB), turn)
     if small.kind().has_alpha() { return (small.encode_png(), String("image/png")) }
@@ -160,7 +160,7 @@ impl Task for PictureWorker {
                 ok(m) => m,
                 err(p) => {
                     panics.caught("making a picture's thumbnail", p)
-                    Pictured { user: job.user.copy(), message: job.message.copy(), named: job.named.copy(), path: job.path.copy(), key: job.key.copy(), side: job.side, view: job.view, thumb: List<u8>(), mime: String(), error: String("loom hit a bug of its own reading it"), rgba: job.rgba, w: 0, h: 0 }
+                    Pictured { user: job.user.copy(), message: job.message.copy(), named: job.named.copy(), path: job.path.copy(), key: job.key.copy(), side: job.side, view: job.view, thumb: List<u8>(), mime: String(), error: String("Weave hit a bug of its own reading it"), rgba: job.rgba, w: 0, h: 0 }
                 },
             }
             w.done.send(made)
@@ -236,7 +236,7 @@ pub fn sniff_video(head: List<u8>) -> String? {
     return none
 }
 
-/// Whether the apps play a video of type `mime` in the chat, with loom's player: an
+/// Whether the apps play a video of type `mime` in the chat, with Weave's player: an
 /// MP4, a MOV or an M4V, which every app's system decodes, as a view's `<video>`
 /// plays (server/views.calx, `media_kind`). A WebM is kept as one, but shows as a
 /// file, since the iPhone's and a Mac's decoders don't read it.
@@ -331,7 +331,7 @@ fn tkhd_size(d: List<u8>, at: usize, end: usize) -> (u32, u32)? {
     return some((w, h))
 }
 
-/// The longest side of an MCP server's icon as loom keeps it, in pixels.
+/// The longest side of an MCP server's icon as Weave keeps it, in pixels.
 pub const ICON: usize = 128
 /// The most pixels a side of an icon may have before it's read.
 const ICON_MOST: u32 = 1024
@@ -476,8 +476,8 @@ pub fn without_place(data: List<u8>) -> List<u8>? {
 }
 
 /// Whether a file of type `mime` whose first bytes are `head` is a picture that may say
-/// where it was taken in a way loom can't take out, so a view isn't given it. Only a
-/// JPEG, a PNG or a WebP, whose place loom takes out, and a GIF, a BMP or an SVG, which
+/// where it was taken in a way Weave can't take out, so a view isn't given it. Only a
+/// JPEG, a PNG or a WebP, whose place Weave takes out, and a GIF, a BMP or an SVG, which
 /// have none, are let through, by their bytes: any other picture, and one stored as
 /// something else (HEIC, HEIF, AVIF, TIFF and the RAW files on it, JPEG XL), isn't.
 pub fn place_kept(mime: String, head: List<u8>) -> bool {
@@ -502,7 +502,7 @@ pub fn place_kept(mime: String, head: List<u8>) -> bool {
     return false
 }
 
-/// Whether `head` starts a JPEG, a PNG or a WebP, whose place loom takes out.
+/// Whether `head` starts a JPEG, a PNG or a WebP, whose place Weave takes out.
 pub fn place_cleaned(head: List<u8>) -> bool {
     let n = head.len()
     let sniffed = sniff(head[..if n < 12 { n } else { 12 }]) ?? String()
@@ -640,7 +640,7 @@ pub fn rgba_of(data: List<u8>, side: usize) -> (u32, u32, List<u8>) ! Error {
     let turn = if sniff(data[..if data.len() < 12 { data.len() } else { 12 }]) == some(String("image/jpeg")) { jpeg_orientation(data.copy()) } else { 1u16 }
     let im = match Image.decode(data) {
         ok(i) => i,
-        err(why) => fail "it isn't a PNG or a JPEG loom can read: {why}",
+        err(why) => fail "it isn't a PNG or a JPEG Weave can read: {why}",
     }
     let small = upright(im.thumbnail(side, side), turn).to(Kind.Rgba)
     return (u32.wrap(u64(small.width())), u32.wrap(u64(small.height())), small.pixels.copy())
@@ -654,12 +654,12 @@ pub fn icon_png(data: List<u8>) -> List<u8> ! Error {
     if w == 0 or h == 0 or w > ICON_MOST or h > ICON_MOST { fail "it's {w} by {h} pixels: an icon is at most {ICON_MOST} a side" }
     let im = match Image.decode(data) {
         ok(i) => i,
-        err(why) => fail "it isn't a picture loom can read: {why}",
+        err(why) => fail "it isn't a picture Weave can read: {why}",
     }
     return im.thumbnail(ICON, ICON).encode_png()
 }
 
-/// The longest side of a site's icon as loom keeps it, in pixels: four times
+/// The longest side of a site's icon as Weave keeps it, in pixels: four times
 /// the 16 it's drawn at.
 pub const SITE_ICON: usize = 64
 
@@ -673,13 +673,13 @@ pub fn site_icon_png(data: List<u8>) -> List<u8> ! Error {
         let png = try icon_png(data)
         let im = match Image.decode(png) {
             ok(i) => i,
-            err(why) => fail "it isn't a picture loom can read: {why}",
+            err(why) => fail "it isn't a picture Weave can read: {why}",
         }
         return im.thumbnail(SITE_ICON, SITE_ICON).encode_png()
     }
     let images = match decode_ico(data) {
         ok(list) => list,
-        err(why) => fail "it isn't an icon loom can read: {why}",
+        err(why) => fail "it isn't an icon Weave can read: {why}",
     }
     var best = 0usize
     var found = false
@@ -693,7 +693,7 @@ pub fn site_icon_png(data: List<u8>) -> List<u8> ! Error {
     return images[best].thumbnail(SITE_ICON, SITE_ICON).encode_png()
 }
 
-/// The longest side of a page's preview picture as loom keeps it, in pixels.
+/// The longest side of a page's preview picture as Weave keeps it, in pixels.
 pub const PAGE_PICTURE: usize = 480
 /// The most pixels a side of a page's picture may have before it's read.
 const PAGE_PICTURE_MOST: u32 = 8192
@@ -706,7 +706,7 @@ pub fn page_picture(data: List<u8>) -> List<u8> ! Error {
 }
 
 /// The longest side of a picture a view shows by its address (docs/weft.md, "Weft"), as
-/// loom keeps it, in pixels: twice the chat's width, for a sharp one.
+/// Weave keeps it, in pixels: twice the chat's width, for a sharp one.
 pub const VIEW_PICTURE: usize = 1600
 
 /// A picture a view shows by its address, fetched by the instance and made at most
@@ -718,7 +718,7 @@ pub fn view_picture(data: List<u8>) -> List<u8> ! Error {
 /// The most bytes a picture a view shows from an agent's folder may be.
 pub const FOLDER_PICTURE_MOST: u64 = 10000000
 
-/// A picture a view shows from an agent's folder, as loom keeps it, and its type:
+/// A picture a view shows from an agent's folder, as Weave keeps it, and its type:
 /// as it is when it's `VIEW_PICTURE` pixels a side or less, else made that size as
 /// one fetched by its address is (`view_picture`), turned the way a photo's EXIF
 /// says it shows. A GIF or a WebP is kept as it is, as std.image reads neither.
@@ -727,13 +727,13 @@ pub fn folder_picture(data: own List<u8>) -> (List<u8>, String) ! Error {
     if not agent_image(mime.copy()) { fail "it isn't a PNG, a JPEG, a GIF or a WebP" }
     if mime != "image/png" and mime != "image/jpeg" { return (data, mime) }
     if let (w, h) = header_size(data.copy()) {
-        if w == 0 or h == 0 or w > PAGE_PICTURE_MOST or h > PAGE_PICTURE_MOST { fail "it's {w} by {h} pixels, and loom reads a picture of {PAGE_PICTURE_MOST} a side at most" }
+        if w == 0 or h == 0 or w > PAGE_PICTURE_MOST or h > PAGE_PICTURE_MOST { fail "it's {w} by {h} pixels, and Weave reads a picture of {PAGE_PICTURE_MOST} a side at most" }
         if usize(w) <= VIEW_PICTURE and usize(h) <= VIEW_PICTURE { return (data, mime) }
     }
     let turn = if mime == "image/jpeg" { jpeg_orientation(data.copy()) } else { 1u16 }
     let im = match Image.decode(data) {
         ok(i) => i,
-        err(why) => fail "it isn't a picture loom can read: {why}",
+        err(why) => fail "it isn't a picture Weave can read: {why}",
     }
     let small = upright(im.thumbnail(VIEW_PICTURE, VIEW_PICTURE), turn)
     if small.kind().has_alpha() { return (small.encode_png(), String("image/png")) }
@@ -752,11 +752,11 @@ pub fn shot_picture(data: List<u8>, side: usize) -> (List<u8>, String) ! Error {
 
 fn picture_at_most(data: List<u8>, side: usize) -> List<u8> ! Error {
     if let (w, h) = header_size(data.copy()) {
-        if w == 0 or h == 0 or w > PAGE_PICTURE_MOST or h > PAGE_PICTURE_MOST { fail "it's {w} by {h} pixels, and loom reads a picture of {PAGE_PICTURE_MOST} a side at most" }
+        if w == 0 or h == 0 or w > PAGE_PICTURE_MOST or h > PAGE_PICTURE_MOST { fail "it's {w} by {h} pixels, and Weave reads a picture of {PAGE_PICTURE_MOST} a side at most" }
     }
     let im = match Image.decode(data) {
         ok(i) => i,
-        err(why) => fail "it isn't a picture loom can read: {why}",
+        err(why) => fail "it isn't a picture Weave can read: {why}",
     }
     let small = im.thumbnail(side, side)
     if small.kind().has_alpha() { return small.encode_png() }
@@ -801,13 +801,13 @@ pub fn emoji_kind(data: List<u8>) -> String {
 pub fn emoji_png(data: List<u8>) -> List<u8> ! Error {
     if data.len() > EMOJI_BYTES { fail "it's {data.len() / 1024} KB, and an emoji is at most {EMOJI_BYTES / 1024} KB" }
     let kind = emoji_kind(data.copy())
-    if kind == "gif" or kind == "webp" or kind == "apng" { fail "loom can't read a {kind} yet: give a PNG or a JPEG" }
+    if kind == "gif" or kind == "webp" or kind == "apng" { fail "Weave can't read a {kind} yet: give a PNG or a JPEG" }
     if kind != "png" and kind != "jpeg" { fail "it isn't a PNG or a JPEG" }
-    let (w, h) = header_size(data.copy()) else { fail "it isn't a picture loom can read" }
+    let (w, h) = header_size(data.copy()) else { fail "it isn't a picture Weave can read" }
     if w == 0 or h == 0 or w > ICON_MOST or h > ICON_MOST { fail "it's {w} by {h} pixels, and an emoji is at most {ICON_MOST} a side" }
     let im = match Image.decode(data) {
         ok(i) => i,
-        err(why) => fail "it isn't a picture loom can read: {why}",
+        err(why) => fail "it isn't a picture Weave can read: {why}",
     }
     let fit = if im.width() > EMOJI or im.height() > EMOJI { im.thumbnail(EMOJI, EMOJI) } else { im.copy() }
     // A small picture is made bigger, to fill the square as a big one does.
@@ -841,12 +841,12 @@ pub fn agent_picture(data: List<u8>, crop: (i64, i64, i64)?) -> List<u8> ! Error
     let kind = emoji_kind(data.copy())
     if kind == "apng" { fail "it moves, and an agent's picture is a still PNG or JPEG" }
     if kind != "png" and kind != "jpeg" { fail "it isn't a PNG or a JPEG" }
-    let (w, h) = header_size(data.copy()) else { fail "it isn't a picture loom can read" }
+    let (w, h) = header_size(data.copy()) else { fail "it isn't a picture Weave can read" }
     if w == 0 or h == 0 or w > PICTURE_MOST or h > PICTURE_MOST { fail "it's {w} by {h} pixels, and an agent's picture is at most {PICTURE_MOST} a side" }
     let turn = if kind == "jpeg" { jpeg_orientation(data.copy()) } else { 1u16 }
     let im = match Image.decode(data) {
         ok(i) => upright(i, turn),
-        err(why) => fail "it isn't a picture loom can read: {why}",
+        err(why) => fail "it isn't a picture Weave can read: {why}",
     }
     let (iw, ih) = (i64.wrap(u64(im.width())), i64.wrap(u64(im.height())))
     let least = if iw < ih { iw } else { ih }
@@ -894,7 +894,7 @@ pub fn data_picture(src: String) -> (List<u8>, String) ! Error {
     return (data, mime)
 }
 
-/// Whether loom makes thumbnails of this type.
+/// Whether Weave makes thumbnails of this type.
 pub fn thumbable(mime: String) -> bool {
     return mime == "image/png" or mime == "image/jpeg"
 }
@@ -1240,7 +1240,7 @@ fn a_pictures_place_is_taken_out_for_a_view() {
     webp[4] = u8.wrap(wsize & 0xff)
     let out = without_place(webp) ?? List<u8>()
     assert(out.len() == 30 and out[20] == 0 and bytes.u32_le(out.copy(), 4) == 22u32, "{out}")
-    // Only what loom cleans, or what has no place, by its bytes, whatever it's called.
+    // Only what Weave cleans, or what has no place, by its bytes, whatever it's called.
     let jpeg: List<u8> = [0xffu8, 0xd8, 0xff, 0xe0, 0, 16]
     let heic: List<u8> = [0u8, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63, 0, 0, 0, 0]
     let tiff: List<u8> = [0x49u8, 0x49, 0x2a, 0, 8, 0, 0, 0]

@@ -1,15 +1,15 @@
 module tests.protocol.mcp_versions
 
-// The versions of MCP loom speaks (docs/acp.md, "MCP versions"), with the fake MCP
-// server in each era it can be in (tests/fake_mcp). Loom asks a server
+// The versions of MCP weave speaks (docs/acp.md, "MCP versions"), with the fake MCP
+// server in each era it can be in (tests/fake_mcp). Weave asks a server
 // server/discover first, and speaks 2026-07-28 to one of the modern era, over
 // stdio and over Streamable HTTP, where a request's headers mirror its body
 // and a tool's x-mcp-header parameters, and a tool whose annotation breaks
 // MCP's rules is left out. It initializes one of the legacy era in the version
 // that server takes, whether it answers server/discover with an error, with a
 // result that isn't a discovery's, with nothing at all or by stopping, and one
-// of the modern era that names only a version of the legacy era loom speaks.
-// One that speaks no version loom does is said so. A tool whose header is
+// of the modern era that names only a version of the legacy era weave speaks.
+// One that speaks no version weave does is said so. A tool whose header is
 // renamed is listed again and called once more. The instance tries a server of
 // the modern era as any other, and `loom mcp` answers an agent of the modern
 // era: server/discover, its tools and their calls with no initialize, and an
@@ -61,7 +61,7 @@ fn said(s: mut Server, tool: str, args: Json) -> String ! Error {
     return out
 }
 
-// The fake in `era` over stdio, started: the version loom speaks to it in,
+// The fake in `era` over stdio, started: the version weave speaks to it in,
 // its tools, and what its `spoke` says, or why it didn't start.
 fn tried(era: str) -> (String, String, String) {
     let spec = match over_stdio(era) {
@@ -146,7 +146,7 @@ fn stat_soon(address: String, key: str, want: i64) -> i64 ! Error {
     return got
 }
 
-// The fake over HTTP in the modern era with FAKE_GROW, at `address`: loom
+// The fake over HTTP in the modern era with FAKE_GROW, at `address`: weave
 // listens for its tool changes on a subscriptions/listen stream, with the
 // server's sign-in, and lists its tools again when it says they changed, on
 // that stream; a stream that ends is asked for again, and its tools listed
@@ -216,7 +216,7 @@ fn over_stdio_checks() ! Error {
     let (v2, _, s2) = tried("old")
     try check(v2 == "2025-03-26" and s2 == "2025-03-26", "one that takes only an older version is spoken to in it")
     let (_, _, odd) = tried("odd")
-    try check(odd.contains("speaks MCP 2024-01-01, which loom doesn't"), "one that answers initialize in a version that isn't MCP's is said so")
+    try check(odd.contains("speaks MCP 2024-01-01, which Weave doesn't"), "one that answers initialize in a version that isn't MCP's is said so")
     let (v3, _, s3) = tried("silent")
     try check(v3 == "2025-11-25" and s3 == "2025-11-25", "one that says nothing before initialize is initialized once it hasn't answered")
     let (v4, _, s4) = tried("exits")
@@ -233,7 +233,7 @@ fn over_stdio_checks() ! Error {
     for era in ["legacy", "modern"] {
         try growing(era)
     }
-    try check(true, "a server over stdio that says its tools changed has them listed again: one of the legacy era with notifications/tools/list_changed, and one of the modern era on the subscriptions/listen stream loom asked for")
+    try check(true, "a server over stdio that says its tools changed has them listed again: one of the legacy era with notifications/tools/list_changed, and one of the modern era on the subscriptions/listen stream weave asked for")
 
     var s = try mcpclient.start(try over_stdio("modern"))
     try check(str_at(s.info.copy(), "name") == some(String("fake")), "a server of the modern era's serverInfo comes from server/discover's _meta")

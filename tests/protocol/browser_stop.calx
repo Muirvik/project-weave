@@ -101,7 +101,7 @@ fn run(root: String, server: mut Child?) ! Error {
     let data = "{root}/data"
     try fs.make_dir_all("{root}/bin")
     try fs.make_dir_all(data.copy())
-    println("building loom…")
+    println("building weave…")
     _ = try sh(calx(), [String("build"), String("server/main.calx"), String("-o"), exe.copy()])
     let agent = try fs.absolute(String("tests/fake_agent/main.calx"))
     _ = try sh(exe.copy(), [String("acp"), String("add"), String("fake"), calx(), agent.copy(), String("--data"), data.copy(), String("--test-fast-hashes")])

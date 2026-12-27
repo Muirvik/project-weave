@@ -215,8 +215,8 @@ fn run(inst: Instance) ! Error {
     let notes = "{value(try app.cmd("q_5", "memory.list", Obj.new().s("agent", main_id.copy()).done()))}"
     try check(notes.contains("Elliot likes short answers") and notes.contains("import:openbot"), "memories come, each its agent's")
     let rs = "{value(try app.cmd("q_6", "routine.list", Obj.new().done()))}"
-    try check(rs.contains(#""daily":"07:30""#) and rs.contains(#""times":["16:00"],"days":["fri"]"#) and rs.contains("on Fri at 16:00") and rs.contains("Europe/Oslo") and rs.contains(#""post":"thread""#), "routines come on loom's schedules, in their time zone")
-    try check(rs.contains("With nothing new, call routine_quiet.") and not rs.contains("openbot.routine"), "naming loom's routine tools where they named OpenBot's")
+    try check(rs.contains(#""daily":"07:30""#) and rs.contains(#""times":["16:00"],"days":["fri"]"#) and rs.contains("on Fri at 16:00") and rs.contains("Europe/Oslo") and rs.contains(#""post":"thread""#), "routines come on Weave's schedules, in their time zone")
+    try check(rs.contains("With nothing new, call routine_quiet.") and not rs.contains("openbot.routine"), "naming Weave's routine tools where they named OpenBot's")
     let skill = value(try app.cmd("q_7", "skill.get", Obj.new().s("name", String("weekly-report")).done()))
     try check((str_at(at(skill, "skill"), "body") ?? String()).contains("Gather the week"), "a skill comes from its bundle")
     let mcp = "{value(try app.cmd("q_8", "mcp.list", Obj.new().done()))}"

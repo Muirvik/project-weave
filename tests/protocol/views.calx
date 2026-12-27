@@ -148,7 +148,7 @@ fn pictured_view(app: mut Session, conversation: String, first: Json, id: String
 // A picture comes into a view from each kind of source, and goes out as the
 // person's file, which every app draws: an https address (here a test's host,
 // over loopback), a data: picture, a path in the agent's folder, a reply's link
-// to that file, and a loom file. One that can't be had is told to the agent,
+// to that file, and a weave file. One that can't be had is told to the agent,
 // and preview_view's lint says which and why.
 fn pictures_from_each_source(i: Instance, app: mut Session, chat: String, agent: String, pictures: String, browser: bool) ! Error {
     let jpeg = avatar()
@@ -157,7 +157,7 @@ fn pictures_from_each_source(i: Instance, app: mut Session, chat: String, agent:
     let (up, kept) = try upload(i.base.copy(), i.token.copy(), "avatar.jpg", "image/jpeg", jpeg.copy())
     let sha = str_at(kept, "file") ?? String()
     try check(up == 200 and sha.len() == 64, "the avatar goes up as the person's file")
-    let sources = [("web", "p_1", "the avatar from an https address goes out as the person's file", "{pictures}/avatar.jpg"), ("data", "p_2", "the avatar from a data: picture goes out as the person's file", "data:image/jpeg;base64,{bytes.base64(jpeg.copy())}"), ("path", "p_3", "the avatar from a path in the agent's folder goes out as the person's file", String("pictures/avatar.jpg")), ("mention", "p_4", "the avatar from a reply's link to the agent's file goes out as the person's file", "loom:file/{agent}/pictures%2Favatar.jpg"), ("file", "p_5", "the avatar from a loom file goes out as the person's file", "loom:file/{sha}")]
+    let sources = [("web", "p_1", "the avatar from an https address goes out as the person's file", "{pictures}/avatar.jpg"), ("data", "p_2", "the avatar from a data: picture goes out as the person's file", "data:image/jpeg;base64,{bytes.base64(jpeg.copy())}"), ("path", "p_3", "the avatar from a path in the agent's folder goes out as the person's file", String("pictures/avatar.jpg")), ("mention", "p_4", "the avatar from a reply's link to the agent's file goes out as the person's file", "loom:file/{agent}/pictures%2Favatar.jpg"), ("file", "p_5", "the avatar from a weave file goes out as the person's file", "loom:file/{sha}")]
     for (kind, cid, what, src) in sources {
         let id = "x-{kind}"
         let first = try say(mut app, chat.copy(), cid, "/mcp show_view {Obj.new().s("source", x_post(id.copy(), src.copy())).done()}")
@@ -207,8 +207,8 @@ fn pictures_from_each_source(i: Instance, app: mut Session, chat: String, agent:
     try see(seen.contains("picture: img src=\"{pictures}/gone.jpg\" didn't load: it answered 404"), "preview_view says a picture whose address answered 404 didn't load", seen)
     try see(seen.contains("picture: img src=\"{pictures}/page.jpg\" didn't load: what it gave isn't a PNG, a JPEG, a GIF or a WebP, but text/html"), "and one whose address gave a web page", seen)
     try see(seen.contains("picture: img src=\"pictures/nope.jpg\" didn't load: there's no such file"), "and one not in the agent's folder", seen)
-    try see(seen.contains("didn't load: it isn't one of your person's files"), "and a loom file that isn't the person's", seen)
-    try see(seen.contains("picture: img src=\"http://example.org/a.jpg\" didn't load: loom fetches over https only"), "and one over plain http", seen)
+    try see(seen.contains("didn't load: it isn't one of your person's files"), "and a weave file that isn't the person's", seen)
+    try see(seen.contains("picture: img src=\"http://example.org/a.jpg\" didn't load: Weave fetches over https only"), "and one over plain http", seen)
     // One that loads says nothing of its picture.
     let fine = reply_text(try say(mut app, chat.copy(), "p_11", "/mcp preview_view {Obj.new().s("source", x_post(String("fine"), String("pictures/avatar.jpg"))).done()}"))
     try see(fine.contains("The view, at ") and not fine.contains("picture:"), "preview_view draws the avatar from the agent's folder, with nothing wrong with its picture", fine)
@@ -236,7 +236,7 @@ fn settled_view(app: mut Session, conversation: String, first: Json, id: String,
 
 // A view's video, its poster and its sound come from the agent's folder and go out
 // as the person's files, each with its name, which the apps fetch it by, in Weft 2;
-// one that isn't a sound loom plays is told to the agent.
+// one that isn't a sound weave plays is told to the agent.
 fn sounds_and_videos_from_the_agents_folder(i: Instance, app: mut Session, chat: String, agent: String) ! Error {
     try fs.make_dir_all("{i.data}/agents/{agent}/clips")
     for name in ["voss.mp4", "voss.jpg", "tune.m4a"] {
@@ -247,7 +247,7 @@ fn sounds_and_videos_from_the_agents_folder(i: Instance, app: mut Session, chat:
     let source = #"<view id="trip"><video src="clips/voss.mp4" poster="clips/voss.jpg" loop /><audio src="clips/tune.m4a" /><audio src="clips/notes.txt" /></view>"#
     let first = try say(mut app, chat.copy(), "a_1", "/mcp show_view {Obj.new().s("source", String(source)).done()}")
     let said = reply_text(first.copy())
-    try see(said.contains("<audio src=\"clips/notes.txt\"> can't be played: "), "show_view tells the agent of a file in its folder that isn't a sound loom plays", said)
+    try see(said.contains("<audio src=\"clips/notes.txt\"> can't be played: "), "show_view tells the agent of a file in its folder that isn't a sound weave plays", said)
     let trip = try settled_view(mut app, chat.copy(), first, String("trip"), ["clips/voss", "clips/tune"])
     let text = "{at(trip.copy(), "tree")}"
     let kept = text.contains("\"name\":\"voss.mp4\"") and text.contains("\"name\":\"tune.m4a\"") and not text.contains("clips/voss") and not text.contains("clips/tune")

@@ -8,7 +8,7 @@ module tests.protocol.quiet
 // failure with why, which the person is told and sees in its runs, never in
 // the chat, as for a run whose turn failed, and five in a row
 // turn the routine off with a notice. pause_routine pauses it and tells the
-// person. A prompt still naming OpenBot's tools reaches them as loom's.
+// person. A prompt still naming OpenBot's tools reaches them as Weave's.
 // Outside a routine run, they're refused. routine.runs keeps each run. A post
 // keeps its routine's name. A run while the person's turn goes on runs beside
 // it, its post going in after the turn's reply and before what they queued
@@ -115,13 +115,13 @@ fn run(i: Instance) ! Error {
     let (q, q_frames) = try run_once(mut app, "q_5", quiet.copy())
     try check(str_at(at(q, "last"), "status") == some(String("quiet")) and shown(q_frames).len() == 0, "a run that calls routine_quiet ends quiet")
     let hushed = str_at(try newest_run(mut app, "q_5b", quiet.copy()), "said") ?? String()
-    // And loom ends the run there (#586): left open, models answered its
+    // And weave ends the run there (#586): left open, models answered its
     // result with another routine_quiet until their provider stopped them, so
     // nothing the agent does after it comes, and the run ends at once.
     let hush_now = try put(mut app, "q_5c", "Hush now", "/mcp routine_quiet \{\}\n/sleep 30000\nStill here")
     let hush_from = now()
     let (hn, hn_frames) = try run_once(mut app, "q_5d", hush_now.copy())
-    try check(str_at(at(hn, "last"), "status") == some(String("quiet")) and shown(hn_frames).len() == 0, "a run loom ends at routine_quiet is quiet, not cancelled")
+    try check(str_at(at(hn, "last"), "status") == some(String("quiet")) and shown(hn_frames).len() == 0, "a run weave ends at routine_quiet is quiet, not cancelled")
     try check(now() - hush_from < 20000, "and it ends when routine_quiet is called, not when the agent stops")
     let hn_said = str_at(try newest_run(mut app, "q_5e", hush_now.copy()), "said") ?? String()
     try check(not hn_said.contains("Still here"), "nothing after routine_quiet happens")

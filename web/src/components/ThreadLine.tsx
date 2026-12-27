@@ -54,7 +54,7 @@ interface ThreadLineProps {
   size?: 'sm' | 'lg';
 }
 
-/** Loom's living thread: the one colour in a near-monochrome workspace. */
+/** Weave's living thread: the one colour in a near-monochrome workspace. */
 export const ThreadLine: React.FC<ThreadLineProps> = ({ color, state = 'idle', size = 'sm' }) => (
   <span
     className={`loom-thread ${state} ${size === 'lg' ? 'lg' : ''}`}

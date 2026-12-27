@@ -2,7 +2,7 @@ module server.chats
 
 // Chat apps (docs/integrations.md, "Chat apps"; protocol.md, "Chat apps"): what a person's
 // connection to a chat app and the places they link are, what an ask is and whose,
-// what loom posts back, and what an agent is told of an ask that isn't its person's.
+// what Weave posts back, and what an agent is told of an ask that isn't its person's.
 // Every app's client turns what it hears into an `Ask`, and every app's posts are
 // written here once, in Discord's shape (`content` and `components`), which each
 // client makes its own: Discord's (server/discord.calx) and Telegram's
@@ -18,7 +18,7 @@ module server.chats
 //      "hooks": {CHANNEL: {AGENT: {id, token, name, color}}},
 //      "used": {"day": DAY, PLACE: TOKENS}}
 //
-// `roles` and `hooks` are what loom made on Discord for each agent: the role
+// `roles` and `hooks` are what Weave made on Discord for each agent: the role
 // `@Name` reaches it by, named and coloured as `names` says, and the webhook it
 // posts through, with its name and its picture. A webhook's token posts as it,
 // so `view` never shows them.
@@ -59,7 +59,7 @@ pub const HEARD_MOST: usize = 30
 /// The most of what was said in a thread an agent is told with an ask, in bytes.
 pub const HEARD_BYTES: usize = 12000
 
-/// The chat apps loom connects to, in the order the apps show them.
+/// The chat apps Weave connects to, in the order the apps show them.
 pub const APPS: str = "discord,telegram"
 
 /// What a person's bot tells the instance, in any app: `kind` is `state` (data:
@@ -83,7 +83,7 @@ pub fn app_name(app: String) -> String {
     return app.copy()
 }
 
-/// Whether `app` is one loom connects to.
+/// Whether `app` is one Weave connects to.
 pub fn known_app(app: String) -> bool {
     return APPS.split(",").contains(app.copy())
 }
@@ -111,7 +111,7 @@ pub fn bot_of(me: Json) -> Json {
     return Obj.new().s("id", str_at(me, "id") ?? String()).s("name", name).s("tag", tag).done()
 }
 
-/// The address that adds the bot to a server with the permissions loom needs.
+/// The address that adds the bot to a server with the permissions Weave needs.
 pub fn invite(app: String) -> String {
     return "https://discord.com/oauth2/authorize?client_id={app}&scope=bot&permissions={PERMISSIONS}"
 }
@@ -238,7 +238,7 @@ pub fn place_put_in(app: String, old: Json, given: Json, agents: List<String>, g
         for p in ps {
             let pid = (str_at(p.copy(), "id") ?? String()).trim().copy()
             let pname = (str_at(p, "name") ?? String()).trim().trim_prefix("@").trim().copy()
-            // Someone given by name only waits, with no id, while loom looks them up in the server.
+            // Someone given by name only waits, with no id, while Weave looks them up in the server.
             if pid.len() == 0 {
                 if pname.len() == 0 { return (Json.Null, "Each person is their {shown} id or name.") }
                 if id == "dm" { return (Json.Null, "In direct messages, add people by their {shown} id.") }
@@ -350,7 +350,7 @@ pub fn with_looked_up(doc: Json, id: String, name: String, found: Json?, server:
             }
         }
     }
-    // Taken off the place while loom looked: nothing changes.
+    // Taken off the place while Weave looked: nothing changes.
     if not waited { return doc.copy() }
     var changed = merge(p, Obj.new().j("people", Json.Array(people)).done())
     if found == none { changed = merge(changed, Obj.new().s("error", "No one called {name} is in {server}. Add them by their Discord id.").done()) }
@@ -498,11 +498,11 @@ pub enum Came {
 
 /// What Discord's `MESSAGE_CREATE` `m` is, given the connection's document, the
 /// bot's id, the thread `m` was said in's parent channel (or "" for a channel
-/// or a direct message), and the agent a thread loom answers in is with, or "".
+/// or a direct message), and the agent a thread Weave answers in is with, or "".
 pub fn came(doc: Json, bot: String, m: Json, parent: String, answering: String) -> Came {
     let author = at(m.copy(), "author")
     let author_id = str_at(author.copy(), "id") ?? String()
-    // Bots, webhooks and loom's own posts are never asks.
+    // Bots, webhooks and Weave's own posts are never asks.
     if author_id == bot or at(author.copy(), "bot").as_bool() == some(true) or str_at(m.copy(), "webhook_id") != none { return Came.Nothing }
     let name = str_at(author.copy(), "global_name") ?? str_at(author, "username") ?? String()
     let content = str_at(m.copy(), "content") ?? String()
@@ -596,7 +596,7 @@ fn name_in(doc: Json, agent: String) -> String {
     return str_at(member(at(doc, "names"), agent.copy()), "name") ?? agent.copy()
 }
 
-// What's attached to a message, as loom fetches it: a voice message's note left out,
+// What's attached to a message, as Weave fetches it: a voice message's note left out,
 // which voice_of gives.
 fn files_of(m: Json) -> List<Json> {
     var out = List<Json>()
@@ -632,7 +632,7 @@ pub fn voice_of(m: Json) -> Json {
 }
 
 /// What was said in a channel or thread, by who, as one line each, for the
-/// instance to remember: none for loom's own posts and bots'.
+/// instance to remember: none for Weave's own posts and bots'.
 pub fn heard_line(m: Json, bot: String) -> String? {
     let author = at(m.copy(), "author")
     if str_at(author.copy(), "id") == some(bot.copy()) or at(author.copy(), "bot").as_bool() == some(true) { return none }
@@ -729,7 +729,7 @@ pub fn post_place(docs: List<Json>, agent: String, given: String) -> (Json?, Str
             }
         }
     }
-    if mine.len() == 0 { return (none, String("Your person hasn't set you up in a chat app's channel or group. They do that in loom's Settings, under Chat apps.")) }
+    if mine.len() == 0 { return (none, String("Your person hasn't set you up in a chat app's channel or group. They do that in Weave's Settings, under Chat apps.")) }
     let want = given.trim().trim_prefix("#").to_lower_root()
     if want.len() == 0 {
         if mine.len() == 1 { return (some(mine[0].copy()), String()) }
@@ -816,12 +816,12 @@ fn boundary(s: String, most: usize) -> usize {
     return end
 }
 
-/// A question to the person that loom puts on Discord: Allow and Deny, that only
+/// A question to the person that Weave puts on Discord: Allow and Deny, that only
 /// they can press, for one that only needs a yes or no; for anything else, that
-/// it waits for them in loom.
+/// it waits for them in Weave.
 pub fn question(title: String, person: String, plain: bool, allow_id: String, deny_id: String) -> Json {
     if not plain {
-        return say("{cut(title, 1500)} is waiting for {person} in loom.\n-# Risky, or more than a yes or no, so it's answered in loom")
+        return say("{cut(title, 1500)} is waiting for {person} in Weave.\n-# Risky, or more than a yes or no, so it's answered in Weave")
     }
     let allow = Obj.new().i("type", 2).i("style", 3).s("label", String("Allow")).s("custom_id", allow_id).done()
     let deny = Obj.new().i("type", 2).i("style", 2).s("label", String("Deny")).s("custom_id", deny_id).done()
@@ -829,11 +829,11 @@ pub fn question(title: String, person: String, plain: bool, allow_id: String, de
     return merge(say("{cut(title, 1500)} needs {person}'s OK.\n-# Only {person} can answer"), Obj.new().j("components", Json.Array([row])).done())
 }
 
-/// `body` with an Open in loom link button under it (shared/open.calx), after any
+/// `body` with an Open in Weave link button under it (shared/open.calx), after any
 /// buttons it has.
 pub fn with_open(body: Json, url: String) -> Json {
     if url.len() == 0 { return body.copy() }
-    let button = Obj.new().i("type", 2).i("style", 5).s("label", String("Open in loom")).s("url", url).done()
+    let button = Obj.new().i("type", 2).i("style", 5).s("label", String("Open in Weave")).s("url", url).done()
     var rows = List<Json>()
     if let Json.Array(rs) = at(body.copy(), "components") { rows = rs.copy() }
     rows.push(Obj.new().i("type", 1).j("components", Json.Array([button])).done())
@@ -855,7 +855,7 @@ pub fn button_id(key: List<u8>, call: String, allow: bool) -> String {
     return "{body}:{sig[..16]}"
 }
 
-/// The call and the answer a button's custom id is for, when it's one of loom's
+/// The call and the answer a button's custom id is for, when it's one of Weave's
 /// and its signature is good.
 pub fn button_of(key: List<u8>, id: String) -> (String, bool)? {
     // Read from both ends, so a call with a colon in it is whole.
@@ -873,7 +873,7 @@ pub fn button_of(key: List<u8>, id: String) -> (String, bool)? {
     return some((call, allow))
 }
 
-/// The name a thread loom makes under an ask takes: its first words.
+/// The name a thread Weave makes under an ask takes: its first words.
 pub fn thread_name(text: String) -> String {
     let first = text.split("\n")[0].trim().copy()
     let t = if first.len() > 0 { first } else { String("Asked") }
@@ -918,7 +918,7 @@ pub fn color_number(color: String) -> i64 {
 }
 
 /// An agent's picture on Discord, 128 pixels a side: its thread, a gentle wave
-/// in its colour, on loom's dark ground, as a PNG.
+/// in its colour, on Weave's dark ground, as a PNG.
 pub fn picture(color: String) -> List<u8> {
     let size: usize = 128
     let c = color_number(color)
@@ -977,7 +977,7 @@ pub fn picture_data(color: String) -> String {
     return "data:image/png;base64,{bytes.base64(picture(color))}"
 }
 
-// --- What loom made on Discord for each agent ---
+// --- What Weave made on Discord for each agent ---
 
 /// The role that reaches `agent` in server `guild` as @Name, or "".
 pub fn role_of(doc: Json, guild: String, agent: String) -> String {
@@ -1044,7 +1044,7 @@ pub fn tapped(kind: str) -> bool {
 /// A reply's words for Discord: all its own words, in order, as the apps show
 /// them once its turn is done (docs/design.md, "Words in order, steps folded"), a subagent's
 /// left out, and whether it has more than words (cards, views, pages, files),
-/// which stay in loom.
+/// which stay in Weave.
 pub fn answer_of(message: Json) -> (String, bool) {
     var all = List<String>()
     var more = false
@@ -1101,7 +1101,7 @@ pub fn files_note(app: String, files: List<Json>) -> String {
         let tail = if address.len() > 0 { ": {address}" } else { String() }
         lines.push("- {str_at(f.copy(), "name") ?? String("file")} ({int_at(f, "size") ?? 0} bytes){tail}")
     }
-    let how = if fetchable { ", which you can fetch" } else { ", which stays there: ask them to send it in loom if you need it" }
+    let how = if fetchable { ", which you can fetch" } else { ", which stays there: ask them to send it in Weave if you need it" }
     return "[loom: Attached to the message on {app_name(app)}{how}:\n{lines.join("\n")}]"
 }
 
@@ -1139,7 +1139,7 @@ pub fn job_of(text: String) -> String? {
 
 /// What was said in a thread or channel, as Discord's `GET /channels/C/messages`
 /// gives it (newest first), as lines, oldest first: without the message
-/// `skip` (the ask), and with `only` given, only those people's and loom's
+/// `skip` (the ask), and with `only` given, only those people's and Weave's
 /// agents'. A thread's first message is the one it was started from.
 pub fn thread_lines(messages: Json, skip: String, only: List<String>) -> List<String> {
     var out = List<String>()
@@ -1263,7 +1263,7 @@ fn a_place_is_checked() {
 fn links_open_the_chat_in_loom() {
     let url = String("https://loom.rip/open/#c=c_9&i=66687aadf862bd77")
     let plain = with_open(say(String("Started a job")), url.copy())
-    assert("{plain}".contains(#""style":5,"label":"Open in loom","url":"https://loom.rip/open/#c=c_9&i=66687aadf862bd77""#))
+    assert("{plain}".contains(#""style":5,"label":"Open in Weave","url":"https://loom.rip/open/#c=c_9&i=66687aadf862bd77""#))
     // After the buttons a question has, and nothing without an address.
     let asked = with_open(question(String("Restart"), String("elliot"), true, String("a"), String("d")), url)
     if let Json.Array(rows) = at(asked, "components") { assert(rows.len() == 2) } else { panic("no buttons") }
@@ -1365,7 +1365,7 @@ fn asks_go_to_who_they_name() {
         Came.Link(code, who, _) => assert(code == "482177" and who == "7777"),
         _ => panic("not what it came as"),
     }
-    // A bot's message, or loom's own through a webhook, never.
+    // A bot's message, or Weave's own through a webhook, never.
     let hook = merge(msg_for_test("9001", "<@1144> hi", "501", "77", List<String>()), Obj.new().s("webhook_id", String("h1")).done())
     match came(doc, String("1144"), hook, String(), String()) {
         Came.Nothing => {},

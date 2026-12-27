@@ -1,14 +1,14 @@
 module server.hook
 
-// `loom hook`: the PostToolUse hook loom gives each of Claude Code's sessions
+// `loom hook`: the PostToolUse hook Weave gives each of Claude Code's sessions
 // (docs/acp.md, "Brief answers", #429). A tool's result stays in a session's context
-// for the rest of it and goes again with every model call after, and a loom
+// for the rest of it and goes again with every model call after, and a Weave
 // can't shorten it later: ACP edits no history, and an edit would break the
 // prompt cache and the thinking kept with it. So a long result from an MCP
-// server that isn't loom's is cut when it comes: the agent is shown its first
+// server that isn't Weave's is cut when it comes: the agent is shown its first
 // SHOWN_MOST characters, what it holds where it's JSON, and where the whole of
 // it is kept, in `.loom/kept` in the agent's folder, which Read and Grep reach
-// as they do any file there. Loom's own tools answer briefly already, and Code
+// as they do any file there. Weave's own tools answer briefly already, and Code
 // Mode's scripts are cut at 20,000 characters and kept as run-N.
 //
 // Claude Code gives the hook the call as JSON on standard input, and the hook
@@ -69,7 +69,7 @@ pub fn answer(call: Json, now: i64) -> String? ! Error {
 }
 
 // An MCP tool's server and name, from Claude Code's `mcp__server__tool`; none
-// for a tool that isn't an MCP server's, or is loom's own.
+// for a tool that isn't an MCP server's, or is Weave's own.
 pub fn parts(tool: String) -> (String, String)? {
     if not tool.starts_with("mcp__") { return none }
     let rest = tool[5..].copy()

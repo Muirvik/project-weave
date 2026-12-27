@@ -2,7 +2,7 @@ module server.drafts
 
 // Draft cards (docs/agents-that-do-things.md, "Drafts"): an email or a message an agent proposes,
 // which its person sends, edits or rejects on a card in the reply, and which
-// loom sends as them, through the person's own MCP server's tool that sends.
+// Weave sends as them, through the person's own MCP server's tool that sends.
 //
 // What's here only reads and changes JSON: which tools send, and what; the
 // rows a draft shows and the arguments an edit gives; the card; and what the
@@ -145,12 +145,12 @@ pub fn send_of(server: own String, from: String, tool: own String, args: own Jso
         let slug = str_at(step.copy(), "tool_slug") ?? String()
         let inner = at(step, "arguments")
         let kind = kind_of(server.copy(), from.copy(), slug.copy(), inner.keys(), String())
-        if kind.len() == 0 { return (none_yet, String(), "{slug} isn't a tool loom knows sends an email or a message, so it can't be a draft.") }
+        if kind.len() == 0 { return (none_yet, String(), "{slug} isn't a tool Weave knows sends an email or a message, so it can't be a draft.") }
         return (Outgoing { server: server, tool: tool, slug: slug, args: inner, outer: args }, kind, String())
     }
     let named = if props.len() > 0 { props } else { args.keys() }
     let kind = kind_of(server.copy(), from.copy(), tool.copy(), named, says)
-    if kind.len() == 0 { return (none_yet, String(), "{tool} isn't a tool loom knows sends an email or a message, so it can't be a draft. Ask your person before you call it instead.") }
+    if kind.len() == 0 { return (none_yet, String(), "{tool} isn't a tool Weave knows sends an email or a message, so it can't be a draft. Ask your person before you call it instead.") }
     // A Composio tool by its slug: sent as a step of Composio's runner.
     if lower(server.copy()).contains("composio") or from == "composio" {
         if tool.to_upper_root() == tool and tool != COMPOSIO_RUN {
@@ -621,7 +621,7 @@ pub fn app_name(toolkit: String) -> String {
 }
 
 // The tool that says who an account of `toolkit` is, and what it's given:
-// its profile, whose address names the account. None for an app loom knows
+// its profile, whose address names the account. None for an app Weave knows
 // no such tool of, whose accounts go by their ids.
 pub fn profile_of(toolkit: String) -> (String, Json)? {
     if toolkit == "gmail" { return some((String("GMAIL_GET_PROFILE"), Obj.new().s("user_id", String("me")).done())) }
@@ -889,7 +889,7 @@ fn a_slug_on_composio_goes_in_its_runner() {
     let (_, _, two) = send_of(String("composio"), String(), String(COMPOSIO_RUN), Obj.new().j("tools", Json.Array([Json.Null, Json.Null])).done(), List<String>(), String())
     assert(two.contains("one step"))
     let (_, _, not_one) = send_of(String("acta"), String(), String("create_tasks"), Obj.new().done(), List<String>(), String())
-    assert(not_one.starts_with("create_tasks isn't a tool loom knows sends"))
+    assert(not_one.starts_with("create_tasks isn't a tool Weave knows sends"))
 }
 
 @test

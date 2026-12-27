@@ -6,7 +6,7 @@ module server.fallback
 // says so with a `notice` session update, or for a client without notices, a
 // blockquote in the reply's words, and then a config_option_update whose model
 // is the fallback. The instance does the rest; what's here only reads text and
-// JSON, and words loom's own line.
+// JSON, and words Weave's own line.
 import std.json.{Json}
 import shared.obj.{Obj, at, merge, str_at}
 import shared.text.{capitalized}
@@ -173,7 +173,7 @@ fn values_of(option: Json) -> List<Json> {
     return out
 }
 
-// Loom's line in the reply, at the point it happened.
+// Weave's line in the reply, at the point it happened.
 pub fn line(from: String, to: String) -> String {
     return "{from}'s safeguards flagged this request, so {to} answers from here."
 }
@@ -188,7 +188,7 @@ pub fn model_now(value: String, name: String, from: String, from_name: String) -
     return Obj.new().s("value", value).s("name", name).b("fallback", true).s("from", from).s("from_name", from_name).done()
 }
 
-// Loom's card under the reply: the chat is on another model now, with Switch
+// Weave's card under the reply: the chat is on another model now, with Switch
 // back and New chat, until one is used or the person picks a model.
 pub fn card(id: String, agent: String, now: Json) -> Json {
     let name = str_at(now.copy(), "name") ?? String()

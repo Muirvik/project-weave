@@ -126,7 +126,7 @@ fn main() ! Error {
     var i = try Instance.launch(data.copy(), serve(data.copy(), fake.copy(), state.copy(), false))
     var app = try Session.connect(i.base.copy(), i.token.copy(), 0)
     let listed = try app.cmd("q_0", "acp.list", Obj.new().done())
-    try check(bool_at(at(listed, "value"), "computers") == some(false), "a loom before computers says it has none")
+    try check(bool_at(at(listed, "value"), "computers") == some(false), "a weave before computers says it has none")
     let made = try app.cmd("q_1", "agent.create", Obj.new().s("name", String("Old")).s("acp_agent", String("fake")).s("instructions", String("You are a test.")).done())
     let old = str_at(at(at(made, "value"), "agent"), "id") ?? String()
     let c = try app.cmd("q_2", "conversation.create", Obj.new().s("agent", old.copy()).done())
@@ -246,14 +246,14 @@ fn main() ! Error {
     try check(until_state(state.copy(), old.copy(), "exited", 30000), "and after a while paused, it stops")
     let woke = try say(mut app, chat.copy(), String("m_10"), String("/mcp computer_screenshot \{\}"))
     try see(woke.contains("had stopped"), "the next call wakes it, saying it had stopped", woke.copy())
-    // Made by a loom before its options were labelled, without SYS_CHROOT, which
+    // Made by a weave before its options were labelled, without SYS_CHROOT, which
     // Firefox's sandbox needs (LOO-577): made again from its image as it wakes,
     // its disk kept.
     try check(log_of(state.copy()).contains("--cap-add SYS_CHROOT ") and log_of(state.copy()).contains("--label loom.computer.options="), "made with what Firefox's sandbox needs, and labelled with its options")
     try check(until_state(state.copy(), old.copy(), "paused", 20000) and until_state(state.copy(), old.copy(), "exited", 30000), "it sleeps again")
     try fs.write_text("{state}/loom-computer-u_1-{old}.options", String())
     let made_again = try say(mut app, chat.copy(), String("m_10a"), String("/mcp computer_screenshot \{\}"))
-    try see(made_again.contains("made again from loom's image") and made_again.contains("your home folder is as it was"), "one made by an older loom is made again as it wakes, with its home", made_again.copy())
+    try see(made_again.contains("made again from Weave's image") and made_again.contains("your home folder is as it was"), "one made by an older weave is made again as it wakes, with its home", made_again.copy())
     try check(not log_of(state.copy()).contains("volume rm -f loom-computer-u_1-{old}"), "keeping its disk")
 
     // --- Turned off ---
@@ -296,7 +296,7 @@ fn main() ! Error {
     let systems = "{at(try app.cmd("q_s1", "acp.list", Obj.new().done()), "value")}"
     try check(systems.contains("\"computer_systems\"") and systems.contains("\"ubuntu\"") and systems.contains("\"fedora\"") and systems.contains("\"icon_svg\""), "acp.list lists the systems, with their logos")
     let unknown = try app.cmd("q_s2", "agent.update", Obj.new().s("agent", short.copy()).s("computer_system", String("windows")).done())
-    try check(str_at(at(unknown, "error"), "code") == some(String("bad_request")), "a system loom hasn't is refused")
+    try check(str_at(at(unknown, "error"), "code") == some(String("bad_request")), "a system weave hasn't is refused")
     let moved = try app.cmd("q_s3", "agent.update", Obj.new().s("agent", short.copy()).s("computer_system", String("ubuntu")).done())
     try check(str_at(at(at(moved, "value"), "agent"), "computer_system") == some(String("ubuntu")), "an agent's computer moves to another system")
     try check(until_state(state.copy(), short.copy(), "exited", 20000), "which stops the computer")
@@ -318,7 +318,7 @@ fn main() ! Error {
     try check(systems.contains(#""computer_screens""#) and systems.contains(#"{"id":"1920x1080","name":"1920 × 1080","default":true}"#), "acp.list lists the screen's sizes, 1920 × 1080 the default")
     try check(log_of(state.copy()).contains("--label loom.computer.screen=1920x1080 -e LOOM_SCREEN=1920x1080"), "a computer's screen is 1920 × 1080 unless the person sets another")
     let odd = try app.cmd("q_z1", "defaults.put", Obj.new().s("computer_screen", String("1280x800")).done())
-    try check(str_at(at(odd, "error"), "code") == some(String("bad_request")), "a size loom hasn't is refused")
+    try check(str_at(at(odd, "error"), "code") == some(String("bad_request")), "a size weave hasn't is refused")
     let smaller = try app.cmd("q_z2", "defaults.put", Obj.new().s("computer_screen", String("1280x720")).done())
     try check(str_at(at(at(smaller, "value"), "defaults"), "computer_screen") == some(String("1280x720")), "the screen's size can change")
     try check(until_state(state.copy(), short.copy(), "exited", 20000), "which stops the person's computers")
@@ -336,7 +336,7 @@ fn main() ! Error {
     i = try again(i, fake.copy(), state.copy(), false)
     app = try Session.connect(i.base.copy(), i.token.copy(), 0)
     let after = try say(mut app, chat.copy(), String("m_14"), String("/mcp list"))
-    try see(not after.contains("computer_") and after.contains("search_tools"), "a loom before computers on the same data answers as before", after.copy())
+    try see(not after.contains("computer_") and after.contains("search_tools"), "a weave before computers on the same data answers as before", after.copy())
     try check(state_of(state.copy(), old.copy()) == "exited", "and leaves the computer, and its disk, alone")
     app.close()
     i.stop()

@@ -8,7 +8,7 @@ module tests.bench.images
 //
 //     calx run --release tests/bench/images.calx -- [SENDS] [SERVER]
 //
-// SENDS (20 by default) is how many messages of each kind. SERVER is a loom
+// SENDS (20 by default) is how many messages of each kind. SERVER is a weave
 // built before, to time instead of this tree's (built with --release).
 import std.crypto.{random_bytes}
 import std.env

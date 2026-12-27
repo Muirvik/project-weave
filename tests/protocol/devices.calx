@@ -132,7 +132,7 @@ fn run(i: Instance, pc: mut Core) ! Error {
     let listed = try reply_in(mut app, conversation.copy())
     try check(listed.contains("Desk PC") and listed.contains(#""run_command":"ask""#) and not listed.contains("Laptop"), "an agent lists the devices that offer tools, and how")
     // This PC's app lends no mouse and keys: the agent hears so, and why (#749).
-    try check(listed.contains("Desk PC can't lend you its mouse and keys: only loom's desktop app"), "list_devices says a device whose app lends no mouse and keys can't, and why")
+    try check(listed.contains("Desk PC can't lend you its mouse and keys: only Weave's desktop app"), "list_devices says a device whose app lends no mouse and keys can't, and why")
     try post(app, conversation.copy(), "m_10", String(#"/mcp use_device {"device":"Desk PC","tool":"control","args":{"why":"Click OK"}}"#))
     let no_control = try reply_in(mut app, conversation.copy())
     try check(no_control.starts_with("use_device failed") and no_control.contains("Desk PC can't lend you its mouse and keys") and no_control.contains("Its other tools, as list_devices gives them, still work"), "and taking them there says why it can't, not that only the agent's own computer can be used")
@@ -193,11 +193,11 @@ fn run(i: Instance, pc: mut Core) ! Error {
     pc.send(Obj.new().s("t", String("device.answer")).s("call", str_at(reading, "call") ?? String()).b("ok", true).s("output", String("from the clipboard")).done())
     try check(try reply_in(mut app, conversation.copy()) == "use_device: from the clipboard" and card_state(app, str_at(each_time, "call") ?? String()) == "ask", "and a yes there lets it go")
 
-    let command = String(#"/mcp use_device {"device":"Desk PC","tool":"run_command","args":{"command":"echo 'hi from loom'"}}"#)
+    let command = String(#"/mcp use_device {"device":"Desk PC","tool":"run_command","args":{"command":"echo 'hi from weave'"}}"#)
     try post(app, conversation.copy(), "m_4", command.copy())
     let asked = try app.until("event", "approval.needed")
     let first = str_at(asked.copy(), "call") ?? String()
-    try check(str_at(asked.copy(), "title") == some(String("Run on Desk PC: echo 'hi from loom'")) and str_at(asked.copy(), "request") != none, "a command asks, with the exact request")
+    try check(str_at(asked.copy(), "title") == some(String("Run on Desk PC: echo 'hi from weave'")) and str_at(asked.copy(), "request") != none, "a command asks, with the exact request")
     try app.send(Obj.new().s("t", String("approve")).s("call", first.copy()).b("allow", true).j("approval", Obj.new().s("key", String("00")).s("signature", String("00")).done()).done())
     let refused = try reply_in(mut app, conversation.copy())
     try check(refused.starts_with("use_device failed") and refused.contains("didn't come from this device"), "a yes the PC can't check is refused by the PC")
@@ -210,10 +210,10 @@ fn run(i: Instance, pc: mut Core) ! Error {
     }
     pc.send(Obj.new().s("t", String("approve")).s("call", str_at(again, "call") ?? String()).b("allow", true).done())
     let ran = try reply_in(mut app, conversation.copy())
-    try check(ran.starts_with("use_device:") and ran.contains("hi from loom"), "and a yes given on the PC runs it there")
+    try check(ran.starts_with("use_device:") and ran.contains("hi from weave"), "and a yes given on the PC runs it there")
 
     let logged = "{at(try app.cmd("q_3", "activity.list", Obj.new().s("agent", agent).done()), "value")}"
-    try check(logged.contains("Run on Desk PC: echo 'hi from loom'") and logged.contains("Read on Desk PC"), "the activity log has what was done on the device")
+    try check(logged.contains("Run on Desk PC: echo 'hi from weave'") and logged.contains("Read on Desk PC"), "the activity log has what was done on the device")
     app.close()
 }
 

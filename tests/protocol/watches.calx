@@ -73,7 +73,7 @@ fn line(app: mut Session, mark: mut usize, conversation: String) -> Json ! Error
     if let Json.Array(blocks) = at(m, "blocks") {
         if blocks.len() > 0 { return blocks[0].copy() }
     }
-    fail "a loom line with no block"
+    fail "a weave line with no block"
 }
 
 // The status of `card` on message `m` once it has one, as it came or with a

@@ -5,7 +5,7 @@
   --font-ui: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  /* Loom Monochrome (Dark Default): colour lives in the agents' threads */
+  /* Weave Monochrome (Dark Default): colour lives in the agents' threads */
   --bg: #0B0B0C;
   --surface-side: #0F0F10;
   --surface-raised: #161618;
@@ -64,6 +64,7 @@
   --radius-pill: 999px;
 
   --sidebar-w: 260px;
+  --sidebar-collapsed-w: 56px;
   --chat-max-w: 720px;
   --content-max-w: 1080px;
 

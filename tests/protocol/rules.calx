@@ -6,7 +6,7 @@ module tests.protocol.rules
 // or denies. Deny wins first, then ask, then allow, and with none the
 // permission mode decides. rule.check, the what-if, says what an action
 // would get and which rule decided, and the agent's own tool calls and
-// loom's tools get just that. An agent reads the rules and asks what-ifs at
+// Weave's tools get just that. An agent reads the rules and asks what-ifs at
 // once, but changing them asks the person, and another account sees none.
 //
 //     calx tests/protocol/rules.calx
@@ -119,7 +119,7 @@ fn run(i: Instance) ! Error {
     let hook_reads = try what_if(mut app, "q_20", Obj.new().s("agent", String("Main")).s("path", String("/srv/notes.md")).s("effect", String("read")).s("started_by", String("webhook")).done())
     try check(str_at(hook_reads, "outcome") == some(String("allow")), "and every condition must hold: a webhook's turn may still read")
     let loom_own = try what_if(mut app, "q_21", Obj.new().s("agent", String("Main")).s("tool", String("loom.notify")).done())
-    try check(str_at(loom_own, "decided") == some(String("loom")), "loom's own tools follow loom's rules when no rule is about them")
+    try check(str_at(loom_own, "decided") == some(String("loom")), "Weave's own tools follow Weave's rules when no rule is about them")
     try check(code(try app.cmd("q_22", "rule.check", Obj.new().s("command", String("ls")).s("started_by", String("cron")).done())) == "bad_request", "a what-if with a starter that isn't one is refused")
 
     // --- The agent's own tool calls ---
@@ -140,10 +140,10 @@ fn run(i: Instance) ! Error {
     _ = try app.cmd("q_26", "rule.put", Obj.new().s("then", String("deny")).s("path", String("/srv/secrets")).done())
     try check(try say(mut app, other_chat.copy(), "m_6", String(#"/act edit {"path":"/srv/secrets/key.pem"}"#)) == "denied", "a path in a folder a rule denies is denied")
 
-    // --- Loom's own tools ---
+    // --- Weave's own tools ---
     let notify_rule = at(value(try put(mut app, "q_27", Obj.new().s("then", String("deny")).s("tool", String("loom.notify")).s("agent", main_id.copy()).done())), "rule")
     let said = try say(mut app, main_chat.copy(), "m_7", String(#"/mcp notify {"title":"Hi","body":"there"}"#))
-    try check(said.starts_with("notify failed:") and said.contains("Denied by your rule") and str_at(notify_rule, "id") != none, "one of loom's own tools a rule denies is refused, naming the rule")
+    try check(said.starts_with("notify failed:") and said.contains("Denied by your rule") and str_at(notify_rule, "id") != none, "one of Weave's own tools a rule denies is refused, naming the rule")
     _ = try put(mut app, "q_28", Obj.new().s("then", String("ask")).s("tool", String("loom.remember")).done())
     try app.send(Obj.new().s("t", String("send")).s("cid", String("m_8")).s("conversation", main_chat.copy()).s("text", String(#"/mcp remember {"text":"Rules work."}"#)).done())
     let remember_ask = try app.until("event", "approval.needed")

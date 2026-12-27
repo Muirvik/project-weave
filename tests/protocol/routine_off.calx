@@ -98,7 +98,7 @@ fn run(i: Instance) ! Error {
     try check(bool_at(last.copy(), "on") == some(false) and int_at(last.copy(), "failures") == some(5), "five failures in a row turn the routine off")
     let (message, card) = off_card(frames.copy())
     let conversation = str_at(last.copy(), "conversation") ?? String()
-    try check(str_at(message.copy(), "role") == some(String("loom")) and str_at(message.copy(), "conversation") == some(conversation.copy()), "and leave a loom message in the chat it posts in")
+    try check(str_at(message.copy(), "role") == some(String("loom")) and str_at(message.copy(), "conversation") == some(conversation.copy()), "and leave a weave message in the chat it posts in")
     try check(str_at(card.copy(), "title") == some(String("Prices")) and str_at(card.copy(), "routine") == some(failing.copy()) and str_at(card.copy(), "state") == some(String("off")), "a routine_off card, with the routine's name, that it's off")
     try check(str_at(card.copy(), "why") == some(String("the shop was down")) and int_at(card.copy(), "failures") == some(5) and str_at(card.copy(), "agent") == none, "and why: the last error, after five failures")
     let card_id = str_at(message.copy(), "id") ?? String()

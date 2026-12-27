@@ -1,6 +1,6 @@
 module server.setup
 
-// `loom install`: sets loom up on a Linux server, as root, once the install
+// `loom install`: sets Weave up on a Linux server, as root, once the install
 // script has put this program on it (docs/agents.md, "Agents can do anything the
 // app can"). It makes the `loom` user, which has no rights beyond its own
 // folder, keeps the instance in /var/lib/loom, runs `loom serve` as that user
@@ -35,7 +35,7 @@ pub const UNIT: str = "/etc/systemd/system/loom.service"
 // `-` lets the service start even when it fails.
 pub const FOLLOW: str = "ExecStartPre=-+/usr/local/bin/loom update --follow-service"
 pub const CADDYFILE: str = "/etc/caddy/Caddyfile"
-// Marks the files loom wrote, so a second install may write them again.
+// Marks the files Weave wrote, so a second install may write them again.
 const MARK: str = "# Written by loom install."
 
 /// How to install: a domain for Caddy, or none, and whether to set sandboxes up.
@@ -48,7 +48,7 @@ pub struct Plan {
     pub tailscale: bool
     pub https_port: i64
     pub version: String
-    pub test: String    // for loom's own tests: " --test-fast-hashes --test-release URL KEY", for both of the unit's commands, or ""
+    pub test: String    // for Weave's own tests: " --test-fast-hashes --test-release URL KEY", for both of the unit's commands, or ""
 }
 
 /// What an install did, for `loom install` to say, in words or as JSON.
@@ -63,7 +63,7 @@ pub struct Done {
     pub imported: Json    // what --import staged, or null
 }
 
-// The HTTPS ports Tailscale is asked for, in order, when the choice is loom's.
+// The HTTPS ports Tailscale is asked for, in order, when the choice is Weave's.
 const HTTPS_PORTS: [i64; 6] = [443, 8443, 10000, 10001, 10002, 10003]
 
 // The serve configs in `tailscale serve status --json`: the one in the
@@ -111,14 +111,14 @@ fn is_loom(to: String, loom_port: u16) -> bool {
     return t == "{loom_port}"
 }
 
-/// The HTTPS port Tailscale should serve loom on, from what `tailscale serve
-/// status --json` gave: the one serving loom already, from an earlier install;
+/// The HTTPS port Tailscale should serve Weave on, from what `tailscale serve
+/// status --json` gave: the one serving Weave already, from an earlier install;
 /// else `wanted`, or with 0 the first of 443, 8443, 10000 and on where
 /// nothing else has `/` or `/api`. Fails when `wanted` is taken, saying by what.
 pub fn https_port(status: Json, wanted: i64, loom_port: u16) -> i64 ! Error {
     var candidates = List<i64>()
     if wanted > 0 { candidates.push(wanted) } else { candidates.extend(HTTPS_PORTS) }
-    // One serving loom already wins, so a second install keeps its address.
+    // One serving Weave already wins, so a second install keeps its address.
     for p in candidates {
         let there = served_at(status.copy(), p)
         if there.len() > 0 and there.all(|x| { let (_, to) = x; is_loom(to.copy(), loom_port) }) { return p }
@@ -128,10 +128,10 @@ pub fn https_port(status: Json, wanted: i64, loom_port: u16) -> i64 ! Error {
         if there.len() == 0 { return p }
         if wanted > 0 {
             let (path, to) = there[0].copy()
-            fail "Tailscale serves {to} at {path} on HTTPS port {p} already, so loom leaves it: pick another with --https-port N, or auto"
+            fail "Tailscale serves {to} at {path} on HTTPS port {p} already, so Weave leaves it: pick another with --https-port N, or auto"
         }
     }
-    fail "Tailscale serves something at / or /api on every HTTPS port loom tries ({HTTPS_PORTS.map(|p| "{p}").join(", ")}): give one with --https-port N"
+    fail "Tailscale serves something at / or /api on every HTTPS port Weave tries ({HTTPS_PORTS.map(|p| "{p}").join(", ")}): give one with --https-port N"
 }
 
 /// This machine's name on the tailnet, from `tailscale status --json`, or the
@@ -147,7 +147,7 @@ pub fn tailnet_name(status: Json, serve: Json) -> String {
     return String()
 }
 
-/// The address Tailscale serves loom at.
+/// The address Tailscale serves Weave at.
 pub fn tailnet_address(name: String, port: i64) -> String {
     return if port == 443 { "https://{name}" } else { "https://{name}:{port}" }
 }
@@ -155,13 +155,13 @@ pub fn tailnet_address(name: String, port: i64) -> String {
 /// The systemd unit that runs the instance as `loom`, with as little else as it needs.
 /// With `boxes`, the `loom` user's id, it runs sandboxes with rootless Podman, which
 /// needs the user's own session (lingering) and newuidmap, a setuid program, so
-/// the unit can't forbid new privileges. `test` goes after both commands, for loom's
+/// the unit can't forbid new privileges. `test` goes after both commands, for Weave's
 /// own tests (`Plan`).
 pub fn unit(port: u16, boxes: String?, test: String) -> String {
     var lines: List<String> = [
         String(MARK),
         String("[Unit]"),
-        String("Description=loom, an instance of agents"),
+        String("Description=Weave, an instance of agents"),
         String("After=network-online.target"),
         String("Wants=network-online.target"),
     ]
@@ -205,7 +205,7 @@ pub fn unit(port: u16, boxes: String?, test: String) -> String {
     return lines.join("\n")
 }
 
-/// Puts the program at `from` in the service's own copy, SERVICE_BIN, as the loom
+/// Puts the program at `from` in the service's own copy, SERVICE_BIN, as the Weave
 /// user's, for `loom install` and for `loom update` run as root. BIN is never a link
 /// to it: /var/lib/loom is the loom user's alone, so no one else could run it, and
 /// root would run a program the service, and so any agent of the owner's, can
@@ -237,8 +237,8 @@ pub fn restart_service() -> bool ! Error {
     return true
 }
 
-/// A unit loom wrote, `text`, with FOLLOW before its ExecStart, or none when it has it
-/// already or isn't loom's. Only that line is added, so the rest stays as it was.
+/// A unit Weave wrote, `text`, with FOLLOW before its ExecStart, or none when it has it
+/// already or isn't Weave's. Only that line is added, so the rest stays as it was.
 pub fn with_follow(text: String) -> String? {
     if not text.contains(MARK) { return none }
     var lines = List<String>()
@@ -254,7 +254,7 @@ pub fn with_follow(text: String) -> String? {
     return if added { some(lines.join("\n")) } else { none }
 }
 
-/// Whether the service's unit has the command line follow its updates: none where loom
+/// Whether the service's unit has the command line follow its updates: none where Weave
 /// install didn't write one, or it can't be read.
 pub fn unit_follows() -> bool? {
     let text = match fs.read_text(String(UNIT)) {
@@ -282,7 +282,7 @@ pub fn follow_from_now() -> bool ! Error {
     return true
 }
 
-/// The port a unit loom wrote has the service listen on.
+/// The port a unit Weave wrote has the service listen on.
 pub fn port_of_unit(text: String) -> u16? {
     for line in text.lines() {
         if not line.starts_with("ExecStart=") { continue }
@@ -453,14 +453,14 @@ fn browser_for_loom(steps: mut List<String>) {
     steps.push("the agents' browser lacks {left.join(", ")}: {how}")
 }
 
-/// Sets up what the Calx loom gives its agents needs here (docs/agents-that-do-things.md, "Calx for
+/// Sets up what the Calx Weave gives its agents needs here (docs/agents-that-do-things.md, "Calx for
 /// agents"): the C library's files the programs it builds link with. Calx
 /// itself comes the first time an agent or a gate runs calx. Says what it did,
 /// or what's still missing, as a step; it doesn't stop the install.
 fn calx_for_loom(steps: mut List<String>) {
     let gaps = calx_kit.missing()
     if gaps.len() == 0 {
-        steps.push(if let found = calx_kit.on_path() { "the agents' Calx: {found}" } else { "the agents' Calx: loom's {calx_kit.VERSION}, fetched the first time an agent runs calx" })
+        steps.push(if let found = calx_kit.on_path() { "the agents' Calx: {found}" } else { "the agents' Calx: Weave's {calx_kit.VERSION}, fetched the first time an agent runs calx" })
         return
     }
     if which(String("apt-get")) != none {
@@ -512,7 +512,7 @@ pub fn caddyfile(domain: String, port: u16) -> String {
     return "{MARK}\n{domain} \{\n    reverse_proxy 127.0.0.1:{port}\n\}\n"
 }
 
-/// Whether a Caddyfile that's there may be written over: one loom wrote, or the one
+/// Whether a Caddyfile that's there may be written over: one Weave wrote, or the one
 /// Debian's caddy package comes with, which only serves its welcome page.
 pub fn caddyfile_ours(text: String) -> bool {
     return text.contains(MARK) or (text.contains(":80") and text.contains("/usr/share/caddy"))
@@ -533,9 +533,9 @@ fn words(list: List<str>) -> List<String> {
     return out
 }
 
-/// Installs loom as `plan` says. Linux with systemd, as root.
+/// Installs Weave as `plan` says. Linux with systemd, as root.
 pub fn install(plan: Plan) -> Done ! Error {
-    if env.os() != "linux" { fail "loom install sets loom up on a Linux server; on a PC, the desktop app runs an instance itself" }
+    if env.os() != "linux" { fail "loom install sets Weave up on a Linux server; on a PC, the desktop app runs an instance itself" }
     if not env.is_elevated() { fail "loom install needs root, to make the loom user and the service: run it with sudo" }
     if which(String("systemctl")) == none { fail "loom install needs systemd, which this system doesn't have" }
     var steps = List<String>()
@@ -561,7 +561,7 @@ pub fn install(plan: Plan) -> Done ! Error {
         try fs.copy(exe, next.copy())
         try fs.set_mode(next.copy(), 0o755)
         try fs.rename_synced(next, String(BIN))
-        steps.push("put loom in {BIN}")
+        steps.push("put Weave in {BIN}")
     }
     // And the service's own copy, which it updates itself.
     try give_service(String(BIN))
@@ -577,7 +577,7 @@ pub fn install(plan: Plan) -> Done ! Error {
 
     // The service.
     let existing = if fs.exists(String(UNIT)) { try fs.read_text(String(UNIT)) ?? String() } else { String() }
-    if existing.len() > 0 and not existing.contains(MARK) { fail "{UNIT} is there already, and loom didn't write it, so it's left as it is" }
+    if existing.len() > 0 and not existing.contains(MARK) { fail "{UNIT} is there already, and Weave didn't write it, so it's left as it is" }
     try fs.write_text(String(UNIT), unit(plan.port, boxes, plan.test.copy()))
     _ = try sh("systemctl", words(["daemon-reload"]))
     _ = try sh("systemctl", words(["enable", "--now", "loom"]))
@@ -595,7 +595,7 @@ pub fn install(plan: Plan) -> Done ! Error {
             steps.push("installed Caddy")
         }
         let there = if fs.exists(String(CADDYFILE)) { try fs.read_text(String(CADDYFILE)) ?? String() } else { String() }
-        if there.len() > 0 and not caddyfile_ours(there) { fail "{CADDYFILE} has a site in it already, so loom leaves it: add `{plan.domain} \{ reverse_proxy 127.0.0.1:{plan.port} \}` to it yourself" }
+        if there.len() > 0 and not caddyfile_ours(there) { fail "{CADDYFILE} has a site in it already, so Weave leaves it: add `{plan.domain} \{ reverse_proxy 127.0.0.1:{plan.port} \}` to it yourself" }
         try fs.make_dir_all(String("/etc/caddy"))
         try fs.write_text(String(CADDYFILE), caddyfile(plan.domain.copy(), plan.port))
         _ = try sh("systemctl", words(["enable", "caddy"]))
@@ -606,7 +606,7 @@ pub fn install(plan: Plan) -> Done ! Error {
     } else if not plan.tailscale {
         steps.push("it listens only on this machine, at {local}, as --no-tailscale asked")
     } else if which(String("tailscale")) != none {
-        // What Tailscale serves already stays: loom takes a port where nothing has / or /api.
+        // What Tailscale serves already stays: Weave takes a port where nothing has / or /api.
         let shown = try Command.new(String("tailscale")).args(words(["serve", "status", "--json"])).output()
         let serving = if shown.status.success() { json_of(shown.text()) } else { Json.Null }
         let port = try https_port(serving.copy(), plan.https_port, plan.port)
@@ -691,7 +691,7 @@ pub fn done_text(d: Done) -> String {
         lines.push("- {s}")
     }
     lines.push("")
-    lines.push("loom {d.version} is at {d.address}")
+    lines.push("Weave {d.version} is at {d.address}")
     if let code = d.setup_code.copy() { lines.push("setup code: {code}") }
     if let link = d.link_code.copy() { lines.push("link code: {link}") }
     lines.push(next_step(d))
@@ -722,7 +722,7 @@ fn an_older_unit_gets_the_command_line_following() {
     assert(not old.contains("follow-service"))
     let moved = with_follow(old.copy()) ?? String()
     assert(moved == new)
-    // Once it has the line, or for a unit loom didn't write, nothing changes.
+    // Once it has the line, or for a unit Weave didn't write, nothing changes.
     assert(with_follow(moved) == none)
     assert(with_follow(old.replace("# Written by loom install.", "")) == none)
 }
@@ -756,7 +756,7 @@ fn tailscale_keeps_what_it_serves() {
     // A plain TCP forward takes the port.
     let tcp = parse(String(#"{"TCP":{"443":{"TCPForward":"127.0.0.1:22"}}}"#))!
     assert(https_port(tcp, 0, 8790)! == 8443)
-    // A second install finds loom where it put it, even past a free 443.
+    // A second install finds Weave where it put it, even past a free 443.
     let ours = parse(String(#"{"Web":{"box.tail1234.ts.net:8443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8790"}}}}}"#))!
     assert(https_port(ours.copy(), 0, 8790)! == 8443)
     assert(tailnet_name(Json.Null, ours) == "box.tail1234.ts.net")

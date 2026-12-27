@@ -28,7 +28,7 @@ import tests.kit.{Instance, calx, check, loom}
 
 const SHOTS: str = "build/ios/live-views"
 const APP: str = "no.aaenz.loom"
-const BUILT: str = "build/ios/dd/Build/Products/Debug-iphonesimulator/Loom.app"
+const BUILT: str = "build/ios/dd/Build/Products/Debug-iphonesimulator/Weave.app"
 const LONG: u32 = 240000
 
 // Calcite's Phase 6, as tests/weft/live_trees.calx shows it, its script moving a
@@ -203,13 +203,13 @@ fn run(inst: Instance, phone: Phone) ! Error {
 }
 
 fn main() ! Error {
-    if not fs.is_file(String("ios/Loom.xcodeproj/project.pbxproj")) or not fs.exists(String("build/ios/LoomCore.xcframework")) {
+    if not fs.is_file(String("ios/Weave.xcodeproj/project.pbxproj")) or not fs.exists(String("build/ios/LoomCore.xcframework")) {
         eprintln("make the project with the core first: calx scripts/ios.calx --sim")
         exit(2)
     }
     let simulator = env.variable(String("LOOM_SIMULATOR")) ?? String("iPhone 17 Pro")
     println("building the app for {simulator}")
-    var x = Command.new(String("xcodebuild")).args([String("build"), String("-quiet"), String("-project"), String("ios/Loom.xcodeproj"), String("-scheme"), String("Loom")])
+    var x = Command.new(String("xcodebuild")).args([String("build"), String("-quiet"), String("-project"), String("ios/Weave.xcodeproj"), String("-scheme"), String("Loom")])
     x = x.args([String("-configuration"), String("Debug"), String("-destination"), "platform=iOS Simulator,name={simulator}", String("-derivedDataPath"), String("build/ios/dd")])
     let built = try x.output()
     if not built.status.success() {

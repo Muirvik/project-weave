@@ -20,12 +20,12 @@ module server.defaults
 //   agent runs at once, 1 to 5, and how many tokens its workers may use a day,
 //   or `"none"` for no limit, which it is until the person sets a number.
 // - `router_brain` and `router_model`: the program and the model the group chats'
-//   router runs on (docs/chat.md, "Group chats"); "" for the program is the one loom
+//   router runs on (docs/chat.md, "Group chats"); "" for the program is the one Weave
 //   picks, and the model is `haiku` until the person picks another.
 // - `computer_system`: the system a computer of an agent with none of its own is
-//   made on (server/computer.calx, `systems`), "" for loom's, Debian.
+//   made on (server/computer.calx, `systems`), "" for Weave's, Debian.
 // - `computer_screen`: the size of the person's agents' computers' screens, and of
-//   their browsers' pages, as WxH (server/systems.calx, `SCREENS`), "" for loom's,
+//   their browsers' pages, as WxH (server/systems.calx, `SCREENS`), "" for Weave's,
 //   1920x1080.
 // - `new_topic`: what a message that starts something new in a long chat does
 //   (docs/acp.md, "One endless chat"): `fresh`, it goes on in a fresh session; `ask`,
@@ -35,7 +35,7 @@ module server.defaults
 //   message"), for an agent with no `suggest` of its own; off at first, since a
 //   suggestion is a model call over the whole context (it more than doubles a short
 //   turn's tokens).
-// - `report_bugs`: whether agents offer to report a bug they hit in loom itself, on
+// - `report_bugs`: whether agents offer to report a bug they hit in Weave itself, on
 //   a card the person files on GitHub (docs/agents-that-do-things.md, "Diagnosis and bug reports"); on
 //   until the person says Don't ask again on one, or turns it off in Settings.
 // - `memory`: whether agents keep and read notes (docs/agents.md, "Memory"), on;
@@ -352,7 +352,7 @@ pub fn budget_of(agent: Json, defaults: Json) -> i64? {
     return budget_json(agent, defaults).as_i64()
 }
 
-// Whether agents offer to report a bug in loom, as the person's defaults say:
+// Whether agents offer to report a bug in Weave, as the person's defaults say:
 // they do until the person says not to.
 pub fn reports_bugs(defaults: Json) -> bool {
     return bool_at(defaults, "report_bugs") ?? true
@@ -451,7 +451,7 @@ pub fn with_switches(o: Json, args: Json) -> Json ! Error {
 }
 
 // The system an agent's computer is made on: its own `computer_system`, or the
-// default's, or loom's.
+// default's, or Weave's.
 pub fn system_of(agent: Json, defaults: Json) -> String {
     if let id = str_at(agent, "computer_system") {
         if systems.known_system(id.copy()) { return id }
@@ -460,7 +460,7 @@ pub fn system_of(agent: Json, defaults: Json) -> String {
 }
 
 // The size of the person's agents' computers' screens and browsers' pages, as WxH:
-// theirs, or loom's.
+// theirs, or Weave's.
 pub fn screen_of(defaults: Json) -> String {
     let id = str_at(defaults, "computer_screen") ?? String()
     return if systems.known_screen(id.copy()) { id } else { String(systems.SCREEN) }

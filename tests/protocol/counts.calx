@@ -4,7 +4,7 @@ module tests.protocol.counts
 // fake of loom.rip (tests/fake_counts): the owner is asked until they answer, and
 // only they answer; nothing is sent while it's unanswered or off; saying yes starts
 // with today; once the UTC day has turned, the day before's report goes once, as
-// the contract has it byte for byte, with loom's version as its User-Agent and no
+// the contract has it byte for byte, with Weave's version as its User-Agent and no
 // cookie, and instance.counts shows the bytes that went; started again, it doesn't
 // go twice; and one that didn't go isn't sent again.
 //
@@ -185,7 +185,7 @@ fn run(inst: own Instance, fake_base: String) -> Instance ! Error {
     let want = "\{\"v\":1,\"day\":\"{yesterday}\",\"version\":\"{version}\",\"os\":\"{os_name()}\",\"kind\":\"server\",\"counts\":\{\"agents\":1,\"messages\":\"1-9\",\"views\":0,\"routines\":0\}\}"
     try check((str_at(r.copy(), "body") ?? String()) == want, "it's the day before's, the contract's fields and nothing else")
     try check(int_of(r.copy(), "status") == 204, "loom.rip takes it")
-    try check(str_at(r.copy(), "agent") == some("loom/{version}"), "its User-Agent is loom's version alone")
+    try check(str_at(r.copy(), "agent") == some("loom/{version}"), "its User-Agent is Weave's version alone")
     try check(bool_at(r.copy(), "cookie") == some(false), "it has no cookie")
     try check(str_at(r.copy(), "type") == some(String("application/json")), "it's JSON")
     app = try Session.connect(cur.base.copy(), cur.token.copy(), 0)

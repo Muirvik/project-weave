@@ -165,7 +165,7 @@ fn run(i: Instance) ! Error {
     let fiken = answer_of(try say(mut app, chat.copy(), "m_9", String(#"/mcp check_access {"service":"fiken"}"#)))
     try see((str_at(fiken.copy(), "use") ?? String()).starts_with("There's no MCP server for it, so use your person's secret FIKEN_TOKEN by name") and items(at(fiken, "spools")).is_empty(), "and with no MCP server anywhere, the key", String())
 
-    // --- In Code Mode, a script reaches it as loom's other tools ---
+    // --- In Code Mode, a script reaches it as Weave's other tools ---
     let found = try say(mut app, helper_chat.copy(), "h_4", String(#"/mcp search_tools {"query":"check_access"}"#))
     try see(found.contains("loom.check_access("), "Code Mode's search finds check_access", found.copy())
 

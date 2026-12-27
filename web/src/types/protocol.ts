@@ -92,6 +92,8 @@ export interface Agent {
   order?: number;
   revision?: number;
   config?: Record<string, string>;
+  drawing?: number[][];
+  picture?: string;
   options?: AgentOption[];
   for?: string;
   /** These six follow the person's defaults when the agent has none of its own. */
@@ -112,6 +114,9 @@ export interface Defaults {
   /** Days without a message until a thread is archived. 0 is never. */
   archive_days: number;
   skills_off: string[];
+  brain?: string | null;
+  backup?: string | null;
+  config?: Record<string, Record<string, string>>;
 }
 
 export interface GroupFolder {
@@ -152,6 +157,7 @@ export interface Conversation {
   room?: RoomInfo;
   context?: ConversationContext;
   model_now?: string | null;
+  config?: Record<string, string>;
   read?: number;
   /** When this thread went to the archive, in ms. */
   archived?: number | null;
@@ -233,6 +239,7 @@ export interface ToolCallState {
   icon?: string;
   input?: unknown;
   output?: unknown;
+  error?: string;
   status: 'running' | 'done' | 'failed' | 'denied' | 'cancelled';
 }
 
@@ -344,6 +351,69 @@ export interface SkillItem {
   at?: number;
 }
 
+export interface UsageWindow {
+  id: string;
+  label: string;
+  state?: 'available' | 'exhausted' | 'unknown' | string;
+  minutes?: number;
+  used?: number;
+  resets?: number;
+  window?: string;
+  remaining?: number;
+  unit?: string;
+}
+
+export interface AccountUsage {
+  profile: string;
+  measuredAt: number;
+  unknown: boolean;
+  windows: UsageWindow[];
+}
+
+export interface PoolAccount {
+  profile: string;
+  account: string;
+  state: 'ready' | 'over' | 'signed_out' | 'unknown' | string;
+  until: number;
+  retryAt?: number;
+  usage: AccountUsage;
+}
+
+export interface AccountPool {
+  program: string;
+  enabled: boolean;
+  /** Whether this kind of program can hold several accounts here. */
+  supported?: boolean;
+  current: string;
+  accounts: PoolAccount[];
+  unknown: boolean;
+}
+
+export interface ProgramUsage {
+  program?: string;
+  enabled?: boolean;
+  supported?: boolean;
+  current?: string;
+  accounts: PoolAccount[];
+  unknown: boolean;
+}
+
+export interface PickerProgram {
+  name: string;
+  title?: string;
+  options?: AgentOption[];
+  defaults?: Record<string, string>;
+  default_label?: string;
+  config?: Record<string, string | null>;
+}
+
+export interface PickerResponse {
+  current: string;
+  chat: string;
+  preview: boolean;
+  programs: PickerProgram[];
+}
+
 export interface AcpProgram {
   name: string;
   title?: string;
@@ -356,6 +426,9 @@ export interface AcpProgram {
   share?: { tokens: number; per: string; left?: number; members?: string[] };
   /** Only the owner gets this. */
   login?: BrainLogin;
+  accountPool?: AccountPool;
+  usage?: ProgramUsage;
+  limits?: unknown;
 }
 
 export interface BrainLogin {

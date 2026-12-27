@@ -1,6 +1,6 @@
 module tests.protocol.link_codes
 
-// Link codes (protocol.md, "Link codes"): an agent sets loom up for its person
+// Link codes (protocol.md, "Link codes"): an agent sets weave up for its person
 // with nothing for them to type but yes. On a new server, the setup code gives a
 // link code, one at a time, that works once for 15 minutes; `loom link` gives one
 // too. An agent's add_server passes it on, the person's yes on a device is
@@ -131,7 +131,7 @@ fn error_code(r: Json) -> String {
     return str_at(at(r, "error"), "code") ?? String()
 }
 
-// `loom ...` on `data`, as an agent over SSH would run it, with --json.
+// `weave ...` on `data`, as an agent over SSH would run it, with --json.
 fn cli(data: String, args: own List<String>) -> (bool, Json, String) ! Error {
     var all = args
     all.push(String("--json"))

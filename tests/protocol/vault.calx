@@ -93,7 +93,7 @@ fn clean(text: String) -> bool {
     return not text.contains(TOKEN) and not text.contains(ACTA) and not text.contains(IMPORTED) and not text.contains(USERNAME) and not text.contains(NOTE)
 }
 
-// `name` with `args` as a loom command the agent runs with run_command.
+// `name` with `args` as a weave command the agent runs with run_command.
 fn by_agent(name: str, args: Json) -> String {
     return "/mcp run_command {Obj.new().s("name", String(name)).j("args", args).done()}"
 }

@@ -119,7 +119,7 @@ fn run(i: Instance, fake: String) ! Error {
     let reply = try created(mut app, mut seen, chat.copy(), "agent")
     let r = try with_cards(mut app, str_at(reply, "id") ?? String(), ["LOO-206", "CAL-338"])
     try check(str_at(at(at(r, "cards"), "LOO-206"), "status") == some(String("in_progress")), "the agent's reply naming the same cards has them too")
-    try check(try calls(fake.copy(), "list_boards") == 1 and try calls(fake.copy(), "get_tasks aaen-studios/loom") == 1 and try calls(fake.copy(), "get_tasks LOO-206") == 1 and try calls(fake.copy(), "get_tasks LOO-999") == 1, "Acta was asked for the boards once, and for loom's two cards in one get_tasks")
+    try check(try calls(fake.copy(), "list_boards") == 1 and try calls(fake.copy(), "get_tasks aaen-studios/loom") == 1 and try calls(fake.copy(), "get_tasks LOO-206") == 1 and try calls(fake.copy(), "get_tasks LOO-999") == 1, "Acta was asked for the boards once, and for Weave's two cards in one get_tasks")
     try check(try calls(fake.copy(), "get_task CAL-338") == 1 and try calls(fake.copy(), "get_tasks aaen-studios/calcite") == 0, "and for calcite's one card with get_task")
 
     // --- Looked up again once it's old ---

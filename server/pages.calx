@@ -1,7 +1,7 @@
 module server.pages
 
 // An agent's page as the chat shows it (docs/agents-that-do-things.md, "Pages in the chat"): its HTML with
-// loom's theme put in first, so a page with no CSS of its own looks like loom, in the
+// Weave's theme put in first, so a page with no CSS of its own looks like Weave, in the
 // light or the dark as the app is. The theme is CSS variables (server/page_theme.calx,
 // from design/tokens.toml), light unless the system is dark, and as the app sets
 // `data-loom-theme` on the page's root once it shows it. With the `loom` style, a small
@@ -10,7 +10,7 @@ module server.pages
 
 import server.page_theme.{BASE, SCRIPT, THEME}
 
-// The styles html_render takes: loom's look, or none of it.
+// The styles html_render takes: Weave's look, or none of it.
 pub const STYLES: str = "loom none"
 
 // Whether `style` is one html_render takes.
@@ -27,7 +27,7 @@ pub fn sheet(style: String) -> String {
     return "{THEME}{BASE}"
 }
 
-// `html` with loom's sheet first in it: in its head, after the doctype and the html
+// `html` with Weave's sheet first in it: in its head, after the doctype and the html
 // tag where it has them, so its own CSS comes after. One with no doctype, as a page an
 // agent writes as a fragment, gets one first: in quirks mode its root is as tall as the
 // web view it's in, so a short page would never say it's shorter than that. Then the
@@ -59,9 +59,9 @@ fn a_page_gets_loom_first() {
     assert(themed(String("<h1>Hi</h1>"), String("loom")).starts_with("<!doctype html><style data-loom>"))
     let bare = themed(String("<!doctype html>\n<p>x</p>"), String("loom"))
     assert(bare.starts_with("<!doctype html><style data-loom>") and bare.ends_with("</script>\n\n<p>x</p>"))
-    // The script that says its size comes after loom's sheet, before the page's own.
+    // The script that says its size comes after Weave's sheet, before the page's own.
     assert((full.find("</style>\n<script data-loom>") ?? 0) > 0 and (full.find("__loom_size") ?? 0) < (full.find("color: red") ?? 0))
-    // Without loom's look: the variables, not the base sheet. An html tag with no
+    // Without Weave's look: the variables, not the base sheet. An html tag with no
     // doctype gets one too.
     let plain = themed(String(#"<html><body style="background: #123">x</body></html>"#), String("none"))
     assert(plain.starts_with("<!doctype html><html><style data-loom>"))

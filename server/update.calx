@@ -73,7 +73,7 @@ pub fn host(in_app: bool) -> Host {
 /// Why an instance that runs as `h` doesn't update itself, or none when it does.
 pub fn refusal(h: Host) -> String? {
     return match h {
-        Host.Docker => some(String("This instance runs in a container. Add loom's updater beside it in its compose file to update it from here, or pull its image again by hand: docker compose pull, then docker compose up -d.")),
+        Host.Docker => some(String("This instance runs in a container. Add Weave's updater beside it in its compose file to update it from here, or pull its image again by hand: docker compose pull, then docker compose up -d.")),
         Host.App => some(String("This instance is in the desktop app, and updates with the app.")),
         _ => none,
     }
@@ -148,7 +148,7 @@ pub fn writable(exe: String) ! Error {
     let probe = "{exe}.probe"
     match fs.write(probe.copy(), List<u8>()) {
         ok => {},
-        err(e) => fail "loom can't write beside its program, {exe} ({e}), so it can't update it there",
+        err(e) => fail "Weave can't write beside its program, {exe} ({e}), so it can't update it there",
     }
     try fs.remove_file(probe)
 }
@@ -222,14 +222,14 @@ pub enum Followed {
     Took(String)    // the command line is now that program, this version
 }
 
-/// Brings the program at `to`, loom `current`, up to the one at `from`, when the release
+/// Brings the program at `to`, Weave `current`, up to the one at `from`, when the release
 /// kept beside `from` (`from.release`) is signed with `key`, is newer than `current`, and
 /// names exactly `from`'s bytes as this machine's program. The bytes checked are the ones
 /// written, read once into memory, so `from` changing meanwhile can't put anything else
 /// in. `to` keeps the program before as `to.old`, as `loom update` does.
 ///
 /// Root runs it at each start of the service, whose user can write `from` (server/setup.calx,
-/// `unit`): so it only ever takes a release signed with loom's key, never an older one
+/// `unit`): so it only ever takes a release signed with Weave's key, never an older one
 /// than it has, and never follows a link.
 pub fn follow(from: String, to: String, current: String, key: String) -> Followed ! Error {
     let release = "{from}.release"
@@ -239,17 +239,17 @@ pub fn follow(from: String, to: String, current: String, key: String) -> Followe
     if (try fs.metadata(release.copy())).size > RELEASE_MOST { fail "{release} is too big to be a release" }
     let read = match parse(try fs.read_text(release.copy()) ?? String()) {
         ok(j) => j,
-        err(_) => fail "{release} isn't a release kept by loom",
+        err(_) => fail "{release} isn't a release kept by Weave",
     }
     let text = bytes.from_base64(str_at(read.copy(), "manifest") ?? String()) ?? List<u8>()
     let m = check_manifest(text, str_at(read, "signature") ?? String(), key) else {
-        fail "the release beside {from} isn't signed with loom's release key, so its program isn't taken"
+        fail "the release beside {from} isn't signed with Weave's release key, so its program isn't taken"
     }
     let version = version_of(m.copy())
     if not newer(version.copy(), current) { return Followed.Current(version) }
     let want = str_at(at(m, "files").get(kind()) ?? Json.Null, "sha256") else { fail "release {version} has no program for {kind()}" }
     if (try fs.kind(from.copy())) != some(fs.Kind.File) { fail "{from} isn't a file" }
-    if (try fs.metadata(from.copy())).size > u64(DOWNLOAD_MOST) { fail "{from} is too big to be loom" }
+    if (try fs.metadata(from.copy())).size > u64(DOWNLOAD_MOST) { fail "{from} is too big to be Weave" }
     let data = try fs.read(from.copy())
     if bytes.hex(sha256(data.copy())) != want { fail "{from} isn't the program release {version} names, so it isn't taken" }
     _ = try stage(to.copy(), data, none)
@@ -323,7 +323,7 @@ pub struct Job {
     pub exe: String
     pub auto: bool    // the instance looks by itself, not for a person
     pub images: space.Job?    // where the instance's container images are, to make room in before it downloads; none for no runtime
-    pub sandboxes: bool    // whether the new loom pulls a sandbox image of its own as it starts
+    pub sandboxes: bool    // whether the new Weave pulls a sandbox image of its own as it starts
     pub look_only: bool    // only find the newest release's version, as for an instance in a container, whose updater pulls its image
 }
 
@@ -352,13 +352,13 @@ fn store_free(j: space.Job?) -> i64 {
 }
 
 /// Why release `version`, whose program is `size` bytes, won't fit, after removing the
-/// images loom no longer needs if it had to; none when it fits.
+/// images Weave no longer needs if it had to; none when it fits.
 fn room_for(job: Job, version: String, size: i64) -> String? {
     let here = job.exe[..job.exe.replace("\\", "/").find_last("/") ?? 0].copy()
     let need_here = size + PROGRAM_SLACK
     let need_store = if job.sandboxes { space.IMAGE_ROOM } else { 0 }
     if short(space.free_at(here.copy()), need_here, store_free(job.images.copy()), need_store) == none { return none }
-    // Too little: the images loom doesn't need go first.
+    // Too little: the images Weave doesn't need go first.
     var freed = String()
     if let r = job.images.copy() {
         var cleaning = r.copy()
@@ -366,11 +366,11 @@ fn room_for(job: Job, version: String, size: i64) -> String? {
         let b = space.work(cleaning)
         if let c = b.cleaned {
             space.log(space.told(c.copy()))
-            if c.removed.len() > 0 { freed = " loom removed the old images it could, which freed {size_text(c.freed)}." }
+            if c.removed.len() > 0 { freed = " Weave removed the old images it could, which freed {size_text(c.freed)}." }
         }
     }
     let (need, free) = short(space.free_at(here), need_here, store_free(job.images.copy()), need_store) else return none
-    return some("There isn't room on the server's disk for loom {version}: it needs about {size_text(need)}, and {size_text(free)} is free.{freed} Free up some space on it, then update again.")
+    return some("There isn't room on the server's disk for Weave {version}: it needs about {size_text(need)}, and {size_text(free)} is free.{freed} Free up some space on it, then update again.")
 }
 
 /// What it found.

@@ -1,7 +1,7 @@
 module server.weft_teach
 
 // Teaching agents Weft (docs/weft-spec.md, "Teaching agents"): what
-// weft_guide gives, from docs/weft-reference.md, loom's templates, the
+// weft_guide gives, from docs/weft-reference.md, Weave's templates, the
 // person's saved components and the gallery; and the checks save_component
 // makes before it keeps one. The instance keeps them (server/store.calx).
 import std.json.{Json}
@@ -243,7 +243,7 @@ pub fn check(source: String, example: String, saved: Json) -> Checked {
     let a = found[0].get(String("a")) ?? Json.Null
     let name = (a.get(String("name")) ?? Json.Null).as_str() ?? String()
     if not well_named(name.copy()) { return refused("name=\"{name}\" isn't one a component can have: a capital first, then letters and digits, as Metric or TripCard.") }
-    if templates.NAMES.split(" ").contains(name.copy()) { return refused("{name} is one of loom's templates, which every agent has already: call yours something else, as My{name} or a name for what it shows.") }
+    if templates.NAMES.split(" ").contains(name.copy()) { return refused("{name} is one of Weave's templates, which every agent has already: call yours something else, as My{name} or a name for what it shows.") }
     if is_element(name.copy()) { return refused("{name} is the name of Weft's <{name.to_lower_root()}> element: call it something that says what it shows.") }
     let props = (a.get(String("props")) ?? Json.Null).as_str() ?? String()
     let used = if example.trim().len() > 0 { example.trim().copy() } else { bare_use(name.copy(), props) }

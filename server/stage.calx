@@ -83,7 +83,7 @@ pub fn stage_openbot(home: String, data: String, workspace: String, to: String) 
     if not fs.is_file("{data}/openbot.db") { fail "There's no OpenBot data in {data}: openbot.db isn't there." }
     let part = "{dest}.part"
     if fs.exists(part.copy()) {
-        if not fs.is_file("{part}/{MARK}") { fail "{part} is there already, and loom didn't stage it" }
+        if not fs.is_file("{part}/{MARK}") { fail "{part} is there already, and Weave didn't stage it" }
         try fs.remove_dir_all(part.copy())
     }
     try fs.make_dir_all(part.copy())
@@ -206,7 +206,7 @@ pub fn stage_openbot(home: String, data: String, workspace: String, to: String) 
     try fs.write_text("{part}/{importer.STAGED_FOLDERS}", "{Obj.new().j("brought", folders.done()).j("too_big", Json.Array(too_big.copy())).done()}")
 
     if fs.exists(dest.copy()) {
-        if not fs.is_file("{dest}/{MARK}") { fail "{dest} is there already, and loom didn't stage it" }
+        if not fs.is_file("{dest}/{MARK}") { fail "{dest} is there already, and Weave didn't stage it" }
         try fs.remove_dir_all(dest.copy())
     }
     try fs.rename(part, dest.copy())

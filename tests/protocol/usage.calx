@@ -1,8 +1,8 @@
 module tests.protocol.usage
 
-// What loom sends an agent program on each turn, measured (LOO-384). The fake
+// What weave sends an agent program on each turn, measured (LOO-384). The fake
 // agent, with --record, keeps a line for each prompt it gets: its session,
-// its characters, those of loom's "[loom: ...]" notes, and what it said back. So
+// its characters, those of Weave's "[loom: ...]" notes, and what it said back. So
 // this test counts what each kind of turn carries: what's sent, how many earlier
 // turns came with it in its session and their characters, as a real program
 // would read them again. It prints what it measured, then checks the numbers
@@ -37,7 +37,7 @@ struct Turn {
     loom: i64
     notes: List<String>
     said: i64
-    summary: bool    // whether loom asked for a summary of the chat
+    summary: bool    // whether weave asked for a summary of the chat
 }
 
 // What the fake agent recorded, every prompt in order.
@@ -191,9 +191,9 @@ fn messages_part(app: mut Session, m: mut Measured, record: String, agent: Strin
     var later: i64 = 0
     for k in from + 1..all.len() { later += all[k].loom }
     let (n20, c20) = carried(all.copy(), all.len() - 1)
-    m.say("person, 1st turn of a session: {first.chars} chars sent, {first.loom} of them loom's notes ({first.notes.len()} notes)")
-    m.say("person, turns 2-20: {later} chars of loom's notes in all; turn 20 carries {n20} earlier turns, {c20} chars")
-    m.want(later == 0, String("a short chat's later turns carry no notes of loom's"))
+    m.say("person, 1st turn of a session: {first.chars} chars sent, {first.loom} of them Weave's notes ({first.notes.len()} notes)")
+    m.say("person, turns 2-20: {later} chars of Weave's notes in all; turn 20 carries {n20} earlier turns, {c20} chars")
+    m.want(later == 0, String("a short chat's later turns carry no notes of Weave's"))
     return chat
 }
 
@@ -203,8 +203,8 @@ fn after_restart_part(app: mut Session, m: mut Measured, record: String, chat: S
     let all = turns(record.copy())
     let t = all[from].copy()
     let (n, c) = carried(all.copy(), from)
-    m.say("person, 1st turn after the program started again on its session: {t.loom} chars of loom's notes ({t.notes.len()} notes); it carries {n} earlier turns, {c} chars")
-    m.want(t.loom == 0, String("a session picked up again isn't told loom's notes again"))
+    m.say("person, 1st turn after the program started again on its session: {t.loom} chars of Weave's notes ({t.notes.len()} notes); it carries {n} earlier turns, {c} chars")
+    m.want(t.loom == 0, String("a session picked up again isn't told Weave's notes again"))
     // Compacted, the session's summary may have lost them: the next turn says them again.
     _ = try say(mut app, chat.copy(), String("m_r2"), String("/usage 60000 200000\nfuller"))
     let compact = try app.cmd("q_r1", "conversation.compact", Obj.new().s("conversation", chat.copy()).done())
@@ -216,8 +216,8 @@ fn after_restart_part(app: mut Session, m: mut Measured, record: String, chat: S
     let at_compact = turns(record.copy()).len()
     _ = try say(mut app, chat.copy(), String("m_r3"), String("After the compaction."))
     let after = turns(record.copy())[at_compact].copy()
-    m.say("person, 1st turn after a compaction: {after.loom} chars of loom's notes ({after.notes.len()} notes)")
-    m.want(noted(after.copy(), "[loom: Your person's agents share the folder") and noted(after.copy(), "[loom: To give your person a file") and noted(after, "[loom: About the person"), String("the turn after a compaction is told loom's notes again"))
+    m.say("person, 1st turn after a compaction: {after.loom} chars of Weave's notes ({after.notes.len()} notes)")
+    m.want(noted(after.copy(), "[loom: Your person's agents share the folder") and noted(after.copy(), "[loom: To give your person a file") and noted(after, "[loom: About the person"), String("the turn after a compaction is told Weave's notes again"))
 }
 
 // The turn an agent looks back in, after a short exchange, a tool-only one and a long one.

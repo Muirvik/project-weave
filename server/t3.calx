@@ -1,6 +1,6 @@
 module server.t3
 
-// T3 Code's threads in loom (docs/integrations.md, "T3 threads"): the threads a message
+// T3 Code's threads in Weave (docs/integrations.md, "T3 threads"): the threads a message
 // names, by T3's own thread links (`t3-thread://v2/ENV/THREAD`, which T3's
 // tools give and tell agents to mention a thread by) or because an agent's T3
 // tool call in that reply started one or sent it work, and a thread as T3's
@@ -269,7 +269,7 @@ pub fn approval_of(read: Json) -> Json {
 /// What a message keeps of a thread, from t3_thread_read's answer (`read`, with
 /// its activity), the question or approval it waits on (`ask`, or null), the
 /// server it's on and that server's origin, its project's name, its effort when
-/// loom knows it, and when this was looked up.
+/// Weave knows it, and when this was looked up.
 pub fn card_of(read: Json, ask: Json, server: String, origin: String, project: String, effort: String, at_ms: i64) -> Json {
     let t = at(read.copy(), "thread")
     let id = str_at(t.copy(), "threadId") ?? String()
@@ -356,7 +356,7 @@ pub fn missing(thread: String, at_ms: i64) -> Json {
     return Obj.new().s("thread", thread).b("missing", true).i("at", at_ms).done()
 }
 
-/// A card's ask marked as one loom couldn't answer: the person approves in T3 itself.
+/// A card's ask marked as one Weave couldn't answer: the person approves in T3 itself.
 pub fn in_t3(card: Json) -> Json {
     let ask = at(card.copy(), "ask")
     if ask == Json.Null { return card.copy() }
@@ -405,7 +405,7 @@ pub fn providers() -> Json {
 }
 
 /// A model as a card names it: `Opus 5.5` for `claude-opus-5-5`, or its id when
-/// it isn't one loom knows.
+/// it isn't one Weave knows.
 pub fn model_name(id: String) -> String {
     if let Json.Array(ps) = providers() {
         for p in ps {

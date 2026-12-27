@@ -1,6 +1,6 @@
 module core.install
 
-// Installing loom on one of the person's hosts, for an agent's install_server
+// Installing Weave on one of the person's hosts, for an agent's install_server
 // (docs/architecture.md, "Several servers in one app"), once the person said yes to its plan
 // on this device. The plan is what they signed: the host, a domain or none,
 // and what to import. Every command comes from it here, never from the
@@ -111,12 +111,12 @@ impl Install {
         var i = Install { call: call.copy(), host: host, plan: plan, ssh: ssh, step: String("install"), child: none, out: List<u8>(), address: String(), code: String(), version: String(), via: String(), lines: List<String>(), ok: false, asking: none, check_from: 0, next_check: 0, answered: Json.Null, why: String(), waker: waker }
         let command = install_command(i.plan.copy())
         if let why = i.run(command, INSTALL_MS) {
-            i.lines.push("Installing loom on {i.host.name} failed: ssh didn't start on this computer: {why}. Nothing was done.")
+            i.lines.push("Installing Weave on {i.host.name} failed: ssh didn't start on this computer: {why}. Nothing was done.")
             i.step = String("done")
             let r = i.result()
             return (i, r)
         }
-        let first = progress(call, "install", "running", "Installing loom on {i.host.name}")
+        let first = progress(call, "install", "running", "Installing Weave on {i.host.name}")
         return (i, first)
     }
 
@@ -187,7 +187,7 @@ impl Install {
             let said = tail(text)
             let why = str_at(error, "message") ?? (if said.len() > 0 { "{how}: {said}" } else { how.copy() })
             out.push(progress(self.call.copy(), "install", "failed", why.copy()))
-            self.lines.push("Installing loom on {self.host.name} failed: {why}")
+            self.lines.push("Installing Weave on {self.host.name} failed: {why}")
             self.lines.push("Nothing after it ran. Fix that on {self.host.name} (use_device can look), then call install_server again: a second install keeps what the first did.")
             self.step = String("done")
             out.push(self.result())
@@ -198,8 +198,8 @@ impl Install {
         self.version = str_at(j.copy(), "version") ?? String()
         self.via = str_at(j.copy(), "via") ?? String()
         let through = if self.via == "caddy" { " (through Caddy)" } else if self.via == "tailscale" { " (through Tailscale)" } else { " (on the server alone)" }
-        out.push(progress(self.call.copy(), "install", "done", "Installed loom {self.version} at {self.address}{through}"))
-        self.lines.push("Installed loom {self.version} on {self.host.name}, at {self.address}{through}.")
+        out.push(progress(self.call.copy(), "install", "done", "Installed Weave {self.version} at {self.address}{through}"))
+        self.lines.push("Installed Weave {self.version} on {self.host.name}, at {self.address}{through}.")
         if let Json.Array(steps) = at(j, "steps") {
             if steps.len() > 0 { self.lines.push(String("What the install did:")) }
             for s in steps {
@@ -228,7 +228,7 @@ impl Install {
             let why = str_at(error, "message") ?? (if said.len() > 0 { "{how}: {said}" } else { how.copy() })
             out.push(progress(self.call.copy(), "import", "failed", why.copy()))
             self.lines.push("Bringing OpenBot's data over from the user {user} failed: {why}")
-            self.lines.push("loom works without it. To try again, run `loom import openbot --from-user {user} --data {LOOM_DATA}` as root on {self.host.name}, with use_device.")
+            self.lines.push("Weave works without it. To try again, run `loom import openbot --from-user {user} --data {LOOM_DATA}` as root on {self.host.name}, with use_device.")
             return
         }
         let what = counted(at(at(j.copy(), "staged"), "counts"))
@@ -240,7 +240,7 @@ impl Install {
     // This app adds the server, signed in with the link code.
     fn link(mut self, out: mut List<Json>, now_ms: i64) {
         if self.via == "local" {
-            let why = "loom answers only on {self.host.name} itself, with no domain and no Tailscale there, so this app can't reach it"
+            let why = "Weave answers only on {self.host.name} itself, with no domain and no Tailscale there, so this app can't reach it"
             out.push(progress(self.call.copy(), "link", "failed", why.copy()))
             self.lines.push("Linking it to your person's app failed: {why}.")
             self.lines.push("Put Tailscale on {self.host.name}, or point a domain at it, and call install_server again (with domain for a domain).")
@@ -281,8 +281,8 @@ impl Install {
             self.answered = j.copy()
             if bool_at(j.copy(), "set_up") == some(true) or self.code.len() == 0 {
                 let v = str_at(j, "version") ?? self.version.copy()
-                out.push(progress(self.call.copy(), "check", "done", "loom {v} answers at {self.address}"))
-                self.lines.push("Checked: loom {v} answers at {self.address}/api/version{if self.code.len() > 0 { ", set up" } else { "" }}.")
+                out.push(progress(self.call.copy(), "check", "done", "Weave {v} answers at {self.address}"))
+                self.lines.push("Checked: Weave {v} answers at {self.address}/api/version{if self.code.len() > 0 { ", set up" } else { "" }}.")
                 self.ok = true
                 self.step = String("done")
                 out.push(self.result())
@@ -296,7 +296,7 @@ impl Install {
             return
         }
         let failed = if self.answered != Json.Null {
-            "loom {str_at(self.answered.copy(), "version") ?? self.version.copy()} answers at {self.address}, but your person's app hasn't signed in there in {CHECK_MS / 60000} minutes. The link code works for 15 minutes from the install; after that, `sudo -u loom loom link --data {LOOM_DATA} --json` on {self.host.name} gives a new one for add_server"
+            "Weave {str_at(self.answered.copy(), "version") ?? self.version.copy()} answers at {self.address}, but your person's app hasn't signed in there in {CHECK_MS / 60000} minutes. The link code works for 15 minutes from the install; after that, `sudo -u loom loom link --data {LOOM_DATA} --json` on {self.host.name} gives a new one for add_server"
         } else {
             "nothing answers at {self.address} from the computer that reaches {self.host.name} ({self.why}). Check Tailscale is on there and on {self.host.name}, or that the domain points at it, then add the server with add_server"
         }

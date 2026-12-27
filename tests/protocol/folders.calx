@@ -2,10 +2,10 @@ module tests.protocol.folders
 
 // A folder outside an agent's own, granted on a card (docs/agents-that-do-things.md,
 // "Access on a card", LOO-804): attach_files with a file from outside its folder and
-// the shared one puts loom's access card in the reply, "Let Books attach files from
+// the shared one puts Weave's access card in the reply, "Let Books attach files from
 // Invoices", and the call waits. Just this file lets that one go, once; Allow lets the
 // agent attach from the folder from then on, kept with the agent, which
-// agent.folder_remove takes back; Not now refuses it. loom's own data is never
+// agent.folder_remove takes back; Not now refuses it. Weave's own data is never
 // offered, and an agent that doesn't ask attaches without a card.
 //
 //     calx tests/protocol/folders.calx
@@ -81,7 +81,7 @@ fn run(i: Instance) ! Error {
     _ = try answer(mut app, "q_5", again, "allow")
     let allowed = reply_text(try reply_in(mut app, chat.copy()))
     try check(allowed.starts_with("attach_files: Attached 2026-11.pdf"), "Allow attaches it")
-    // The folder as loom keeps it, its real path: on Windows with backslashes, and
+    // The folder as weave keeps it, its real path: on Windows with backslashes, and
     // the temporary folder's long name rather than the short one TEMP may give.
     var granted = String()
     for fr in app.frames.copy() {
@@ -110,9 +110,9 @@ fn run(i: Instance) ! Error {
     let refused = reply_text(try reply_in(mut app, chat.copy()))
     try check(refused.contains("Your person said not now") and refused.contains("Invoices"), "and then it asks again, and Not now refuses it")
 
-    // --- Never loom's own, and no card where it doesn't ask ---
+    // --- Never Weave's own, and no card where it doesn't ask ---
     let data = try say(mut app, chat.copy(), "m_6", attach("{i.data}/loom.db"))
-    try check(data.starts_with("attach_files failed: Nothing was attached"), "loom's own data is never offered")
+    try check(data.starts_with("attach_files failed: Nothing was attached"), "Weave's own data is never offered")
     _ = try app.cmd("q_9", "agent.update", Obj.new().s("agent", agent.copy()).s("permission", String("allow")).done())
     let free = try say(mut app, chat.copy(), "m_7", attach("{invoices}/2026-12.pdf"))
     try check(free.starts_with("attach_files: Attached 2026-12.pdf"), "an agent that doesn't ask attaches without a card")

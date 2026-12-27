@@ -2,10 +2,10 @@ module tests.protocol.step_lines
 
 // Each step's own line (docs/acp.md, "Steps in plain words"): a tool call's step is
 // the line the agent wrote for it, from the call's title, the tool's own
-// description (Claude's for a shell command) or the `doing` loom's own tools
-// take, with the kind of step it is for its icon; and the words loom makes from
+// description (Claude's for a shell command) or the `doing` Weave's own tools
+// take, with the kind of step it is for its icon; and the words weave makes from
 // the agent's sentence before it, its title or its tool only where it wrote no
-// line. loom's tools take `doing` beside their arguments and never see it.
+// line. Weave's tools take `doing` beside their arguments and never see it.
 //
 //     calx tests/protocol/step_lines.calx
 import std.json.{Json}
@@ -60,11 +60,11 @@ fn run(i: Instance) ! Error {
         "/tool Check train times from Oslo to Voss",
         // A shell command's description, with the command as its title.
         #"/use Bash {"command":"curl -s https://api.entur.io/journey-planner/v3/graphql -d @trip.json","description":"Check train times from Oslo to Voss"}"#,
-        // loom's own tools' `doing`, as an order or going on.
+        // Weave's own tools' `doing`, as an order or going on.
         #"/use mcp__loom__run_code {"code":"return 3","doing":"Compare the three cabins by price and distance"}"#,
         #"/use mcp__loom__browser_open {"url":"https://fjellro.no/booking","doing":"Looking up Fjellro Cabin's free nights"}"#,
         #"/use mcp__loom__use_device {"device":"phone","tool":"calendar.add","doing":"Adding the trip to your phone's calendar"}"#,
-        // No line: loom's words, from the tool, or the sentence before it.
+        // No line: Weave's words, from the tool, or the sentence before it.
         #"/use mcp__loom__run_code {"code":"return 3"}"#,
         ###"/use mcp__acta__update_task {"task":"LIFE-4","description":"## Decided\nThe half on 25 April."}"###,
         "Now let me read the notes.",
@@ -84,7 +84,7 @@ fn run(i: Instance) ! Error {
     let device = try next_step(mut app)
     try check(step(device) == "Adding the trip to your phone's calendar|Added the trip to your phone's calendar|use_device|device", "and a device's")
     let bare = try next_step(mut app)
-    try check(step(bare) == "Running a script|Ran a script|run_code|script", "without a line, a tool's step is loom's words for it")
+    try check(step(bare) == "Running a script|Ran a script|run_code|script", "without a line, a tool's step is Weave's words for it")
     let card = try next_step(mut app)
     try check(str_at(card.copy(), "title") == some(String("mcp__acta__update_task")) and step(card) == "Updating an Acta card|Updated an Acta card|update_task|board", "and an MCP tool's argument named description is the tool's, not the step")
     let worded = try next_step(mut app)

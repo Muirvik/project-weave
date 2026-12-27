@@ -23,7 +23,7 @@ import tests.kit.{Instance, check}
 
 const SOCKS: str = #"/mcp start_worker {"job":"Count the socks","prompt":"/nap 3000\n/mcp report {\"kind\":\"done\",\"text\":\"42 socks, all paired\"}\ncounted"}"#
 // A message about the work its lead's turn moved to a worker: the lead passes it
-// on to that worker, which the fake agent knows from loom's note (MOVED_WORKER).
+// on to that worker, which the fake agent knows from Weave's note (MOVED_WORKER).
 // A call that runs as long as /slow says.
 const COMMIT: str = #"/use Bash {"command":"git commit -m wip"}"#
 const THE_GATE: str = #"/mcp tell_worker {"worker":"MOVED_WORKER","text":"/mcp report {\"kind\":\"done\",\"text\":\"and the gate too\"}"}"#
@@ -172,7 +172,7 @@ fn inbox_finished(app: mut Session, mark: usize, conversation: String) -> (Strin
     }
 }
 
-// Whether a reply in `conversation` since `mark` has loom's run_failed card.
+// Whether a reply in `conversation` since `mark` has Weave's run_failed card.
 fn failed_since(app: Session, mark: usize, conversation: String) -> bool {
     var n = mark
     while n < app.frames.len() {
@@ -190,7 +190,7 @@ fn failed_since(app: Session, mark: usize, conversation: String) -> bool {
     return false
 }
 
-// Whether a reply ends with loom's line that its turn goes on in the background.
+// Whether a reply ends with Weave's line that its turn goes on in the background.
 fn moved_on(m: Json) -> bool {
     if let Json.Array(blocks) = at(m, "blocks") {
         for b in blocks {
@@ -281,7 +281,7 @@ fn run(i: Instance) ! Error {
     mark = app.frames.len()
     _ = try send(mut app, chat.copy(), "m_2r", String(#"/mcp recent_problems {"hours": 2}"#))
     let problems = reply_text(try reply_in(mut app, mark, chat.copy()))
-    try check(problems.contains("Nothing of your person's failed in loom"), "nor a failed turn in recent_problems")
+    try check(problems.contains("Nothing of your person's failed in Weave"), "nor a failed turn in recent_problems")
 
     // --- A worker asks, and its lead answers it ---
     mark = app.frames.len()

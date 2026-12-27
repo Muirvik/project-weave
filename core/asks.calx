@@ -10,7 +10,7 @@ module core.asks
 // - `what`: what kind of call it is, for the card's icon: `secret` (the first use
 //   of one of the person's secrets somewhere new, whose `code` is the call it goes
 //   into), `script` (Code Mode's, before it runs), `mcp` or `plugin` (a tool of one), `device` (one of the
-//   person's devices), `install` (loom put on one of their hosts), or empty.
+//   person's devices), `install` (Weave put on one of their hosts), or empty.
 // - `lines`: what the call is given, at most six, each named in words and cut to
 //   one short line: a long text ends with "…", a list is its items or how many,
 //   and an object its members. What the title says already isn't said again.
@@ -35,7 +35,7 @@ module core.asks
 // - `badges`: the services it reaches (`shared/badge.calx`), at most two: a
 //   call's steps' services, or else its server's, with the server's own
 //   icons when the call's detail has them (`icon`, `icon_dark`).
-// - `effect`: what loom knows it does, `{"kind", "words"}`, from its kind (an ACP
+// - `effect`: what Weave knows it does, `{"kind", "words"}`, from its kind (an ACP
 //   tool kind, or `read` for an MCP tool marked readOnlyHint): `reads` ("Only
 //   reads"), `changes`, `deletes` or `runs`, or both empty when it doesn't know;
 //   one the instance counts `risky` is `deletes`, "Risky", unless it deletes.
@@ -459,7 +459,7 @@ fn steps_title(steps: List<Json>, more: i64) -> String {
     return "{first} and {others} more"
 }
 
-// What loom knows a call does, from its kind, and how a card says it.
+// What Weave knows a call does, from its kind, and how a card says it.
 fn effect_of(kind: String, what: String) -> (String, String) {
     if what == "script" { return (String("runs"), String("Runs a script")) }
     if what == "install" { return (String("runs"), String("Runs commands")) }
@@ -532,7 +532,7 @@ pub fn shown(e: Json) -> Json {
             if let Json.Object(a) = at(detail.copy(), "args") { given = a.copy() }
             all = at(detail.copy(), "args")
         } else if d.contains("plan") and d.contains("commands") {
-            // Loom put on one of the person's hosts: the plan, and the commands
+            // Weave put on one of the person's hosts: the plan, and the commands
             // it runs there, word for word.
             what = String("install")
             for (k, v) in d {
@@ -568,7 +568,7 @@ pub fn shown(e: Json) -> Json {
         if code.len() > 0 { _ = given.remove(String("command")) }
     }
     _ = given.remove(String("act"))
-    // The line loom's tools take for their step is what the steps show, not
+    // The line Weave's tools take for their step is what the steps show, not
     // what the call is given (shared/tools.calx).
     _ = given.remove(String("doing"))
     var whole = true
@@ -845,7 +845,7 @@ fn a_scripts_call_of_loom_is_one_action_in_words() {
     assert(str_at(s.copy(), "what") == some(String("mcp")) and str_at(s.copy(), "title") == some(String("Remember")) and str_at(s.copy(), "place") == some(String("loom · remember")))
     assert(str_at(s.copy(), "code") == some(String()) and lines_of(s.copy()).contains("Text=Standup moved to 10:00"))
     assert(str_at(at(s, "effect"), "words") == some(String("Can change")))
-    // Composio's lookups, which loom counts as reads, say so.
+    // Composio's lookups, which Weave counts as reads, say so.
     let found = ask(#"{"tool": "read", "title": "Use COMPOSIO_SEARCH_TOOLS on the MCP server composio", "detail": {"server": "composio", "tool": "COMPOSIO_SEARCH_TOOLS", "arguments": {"queries": [{"use_case": "send an email"}]}, "act": 0}}"#)
     assert(str_at(at(found, "effect"), "words") == some(String("Only reads")))
 }

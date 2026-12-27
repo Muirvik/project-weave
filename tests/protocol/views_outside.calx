@@ -1,11 +1,11 @@
 module tests.protocol.views_outside
 
-// Views' data from outside loom (docs/weft-spec.md, "Data from outside"), with
+// Views' data from outside weave (docs/weft-spec.md, "Data from outside"), with
 // a fake of MET Norway, Open-Meteo and the addresses (tests/fake_outside), so
 // nothing reaches the network:
 //
 // - The weather for a place by its name: the place found once, its forecast
-//   as rows by the hour, its credit and place, asked with loom's own
+//   as rows by the hour, its credit and place, asked with Weave's own
 //   User-Agent; one read for every view that shows the same place; read again
 //   only while a view of it is on screen; a read that fails keeps its rows and
 //   says why in data_errors; a place that isn't one says so.
@@ -226,7 +226,7 @@ fn run(i: Instance, fake: String) ! Error {
     let data = at(wx.copy(), "data")
     try see(str_at(data.copy(), "wx_place") == some(String("Voss")) and str_at(data.copy(), "wx_credit") == some(String("MET Norway")), "with the place it found and who to credit", "{data}")
     let s1 = try stats(fake.copy())
-    try see(int_at(s1.copy(), "geocode") == some(1) and int_at(s1.copy(), "forecast") == some(1) and "{at(s1.copy(), "agents")}" == "[\"loom (+https://loom.rip)\"]", "asked once of each, as loom, never the person", "{s1}")
+    try see(int_at(s1.copy(), "geocode") == some(1) and int_at(s1.copy(), "forecast") == some(1) and "{at(s1.copy(), "agents")}" == "[\"loom (+https://loom.rip)\"]", "asked once of each, as weave, never the person", "{s1}")
 
     // A second view of the same place shares the read.
     let second = try show(mut app, chat.copy(), "m_2", WEATHER)

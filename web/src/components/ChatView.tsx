@@ -36,6 +36,9 @@ import { BrowserPanel } from './BrowserPanel';
 import { Markdown } from './Markdown';
 import { SelectionToolbar, type MessageSelection, type SelectionAction } from './SelectionToolbar';
 import { agentThreadState, ThreadLine } from './ThreadLine';
+import { AgentAvatar } from './AgentAvatar';
+import { ChatModelPicker } from './ModelPicker';
+import { groupMessageBlocks, WorkGroup } from './WorkGroup';
 import { Dialog, HoldButton, useConfirm } from './ui';
 import { msg, serverText, t } from '../i18n';
 import { word } from '../i18n/words';
@@ -1051,7 +1054,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
           >
             <Menu size={18} />
           </button>
-          <ThreadLine color={activeConv.room ? activeConv.room.color : activeAgent?.color} state={liveState} />
+          {activeAgent ? <AgentAvatar agent={activeAgent} size={26} state={liveState} /> : <ThreadLine color={activeConv.room?.color} state={liveState} />}
           <div className="topbar-title-wrap">
             <div className="topbar-title-row">
               <h1 className="topbar-title">{isThread ? threadName(activeConv) : title}</h1>
@@ -1219,7 +1222,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
 
               {messages.length === 0 && !openId && (
                 <div className="empty-chat-stage">
-                  <ThreadLine color={activeConv.room ? activeConv.room.color : activeAgent?.color} state={liveState} size="lg" />
+                  {activeAgent ? <AgentAvatar agent={activeAgent} size={56} state={liveState} /> : <ThreadLine color={activeConv.room?.color} state={liveState} size="lg" />}
                   <strong>{t('Start a conversation with {name}', { name: title })}</strong>
                   <span className="field-hint" style={{ maxWidth: 440 }}>
                     {t('Ask a question, drop a file, or delegate a task. Every tool action follows your permission rules.')}
@@ -1287,6 +1290,9 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                 return (
                   <article key={msg.id} data-message-id={msg.id} className={`msg-row ${msg.role}`}>
                     <div className="msg-head">
+                      {msg.role === 'agent' && senderAgent ? (
+                        <AgentAvatar agent={senderAgent} size={22} state={msg.status === 'failed' ? 'failed' : msg.status === 'streaming' ? liveState : 'idle'} />
+                      ) : null}
                       <span className="msg-sender">
                         {msg.role === 'person'
                           ? t('You')
@@ -1324,7 +1330,11 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                         {msg.blocks.length === 0 && msg.status === 'streaming' ? (
                           <span className="field-hint">{t('Thinking...')}</span>
                         ) : (
-                          msg.blocks.map((b, idx) => renderBlock(msg, b, idx))
+                          groupMessageBlocks(msg.blocks).map((group) =>
+                            group.kind === 'other'
+                              ? renderBlock(msg, group.block, group.index)
+                              : <WorkGroup key={group.items[0]?.index} message={msg} items={group.items} />
+                          )
                         )}
                         {msg.sources && msg.sources.length > 0 && (
                           <div className="attach-chips">
@@ -1520,17 +1530,6 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                     e.target.value = '';
                   }}
                 />
-                <button
-                  type="button"
-                  className="composer-attach-btn"
-                  disabled={draft.uploading > 0}
-                  onClick={() => fileInputRef.current?.click()}
-                  aria-label={t('Attach files')}
-                  title={t('Attach files')}
-                >
-                  <Paperclip size={16} />
-                </button>
-
                 <textarea
                   ref={textareaRef}
                   rows={1}
@@ -1580,7 +1579,21 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                   }}
                 />
 
-                <div className="composer-end">
+                <div className="composer-bar">
+                  <div className="composer-bar-left">
+                    <button
+                      type="button"
+                      className="composer-attach-btn"
+                      disabled={draft.uploading > 0}
+                      onClick={() => fileInputRef.current?.click()}
+                      aria-label={t('Attach files')}
+                      title={t('Attach files')}
+                    >
+                      <Paperclip size={16} />
+                    </button>
+                    {!activeConv.room && activeAgent && <ChatModelPicker key={`${activeConv.id}:${activeConv.program || ''}:${activeAgent.id}`} agent={activeAgent} conversation={activeConv} />}
+                  </div>
+                  <div className="composer-end">
                   {activeRun && (
                     <button
                       type="button"
@@ -1601,6 +1614,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                   >
                     <ArrowUp size={17} />
                   </button>
+                  </div>
                 </div>
               </div>
 

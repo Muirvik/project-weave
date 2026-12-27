@@ -270,7 +270,7 @@ pub fn status_label(key: String) -> String {
 /// What a change on a board was, from the words list_activity gives for it:
 /// "moved it to Done", "created the task", "commented", "assigned it to
 /// Elliot". Acta says nothing more of it (no kind, no status before or after),
-/// so this is the one place loom reads its words.
+/// so this is the one place Weave reads its words.
 pub fn change_of(text: String) -> Change {
     let t = text.trim().copy()
     if t.starts_with("moved it to project ") { return Change { kind: String("other"), to: String(), said: "moved to the project {t[20..].trim()}" } }
@@ -392,7 +392,7 @@ pub fn acta_came(w: Json, entries: List<Entry>, board_name: String) -> String {
         lines.push("- {e.card} \"{e.title}\": {e.change.said}{who}, at {when}")
     }
     let which = if let card = str_at(target, "card") { "the card {card} on the Acta board {board_name} ({board})" } else { "the Acta board {board_name} ({board})" }
-    return "What changed on {which}, which loom follows for your person:\n{lines.join("\n")}"
+    return "What changed on {which}, which Weave follows for your person:\n{lines.join("\n")}"
 }
 
 /// A board's changes since `since` (Unix ms), as status.since gives them,
@@ -694,7 +694,7 @@ fn picks_what_a_watch_posts() {
     let line = acta_line(merge(board.copy(), parse(#"{"id":"w_1"}"#)!), entries[2].copy(), String("loom"))
     assert("{line}" == #"{"kind":"update","integration":"acta","watch":"w_1","board":"aaen-studios/loom","board_name":"loom","card":"LOO-2","title":"B","event":"moved","to":"done","said":"moved to Done","by":"Ola","url":"https://acta.aaenz.no/aaen-studios/loom#LOO-2","happened":1795661340000,"text":"LOO-2 moved to Done · Ola"}"#)
     let came = acta_came(board, [entries[2].copy()], String("loom"))
-    assert(came == "What changed on the Acta board loom (aaen-studios/loom), which loom follows for your person:\n- LOO-2 \"B\": moved to Done, by Ola, at 2026-11-26T02:49:00Z")
+    assert(came == "What changed on the Acta board loom (aaen-studios/loom), which Weave follows for your person:\n- LOO-2 \"B\": moved to Done, by Ola, at 2026-11-26T02:49:00Z")
 }
 
 @test

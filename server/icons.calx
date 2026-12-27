@@ -9,7 +9,7 @@ module server.icons
 // address or a data: URI, `sizes` such as "48x48" or "any", and `theme`
 // "light" or "dark", the background it's made for. Only pictures both apps
 // draw count: PNG and JPEG, and one whose type isn't said, which the
-// instance then checks. An SVG is passed over, since loom can't turn one into
+// instance then checks. An SVG is passed over, since Weave can't turn one into
 // a picture yet (CLX-450).
 import std.bytes
 import std.hash.{sha256}
@@ -26,7 +26,7 @@ const BEST: i64 = 64
 
 // The type an icon says it is, from its mimeType, its data: URI or the end of
 // its address: `png`, `jpeg`, `?` for one that doesn't say, or "" for
-// one loom doesn't draw.
+// one Weave doesn't draw.
 fn kind_of(icon: Json) -> String {
     let src = (str_at(icon.copy(), "src") ?? String()).trim().to_lower_root()
     var mime = (str_at(icon, "mimeType") ?? String()).trim().to_lower_root()
@@ -66,7 +66,7 @@ fn size_off(icon: Json) -> i64 {
     return best
 }
 
-// How well an icon suits a badge, lower being better, or none for one loom
+// How well an icon suits a badge, lower being better, or none for one Weave
 // doesn't draw.
 fn score(icon: Json) -> i64? {
     let kind = kind_of(icon.copy())

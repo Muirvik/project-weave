@@ -2,7 +2,7 @@ module server.vault
 
 // The person's secrets as a vault (docs/agents-that-do-things.md, "Secrets"): what's kept of each
 // beside its sealed value, and where their agents may use one. An agent never
-// sees a value. It lists the names, and loom puts a secret in where the agent
+// sees a value. It lists the names, and Weave puts a secret in where the agent
 // uses it: a page's field (browser_fill_secret), an MCP server's headers or
 // environment, an agent program's settings, or a command or an HTTP call
 // (run_with_secrets, fetch_with_secrets), whose output has every value hidden.
@@ -32,7 +32,7 @@ const WORDS_MOST: usize = 80
 // The most variables and headers a call takes.
 const SECRETS_MOST: usize = 8
 
-// The variables a secret never goes in: the system's own, and loom's.
+// The variables a secret never goes in: the system's own, and Weave's.
 const SYSTEM_VARIABLES: str = " PATH HOME USER USERNAME SHELL PWD TMP TEMP TMPDIR LANG IFS LD_PRELOAD LD_LIBRARY_PATH DYLD_INSERT_LIBRARIES DYLD_LIBRARY_PATH SYSTEMROOT COMSPEC PATHEXT WINDIR USERPROFILE APPDATA LOCALAPPDATA PROGRAMDATA "
 
 fn tidy(text: String, most: usize) -> String {
@@ -242,7 +242,7 @@ pub fn use_words(u: Json) -> String {
 }
 
 // Whether `name` can be the variable a secret goes in: letters, digits and _,
-// not starting with a digit, up to 64, and none of the system's or loom's own.
+// not starting with a digit, up to 64, and none of the system's or Weave's own.
 pub fn good_variable(name: String) -> bool {
     if name.len() == 0 or name.len() > 64 { return false }
     var first = true
@@ -283,7 +283,7 @@ pub fn env_of(given: Json) -> (List<(String, String)>, String) {
         for (k, v) in m {
             let variable = k.trim().copy()
             let secret = (v.as_str() ?? String()).trim().copy()
-            if not good_variable(variable.copy()) { return (List<(String, String)>(), "{variable} can't be the variable a secret goes in: it's letters, digits and _, and not one of the system's or loom's own, such as PATH.") }
+            if not good_variable(variable.copy()) { return (List<(String, String)>(), "{variable} can't be the variable a secret goes in: it's letters, digits and _, and not one of the system's or Weave's own, such as PATH.") }
             if secret.len() == 0 { return (List<(String, String)>(), "{variable} names no secret: give the secret's name, such as \{\"{variable}\": \"FIKEN_TOKEN\"\}.") }
             out.push((variable, secret))
         }

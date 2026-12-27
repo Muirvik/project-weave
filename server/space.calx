@@ -1,13 +1,13 @@
 module server.space
 
-// Room on the disk (docs/updates.md, "Room on the disk"): the container images loom
+// Room on the disk (docs/updates.md, "Room on the disk"): the container images Weave
 // pulled or built itself and no longer needs, removed after an update, once a
 // day, before an update that wouldn't fit, and when the owner asks (`instance.space`).
 //
-// Only loom's own images are ever looked at: the sandboxes' (`ghcr.io/aaen-studios/loom`)
+// Only Weave's own images are ever looked at: the sandboxes' (`ghcr.io/aaen-studios/loom`)
 // and the computers' (`ghcr.io/aaen-studios/loom-computer`, and `localhost/loom-computer…`
 // built here). Of those, it keeps every image a container uses, running or
-// stopped, since a stopped computer holds its agent's disk; the ones this loom
+// stopped, since a stopped computer holds its agent's disk; the ones this Weave
 // runs now; the sandboxes' image of the release before, to go back to; and any
 // newer release's. The rest go, with `rmi` and never `-f`, so the runtime
 // refuses whatever it knows is still used.
@@ -23,7 +23,7 @@ import server.computer.{IMAGE as COMPUTER_IMAGE, Runtime, built_tag, images_for}
 import server.sandbox
 import server.systems.{systems}
 
-/// The room an update's sandbox image takes, which the new loom pulls once it starts.
+/// The room an update's sandbox image takes, which the new Weave pulls once it starts.
 pub const IMAGE_ROOM: i64 = 2000000000
 
 /// An image the runtime has: its name (`repository:tag`), its id (without
@@ -34,7 +34,7 @@ pub struct Image {
     pub size: i64
 }
 
-/// Whether `name` is one of loom's own images.
+/// Whether `name` is one of Weave's own images.
 pub fn ours(name: String) -> bool {
     let (repo, _) = split(name)
     return repo == sandbox.IMAGE or repo == COMPUTER_IMAGE or repo == "localhost/loom-computer" or repo.starts_with("localhost/loom-computer-")
@@ -64,7 +64,7 @@ fn computer_version(tag: String) -> String {
     return tag.copy()
 }
 
-/// The images loom `version` runs now, which are never removed: the sandboxes'
+/// The images Weave `version` runs now, which are never removed: the sandboxes'
 /// image (`sandbox_image`, or "" for none), and each system's computer image,
 /// fetched for the release or built here.
 pub fn in_use(version: String, sandbox_image: String) -> List<String> {
@@ -82,7 +82,7 @@ pub fn in_use(version: String, sandbox_image: String) -> List<String> {
 }
 
 /// The images to remove, from those the runtime has (`images`), the ids of those a
-/// container uses, running or stopped (`used`), the version loom runs, and the
+/// container uses, running or stopped (`used`), the version Weave runs, and the
 /// images it runs now (`keep`, from `in_use`).
 pub fn removable(images: List<Image>, used: List<String>, version: String, keep: List<String>) -> List<Image> {
     // The sandboxes' image of the release before this one, kept to go back to.
@@ -99,7 +99,7 @@ pub fn removable(images: List<Image>, used: List<String>, version: String, keep:
         if not ours(im.name.copy()) or used.contains(im.id.copy()) or keep.contains(im.name.copy()) { continue }
         let (repo, tag) = split(im.name.copy())
         let gone = if repo.starts_with("localhost/") {
-            // Built here from an older loom's Containerfile.
+            // Built here from an older Weave's Containerfile.
             true
         } else if tag == "latest" {
             // What a build from source, or a release whose own image couldn't be
@@ -160,7 +160,7 @@ pub fn shares(images: List<Image>, gone: List<Image>) -> List<Image> {
 
 // --- With the runtime ---
 
-/// What a look at the runtime found: loom's images, the ids containers use, and the
+/// What a look at the runtime found: Weave's images, the ids containers use, and the
 /// room left where the runtime keeps them (-1 where it can't be told).
 pub struct Found {
     pub images: List<Image>
@@ -288,7 +288,7 @@ pub fn log(line: String) {
 }
 // --- On a thread of its own ---
 
-/// What the thread is asked: to look at `rt` for what loom `version` doesn't need,
+/// What the thread is asked: to look at `rt` for what Weave `version` doesn't need,
 /// `keep` aside, and with `free` to remove it. `n` says whose it is.
 pub struct Job {
     pub n: i64

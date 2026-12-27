@@ -229,7 +229,7 @@ impl Updater {
                     return self.fail_check(why)
                 }
                 let manifest = check_manifest(manifest_bytes.copy(), String.from_utf8(sres.body.copy()) ?? String(), self.key.copy()) else {
-                    return self.fail_check(String("the release manifest isn't signed with loom's release key"))
+                    return self.fail_check(String("the release manifest isn't signed with Weave's release key"))
                 }
                 let version = str_at(manifest.copy(), "version") ?? String()
                 // Newer or not, the core compares it with its servers' (core.release).
@@ -304,13 +304,13 @@ impl Updater {
         // A release that didn't start when it went in isn't put in again on its own:
         // the update icon still offers it, saying why.
         let failed = failed_before(self.dir.copy(), version.copy())
-        if let why = failed.copy() { eprintln("loom: loom {version} didn't start the last time it went in ({why}), so it isn't put in on its own") }
+        if let why = failed.copy() { eprintln("loom: Weave {version} didn't start the last time it went in ({why}), so it isn't put in on its own") }
         return answer().maybe("id", id).s("version", version).s("path", path).s("notes", str_at(self.found.copy(), "notes") ?? String()).b("auto", failed == none).maybe("failed", failed).done()
     }
 }
 
-/// The file in the updates folder where the setup on Windows, or the new loom on a Mac,
-/// keeps the release that didn't start once it went in, and the old loom went back:
+/// The file in the updates folder where the setup on Windows, or the new Weave on a Mac,
+/// keeps the release that didn't start once it went in, and the old Weave went back:
 /// `{"version": …, "why": …}`.
 pub const FAILED: str = "failed.json"
 

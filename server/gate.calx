@@ -123,7 +123,7 @@ impl Task for Gate {
                     let reads = req.method == "GET" and (req.path == "/api/mcp/tools" or req.path == "/api/mcp/servers" or req.path == "/api/mcp/deno")
                     let call = req.method == "POST" and (req.path == "/api/mcp/call" or req.path == "/api/mcp/allow" or req.path == "/api/mcp/done" or req.path == "/api/mcp/token" or req.path == "/api/mcp/sign_in" or req.path == "/api/mcp/icon" or req.path == "/api/mcp/listed" or req.path == "/api/mcp/used" or req.path == "/api/mcp/state" or req.path == "/api/mcp/post")
                     if not reads and not call {
-                        listening.respond(req, refuse("From a sandbox, only loom's tools are reached."))
+                        listening.respond(req, refuse("From a sandbox, only Weave's tools are reached."))
                         continue
                     }
                     var headers = List<Header>()

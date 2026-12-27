@@ -4,6 +4,7 @@ import type {
   ActiveRun,
   ActivityEntry,
   Agent,
+  AccountPool,
   ApprovalRequest,
   BrowserState,
   Conversation,
@@ -15,6 +16,7 @@ import type {
   McpServerItem,
   MemoryItem,
   Message,
+  ProgramUsage,
   MovedNotice,
   RoutineItem,
   SecretItem,
@@ -25,7 +27,7 @@ import type {
   WelcomeFrame,
 } from '../types/protocol';
 import { fetchServerInfo, logoutDevice, uploadFile } from '../lib/api';
-import { createDemoDataset } from '../lib/demo';
+import { createDemoDataset, demoBrainConfig, demoOptions, demoPickerFor, type DemoMove } from '../lib/demo';
 import { clearDrafts, draftPrint, getDraft, patchDraft } from '../lib/drafts';
 import { browserTimeZone, errorText, randomId } from '../lib/format';
 import { takeReturn } from '../lib/mcpSignIn';
@@ -103,6 +105,10 @@ interface WeaveContextValue {
   /** Whose settings the settings page shows. Empty is every agent. */
   settingsAgent: string;
   openSettings: (agent: string) => void;
+  memoryTab: 'memory' | 'apps' | 'skills' | 'library';
+  setMemoryTab: (tab: 'memory' | 'apps' | 'skills' | 'library') => void;
+  openMemory: (tab: 'memory' | 'apps' | 'skills' | 'library') => void;
+  poolSwitches: Record<string, { from: string; to: string }>;
 
   agents: Agent[];
   defaults: Defaults;
@@ -240,6 +246,8 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const [section, setSection] = useState<NavSection>('chat');
   const [settingsAgent, setSettingsAgent] = useState('');
+  const [memoryTab, setMemoryTab] = useState<'memory' | 'apps' | 'skills' | 'library'>('memory');
+  const [poolSwitches, setPoolSwitches] = useState<Record<string, { from: string; to: string }>>({});
   const [agents, setAgents] = useState<Agent[]>([]);
   const [defaults, setDefaults] = useState<Defaults>(FIRST_DEFAULTS);
   const [groups, setGroups] = useState<GroupFolder[]>([]);
@@ -304,6 +312,8 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setSandboxesAvailable(false);
     setSection('chat');
     setSettingsAgent('');
+    setMemoryTab('memory');
+    setPoolSwitches({});
     setAgents([]);
     setDefaults(FIRST_DEFAULTS);
     setGroups([]);
@@ -340,6 +350,11 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const openSettings = useCallback((agent: string) => {
     setSettingsAgent(agent);
     setSection('settings');
+  }, []);
+
+  const openMemory = useCallback((tab: 'memory' | 'apps' | 'skills' | 'library') => {
+    setMemoryTab(tab);
+    setSection('memory');
   }, []);
 
   const toggleTheme = useCallback(() => {
@@ -381,7 +396,8 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setAgents(d.agents);
       setGroups(d.groups);
       setConversations(d.conversations);
-      commitChat({ ...EMPTY_CHAT, messagesByConv: d.messages, tools: d.tools, approvals: d.approvals });
+      setDefaults({ ...FIRST_DEFAULTS, config: demoBrainConfig });
+      commitChat({ ...EMPTY_CHAT, messagesByConv: d.messages, runs: d.runs, tools: d.tools, approvals: d.approvals });
       setSecrets(d.secrets);
       setRoutines(d.routines);
       setMemories(d.memories);
@@ -454,9 +470,38 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (cur) await logoutDevice(cur.baseUrl, cur.token);
   }, [dropSession, exitDemo]);
 
+  const demoMoves = useRef<Record<string, DemoMove>>({});
   const cmd = useCallback(
     async <T = unknown,>(name: string, args: Record<string, unknown> = {}): Promise<T> => {
       if (demoRef.current) {
+        if (name === 'acp.picker') return demoPickerFor(demoMoves.current[String(args.conversation || '')], String(args.agent || '')) as T;
+        if (name === 'acp.models') return { options: demoOptions(String(args.program || ''), String(args.model || '')) } as T;
+        if (name === 'acp.account_pool') {
+          const program = String(args.name || '');
+          const enabled = Boolean(args.on ?? args.enabled);
+          setPrograms((prev) => prev.map((item) => {
+            if (item.name !== program || !item.accountPool) return item;
+            const accountPool = { ...item.accountPool, enabled };
+            return { ...item, accountPool, usage: accountPool };
+          }));
+          return {} as T;
+        }
+        if (name === 'acp.login') {
+          const program = String(args.name || '');
+          const profile = String(args.profile || '');
+          setPrograms((prev) => prev.map((item) => {
+            if (item.name !== program) return item;
+            const account = item.accountPool?.accounts.find((row) => row.profile === profile);
+            return { ...item, login: { ...item.login, profile, account: account?.account || item.login?.account }, accountPool: item.accountPool ? { ...item.accountPool, current: profile } : item.accountPool, usage: item.usage ? { ...item.usage, current: profile } : item.usage };
+          }));
+          return {} as T;
+        }
+        if (name === 'conversation.move') {
+          const id = String(args.conversation || '');
+          demoMoves.current[id] = { program: String(args.program || ''), config: (args.config || {}) as Record<string, string> };
+          setConversations((prev) => prev.map((conversation) => conversation.id === id ? { ...conversation, program: String(args.program || conversation.program || ''), config: (args.config || {}) as Record<string, string> } : conversation));
+          return {} as T;
+        }
         if (name === 'agent.create') {
           const newAgent: Agent = {
             id: randomId('a'),
@@ -464,6 +509,8 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             acp_agent: String(args.acp_agent || 'demo-brain'),
             instructions: String(args.instructions || ''),
             color: String(args.color || 'apricot'),
+            shape: typeof args.shape === 'string' ? args.shape : undefined,
+            config: (args.config || {}) as Record<string, string>,
             permission: typeof args.permission === 'string' ? args.permission : undefined,
             isolated: Boolean(args.isolated),
             private: Boolean(args.private),
@@ -519,7 +566,18 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           return { id: m.id, essential: m.essential, full: false } as T;
         }
         if (name === 'defaults.put') {
-          setDefaults((prev) => ({ ...prev, ...(args as Partial<Defaults>) }));
+          setDefaults((prev) => {
+            const next = { ...prev, ...(args as Partial<Defaults>) };
+            if (args.config && typeof args.config === 'object') {
+              const config = { ...(prev.config || {}) };
+              for (const [program, values] of Object.entries(args.config as Record<string, Record<string, string> | null>)) {
+                if (values === null) delete config[program];
+                else config[program] = { ...(config[program] || {}), ...values };
+              }
+              next.config = config;
+            }
+            return next;
+          });
           return {} as T;
         }
         if (name === 'conversation.rename' || name === 'conversation.archive') {
@@ -905,6 +963,26 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           }
         } else if (kind === 'routine.deleted') {
           setRoutines((prev) => prev.filter((r) => r.id !== frame.routine));
+        } else if (kind === 'limits.updated') {
+          const program = String(frame.program || '');
+          setPrograms((prev) => prev.map((item) => {
+            if (item.name !== program) return item;
+            const usage = (frame.usage || item.usage) as ProgramUsage;
+            return { ...item, usage, accountPool: frame.usage && item.accountPool ? { ...item.accountPool, ...(frame.usage as Partial<AccountPool>) } : item.accountPool, limits: frame.limits ?? item.limits };
+          }));
+        } else if (kind === 'account_pool.updated') {
+          const program = String(frame.program || '');
+          const accountPool = frame.accountPool as AccountPool | undefined;
+          setPrograms((prev) => prev.map((item) => item.name === program && accountPool ? { ...item, accountPool, usage: accountPool } : item));
+          if (frame.reason === 'limit') {
+            setPoolSwitches((prev) => ({ ...prev, [program]: { from: String(frame.from || ''), to: String(frame.to || '') } }));
+          } else {
+            setPoolSwitches((prev) => {
+              const next = { ...prev };
+              delete next[program];
+              return next;
+            });
+          }
         } else if (kind === 'login.updated') {
           const login = frame.login as AcpProgram['login'];
           setPrograms((prev) => prev.map((p) => (p.name === frame.program ? { ...p, login } : p)));
@@ -1214,6 +1292,10 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setSection,
       settingsAgent,
       openSettings,
+      memoryTab,
+      setMemoryTab,
+      openMemory,
+      poolSwitches,
       agents,
       defaults,
       groups,
@@ -1281,6 +1363,10 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       section,
       settingsAgent,
       openSettings,
+      memoryTab,
+      setMemoryTab,
+      openMemory,
+      poolSwitches,
       agents,
       defaults,
       groups,

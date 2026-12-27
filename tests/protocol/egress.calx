@@ -4,7 +4,7 @@ module tests.protocol.egress
 // records and limits"; server/egress.calx), on any computer: `loom egress`
 // runs as the sandbox would run it, through a stand-in for the container
 // runtime (tests/fake_runtime), and the instance's end of it lets out only
-// what the agent's list lets. loom's tools go on to the gate; a host that
+// what the agent's list lets. Weave's tools go on to the gate; a host that
 // isn't on the list, or that's on the server itself, is refused; a new list
 // holds at once; and the browser's way out is held to the same list.
 //
@@ -127,7 +127,7 @@ fn run() ! Error {
     try check(up, "loom egress listens in the sandbox once the instance starts it")
 
     let tools = ask(net, gate, egress.PORT, String("GET /api/mcp/tools HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"))
-    try check(tools.contains("200") and tools.contains("the gate"), "loom's tools go on to the gate")
+    try check(tools.contains("200") and tools.contains("the gate"), "Weave's tools go on to the gate")
     let other = ask(net, gate, egress.PORT, String("CONNECT example.org:443 HTTP/1.1\r\nHost: example.org:443\r\n\r\n"))
     try check(other.contains("403") and other.contains("only github.com, 127.0.0.1"), "a host that isn't on the list is refused, saying what is")
     let plain = ask(net, gate, egress.PORT, String("GET http://example.org/ HTTP/1.1\r\nHost: example.org\r\n\r\n"))
@@ -150,7 +150,7 @@ fn run() ! Error {
     }
 
     let browser_tools = ask(net, gate, door.port, String("GET /api/mcp/tools HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"))
-    try check(browser_tools.contains("400"), "the browser's way out doesn't reach loom's tools")
+    try check(browser_tools.contains("400"), "the browser's way out doesn't reach Weave's tools")
     let browser_other = ask(net, gate, door.port, String("CONNECT example.org:443 HTTP/1.1\r\nHost: example.org:443\r\n\r\n"))
     try check(browser_other.contains("403"), "and is held to the same list")
 
@@ -223,7 +223,7 @@ fn guarded(net: Net, gate: u16) ! Error {
         try see(public.contains("200 Connection established"), public.copy(), String("while the internet goes through"))
     }
     let tools = ask(net, gate, door.port, String("GET /api/mcp/tools HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"))
-    try check(tools.contains("400"), "and loom's tools aren't reached through it")
+    try check(tools.contains("400"), "and Weave's tools aren't reached through it")
     door.close()
 }
 

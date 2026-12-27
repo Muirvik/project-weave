@@ -69,7 +69,7 @@ pub fn member_line(from: String, to: String, why: str, name: String) -> String {
     return "{a} ran out of usage, so {b} answers for {name} now."
 }
 
-// Loom's card under the reply where a group chat member went on on its backup
+// Weave's card under the reply where a group chat member went on on its backup
 // (docs/agents-that-do-things.md, "A backup brain"): in group chat `room`, member `agent` (`name`) is
 // on program `to` now, moved from `from`, with Move back while its `state` is
 // `backup`.
@@ -121,7 +121,7 @@ fn cut(text: String, most: usize) -> String {
     return out
 }
 
-// Loom's summary of a chat that moves from the program `from` to another, for
+// Weave's summary of a chat that moves from the program `from` to another, for
 // the new one to start with: `messages` are the chat's, oldest first, up to
 // the one being answered. It's made from the chat itself, not by a model, so it
 // costs nothing and works when the old program can't answer: what the person
@@ -132,7 +132,7 @@ pub fn summary(messages: List<Json>, from: String, me: String, names: List<(Stri
     for m in messages {
         if said(m.copy()).len() > 0 { spoken.push(m.copy()) }
     }
-    let head = "[loom: This chat comes to you from {title(from)}, the agent program it ran on until now. To your person it's one conversation, and you're the same agent: carry on from where it is, without starting over. Loom's summary of it so far:"
+    let head = "[loom: This chat comes to you from {title(from)}, the agent program it ran on until now. To your person it's one conversation, and you're the same agent: carry on from where it is, without starting over. Weave's summary of it so far:"
     let tail = String("For anything older, search_messages finds it.]")
     if spoken.len() == 0 { return "{head}\n\n(Nothing said yet.)\n\n{tail}" }
     var asked = List<String>()

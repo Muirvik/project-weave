@@ -223,7 +223,7 @@ pub fn remove_all(dir: String) {
 }
 
 /// `data` with every `from` in it written over with `to`, which is as long, as the
-/// update tests make a newer loom from the one they built.
+/// update tests make a newer weave from the one they built.
 pub fn patched(data: List<u8>, from: String, to: String) -> List<u8> ! Error {
     let a = from.to_bytes()
     let b = to.to_bytes()

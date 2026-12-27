@@ -1,7 +1,7 @@
 module server.meetings
 
 // Call transcripts (docs/integrations.md, "Call transcripts"; LOO-830): what a call an
-// agent takes notes in is to loom, its transcript and what the agent is told of it. The
+// agent takes notes in is to Weave, its transcript and what the agent is told of it. The
 // call itself, its voice gateway and its audio, is server/voicecall.calx; joining it,
 // hearing each turn and handing the transcript to the agent are the instance's.
 import std.json.{Json}
@@ -15,7 +15,7 @@ pub const ALONE_MS: i64 = 60000
 pub const JOIN_MS: i64 = 30000
 
 /// Who a call's transcript says it's from, as the agent's turn is told it.
-pub const FROM: str = "loom, with the transcript of a call you took notes in; your person isn't writing this"
+pub const FROM: str = "Weave, with the transcript of a call you took notes in; your person isn't writing this"
 
 /// A server's voice channels, as Discord gives its channels: voice (2) and stage (13),
 /// {id, name} each.
@@ -53,7 +53,7 @@ pub fn pick(channels: List<Json>, given: String) -> (Json?, String) {
 /// What's posted in the voice channel's chat as the agent joins, so everyone in the
 /// call knows.
 pub fn consent(agent: String) -> String {
-    return "{agent} (loom notetaker) is listening to this call and keeping a transcript of it. Disconnect it from the call to stop it."
+    return "{agent} (Weave notetaker) is listening to this call and keeping a transcript of it. Disconnect it from the call to stop it."
 }
 
 // A time of day, UTC, as HH:MM.
@@ -96,5 +96,5 @@ fn calls_are_picked_and_written_down() {
     let lines = [Obj.new().s("name", String("Ola")).i("at", 3720000).s("text", String("Ship it Friday.")).done(), Obj.new().s("name", String("Elliot")).i("at", 3660000).s("text", String("Are we ready?")).done()]
     let t = transcript(String("Voice"), 3600000, 3780000, lines.to_list())
     assert(t == "Transcript of the call in Voice, 01:00–01:03 UTC\n\n**Elliot** (01:01): Are we ready?\n\n**Ola** (01:02): Ship it Friday.")
-    assert(consent(String("Minecraft")).starts_with("Minecraft (loom notetaker)"))
+    assert(consent(String("Minecraft")).starts_with("Minecraft (Weave notetaker)"))
 }

@@ -28,7 +28,7 @@ pub fn key(user: String, id: String) -> String {
     return "{user} app {id}"
 }
 
-// The name and icon save_view was given, trimmed, `icon` loom's when left
+// The name and icon save_view was given, trimmed, `icon` Weave's when left
 // out; or why they won't do.
 pub fn checked(name: String, icon: String) -> (String, String, String) {
     let n = name.trim().copy()

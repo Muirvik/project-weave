@@ -919,7 +919,7 @@ impl Conn {
             while self.voice.to_instance.len() > 0 {
                 let cmd = self.voice.to_instance.remove(0)
                 if self.state != State.Live or not self.put("{cmd}") {
-                    let down = Obj.new().s("t", String("error")).maybe("id", str_at(cmd, "id")).s("code", String("offline")).s("message", String("loom can't reach your instance right now.")).done()
+                    let down = Obj.new().s("t", String("error")).maybe("id", str_at(cmd, "id")).s("code", String("offline")).s("message", String("Weave can't reach your instance right now.")).done()
                     _ = self.voice.answer(down)
                 }
             }
@@ -968,10 +968,10 @@ impl Conn {
     /// that's done or failed, a routine's post and a question an agent is waiting on,
     /// unless the person is looking at that chat here or has read it on any device; and,
     /// looking or not, what an agent sends with its notify tool, a routine's failure and
-    /// loom's own news. Never an agent looking back over its chat, or a routine's quiet
+    /// Weave's own news. Never an agent looking back over its chat, or a routine's quiet
     /// run, which the person doesn't see. Only live events count, not catch-up, so
     /// waking up doesn't bring a flood of old news. Its `sound` is what it sounds with
-    /// (shared/sounds.calx): a file of loom's, `default` or "". Its `tag` names it, so
+    /// (shared/sounds.calx): a file of Weave's, `default` or "". Its `tag` names it, so
     /// `core.unnotify` can take it back once it's read or answered. Gives whether it told one.
     fn notify(mut self, e: Json, cue: (String, String, String)?) -> bool {
         let kind = str_at(e.copy(), "kind") ?? String()
@@ -998,7 +998,7 @@ impl Conn {
             if not notices.shows(n.copy(), self.active, self.front.copy()) { return false }
             let name = self.agent_name(agent_id.copy())
             let said = str_at(e.copy(), "title") ?? String()
-            // One from loom itself, with no agent, such as an update it made, is its title alone.
+            // One from Weave itself, with no agent, such as an update it made, is its title alone.
             title = if agent_id.len() == 0 and said.len() > 0 { said.copy() } else if said.len() > 0 { "{name}: {said}" } else { name }
             body = str_at(e.copy(), "body") ?? String()
             tag = "n_{int_at(e.copy(), "seq") ?? now()}"
@@ -1836,7 +1836,7 @@ impl Conn {
         let args = at(m.copy(), "args")
         let token = str_at(args.copy(), "token") else return Sealing.AsIs
         let env = str_at(args.copy(), "env") ?? String("production")
-        // What the phone calls this loom, which isn't sealed: the instance names it first.
+        // What the phone calls this Weave, which isn't sealed: the instance names it first.
         let label = str_at(args, "label")
         let box = match pushbox.box_key(self.keyring.copy()) {
             ok(b) => b,
@@ -2069,7 +2069,7 @@ impl Conn {
             return
         }
         let l = link.read(str_at(m.copy(), "qr") ?? String()) else {
-            self.tell(Obj.new().s("t", String("core.login")).maybe("id", id).j("error", Obj.new().s("code", String("bad_qr")).s("message", String("That isn't a loom code. Open Add a device on a device that's signed in for one.")).done()).done())
+            self.tell(Obj.new().s("t", String("core.login")).maybe("id", id).j("error", Obj.new().s("code", String("bad_qr")).s("message", String("That isn't a Weave code. Open Add a device on a device that's signed in for one.")).done()).done())
             return
         }
         // A new code goes in place of one waiting for a yes.

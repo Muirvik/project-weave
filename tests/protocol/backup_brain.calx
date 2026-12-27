@@ -3,7 +3,7 @@ module tests.protocol.backup_brain
 // A backup brain (docs/agents-that-do-things.md, "A backup brain"): an agent's turn moves to its
 // backup program when its own runs out of usage or doesn't start, and the
 // reply says so in one line; and a chat moved to another program by hand
-// starts there with loom's summary of it. The fake agent stands in for every
+// starts there with Weave's summary of it. The fake agent stands in for every
 // program: added again with --limited (each prompt hits a usage limit) and
 // --broken (it doesn't initialize).
 //
@@ -90,7 +90,7 @@ fn run(i: Instance) ! Error {
     let (next_kind, _) = first_block(next.copy())
     try check(next_kind == "text" and not reply_text(next).contains("comes to you from"), "and stays there, without saying it again")
 
-    // --- Moved by hand: the new program starts with loom's summary ---
+    // --- Moved by hand: the new program starts with Weave's summary ---
     let same = try app.cmd("q_6", "conversation.move", Obj.new().s("conversation", main_chat.copy()).s("program", String("fake")).done())
     try check(str_at(at(at(same, "value"), "conversation"), "program") == some(String("fake")), "moving a chat to the program it's on changes nothing")
     let gone = try app.cmd("q_7", "conversation.move", Obj.new().s("conversation", main_chat.copy()).s("program", String("nope")).done())
@@ -107,7 +107,7 @@ fn run(i: Instance) ! Error {
     let (hand_kind, hand_line) = first_block(handed.copy())
     try check(hand_kind == "notice" and hand_line == "Moved from fake to spare, with a summary of the chat so far.", "its first reply there says it moved")
     let told = reply_text(handed)
-    try check(told.contains("[loom: This chat comes to you from fake") and told.contains("Remember the word giraffe.") and told.contains("What your person asked"), "and the new program starts with loom's summary of the chat")
+    try check(told.contains("[loom: This chat comes to you from fake") and told.contains("Remember the word giraffe.") and told.contains("What your person asked"), "and the new program starts with Weave's summary of the chat")
     let again = try say(mut app, main_chat.copy(), "m_5", "/context")
     let (again_kind, _) = first_block(again.copy())
     try check(not reply_text(again).contains("comes to you from") and again_kind == "text", "the summary is handed over once")
@@ -124,7 +124,7 @@ fn run(i: Instance) ! Error {
         if bs.len() > 0 { last_block = bs[bs.len() - 1].copy() }
     }
     let why_card = at(last_block, "card")
-    try check(str_at(why_card.copy(), "type") == some(String("run_failed")) and str_at(why_card.copy(), "kind") == some(String("usage")) and str_at(why_card, "details") == some(why.trim().copy()), "and its reply in the chat ends with loom's card saying why")
+    try check(str_at(why_card.copy(), "type") == some(String("run_failed")) and str_at(why_card.copy(), "kind") == some(String("usage")) and str_at(why_card, "details") == some(why.trim().copy()), "and its reply in the chat ends with Weave's card saying why")
 
     // --- Its program stops: the reply says how, with the last it wrote on its errors ---
     let crasher_id = try agent(mut app, "q_10b", Obj.new().s("name", String("Crasher")).s("acp_agent", String("fake")).s("backup", String("none")).s("instructions", String("You are a test.")).done())

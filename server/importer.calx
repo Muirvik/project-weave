@@ -38,7 +38,7 @@ import shared.obj.{Obj, at, bool_at, int_at, str_at}
 // The apps import.run knows, by the name it takes.
 pub const SOURCES: [str; 2] = ["openbot", "grokbot"]
 
-// OpenBot's own skills, which loom has its own ways of doing.
+// OpenBot's own skills, which Weave has its own ways of doing.
 const BUILT_IN_SKILLS: [str; 3] = ["openbot-data", "openbot-site-hosting", "openbot-skill-creator"]
 
 // What a secret's file looks like, for an attachment path that shouldn't be read.
@@ -73,7 +73,7 @@ pub fn title(from: String) -> String {
 pub fn read(from: String, path: String) -> Json ! Error {
     if from == "openbot" { return try openbot(path) }
     if from == "grokbot" { return try grokbot(path) }
-    fail "loom imports from openbot or grokbot, not {from}."
+    fail "Weave imports from openbot or grokbot, not {from}."
 }
 
 // What import.scan says of one app: found or not, where, and how much of each kind.
@@ -145,7 +145,7 @@ fn openbot(path: String) -> Json ! Error {
     }
     let db = try Database.open_read(db_path)
     var left = List<String>()
-    left.push(String("API keys, the vault, logins, webhook secrets and MCP servers' environment and headers stay in OpenBot: add the ones you need in loom."))
+    left.push(String("API keys, the vault, logins, webhook secrets and MCP servers' environment and headers stay in OpenBot: add the ones you need in Weave."))
     // A staged copy's files, where they were → where they are in it.
     let staged = if given { json_of(read_text("{data}/{STAGED_FILES}")) } else { Json.Null }
 
@@ -313,7 +313,7 @@ fn openbot(path: String) -> Json ! Error {
         if let s = skill_of(md, dir.copy()) {
             let name = str_at(s.copy(), "name") ?? String()
             if built_in(name.copy()) { continue }
-            if files_in > 1 { left.push("Skill {name}: only its SKILL.md came over, not its other files, since a skill in loom is its text.") }
+            if files_in > 1 { left.push("Skill {name}: only its SKILL.md came over, not its other files, since a skill in Weave is its text.") }
             skills.push(s)
         }
     }
@@ -334,7 +334,7 @@ fn openbot(path: String) -> Json ! Error {
         for r in all_rows(tdb, "SELECT table_name, coalesce(owner_agent_id, '') FROM openbot_metadata ORDER BY created_at") {
             let name = text(r[0].copy())
             if not table_name(name.copy()) {
-                left.push("Table {name}: its name isn't one loom takes, so it stayed.")
+                left.push("Table {name}: its name isn't one Weave takes, so it stayed.")
                 continue
             }
             var list = List<Json>()
@@ -458,7 +458,7 @@ fn beside_chat(c: Json, chats: List<Json>) -> Json {
     return c.copy()
 }
 
-// An OpenBot schedule as loom's (docs/routines.md, "Routines"), and what changed on
+// An OpenBot schedule as Weave's (docs/routines.md, "Routines"), and what changed on
 // the way, or "" when nothing did. Null for none.
 pub fn schedule_of(s: Json) -> (Json, String) {
     let kind = str_at(s.copy(), "kind") ?? String()
@@ -473,20 +473,20 @@ pub fn schedule_of(s: Json) -> (Json, String) {
     }
     if kind == "weekly" {
         if let day = day_key(s.copy()) { return (Obj.new().j("times", Json.Array([Json.Str(time.copy())])).j("days", Json.Array([Json.Str(day)])).done(), String()) }
-        return (Obj.new().s("daily", time.copy()).done(), "weekly on {weekday(s)} became daily at {time}: its day wasn't one loom knows.")
+        return (Obj.new().s("daily", time.copy()).done(), "weekly on {weekday(s)} became daily at {time}: its day wasn't one Weave knows.")
     }
-    if kind == "monthly" { return (Obj.new().s("daily", time.copy()).done(), "monthly on day {int_at(s, "day") ?? 1} became daily at {time}: loom has no monthly schedules.") }
+    if kind == "monthly" { return (Obj.new().s("daily", time.copy()).done(), "monthly on day {int_at(s, "day") ?? 1} became daily at {time}: Weave has no monthly schedules.") }
     if kind == "interval" {
         let amount = int_at(s.copy(), "amount") ?? 60
         let unit = str_at(s, "unit") ?? String("minutes")
         let per: i64 = if unit.starts_with("hour") { 60 } else if unit.starts_with("day") { 1440 } else if unit.starts_with("week") { 10080 } else { 1 }
         let minutes = amount * per
-        if minutes < 5 { return (Obj.new().i("every", 5).done(), "every {minutes} minutes became every 5, loom's shortest.") }
-        if minutes > 10080 { return (Obj.new().i("every", 10080).done(), "every {amount} {unit} became once a week, loom's longest.") }
+        if minutes < 5 { return (Obj.new().i("every", 5).done(), "every {minutes} minutes became every 5, Weave's shortest.") }
+        if minutes > 10080 { return (Obj.new().i("every", 10080).done(), "every {amount} {unit} became once a week, Weave's longest.") }
         return (Obj.new().i("every", minutes).done(), String())
     }
     if s == Json.Null { return (Json.Null, String()) }
-    return (Obj.new().s("daily", time).done(), "a schedule loom doesn't know ({kind}) became daily.")
+    return (Obj.new().s("daily", time).done(), "a schedule Weave doesn't know ({kind}) became daily.")
 }
 
 fn weekday(s: Json) -> String {
@@ -499,7 +499,7 @@ fn weekday(s: Json) -> String {
     return String("a day")
 }
 
-// A weekly schedule's day as loom's schedules name it, "mon" to "sun": OpenBot
+// A weekly schedule's day as Weave's schedules name it, "mon" to "sun": OpenBot
 // counts from Sunday, 0, or names the day.
 fn day_key(s: Json) -> String? {
     let keys = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
@@ -618,7 +618,7 @@ fn grokbot(path: String) -> Json ! Error {
             pinned = v
         }
     }
-    if groups.len() > 0 { left.push("Group chats ({groups.join(", ")}) didn't come: loom has no group conversations yet.") }
+    if groups.len() > 0 { left.push("Group chats ({groups.join(", ")}) didn't come: Weave has no group conversations yet.") }
     agents = pin(agents, at(pinned, "pinnedAgentIds"))
 
     var conversations = List<Json>()
@@ -726,7 +726,7 @@ fn skill_of(md: String, fallback: String) -> Json? {
     return some(Obj.new().s("name", slug).s("description", description.trim().copy()).s("body", body.trim().copy()).done())
 }
 
-// A name as loom's skills and MCP servers take one: lowercase letters, digits and
+// A name as Weave's skills and MCP servers take one: lowercase letters, digits and
 // hyphens, up to 64.
 pub fn skill_name(given: String) -> String {
     var out = String()
@@ -757,7 +757,7 @@ fn field_name(k: String) -> String {
     return if out.len() == 0 { String("field") } else if out.len() > 64 { out[..64].copy() } else { out }
 }
 
-// The nearest of loom's twelve thread colours to a colour another app gave, as a
+// The nearest of Weave's twelve thread colours to a colour another app gave, as a
 // name ("blue") or as hex ("#5b8def"), or none when it's neither.
 pub fn color_of(given: String) -> String? {
     let g = given.trim().to_lower_root()
@@ -771,7 +771,7 @@ pub fn color_of(given: String) -> String? {
     let r = i64.parse_radix(hex[0..2].copy(), 16) else return none
     let gr = i64.parse_radix(hex[2..4].copy(), 16) else return none
     let b = i64.parse_radix(hex[4..6].copy(), 16) else return none
-    // Loom's colours in both themes; the nearest of the twenty-four wins.
+    // Weave's colours in both themes; the nearest of the twenty-four wins.
     let palette: List<(str, i64, i64, i64)> = [("coral", 0xf2, 0x92, 0x86), ("moss", 0xb3, 0xd4, 0x7a), ("teal", 0x6f, 0xd4, 0xc8), ("plum", 0xd3, 0x9a, 0xe8), ("coral", 0xd9, 0x53, 0x4a), ("moss", 0x6b, 0x8f, 0x23), ("teal", 0x11, 0x99, 0x8e), ("plum", 0x9b, 0x4f, 0xb5), ("periwinkle", 0x9e, 0xa8, 0xff), ("mint", 0x74, 0xd6, 0xa6), ("apricot", 0xf2, 0xa7, 0x7a), ("pink", 0xe8, 0x93, 0xc9), ("sky", 0x7c, 0xc8, 0xf0), ("gold", 0xe8, 0xd2, 0x7a), ("lavender", 0xb4, 0x9c, 0xff), ("grey", 0x9a, 0xa0, 0xa6), ("periwinkle", 0x57, 0x63, 0xe0), ("mint", 0x18, 0xa0, 0x6a), ("apricot", 0xe0, 0x7a, 0x3d), ("pink", 0xcf, 0x4f, 0x9d), ("sky", 0x1f, 0x8f, 0xc7), ("gold", 0xb8, 0x96, 0x1a), ("lavender", 0x7d, 0x5f, 0xd6), ("grey", 0x6b, 0x70, 0x78)]
     var best = String()
     var least: i64 = -1
@@ -785,7 +785,7 @@ pub fn color_of(given: String) -> String? {
     return some(best)
 }
 
-// A model as loom's agent programs name it: Claude's by family, others as they are.
+// A model as Weave's agent programs name it: Claude's by family, others as they are.
 pub fn model_of(model: String) -> String {
     let m = model.trim().to_lower_root()
     for family in ["opus", "sonnet", "haiku"] {

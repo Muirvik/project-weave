@@ -73,12 +73,12 @@ fn run() ! Error {
     let public = bytes.hex(key.public_key().bytes())
     let keep = "{root}/kept"
 
-    try release("{root}/good", "0.3.0", "new loom".to_bytes(), key, "{base}/good")
+    try release("{root}/good", "0.3.0", "new weave".to_bytes(), key, "{base}/good")
     var u = Updater.new(String("0.2.0"), String("windows-desktop"), "{base}/good/manifest.json", keep.copy()).with_key(public.copy())
     let ready = try ask(mut u, "u_1")
     let path = str_at(ready.copy(), "path") ?? String()
     try check(str_at(ready.copy(), "version") == some(String("0.3.0")) and str_at(ready.copy(), "notes") == some(String("Faster.")) and str_at(ready.copy(), "id") == some(String("u_1")), "a newer release is found, with its notes")
-    try check(try fs.read_text(path) == some(String("new loom")), "and its file is downloaded and checked")
+    try check(try fs.read_text(path) == some(String("new weave")), "and its file is downloaded and checked")
     try check(u.take_release() == some(String("0.3.0")) and u.take_release() == none, "the updater says the newest release's version, once, for the core to compare with its server's")
 
     var same = Updater.new(String("0.3.0"), String("windows-desktop"), "{base}/good/manifest.json", keep.copy()).with_key(public.copy())
@@ -89,7 +89,7 @@ fn run() ! Error {
     let fetched = same.fetched
     same.soon()
     try check(try settle(mut same) == none and same.fetched == fetched and same.take_release() == none, "a look on the timer at a manifest that didn't change reads nothing more, and says nothing")
-    try release("{root}/good", "0.3.1", "newer loom".to_bytes(), key, "{base}/good")
+    try release("{root}/good", "0.3.1", "newer weave".to_bytes(), key, "{base}/good")
     same.soon()
     let found = try settle(mut same) ?? Json.Null
     try check(str_at(found, "version") == some(String("0.3.1")) and same.fetched == fetched + 1 and same.take_release() == some(String("0.3.1")), "and once a new release is out, the next look finds it, without the app asking")

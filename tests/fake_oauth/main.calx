@@ -1,7 +1,7 @@
 module tests.fake_oauth.main
 
 // A fake MCP server over HTTP that asks for a sign-in, with the authorization
-// servers it signs in at, for testing loom's sign-in to MCP servers (docs/acp.md,
+// servers it signs in at, for testing Weave's sign-in to MCP servers (docs/acp.md,
 // "Signing in to MCP servers") without a real one. It listens on 127.0.0.1 and
 // prints `fake oauth: http://127.0.0.1:PORT` once it does.
 //
@@ -15,7 +15,7 @@ module tests.fake_oauth.main
 //               fake-key` (KEY), as a server with a token the person made does
 //     /mcp3     one whose authorization server, /as3, takes Client ID Metadata
 //               Documents, and lets apps sign up too: the client whose id is
-//               loom's document's address, for the return addresses it names,
+//               Weave's document's address, for the return addresses it names,
 //               read from site/public/client.json as loom.rip serves it (so run
 //               it from the repository's root)
 //
@@ -81,7 +81,7 @@ struct Fake {
     unauthorized: i64
     issued: List<String>
     signed_up: Json    // what the last app that signed up asked for
-    document_id: String    // loom's Client ID Metadata Document's address, its client id at /as3
+    document_id: String    // Weave's Client ID Metadata Document's address, its client id at /as3
     document_redirects: List<String>    // the return addresses it names
     by_document: i64
     insufficient: i64    // calls refused for want of scopes
@@ -451,7 +451,7 @@ fn main() ! Error {
     let base = server.url().trim_suffix("/").copy()
     var clients = Map<String, Client>()
     clients.insert(String("fixed-client"), Client { secret: String("fixed-secret"), redirects: List<String>() })
-    // Loom's Client ID Metadata Document, as loom.rip serves it.
+    // Weave's Client ID Metadata Document, as loom.rip serves it.
     var document_id = String()
     var document_redirects = List<String>()
     let document = match fs.read_text(String("site/public/client.json")) {

@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest';
+import { remainingPercent, retryText, windowExpired, windowLabel, windowName } from './pool';
+import { fnv1a, loopContourPath, resolveLoopName } from '../components/AgentAvatar';
+import loops from '../assets/loops.json';
+import type { UsageWindow } from '../types/protocol';
+
+const window = (used: number, resets = 5000): UsageWindow => ({ id: 'session', label: '5 hours', used, resets, state: used === 100 ? 'exhausted' : 'available' });
+
+describe('normalized usage on screen', () => {
+  it('shows remaining, low and exhausted percentages', () => {
+    expect(remainingPercent(window(42), 1000)).toBe(58);
+    expect(remainingPercent(window(86), 1000)).toBe(14);
+    expect(remainingPercent(window(100), 1000)).toBe(0);
+  });
+
+  it('makes an expired reset unknown, never an old percentage', () => {
+    expect(windowExpired(window(100, 1000), 1000)).toBe(true);
+    expect(remainingPercent(window(100, 1000), 1000)).toBeNull();
+    expect(remainingPercent(window(40, 1000), 1000)).toBeNull();
+  });
+
+  it('reads a used up window without a number as nothing left', () => {
+    expect(remainingPercent({ id: 'week', label: 'Week', state: 'exhausted', resets: 5000 }, 1000)).toBe(0);
+    expect(remainingPercent({ id: 'week', label: 'Week', state: 'exhausted', resets: 1000 }, 1000)).toBeNull();
+  });
+
+  it('names a window by its length', () => {
+    expect(windowLabel({ id: 's', label: 'x', minutes: 300 })).toBe('5h');
+    expect(windowName({ id: 's', label: 'x', minutes: 300 })).toBe('5 hours');
+    expect(windowName({ id: 'w', label: 'x', minutes: 10080 })).toBe('Week');
+    expect(windowName({ id: 'o', label: 'Monthly', minutes: 0 })).toBe('Monthly');
+  });
+
+  it('keeps retryAt separate from reset text', () => {
+    expect(retryText(1000)).toContain('New attempt at');
+    expect(retryText(0)).toBe('');
+  });
+});
+
+describe('stable Loop avatars', () => {
+  it('chooses the same figure for the same agent id', () => {
+    const agent = { id: 'a_stable', shape: '' };
+    expect(resolveLoopName(agent)).toBe(resolveLoopName(agent));
+    expect(fnv1a(agent.id)).toBe(fnv1a(agent.id));
+    expect(loopContourPath('Pip')).toContain('M-15 18');
+  });
+
+  it('uses an explicitly chosen figure instead of the fallback', () => {
+    expect(resolveLoopName({ id: 'a_stable', shape: 'Rook' })).toBe('Rook');
+  });
+});
+
+describe('the drawn agent figures', () => {
+  it('are the same as in the design folder, which the web image is built without', () => {
+    const source = import.meta.glob('../../../design/loops.json', { eager: true, import: 'default' });
+    expect(Object.values(source)).toEqual([loops]);
+  });
+});

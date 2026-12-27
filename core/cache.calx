@@ -1295,7 +1295,7 @@ fn a_conversation_says_what_its_newest_message_says() ! Error {
     _ = try c.apply(ev(3, "message.created", Obj.new().s("conversation", String("c_1")).j("message", mine).done()))
     let f = try newest_of(c)
     assert(str_at(f.copy(), "text") == some(String("plan.pdf")) and str_at(f, "role") == some(String("person")))
-    // Loom's own messages and deleted ones aren't it.
+    // Weave's own messages and deleted ones aren't it.
     let card = Obj.new().s("id", String("msg_3")).s("conversation", String("c_1")).s("role", String("loom")).i("at", 40).j("blocks", Json.Array([words("A routine")])).done()
     _ = try c.apply(ev(4, "message.created", Obj.new().s("conversation", String("c_1")).j("message", card).done()))
     let gone = Obj.new().s("id", String("msg_4")).s("conversation", String("c_1")).s("role", String("agent")).i("at", 50).i("deleted", 50).done()

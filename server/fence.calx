@@ -17,13 +17,13 @@ module server.fence
 // change the rules: the namespace belongs to the runtime's user namespace, or the
 // server's, where they have no CAP_NET_ADMIN.
 //
-// Podman on this Linux, or in loom's WSL distro, closes it between `init`, which
+// Podman on this Linux, or in Weave's WSL distro, closes it between `init`, which
 // makes the namespace, and `start`, with `podman unshare nsenter` and the system's
 // own `ip`, so nothing in the container runs before it holds. Docker, and an
 // engine in a VM of its own, which have no such step, close it as soon as the
 // container runs, from a container of its own on the same network with only
 // CAP_NET_ADMIN, made from the container's image, which has `ip`: a sandbox runs
-// only `sleep` until loom execs in it, and a computer's start waits until loom
+// only `sleep` until Weave execs in it, and a computer's start waits until Weave
 // says its network is closed (`computer.START`).
 import std.net.{Ip, interfaces}
 
@@ -193,7 +193,7 @@ for a in "$@"; do add "$(fam "$a")" to "$a" unreachable priority 1001; done
 "#
 
 // How a container's network is closed on a runtime of `kind` (podman or docker)
-// that runs `host` ("" on this Linux, "wsl" in loom's WSL distro, "desktop" for
+// that runs `host` ("" on this Linux, "wsl" in Weave's WSL distro, "desktop" for
 // an engine in a VM of its own): true for Podman here or in WSL, between `init`
 // and `start`, from outside; false for the rest, from a container on its network
 // once it runs.

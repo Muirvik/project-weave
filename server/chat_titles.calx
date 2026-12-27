@@ -94,7 +94,7 @@ pub fn thread_name(given: String) -> String {
 // What an agent is told with a message in its own chat, so a new subject gets a
 // thread of its own.
 pub fn open_note() -> String {
-    return String("[loom: This is your main chat with your person, where each new subject gets a thread of its own. Whenever a message of theirs here, the one below too, asks for something, or starts a subject, that doesn't follow on from what was just said, call open_topic first, before anything else, with a title of 2 to 4 plain words in their language: loom carries the message on in a new thread with you, so end your turn then, without a word. Answer here, without open_topic, a greeting, a thank you, a yes or no, a short follow-up, or when they ask to stay in this chat.]")
+    return String("[loom: This is your main chat with your person, where each new subject gets a thread of its own. Whenever a message of theirs here, the one below too, asks for something, or starts a subject, that doesn't follow on from what was just said, call open_topic first, before anything else, with a title of 2 to 4 plain words in their language: Weave carries the message on in a new thread with you, so end your turn then, without a word. Answer here, without open_topic, a greeting, a thank you, a yes or no, a short follow-up, or when they ask to stay in this chat.]")
 }
 
 // What a new thread's agent is told with the message it was opened for.

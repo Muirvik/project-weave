@@ -16,7 +16,7 @@ module server.plugins
 //     args = ["tools.calx"]         # an arg naming one of its files is that file
 //
 //     [permissions]
-//     commands = ["routine.list"]   # loom commands its panel may send
+//     commands = ["routine.list"]   # Weave commands its panel may send
 //     agents = true                 # its panel may message the person's agents
 //
 // What it asks for, as `asks`: `tools` when it has a tool server, `agents`,
@@ -135,7 +135,7 @@ pub fn manifest(files: Json) -> Json ! Error {
             while n < list.len() {
                 let c = list.at(n) else break
                 let command = c.as_str() ?? String()
-                if command.len() == 0 or command.contains(" ") { fail "[permissions] commands are loom's command names, such as \"routine.list\"" }
+                if command.len() == 0 or command.contains(" ") { fail "[permissions] commands are Weave's command names, such as \"routine.list\"" }
                 if never_for_panel(command.copy()) { fail "a panel can't be given {command}" }
                 asks.push(Json.Str("cmd:{command}"))
                 n += 1

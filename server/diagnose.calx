@@ -1,6 +1,6 @@
 module server.diagnose
 
-// Loom looking at itself, for agents (docs/agents-that-do-things.md, "Diagnosis and bug reports"):
+// Weave looking at itself, for agents (docs/agents-that-do-things.md, "Diagnosis and bug reports"):
 // what loom_status, recent_problems and find_loom_issues answer, the
 // `loom_bug` card report_loom_bug puts in a reply, what the person's GitHub
 // server is called with to file it from the card under their own account, and
@@ -14,7 +14,7 @@ import shared.obj.{Obj, at, bool_at, int_at, merge, str_at, without}
 import server.failed
 import server.vault
 
-// The repository loom's bugs are reported in, its issues, and GitHub's search.
+// The repository Weave's bugs are reported in, its issues, and GitHub's search.
 pub const REPO: str = "Muirvik/project-weave"
 pub const ISSUES: str = "https://github.com/Muirvik/project-weave/issues"
 pub const SEARCH: str = "https://api.github.com/search/issues"
@@ -41,16 +41,16 @@ pub const PROBLEMS_MOST: i64 = 50
 // How much of a problem's text it keeps, in bytes.
 const TEXT_MOST: usize = 300
 
-// What an agent is told of loom's bugs, once a session: not in a routine's run,
+// What an agent is told of Weave's bugs, once a session: not in a routine's run,
 // nor a secluded agent's, nor while its person said not to offer reports.
 // TOLD_REV is kept with the session, so one told an older note is told this one.
-pub const TOLD: str = "[Weave: When you're fairly sure you hit a bug in Project Weave itself, not in your person's code or another service, don't quietly work around it. Look for it with find_loom_issues, gather loom_status and recent_problems, and offer a report with report_loom_bug: a card your person edits and files on GitHub from their own account, with similar set when an issue matches. Give the Weave version, the platform, the steps, and what you expected against what happened. Never put in secrets, tokens, private messages or personal data. A security problem is never reported in public: tell your person to report it privately, at https://github.com/Muirvik/project-weave/security/advisories/new.]"
+pub const TOLD: str = "[loom: When you're fairly sure you hit a bug in Project Weave itself, not in your person's code or another service, don't quietly work around it. Look for it with find_loom_issues, gather loom_status and recent_problems, and offer a report with report_loom_bug: a card your person edits and files on GitHub from their own account, with similar set when an issue matches. Give the Weave version, the platform, the steps, and what you expected against what happened. Never put in secrets, tokens, private messages or personal data. A security problem is never reported in public: tell your person to report it privately, at https://github.com/Muirvik/project-weave/security/advisories/new.]"
 pub const TOLD_REV: str = "1"
 
 // Why report_loom_bug is refused while the person said not to offer reports.
 pub const OFF: str = "Your person turned off offers to report Weave bugs, so no card went in. Tell them what you found in your reply instead."
 
-// --- Where loom runs ---
+// --- Where Weave runs ---
 
 // A system as people name it: Linux, macOS, Windows.
 pub fn system_name(os: String) -> String {
@@ -181,7 +181,7 @@ fn address(title: String, p: Parts, version: String, place: String, program: Str
 
 // The address of GitHub's new-issue page with the bug form filled in: the
 // title, the body's parts in What happened, What you expected and How to make
-// it happen, loom's `version`, Where (`place`, where_options') and the agent
+// it happen, Weave's `version`, Where (`place`, where_options') and the agent
 // `program`. Kept under URL_MOST: the longest part is cut, a little at a
 // time, with a note where it was, and the title at last.
 pub fn issue_url(title: String, body: String, version: String, place: String, program: String) -> String {
@@ -213,7 +213,7 @@ pub fn issue_page(number: i64) -> String {
 // --- The card ---
 
 // The `loom_bug` card report_loom_bug puts at the end of a reply: the report's
-// title and body as the agent drafted them, the repository, loom's `version`,
+// title and body as the agent drafted them, the repository, Weave's `version`,
 // where the person met it, and the issue the agent found like it, if any;
 // `draft` until the person answers it.
 pub fn card(id: String, title: String, body: String, version: String, place: String, similar: i64, similar_title: String) -> Json {
@@ -222,7 +222,7 @@ pub fn card(id: String, title: String, body: String, version: String, place: Str
     return o.s("state", String("draft")).done()
 }
 
-// The card in `state`: `draft`, `filing` (loom is filing it on GitHub),
+// The card in `state`: `draft`, `filing` (Weave is filing it on GitHub),
 // `filed`, `reported` (GitHub's form opened), `added` (the similar issue's
 // page opened), `closed` (Not now) or `never` (Don't ask again), with the
 // person's edits, when they made some.
@@ -234,12 +234,12 @@ pub fn card_now(c: Json, state: str, title: String?, body: String?) -> Json {
 }
 
 // The card saying whether the person has GitHub connected, so Report on
-// GitHub files it from loom, or GitHub's form opens instead.
+// GitHub files it from Weave, or GitHub's form opens instead.
 pub fn with_github(c: Json, connected: bool) -> Json {
     return merge(c, Obj.new().b("github", connected).done())
 }
 
-// The card while loom files it, with the person's edits and no error.
+// The card while Weave files it, with the person's edits and no error.
 pub fn filing(c: Json, title: String?, body: String?) -> Json {
     return card_now(without(c, "error"), "filing", title, body)
 }
@@ -290,7 +290,7 @@ pub fn title_key(title: String) -> String {
     return words.join(" ")
 }
 
-// --- Filing it from loom (#751) ---
+// --- Filing it from Weave (#751) ---
 
 // The tool of GitHub's MCP server that opens an issue, and the one it had
 // before, which a server whose last test found only that one is called with.
@@ -298,15 +298,15 @@ pub const ISSUE_TOOL: str = "issue_write"
 pub const OLD_ISSUE_TOOL: str = "create_issue"
 
 // What a report left `filing` by a restart says: GitHub may have opened it
-// before loom stopped.
-pub const CUT_OFF: str = "Loom stopped while it was filing this, so it may be on GitHub already. Look there before you try again. Your edits are kept."
+// before Weave stopped.
+pub const CUT_OFF: str = "Weave stopped while it was filing this, so it may be on GitHub already. Look there before you try again. Your edits are kept."
 
 // The body GitHub's bug form makes of its fields, from the card: each under
 // its label as a heading, and _No response_ for one left empty, as an issue
 // filed from the form reads. `place` is where_options'.
 pub fn issue_body(body: String, version: String, place: String, program: String) -> String {
     let p = parts_of(body)
-    let fields: List<(str, String)> = [("What happened", p.what.copy()), ("What you expected", p.expected.copy()), ("How to make it happen", p.steps.copy()), ("loom version", version.copy()), ("Where", place.replace(",", ", ")), ("Agent program", program.copy())]
+    let fields: List<(str, String)> = [("What happened", p.what.copy()), ("What you expected", p.expected.copy()), ("How to make it happen", p.steps.copy()), ("Weave version", version.copy()), ("Where", place.replace(",", ", ")), ("Agent program", program.copy())]
     var out = List<String>()
     for (label, v) in fields {
         let value = if v.trim().len() > 0 { v.trim().copy() } else { String("_No response_") }
@@ -542,7 +542,7 @@ fn a_card_files_once() {
 @test
 fn the_issue_reads_as_the_form_makes_it() {
     let body = issue_body(String("It froze.\n## Steps\nClick Send"), String("0.7.0"), String("iPhone app,Server on Linux"), String())
-    assert(body == "### What happened\n\nIt froze.\n\n### What you expected\n\n_No response_\n\n### How to make it happen\n\nClick Send\n\n### loom version\n\n0.7.0\n\n### Where\n\niPhone app, Server on Linux\n\n### Agent program\n\n_No response_", body)
+    assert(body == "### What happened\n\nIt froze.\n\n### What you expected\n\n_No response_\n\n### How to make it happen\n\nClick Send\n\n### Weave version\n\n0.7.0\n\n### Where\n\niPhone app, Server on Linux\n\n### Agent program\n\n_No response_", body)
     let args = issue_args(String(ISSUE_TOOL), String("It froze"), String("B"))
     assert(str_at(args.copy(), "method") == some(String("create")) and str_at(args.copy(), "owner") == some(String("Muirvik")) and str_at(args.copy(), "repo") == some(String("project-weave")) and "{at(args, "labels")}" == "[\"bug\"]")
     assert(at(issue_args(String(OLD_ISSUE_TOOL), String("t"), String("b")), "method") == Json.Null)

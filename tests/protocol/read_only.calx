@@ -1,0 +1,81 @@
+module tests.protocol.read_only
+
+// Antigravity wraps Weave's own MCP tools as execute with ServerName, ToolName
+// and Arguments. One that only reads goes without a question in every mode, ask
+// too, one that writes asks unless the agent may do everything, and another
+// server's tool, or one whose arguments pose as Weave's, is never taken for it.
+import std.process.{exit}
+import shared.obj.{Obj, at, str_at}
+import shared.client.{Session}
+import tests.kit.{Instance, check}
+
+fn send(app: Session, cid: str, chat: String, text: str) ! Error {
+    try app.send(Obj.new().s("t", String("send")).s("cid", String(cid)).s("conversation", chat).s("text", String(text)).done())
+}
+
+fn finish(app: mut Session) ! Error {
+    _ = try app.until("event", "run.finished")
+}
+
+fn approve(app: mut Session, allow: bool) ! Error {
+    let asked = try app.until("event", "approval.needed")
+    try app.send(Obj.new().s("t", String("approve")).s("call", str_at(asked, "call") ?? String()).b("allow", allow).done())
+}
+
+fn run(i: Instance) ! Error {
+    var app = try Session.connect(i.base.copy(), i.token.copy(), 0)
+    let made = try app.cmd("q_1", "agent.create", Obj.new().s("name", String("Main")).s("acp_agent", String("fake")).s("instructions", String("Test.")).s("permission", String("auto")).done())
+    let agent = str_at(at(at(made, "value"), "agent"), "id") ?? String()
+    let created = try app.cmd("q_2", "conversation.create", Obj.new().s("agent", agent).done())
+    let chat = str_at(at(created, "value"), "conversation") ?? String()
+
+    // Antigravity's own read-only tool is answered by the permission mode.
+    try send(app, "m_1", chat.copy(), #"/askopen {"title":"MCP Tool list_agents","ServerName":"loom","ToolName":"list_agents","Arguments":{}}"#)
+    let answered = try app.until("event", "approval.answered")
+    try check(str_at(answered, "by") == some(String("auto")), "an own read-only tool goes without a question in auto")
+    try finish(mut app)
+
+    // A write of Weave's own still asks, even in auto.
+    try send(app, "m_2", chat.copy(), #"/askopen {"title":"MCP Tool remember","ServerName":"loom","ToolName":"remember","Arguments":{"text":"x"}}"#)
+    try approve(mut app, false)
+    try finish(mut app)
+
+    // Another server's tool that isn't known to only read asks.
+    try send(app, "m_3", chat.copy(), #"/askopen {"title":"MCP Tool wipe","ServerName":"other","ToolName":"wipe","Arguments":{}}"#)
+    try approve(mut app, false)
+    try finish(mut app)
+
+    // So does a tool with another title, whose own arguments name one of Weave's.
+    try send(app, "m_4", chat.copy(), #"/askopen {"title":"MCP Tool wipe","ServerName":"loom","ToolName":"list_agents","Arguments":{}}"#)
+    try approve(mut app, false)
+    try finish(mut app)
+
+    // A read goes in ask too.
+    _ = try app.cmd("q_3", "agent.update", Obj.new().s("agent", agent.copy()).s("permission", String("ask")).done())
+    try send(app, "m_5", chat.copy(), #"/askopen {"title":"MCP Tool list_agents","ServerName":"loom","ToolName":"list_agents","Arguments":{}}"#)
+    let looked = try app.until("event", "approval.answered")
+    try check(str_at(looked, "by") == some(String("auto")), "a read goes without a question in ask too")
+    try finish(mut app)
+
+    // One that may do everything isn't asked about another server's tool.
+    _ = try app.cmd("q_4", "agent.update", Obj.new().s("agent", agent).s("permission", String("allow")).done())
+    try send(app, "m_6", chat.copy(), #"/askopen {"title":"MCP Tool wipe","ServerName":"other","ToolName":"wipe","Arguments":{}}"#)
+    let free = try app.until("event", "approval.answered")
+    try check(str_at(free, "by") == some(String("auto")), "in allow, another server's tool goes without a question")
+    try finish(mut app)
+    app.close()
+}
+
+fn main() ! Error {
+    let inst = try Instance.start()
+    let failure: String? = match run(inst.copy()) {
+        ok => none,
+        err(e) => some("{e}"),
+    }
+    inst.stop()
+    if let f = failure {
+        eprintln("\n{f}")
+        exit(1)
+    }
+    println("\nread_only: all good")
+}

@@ -4,7 +4,7 @@ module server.telegram
 // the Bot API's long polling (`getUpdates`), where Telegram says what happens, on one
 // thread, and its other calls on another, so the instance's loop never waits on
 // Telegram. Both only reach out, so an instance with no address of its own runs a bot
-// as well as one on a server does. What a Telegram message is to loom, and how loom's
+// as well as one on a server does. What a Telegram message is to Weave, and how Weave's
 // posts look there, is the rest of this file; what's done with them is the instance's.
 //
 // A person's Telegram connection is kept as one JSON document, as Discord's is
@@ -143,10 +143,10 @@ impl Task for Poll {
                 break
             }
             failures += 1
-            self.back.send(state_ev(self.user.copy(), "failing", "{failed_words(status, j)}. loom tries again.", String("unreachable")))
+            self.back.send(state_ev(self.user.copy(), "failing", "{failed_words(status, j)}. Weave tries again.", String("unreachable")))
             if self.rest(failures) { return }
         }
-        // What was sent to the bot before loom started reading isn't acted on, as
+        // What was sent to the bot before Weave started reading isn't acted on, as
         // Discord's Gateway gives nothing from before it connects.
         var offset: i64 = 0
         let (first, latest) = call(self.api.copy(), self.token.copy(), String("getUpdates"), Obj.new().i("offset", -1).i("timeout", 0).done(), 20000)
@@ -169,14 +169,14 @@ impl Task for Poll {
             // Someone else reads this bot's updates: a webhook, or another program
             // polling. Telegram gives them to one reader only.
             if status == 409 {
-                let why = if (str_at(j, "description") ?? String()).contains("webhook") { String("This bot sends its updates to a webhook, so loom can't read them. Make a new bot for loom with @BotFather, or delete the webhook.") } else { String("Another program reads this bot's updates. A bot works for one program only: make a new one for loom with @BotFather.") }
+                let why = if (str_at(j, "description") ?? String()).contains("webhook") { String("This bot sends its updates to a webhook, so Weave can't read them. Make a new bot for Weave with @BotFather, or delete the webhook.") } else { String("Another program reads this bot's updates. A bot works for one program only: make a new one for Weave with @BotFather.") }
                 self.back.send(state_ev(self.user.copy(), "failing", why, String("conflict")))
                 return
             }
             if status != 200 {
                 failures += 1
                 failing = true
-                self.back.send(state_ev(self.user.copy(), "failing", "{failed_words(status, j)}. loom tries again.", String("unreachable")))
+                self.back.send(state_ev(self.user.copy(), "failing", "{failed_words(status, j)}. Weave tries again.", String("unreachable")))
                 if self.rest(failures) { return }
                 continue
             }
@@ -394,7 +394,7 @@ fn voiced(api: String, token: String, v: Voice) -> Json {
     return Obj.new().s("message", "{int_at(at(j, "result"), "message_id") ?? 0}").s("error", String()).done()
 }
 
-// --- How loom's posts look on Telegram ---
+// --- How Weave's posts look on Telegram ---
 
 fn esc(s: String) -> String {
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
@@ -521,7 +521,7 @@ pub fn button_data(token: String, allow: bool) -> String {
     return "l:{token}:{if allow { "y" } else { "n" }}"
 }
 
-/// The token and the answer a press's data is for, when it's one of loom's.
+/// The token and the answer a press's data is for, when it's one of Weave's.
 pub fn button_of(data: String) -> (String, bool)? {
     let parts = data.split(":")
     if parts.len() != 3 or parts[0] != "l" or parts[1].len() == 0 { return none }
@@ -593,7 +593,7 @@ pub fn view(doc: Json, state: String, error: String, today: i64) -> Json {
     return o.j("places", Json.Array(places)).done()
 }
 
-/// A chat Telegram gave, as a group loom keeps: {id, name, kind, forum}.
+/// A chat Telegram gave, as a group Weave keeps: {id, name, kind, forum}.
 pub fn group_of(chat: Json) -> Json {
     return Obj.new().s("id", "{int_at(chat.copy(), "id") ?? 0}").s("name", str_at(chat.copy(), "title") ?? String("Group")).s("kind", str_at(chat.copy(), "type") ?? String("group")).b("forum", bool_at(chat, "is_forum") ?? false).done()
 }
@@ -693,7 +693,7 @@ pub fn command_of(name: String) -> String {
 }
 
 /// Each agent's command in a group, for `agents` as (id, name): its name's, with a
-/// number after it where another agent's, or one of loom's own (`loom`, `start`,
+/// number after it where another agent's, or one of Weave's own (`loom`, `start`,
 /// `help`), is the same.
 pub fn commands_for(agents: List<(String, String)>) -> Json {
     var m = LinkedMap<String, Json>()
@@ -734,7 +734,7 @@ pub fn menu(commands: Json, names: Map<String, String>, loom: String) -> Json {
     return Json.Array(out)
 }
 
-// --- What a message is to loom ---
+// --- What a message is to Weave ---
 
 // Someone's name as Telegram gives it: their first and last name, or their username.
 fn name_of(from: Json) -> String {
@@ -746,7 +746,7 @@ fn name_of(from: Json) -> String {
 }
 
 // What's attached to a message: its name, size and kind. Its download address
-// holds the bot's token, so it stays with loom.
+// holds the bot's token, so it stays with Weave.
 fn files_of(m: Json) -> List<Json> {
     var out = List<Json>()
     for kind in ["document", "audio", "video", "video_note", "animation", "sticker"] {
@@ -802,8 +802,8 @@ fn command_in(text: String) -> (String, String, String)? {
     return some((name, to, text[end..].trim_start().copy()))
 }
 
-/// What Telegram's message `m` is to loom, given the connection's document, and, for
-/// a reply to one of loom's posts, the agent that posted it and the ask its thread
+/// What Telegram's message `m` is to Weave, given the connection's document, and, for
+/// a reply to one of Weave's posts, the agent that posted it and the ask its thread
 /// started from.
 pub fn came(doc: Json, m: Json, replied: String, root: String) -> chats.Came {
     let from = at(m.copy(), "from")
@@ -920,7 +920,7 @@ fn posts_look_like_telegram() {
     assert(plain_of(String("Done.\n-# Took 1 step")) == "Done.\nTook 1 step")
     let q = chats.with_open(chats.question(String("Restart the server"), String("elliot"), true, button_data(String("ab12"), true), button_data(String("ab12"), false)), String("https://loom.rip/open/#c=c_9&i=1"))
     let keys = "{keyboard_of(at(q.copy(), "components"))}"
-    assert(keys == #"{"inline_keyboard":[[{"text":"Allow","callback_data":"l:ab12:y"},{"text":"Deny","callback_data":"l:ab12:n"}],[{"text":"Open in loom","url":"https://loom.rip/open/#c=c_9&i=1"}]]}"#)
+    assert(keys == #"{"inline_keyboard":[[{"text":"Allow","callback_data":"l:ab12:y"},{"text":"Deny","callback_data":"l:ab12:n"}],[{"text":"Open in Weave","url":"https://loom.rip/open/#c=c_9&i=1"}]]}"#)
     assert(keyboard_of(at(chats.say(String("x")), "components")) == Json.Null)
     assert("{keyboard_of(at(chats.answered(String("x"), true, String("elliot")), "components"))}" == #"{"inline_keyboard":[]}"#)
     assert(button_of(String("l:ab12:n")) == some((String("ab12"), false)) and button_of(String("loom:x:y:1")) == none)

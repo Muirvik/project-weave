@@ -54,7 +54,7 @@ impl Profile {
 
 // Which kind of program a program is, for its logins: "claude", "codex",
 // "devin", "gemini", "opencode", "copilot", "cursor", "qwen", or "" for one
-// loom knows no logins or keys of.
+// Weave knows no logins or keys of.
 pub fn kind_of(name: String, command: String, args: List<String>, source: String) -> str {
     let exe = last_part(command.copy()).to_lower_root()
     if source == "devin" or exe == "devin" or exe == "devin.exe" or name == "devin" { return "devin" }
@@ -134,7 +134,7 @@ pub fn opencode_signed(home: String, data_home: String) -> List<String> {
 // A program with providers' login as `acp.list` gives it: `providers`, each
 // `id`, `name`, `connected` (its key is in the program's settings or the
 // instance's environment, `has` says which variables are, or the program signed
-// in to it itself, in `signed`) and `kept` (its key is a setting loom keeps,
+// in to it itself, in `signed`) and `kept` (its key is a setting Weave keeps,
 // which Remove takes away); `state` signed_in once one is connected, and
 // `account`, the connected ones' names.
 pub fn providers_login(kind: str, has: List<String>, settings: List<String>, signed: List<String>, verified: bool = false) -> Json {
@@ -178,7 +178,7 @@ pub fn provider_address(address: String) -> bool {
     return (u.scheme == "https" or u.scheme == "http") and (u.host ?? String()).len() > 0 and u.user == none and u.password == none and not address.contains("?") and not address.contains("#")
 }
 
-// Whether `kind`'s program keeps its logins in folders loom reads (find).
+// Whether `kind`'s program keeps its logins in folders Weave reads (find).
 pub fn has_folders(kind: str) -> bool {
     return variable_of(kind).len() > 0 or kind == "gemini"
 }
@@ -221,7 +221,7 @@ fn path_key(path: String) -> String {
 
 // Every folder `kind`'s program keeps a login in: its default in `home`, each
 // beside it named the same with `_` or `-` after, the one `env_dir` names, and
-// `own`, the folders loom signed it in to. Signed in or not, each once, the
+// `own`, the folders Weave signed it in to. Signed in or not, each once, the
 // default first.
 pub fn find(kind: str, home: String, env_dir: String, ours: List<String>) -> List<Profile> {
     if kind == "devin" {
@@ -367,7 +367,7 @@ pub fn signed_count(profiles: List<Profile>) -> usize {
 }
 
 // The folder a fresh sign-in goes to: the default one while it has no login, so
-// the program's own tools share it, or else `fresh`, a folder of loom's own.
+// the program's own tools share it, or else `fresh`, a folder of Weave's own.
 pub fn sign_in_dir(profiles: List<Profile>, fresh: String) -> String {
     for p in profiles {
         if p.default and not p.signed_in { return String() }
@@ -553,7 +553,7 @@ impl Worker {
     }
 
     // The answer to request `id`, within `ms`. What else the program asks is told
-    // no, so it doesn't wait on loom.
+    // no, so it doesn't wait on Weave.
     fn answer(mut self, child: Child, id: i64, ms: i64) -> Json ! Error {
         let until = now_ms() + ms
         var received_text = false
@@ -583,7 +583,7 @@ impl Worker {
                                     put(child, "{Obj.new().s("jsonrpc", String("2.0")).j("id", r).j("result", Obj.new().s("action", String("accept")).done()).done()}\n")
                                     continue
                                 }
-                                let no = Obj.new().s("jsonrpc", String("2.0")).j("id", r).j("error", Obj.new().i("code", -32601).s("message", String("loom doesn't offer that while signing in")).done()).done()
+                                let no = Obj.new().s("jsonrpc", String("2.0")).j("id", r).j("error", Obj.new().i("code", -32601).s("message", String("Weave doesn't offer that while signing in")).done()).done()
                                 put(child, "{no}\n")
                             }
                         }

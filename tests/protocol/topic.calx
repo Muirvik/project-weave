@@ -1,14 +1,14 @@
 module tests.protocol.topic
 
 // What fills a session, and a new topic in a long chat (docs/acp.md, "One endless
-// chat", #429). Loom counts what each turn put into its session, its tools'
+// chat", #429). Weave counts what each turn put into its session, its tools'
 // output and the rest, and tells it with the chat's context as `fill`. In a
 // session of 100,000 tokens or more, the agent is told it may say the person's
 // message starts something new with new_topic, first; then, as the person's
 // defaults say (`new_topic`), the message goes again in a fresh session with a
 // line in the chat (fresh), or after the person's yes on a card (ask), or the
 // agent is never told (keep). The fake agent reports its context with /usage,
-// says what loom told it with /context, and calls new_topic with /mcp.
+// says what weave told it with /context, and calls new_topic with /mcp.
 //
 //     calx tests/protocol/topic.calx
 import std.json.{Json}
@@ -18,7 +18,7 @@ import shared.client.{Session, reply_text}
 import tests.kit.{Instance, check}
 
 // What came of `text`, sent in `chat`: the person's message's id, the agent's reply,
-// and the loom lines in between.
+// and the weave lines in between.
 fn say(app: mut Session, chat: String, cid: str, text: String) -> (String, String, List<Json>) ! Error {
     try app.send(Obj.new().s("t", String("send")).s("cid", String(cid)).s("conversation", chat.copy()).s("text", text).done())
     var mine = String()
@@ -101,7 +101,7 @@ fn run(i: Instance) ! Error {
     app.close()
 }
 
-// The reply the turn going now gives, and the loom lines before it.
+// The reply the turn going now gives, and the weave lines before it.
 fn say_after(app: mut Session, chat: String) -> (String, String, List<Json>) ! Error {
     var lines = List<Json>()
     loop {

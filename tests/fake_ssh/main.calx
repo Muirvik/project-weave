@@ -8,7 +8,7 @@ module tests.fake_ssh.main
 //         ssh couldn't connect and exits 255. Says which options it was given
 //         when the command is `options`.
 //
-//         With --install, it plays a server loom is installed on: the install
+//         With --install, it plays a server weave is installed on: the install
 //         script's command prints what's in FILE, as `loom install --json`
 //         would, and `loom import openbot` what it stages. On the target
 //         `broken`, the install fails as Tailscale with no port free does. Each

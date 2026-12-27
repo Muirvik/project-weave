@@ -1,11 +1,11 @@
 module tests.fake_t3.main
 
-// A fake T3 Code, for testing T3's threads in loom (docs/integrations.md, "T3 threads")
-// without the real one. It answers as T3 v0.1.12 does, as far as loom uses it:
+// A fake T3 Code, for testing T3's threads in Weave (docs/integrations.md, "T3 threads")
+// without the real one. It answers as T3 v0.1.12 does, as far as weave uses it:
 //
 //     POST /mcp      an MCP server over HTTP that answers 401 to a request without
 //                    `Authorization: Bearer t3-key`, with T3's tools:
-//                    t3_project_list    two projects, loom (p1) and calcite (p2)
+//                    t3_project_list    two projects, weave (p1) and calcite (p2)
 //                    t3_thread_read     a thread with its latest run and activity
 //                    t3_pending_request list, read and respond to a question
 //                    t3_thread_launch   a new thread, running
@@ -16,7 +16,7 @@ module tests.fake_t3.main
 //                    which answers a thread's approval
 //
 // Its threads' links are in the environment `env-test`. It starts with one,
-// `mcp:fix`, "Fix the flaky sign-in test" in loom, running. It listens on
+// `mcp:fix`, "Fix the flaky sign-in test" in Weave, running. It listens on
 // 127.0.0.1 and prints `fake t3: http://127.0.0.1:PORT` once it does. For tests:
 //
 //     GET /test/calls                    how many times each tool was called

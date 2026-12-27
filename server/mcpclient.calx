@@ -2,7 +2,7 @@ module server.mcpclient
 
 // The person's MCP servers and their plugins' tool servers, as `loom mcp`
 // reaches them in Code Mode (docs/acp.md, "Code Mode"), and as the instance tries
-// them: there, the agent program isn't given them, so loom is their client. A
+// them: there, the agent program isn't given them, so Weave is their client. A
 // server with a command is started as a child, speaking MCP's JSON-RPC a line
 // at a time on its standard input and output; one with a url is spoken to over
 // MCP's Streamable HTTP. Each is started the first time a script or a search
@@ -26,8 +26,8 @@ import std.process.{Child, Command, Stdio}
 import std.time.{Instant}
 import shared.obj.{Obj, at, int_at, merge, str_at}
 
-// The versions of MCP loom speaks: MODERN, and the legacy era's, newest first.
-// LEGACY[0] is the one loom asks for in initialize.
+// The versions of MCP Weave speaks: MODERN, and the legacy era's, newest first.
+// LEGACY[0] is the one Weave asks for in initialize.
 pub const MODERN: str = "2026-07-28"
 pub const LEGACY: [str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 const START_MS: u64 = 60000
@@ -45,7 +45,7 @@ const OAUTH: str = "and it signs in in the browser"
 const MORE_SCOPES: str = "it asks for a sign-in with more scopes"
 const ANSWER_MOST: usize = 67108864
 // Over HTTP, how long a subscriptions/listen has for its answer to start, and
-// how long loom waits to ask again after a stream that ended doesn't open: a
+// how long Weave waits to ask again after a stream that ended doesn't open: a
 // second, doubled each time, up to a minute.
 const LISTEN_MS: u32 = 10000
 const LISTEN_RETRY_MS: u64 = 1000
@@ -117,7 +117,7 @@ pub fn legacy(version: String) -> bool {
     return false
 }
 
-// Every version loom speaks, as a message names them.
+// Every version Weave speaks, as a message names them.
 fn spoken() -> String {
     var out = List<String>()
     out.push(String(MODERN))
@@ -140,7 +140,7 @@ fn initialize_message(id: i64, version: String) -> Json {
 }
 
 // `params` with what each request of the modern era says in its `_meta`: its
-// version, loom's name, and what loom can do for a server, which is nothing
+// version, Weave's name, and what Weave can do for a server, which is nothing
 // (no sampling, elicitation or roots).
 pub fn with_meta(params: Json) -> Json {
     let meta = Obj.new().s("io.modelcontextprotocol/protocolVersion", String(MODERN)).j("io.modelcontextprotocol/clientInfo", client_info()).j("io.modelcontextprotocol/clientCapabilities", Obj.new().done()).done()
@@ -149,10 +149,10 @@ pub fn with_meta(params: Json) -> Json {
 
 // What a server's answer to server/discover says to speak to it in: MODERN,
 // for one that takes it; for a server of the modern era that doesn't, the
-// newest version it names of the legacy era's that loom speaks; and nothing,
+// newest version it names of the legacy era's that Weave speaks; and nothing,
 // for a server of the legacy era, whose answer is any other error or a result
 // that isn't a discovery's. A server of the modern era that names no version
-// loom speaks fails.
+// Weave speaks fails.
 pub fn version_from(name: String, answer: Json) -> String ! Error {
     let result = at(answer.copy(), "result")
     var named = strings(at(result.copy(), "supportedVersions"))
@@ -174,7 +174,7 @@ pub fn version_from(name: String, answer: Json) -> String ! Error {
         if named.contains(String(v)) { return String(v) }
     }
     let theirs = if named.len() > 0 { named.join(", ") } else { String("none") }
-    fail "{name} speaks no version of MCP loom does ({spoken()}): it names {theirs}"
+    fail "{name} speaks no version of MCP Weave does ({spoken()}): it names {theirs}"
 }
 
 // The serverInfo of an answer to server/discover, in its `_meta`.
@@ -204,15 +204,15 @@ fn backoff(ms: u64) -> u64 {
     return if ms * 2 > LISTEN_RETRY_MOST_MS { LISTEN_RETRY_MOST_MS } else { ms * 2 }
 }
 
-// Whether a result is one loom can use. From 2026-07-28 a result says its
+// Whether a result is one Weave can use. From 2026-07-28 a result says its
 // `resultType`: `complete` for a final one, and `input_required` for one that
-// asks the client for more first (sampling, elicitation, roots), which loom
+// asks the client for more first (sampling, elicitation, roots), which Weave
 // doesn't give. A result from before says none, and is final.
 fn finished(name: String, method: str, result: Json) ! Error {
     let kind = str_at(result, "resultType") ?? String("complete")
     if kind == "complete" { return }
-    if kind == "input_required" { fail "{name} asked loom for more before it would answer {method}, which loom doesn't give" }
-    fail "{name} answered {method} with a result loom doesn't know ({kind})"
+    if kind == "input_required" { fail "{name} asked Weave for more before it would answer {method}, which Weave doesn't give" }
+    fail "{name} answered {method} with a result Weave doesn't know ({kind})"
 }
 
 // Starts the program `spec` names, as the instance's /api/mcp/servers gives
@@ -227,7 +227,7 @@ fn spawn(name: String, spec: Json) -> Child ! Error {
         }
     }
     // Its own settings on top of this program's environment, as the agent
-    // program would start it, but without loom's token.
+    // program would start it, but without Weave's token.
     var c = Command.new(command).args(args).env_remove(String("LOOM_MCP_TOKEN")).env_remove(String("LOOM_URL")).env_remove(String("LOOM_CODE_MODE")).env_remove(String("LOOM_COMPUTER"))
     for (k, v) in pairs(at(spec, "env")) {
         c = c.env(k.copy(), v.copy())
@@ -458,14 +458,14 @@ impl Server {
     }
 
     // What initialize's answer settles: the version the server takes, which
-    // must be one loom speaks, and its serverInfo.
+    // must be one Weave speaks, and its serverInfo.
     fn initialized(self: mut Server, answer: Json, ms: u64) ! Error {
         if let e = answer.get(String("error")) {
             fail "{self.name} answered initialize with an error: {str_at(e, "message") ?? String("no message")}"
         }
         let result = at(answer, "result")
         let version = str_at(result.copy(), "protocolVersion") ?? String()
-        if not legacy(version.copy()) { fail "{self.name} speaks MCP {version}, which loom doesn't ({spoken()})" }
+        if not legacy(version.copy()) { fail "{self.name} speaks MCP {version}, which Weave doesn't ({spoken()})" }
         self.version = version
         self.info = at(result, "serverInfo")
         try self.notify_within("notifications/initialized", ms)
@@ -680,7 +680,7 @@ impl Server {
     }
 
     // One line it wrote: an answer, given back; a request of its own, which
-    // loom doesn't offer, answered so; or a notification, heard.
+    // Weave doesn't offer, answered so; or a notification, heard.
     fn took(self: mut Server, line: String) -> Json? ! Error {
         let got = match parse(line) {
             ok(j) => j,
@@ -689,7 +689,7 @@ impl Server {
         let asked = str_at(got.copy(), "method")
         if let rid = got.get(String("id")) {
             if asked != none {
-                let no = Obj.new().s("jsonrpc", String("2.0")).j("id", rid).j("error", Obj.new().i("code", -32601).s("message", String("loom doesn't offer that")).done()).done()
+                let no = Obj.new().s("jsonrpc", String("2.0")).j("id", rid).j("error", Obj.new().i("code", -32601).s("message", String("Weave doesn't offer that")).done()).done()
                 try self.send_line(no)
                 return none
             }
@@ -762,7 +762,7 @@ impl Server {
         return try self.exchange(message(id, method, p), id, ms, method)
     }
 
-    // The result in an answer, once it's one loom can use.
+    // The result in an answer, once it's one Weave can use.
     fn result_of(self, method: str, answer: Json) -> Json ! Error {
         if let e = answer.get(String("error")) {
             fail "{self.name} answered {method} with an error: {str_at(e, "message") ?? String("no message")}"
@@ -799,7 +799,7 @@ impl Server {
     }
 
     // The answer to one of `ids` among the lines the server writes, or none
-    // when none comes in `ms`. What a server of the legacy era asks of loom
+    // when none comes in `ms`. What a server of the legacy era asks of Weave
     // (roots, sampling) it doesn't get; one of the modern era asks nothing.
     // A notification among them is heard (`took`).
     fn answer_to(self: mut Server, ids: List<i64>, ms: u64) -> Json? ! Error {
@@ -991,7 +991,7 @@ fn tells_the_eras_apart() {
     assert(version_of(#"{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","supportedVersions":["2026-07-28"],"capabilities":{}}}"#) == MODERN)
     assert(version_of(#"{"jsonrpc":"2.0","id":1,"result":{"supportedVersions":["2026-07-28","2025-06-18"],"capabilities":{}}}"#) == MODERN)
     assert(version_of(#"{"jsonrpc":"2.0","id":1,"error":{"code":-32022,"message":"Unsupported protocol version","data":{"supported":["2027-03-01","2025-06-18"],"requested":"2026-07-28"}}}"#) == "2025-06-18")
-    // One that names no version loom speaks, or asks for more.
+    // One that names no version Weave speaks, or asks for more.
     assert(version_of(#"{"jsonrpc":"2.0","id":1,"error":{"code":-32022,"message":"no","data":{"supported":["2027-03-01"]}}}"#) == "failed")
     assert(version_of(#"{"jsonrpc":"2.0","id":1,"result":{"resultType":"input_required","supportedVersions":["2026-07-28"]}}"#) == "failed")
     assert(version_of(#"{"jsonrpc":"2.0","id":1,"error":{"code":-32021,"message":"Needs sampling"}}"#) == "failed")

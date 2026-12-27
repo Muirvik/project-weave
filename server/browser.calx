@@ -388,7 +388,7 @@ pub fn find() -> String? {
     return none
 }
 
-// The browser a Mac with neither Chrome nor Edge runs: the headless shell loom
+// The browser a Mac with neither Chrome nor Edge runs: the headless shell Weave
 // pins, in the instance's `data`, fetched now if it isn't there. Gives its
 // program, and what was fetched for it, or "" when it was there already.
 pub fn mac_fetch(data: String) -> (String, String) ! Error {
@@ -397,7 +397,7 @@ pub fn mac_fetch(data: String) -> (String, String) ! Error {
     let version = pin.version.copy()
     let exe = match chrome.fetch_pinned(data, pin) {
         ok(p) => p,
-        err(e) => fail "There's no Chrome or Edge on this Mac, and loom couldn't fetch its own browser: {e}. Your person can install Chrome, or set LOOM_BROWSER to the browser to use. Don't open pages on their devices instead unless they ask you to.",
+        err(e) => fail "There's no Chrome or Edge on this Mac, and Weave couldn't fetch its own browser: {e}. Your person can install Chrome, or set LOOM_BROWSER to the browser to use. Don't open pages on their devices instead unless they ask you to.",
     }
     return (exe, if had { String() } else { "Chrome's headless shell {version}" })
 }
@@ -552,7 +552,7 @@ fn kept_page(url: String) -> bool {
     return lower.starts_with("http://") or lower.starts_with("https://") or lower.starts_with("file:")
 }
 
-// Stops the browsers a loom that ended without stopping them left running,
+// Stops the browsers a Weave that ended without stopping them left running,
 // as one that crashed would: each profile in `root` (a person's folder each,
 // an agent's in that) whose browser still listens where it wrote it does is
 // told to close, by the address only that browser has.
@@ -1040,7 +1040,7 @@ impl Worker {
 
     // The browser to start: the computer's own, or on a Mac or a Linux server
     // without one, the one the instance fetched for itself, fetched now if it
-    // hasn't been: on a Mac the build loom pins, and on Linux the newest, again
+    // hasn't been: on a Mac the build Weave pins, and on Linux the newest, again
     // once it's old.
     fn program(w: mut Worker) -> String ! Error {
         if let exe = find() { return exe }
@@ -1420,7 +1420,7 @@ impl Worker {
             if gaps.len() > 0 and gaps[0] == "fonts" { note = "[loom: {missing_text(gaps)} Until then, pictures of pages show no text: read pages with browser_snapshot.]" }
         }
         if w.fetched.len() > 0 {
-            let first = "[loom: There was no Chrome or Edge here, so loom fetched a browser of its own first, {w.fetched}. It's kept for next time.]"
+            let first = "[loom: There was no Chrome or Edge here, so Weave fetched a browser of its own first, {w.fetched}. It's kept for next time.]"
             note = if note.len() > 0 { "{note}\n{first}" } else { first }
         }
         let back_to = w.reopen.copy()
@@ -1554,7 +1554,7 @@ impl Worker {
             let width = (int_at(args.copy(), "width") ?? 1280).max(200).min(3840)
             let height = (int_at(args.copy(), "height") ?? 800).max(40).min(2400)
             // In the light or the dark, as the page's `prefers-color-scheme` says, and
-            // as loom's theme in it follows; and at a scale, for a sharp picture.
+            // as Weave's theme in it follows; and at a scale, for a sharp picture.
             let scheme = if str_at(args.copy(), "scheme") == some(String("dark")) { String("dark") } else { String("light") }
             let scale = (int_at(args.copy(), "scale") ?? 1).max(1).min(2)
             let made = try w.call("Target.createTarget", Obj.new().s("url", String("about:blank")).b("background", true).done())
@@ -1605,7 +1605,7 @@ impl Worker {
         var tall_css = height
         var wide_css = width
         if full_page {
-            // A page with loom's theme says when it's drawn as it will stay: loaded,
+            // A page with Weave's theme says when it's drawn as it will stay: loaded,
             // with its pictures and fonts, and nothing in it changing (design/page.js).
             // Its picture waits for that, so the place the apps keep from it is the
             // page's (LOO-482).
@@ -1620,7 +1620,7 @@ impl Worker {
             }
             let metrics = try t.call(mut w, String("Page.getLayoutMetrics"), Obj.new().done())
             var tall = (at(at(metrics, "cssContentSize"), "height").as_f64() ?? f64.nearest(height)).max(f64.nearest(height))
-            // A page with loom's theme says how big it is (design/page.js): as tall as all
+            // A page with Weave's theme says how big it is (design/page.js): as tall as all
             // of it, as the apps draw it, and as wide as what's drawn in it, which is less
             // for a small chart or a card. It's laid out at all of `width` either way, as
             // the apps lay it out, and a picture html_render keeps (loom_fit) is cut to it.

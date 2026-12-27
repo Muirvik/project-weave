@@ -152,7 +152,7 @@ fn run(i: Instance) ! Error {
     let (up, _) = try upload(i.base.copy(), token.copy(), "x.txt", "text/plain", "x".to_bytes())
     var tools_req = get("http://{i.base}/api/mcp/tools", [Header { name: String("Authorization"), value: "Bearer {token}" }], 30000, 1048576)
     let tools = try tools_req.wait()
-    try check(files == 401 and up == 401 and tools.status == 401, "nor files, nor loom's tools")
+    try check(files == 401 and up == 401 and tools.status == 401, "nor files, nor Weave's tools")
     let (proxied, through) = try call(i.base.copy(), token.copy(), "status", none, [Header { name: String("X-Forwarded-For"), value: String("203.0.113.9") }])
     try check(proxied == 403 and code_of(through) == "not_here", "and only from the instance's computer, straight")
 

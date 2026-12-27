@@ -10,7 +10,7 @@ module tests.protocol.catalog_search
 // and one with only PNGs has the best on its badge, as a file of the person's. A
 // connect of a registry server takes what it is from the registry, never from
 // the device: its address and its secret header, the person's key kept under
-// the server's own name; one loom can't connect, a version that isn't there
+// the server's own name; one weave can't connect, a version that isn't there
 // and a search too short are refused. A registry that's down gives no
 // entries and why. An agent can't search.
 //
@@ -100,7 +100,7 @@ fn lamp_png(dark: bool) -> List<u8> {
     return Image.new(64, 64, Kind.Rgba, c).encode_png()
 }
 
-// The SHA-256 loom keeps it under, once it's made an icon (`files.icon_png`).
+// The SHA-256 weave keeps it under, once it's made an icon (`files.icon_png`).
 fn lamp_sha(dark: bool) -> String ! Error {
     return bytes.hex(sha256(try files.icon_png(lamp_png(dark))))
 }
@@ -224,7 +224,7 @@ fn run(i: Instance, registry: String) ! Error {
     try check(bool_at(smithery.copy(), "community") == some(true) and str_at(smithery.copy(), "sign_in") == some(String("secret")) and str_at(smithery.copy(), "url") == some(String("https://server.smithery.ai/@smithery/notion/mcp")) and "{at(smithery.copy(), "tools")}" == "[]", "each is marked community, with how it's reached and signs in, and no tools, which the registry doesn't say")
     try check("{at(smithery, "secrets")}".contains(#""name":"smithery-notion.smithery_api_key""#), "its secret is named after it")
     let docker = entry_in(notion, "io.github.BiteFoundry/notion")
-    try check((str_at(docker.copy(), "unsupported") ?? String()).starts_with("It's only a Docker image.") and str_at(docker, "url") == none, "one loom can't connect says why")
+    try check((str_at(docker.copy(), "unsupported") ?? String()).starts_with("It's only a Docker image.") and str_at(docker, "url") == none, "one weave can't connect says why")
     let notion_again = try app.cmd("q_2", "catalog.search", Obj.new().s("query", String("notion")).done())
     try check(int_at(try stats(registry.copy()), "searches") == some(1), "the same search again is answered from what the instance kept")
     let short = try app.cmd("q_3", "catalog.search", Obj.new().s("query", String("no")).done())
@@ -239,7 +239,7 @@ fn run(i: Instance, registry: String) ! Error {
     try check(str_at(entry.copy(), "version") == some(String("1.2.0")) and str_at(entry.copy(), "server") == some(String("lights")) and bool_at(entry.copy(), "connected") == some(false), "the test's server is there, at its version, to be added as lights")
     try check(str_at(entry, "icon_svg") == some(String(LIGHTS_SVG)) and int_at(try stats(registry.copy()), "icons") == some(1), "with the icon its server.json gives as an SVG, fetched with the search")
     let notion_mark = str_at(entry_in(notion_again.copy(), "com.foreverworks/notion"), "icon_svg")
-    try check(notion_mark != none and str_at(entry_in(notion_again.copy(), "com.foreverworks/notion"), "mark") == some(String("notion")) and str_at(entry_in(notion_again, "ai.smithery/smithery-notion"), "icon_svg") == notion_mark, "one whose icon can't be fetched, and one with none, have the mark of the one loom knows by its name, Notion's")
+    try check(notion_mark != none and str_at(entry_in(notion_again.copy(), "com.foreverworks/notion"), "mark") == some(String("notion")) and str_at(entry_in(notion_again, "ai.smithery/smithery-notion"), "icon_svg") == notion_mark, "one whose icon can't be fetched, and one with none, have the mark of the one Weave knows by its name, Notion's")
     let lamp = entry_in(try app.cmd("q_lamp", "catalog.search", Obj.new().s("query", String("lamp")).done()), "io.github.loom-test/lamp")
     let lamp_badge = at(lamp.copy(), "badge")
     try check(str_at(lamp, "icon_svg") == none and str_at(lamp_badge.copy(), "icon") == some(try lamp_sha(false)) and str_at(lamp_badge.copy(), "icon_dark") == some(try lamp_sha(true)), "one whose only icons are PNGs has the best of them on its badge, and its dark one, each as a kept file's SHA-256")
@@ -265,7 +265,7 @@ fn run(i: Instance, registry: String) ! Error {
 
     // --- What's refused ---
     let unsupported = try app.cmd("q_11", "catalog.connect", Obj.new().s("registry", String("io.github.loom-test/lights-docker")).s("version", String("1.0.0")).done())
-    try check(code_of(unsupported.copy()) == "unsupported" and message_of(unsupported).starts_with("It's only a Docker image."), "a server loom can't connect is refused, saying why")
+    try check(code_of(unsupported.copy()) == "unsupported" and message_of(unsupported).starts_with("It's only a Docker image."), "a server weave can't connect is refused, saying why")
     let missing = try app.cmd("q_12", "catalog.connect", Obj.new().s("registry", String("io.github.loom-test/lights")).s("version", String("9.9.9")).done())
     try check(code_of(missing.copy()) == "not_found" and message_of(missing) == "There's no io.github.loom-test/lights 9.9.9 in the MCP Registry.", "and a version the registry doesn't have")
     try check(code_of(try app.cmd("q_13", "catalog.connect", Obj.new().s("registry", String("nothing")).done())) == "bad_request", "and a name that isn't one")

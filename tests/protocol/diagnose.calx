@@ -1,10 +1,10 @@
 module tests.protocol.diagnose
 
-// Loom looking at itself (docs/agents-that-do-things.md, "Diagnosis and bug reports"). An agent's
-// session is told once how to report a bug in loom. loom_status says loom's
+// Weave looking at itself (docs/agents-that-do-things.md, "Diagnosis and bug reports"). An agent's
+// session is told once how to report a bug in Weave. loom_status says Weave's
 // version, the person's devices and the agent's permission mode, with its
 // person's secrets by name and never a value. recent_problems lists a turn that
-// failed, with a secret in its error hidden. find_loom_issues searches loom's
+// failed, with a secret in its error hidden. find_loom_issues searches Weave's
 // issues on GitHub (tests/fake_outside), leaving out pull requests and issues
 // closed long ago. report_loom_bug puts a `loom_bug` card at the end of the
 // reply, and the same title again in the session is refused. Done keeps the
@@ -83,9 +83,9 @@ fn run(i: Instance) ! Error {
     let put = try app.cmd("q_3", "secret.put", Obj.new().s("name", String("GITHUB_TOKEN")).s("kind", String("key")).s("value", String(KEY)).done())
     try check(bool_at(put, "ok") == some(true), "the person keeps a key")
 
-    // Told once a session how to report a bug in loom.
+    // Told once a session how to report a bug in Weave.
     let told = reply_text(try say(mut app, chat.copy(), "m_1", String("/context")))
-    try check(told.contains("find_loom_issues") and told.contains("report_loom_bug") and told.contains("security/advisories/new"), "a session is told how to report a bug in loom")
+    try check(told.contains("find_loom_issues") and told.contains("report_loom_bug") and told.contains("security/advisories/new"), "a session is told how to report a bug in Weave")
     let again = reply_text(try say(mut app, chat.copy(), "m_2", String("/context")))
     try check(not again.contains("report_loom_bug"), "once")
 
@@ -93,9 +93,9 @@ fn run(i: Instance) ! Error {
     let failed = try say(mut app, chat.copy(), "m_3", "/fail the API refused {KEY}")
     try check("{failed}".contains("run_failed"), "a turn fails")
 
-    // loom_status: loom's version, the devices, the agent's mode, secrets by name.
+    // loom_status: Weave's version, the devices, the agent's mode, secrets by name.
     let status = reply_text(try say(mut app, chat.copy(), "m_4", String("/mcp loom_status")))
-    try check(status.starts_with("loom_status: ") and status.contains("\"version\":\"") and status.contains("\"platform\":\""), "loom_status says loom's version and platform")
+    try check(status.starts_with("loom_status: ") and status.contains("\"version\":\"") and status.contains("\"platform\":\""), "loom_status says Weave's version and platform")
     try check(status.contains("\"devices\":[\{\"name\":") and status.contains("\"online\":true"), "and the person's devices, online or not")
     try check(status.contains("\"permission\":\"auto\"") and status.contains("\"program\":"), "and the agent's program and permission mode")
     try check(status.contains("GITHUB_TOKEN") and not status.contains(KEY), "and its person's secrets by name, never a value")
@@ -105,7 +105,7 @@ fn run(i: Instance) ! Error {
     try check(problems.contains("\"kind\":\"turn\"") and problems.contains("\"status\":\"failed\"") and problems.contains("\"agent\":\"Main\""), "recent_problems lists the failed turn, by its agent's name")
     try check(not problems.contains(KEY) and not problems.contains("dIaGnOsE"), "with the key hidden")
 
-    // find_loom_issues: loom's issues, open and recently closed, no pull requests.
+    // find_loom_issues: Weave's issues, open and recently closed, no pull requests.
     let found = reply_text(try say(mut app, chat.copy(), "m_6", String(#"/mcp find_loom_issues {"query": "steps template repo:other/repo"}"#)))
     try check(found.contains("\"number\":588") and found.contains("\"state\":\"open\"") and found.contains("https://github.com/Muirvik/project-weave/issues/588"), "find_loom_issues finds an open issue in Weave's repository")
     try check(not found.contains("\"number\":590") and not found.contains("\"number\":12,"), "but no pull request, nor an issue closed long ago")

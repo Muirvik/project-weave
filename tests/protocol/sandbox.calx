@@ -4,12 +4,12 @@ module tests.protocol.sandbox
 // member's agent runs in their own container, made from a small image with
 // `loom` and the fake agent in it. It gets the member's own secrets, never the
 // owner's program settings, has its home in the member's folder, and reaches
-// loom's tools through the gate. A file it links to is read in its sandbox,
+// Weave's tools through the gate. A file it links to is read in its sandbox,
 // so one of the instance's own isn't. In Code Mode, her scripts run in the
 // sandbox, in the instance's Deno, under the sandbox's limits, and call her MCP
 // server there. Removing the member removes the sandbox and the folder.
 //
-// Her sandbox reaches the internet and loom's tools, but none of the server's own
+// Her sandbox reaches the internet and Weave's tools, but none of the server's own
 // addresses, its loopback, the networks it's on or a cloud's metadata, and its
 // root can't take that fence down (server/fence.calx). In CI it also has a
 // tailnet's address, a home's, a cloud's and a public one to keep away from, on a
@@ -17,7 +17,7 @@ module tests.protocol.sandbox
 //
 // It needs Linux, and Podman with pasta (the passt package) or Docker whose daemon
 // it reaches, and says which it skipped; in CI, where both are, it fails for one it
-// can't use. loom and the fake agent are built here and copied into the image, or
+// can't use. weave and the fake agent are built here and copied into the image, or
 // built in the image where this system's C library is newer than the image's.
 //
 //     calx tests/protocol/sandbox.calx
@@ -98,10 +98,10 @@ fn runs_in_base(runtime: String) -> bool ! Error {
     }
 }
 
-// The image: loom and the fake agent on Ubuntu. They're built here when they run
-// there, as on CI's Ubuntu, and otherwise in a stage of the image, with the Calx loom
+// The image: weave and the fake agent on Ubuntu. They're built here when they run
+// there, as on CI's Ubuntu, and otherwise in a stage of the image, with the Calx weave
 // is pinned to, as the Dockerfile builds loom. `mark` makes another image of the same,
-// as a newer loom's would be.
+// as a newer Weave's would be.
 fn build_image(runtime: String, mark: str) ! Error {
     let ctx = "{try fs.temp_dir()}/image"
     try fs.make_dir_all(ctx.copy())
@@ -113,7 +113,7 @@ fn build_image(runtime: String, mark: str) ! Error {
         }
         lines.push("FROM {BASE}")
     } else {
-        println("      a loom built here wouldn't run on {BASE}'s C library, so it's built in the image")
+        println("      a weave built here wouldn't run on {BASE}'s C library, so it's built in the image")
         for dir in ["shared", "server", "tests/fake_agent", "tests/fake_mcp"] {
             try fs.copy_dir_all(String(dir), "{ctx}/src/{dir}")
         }
@@ -312,7 +312,7 @@ fn mounts(runtime: own String, box: own String) -> String ! Error {
 // none of her folder, and her other agents none of its. Its instructions, her
 // skills and what it writes are in its folder, and a file it links to is read
 // in its sandbox. Closed to the network too, it's still in its own folder, with
-// loom's tools through its egress. Made normal again, it's back in hers.
+// Weave's tools through its egress. Made normal again, it's back in hers.
 // `other` is an agent of hers in her own sandbox.
 fn private_agent(runtime: String, ann: mut Session, data: String, ann_id: String, other: String) ! Error {
     let home = "{data}/sandboxes/{ann_id}"
@@ -325,7 +325,7 @@ fn private_agent(runtime: String, ann: mut Session, data: String, ann_id: String
     let reply = try ann.reply()
     let said = reply_text(reply.copy())
     println("      the secluded agent said: {said}")
-    try check(said.contains("HOME={mine}") and said.contains("remember"), "a secluded agent's home is its own folder, beside hers, with loom's tools through the gate")
+    try check(said.contains("HOME={mine}") and said.contains("remember"), "a secluded agent's home is its own folder, beside hers, with Weave's tools through the gate")
     let box = "loom-{ann_id}-{kept}"
     let seen = try mounts(runtime.copy(), box.copy())
     println("      its sandbox sees: {seen}")
@@ -347,7 +347,7 @@ fn private_agent(runtime: String, ann: mut Session, data: String, ann_id: String
     try ann.send(Obj.new().s("t", String("send")).s("cid", String("m_31")).s("conversation", chat.copy()).s("text", String("/env HOME\n/mcp list\n/net example.org:443")).done())
     let closed = reply_text(try ann.reply())
     println("      closed, it said: {closed}")
-    try check(closed.contains("HOME={mine}") and closed.contains("remember") and closed.contains("direct closed, proxy 403"), "closed to the network too, it's in its own folder, with loom's tools through its egress, and nothing else")
+    try check(closed.contains("HOME={mine}") and closed.contains("remember") and closed.contains("direct closed, proxy 403"), "closed to the network too, it's in its own folder, with Weave's tools through its egress, and nothing else")
     let closed_net = try Command.new(runtime.copy()).args([String("inspect"), String("--format"), String(#"{{.HostConfig.NetworkMode}}"#), box.copy()]).output()
     let closed_seen = try mounts(runtime.copy(), box.copy())
     try check(closed_net.text().trim() == "none" and closed_seen.contains("{mine} ") and not closed_seen.contains("{home} "), "in a sandbox of its own with no network, which sees only its folder")
@@ -490,7 +490,7 @@ fn run(runtime: String, f: Fenced) ! Error {
     try check(said.contains("MY_KEY=hers"), "a member's agent gets her own secrets")
     try check(not said.contains("the owner's own"), "but not the owner's settings for the program")
     try check(said.contains("HOME={home}"), "its home is her folder, whatever folder the agent names")
-    try check(said.contains("remember"), "loom's tools reach it through the gate")
+    try check(said.contains("remember"), "Weave's tools reach it through the gate")
     try check(file_blocks(reply) == 1, "a file it links to is read in its sandbox: its AGENTS.md, but not the instance's database")
     try check(fs.exists("{home}/agents/{agent}/AGENTS.md") and not fs.exists("{data}/AGENTS.md"), "its instructions are in her folder, not the one it named")
     let instructions = try fs.read_text("{home}/agents/{agent}/CLAUDE.md") ?? String()
@@ -521,7 +521,7 @@ fn run(runtime: String, f: Fenced) ! Error {
 
     // An agent closed to the network (docs/agents-that-do-things.md, "Rules, records and limits"):
     // one of hers with a list runs in a sandbox of its own, with no network but
-    // its egress, which lets out only what the list lets, and loom's tools.
+    // its egress, which lets out only what the list lets, and Weave's tools.
     let listed_made = try ann.cmd("q_20", "agent.create", Obj.new().s("name", String("Listed")).s("acp_agent", String("boxed")).s("instructions", String("")).b("code_mode", false).j("network", Json.Array([Json.Str(String("github.com"))])).done())
     let closed_agent = str_at(at(at(listed_made, "value"), "agent"), "id") ?? String()
     let listed_chat = str_at(at(try ann.cmd("q_21", "conversation.create", Obj.new().s("agent", closed_agent.copy()).done()), "value"), "conversation") ?? String()
@@ -530,7 +530,7 @@ fn run(runtime: String, f: Fenced) ! Error {
     println("      the agent said: {closed_said}")
     try check(closed_said.contains("net github.com:443: direct closed") and not closed_said.contains("github.com:443: direct closed, proxy 403"), "an agent with a list reaches nothing straight, and its list through the egress")
     try check(closed_said.contains("net example.org:443: direct closed, proxy 403"), "and nothing else, through it either")
-    try check(closed_said.contains("HOME={home}") and closed_said.contains("remember"), "it has her folder, and loom's tools through the egress")
+    try check(closed_said.contains("HOME={home}") and closed_said.contains("remember"), "it has her folder, and Weave's tools through the egress")
     let own_box = try Command.new(runtime.copy()).args([String("inspect"), String("--format"), String(#"{{.HostConfig.NetworkMode}}"#), "loom-{ann_id}-{closed_agent}"]).output()
     try check(own_box.status.success() and own_box.text().trim() == "none", "in a sandbox of its own, with no network")
     _ = try ann.until("event", "run.finished")
@@ -561,7 +561,7 @@ fn run(runtime: String, f: Fenced) ! Error {
     let owner_said = reply_text(try owner.reply())
     println("      the owner's agent said: {owner_said}")
     try check(owner_said.contains("HOME={data}/sandboxes/{owner_id}"), "the owner's isolated agent runs in a sandbox, in the owner's folder there")
-    try check(owner_said.contains("OWNER_KEY=the owner's own") and owner_said.contains("remember"), "on the owner's own settings, with loom's tools")
+    try check(owner_said.contains("OWNER_KEY=the owner's own") and owner_said.contains("remember"), "on the owner's own settings, with Weave's tools")
     let owner_box = try Command.new(runtime.copy()).args([String("container"), String("inspect"), "loom-{owner_id}"]).output()
     try check(owner_box.status.success(), "in the owner's sandbox")
     _ = try owner.until("event", "run.finished")
@@ -580,14 +580,14 @@ fn run(runtime: String, f: Fenced) ! Error {
     let pickle_made = at(at(try owner.cmd("q_6s", "agent.create", Obj.new().s("name", String("Pickle")).s("acp_agent", String("boxed")).s("instructions", String("")).b("code_mode", false).b("private", true).done()), "value"), "agent")
     try check(bool_at(pickle_made, "isolated") == some(true), "and one made secluded is isolated from the start")
 
-    // An update: the instance starts again as a newer loom, whose image is another.
+    // An update: the instance starts again as a newer weave, whose image is another.
     // The sandboxes made from the older one's go, so their loom mcp and loom egress
-    // aren't the older loom's, and the next agent makes each again from the new
+    // aren't the older Weave's, and the next agent makes each again from the new
     // image, with its person's folder as it was (docs/accounts.md, "Sandboxes").
     let before = image_of(runtime.copy(), "loom-{owner_id}")
     try build_image(runtime.copy(), "2")
     let newer = (try Command.new(runtime.copy()).args([String("image"), String("inspect"), String("--format"), String(#"{{.Id}}"#), String(IMAGE)]).read()).trim().copy()
-    try check(before.len() > 0 and newer.len() > 0 and before != newer, "a newer loom's image is another")
+    try check(before.len() > 0 and newer.len() > 0 and before != newer, "a newer Weave's image is another")
     let seen = owner.seq
     owner.close()
     inst = try inst.restart_with([String("--sandboxes"), runtime.copy(), String("--sandbox-image"), String(IMAGE)], 0)

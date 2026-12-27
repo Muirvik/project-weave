@@ -108,7 +108,7 @@ fn run(i: Instance, tg: String, voice: String) ! Error {
     let linked = try ok_cmd(mut app, "q_3", "chat.link", Obj.new().s("app", String("telegram")).done())
     let code = str_at(at(at(linked, "chat"), "code"), "code") ?? String()
     try send(tg.copy(), "/test/update", "{text_note(1, "link {code}")}".to_bytes())
-    _ = try call_like(tg.copy(), 0, "sendMessage", "Linked to loom")
+    _ = try call_like(tg.copy(), 0, "sendMessage", "Linked to Weave")
     _ = try ok_cmd(mut app, "q_4", "chat.place", Obj.new().s("app", String("telegram")).j("place", Obj.new().s("id", String("dm")).j("agents", Json.Array([Json.Str(agent.copy())])).done()).done())
     try send(tg.copy(), "/test/file", tone())
 

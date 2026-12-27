@@ -13,7 +13,7 @@ module tests.bench.frames
 //     calx run --release tests/bench/frames.calx -- [MOVES] [SERVER]
 //
 // MOVES (40 by default) is how many times the pointer moves for each. SERVER is
-// a loom built before, to time instead of this tree's (built with --release): a
+// a weave built before, to time instead of this tree's (built with --release): a
 // build from before version 2 times only the version 1 app. Each way's first
 // frame is kept as a JPEG in a folder of its own, which it names.
 import std.bytes

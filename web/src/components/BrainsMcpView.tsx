@@ -166,7 +166,7 @@ export const BrainsMcpView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu
           {tab === 'brains' ? (
             <>
               <div className="panel-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                   <strong style={{ fontSize: 14 }}>{t('Installed agent programs')}</strong>
                   {isOwner && (
                     <button type="button" className="btn btn-sm" onClick={loadRegistry} disabled={loadingReg}>

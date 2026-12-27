@@ -51,7 +51,7 @@ struct Prompt {
 }
 
 // What the fake agent recorded after the first `skip` lines: its prompts, and the
-// sessions loom closed.
+// sessions weave closed.
 fn recorded(path: String, skip: usize) -> (List<Prompt>, List<String>) ! Error {
     var prompts = List<Prompt>()
     var closed = List<String>()

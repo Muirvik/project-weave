@@ -1,28 +1,28 @@
 module server.updater
 
-// loom's updater, for an instance in a container (docs/updates.md, "In a container").
-// A container can't safely replace itself, and loom's mustn't have the runtime's socket,
+// Weave's updater, for an instance in a container (docs/updates.md, "In a container").
+// A container can't safely replace itself, and Weave's mustn't have the runtime's socket,
 // since its agents run in it. So a second container of the same image runs
-// `loom updater --service loom` beside it, with the socket and nothing else of loom's
-// but its data volume, and only ever swaps loom's container.
+// `loom updater --service loom` beside it, with the socket and nothing else of Weave's
+// but its data volume, and only ever swaps Weave's container.
 //
 // The two talk through files in the data volume, in `updater/`:
 //
 // - here.json, the updater's heartbeat, every 30 s: the runtime, its own version, when,
-//   and why it can't update loom, when it can't. loom counts it as there while it's fresh.
+//   and why it can't update Weave, when it can't. Weave counts it as there while it's fresh.
 // - ask.json, from loom: an `id`, the `step` it asks for (`pull` release `to`'s image, or
-//   `switch` loom's container to it), `to` and `from`.
+//   `switch` Weave's container to it), `to` and `from`.
 // - state.json, from the updater: how that ask stands, as `step` (pulling, pulled,
 //   switching, checking, done, going_back, back or failed), with `error`.
 //
-// loom runs as the image's `node` user and makes the folder, so it's loom's; the updater
+// Weave runs as the image's `node` user and makes the folder, so it's Weave's; the updater
 // runs as root, so it can write there too, and what it writes anyone can read. It never
-// makes the folder itself, which would leave loom unable to ask.
+// makes the folder itself, which would leave Weave unable to ask.
 //
-// The updater works on compose installs: it finds loom's container by compose's labels,
+// The updater works on compose installs: it finds Weave's container by compose's labels,
 // and pulls, tags and recreates only that service, with the project's own compose files,
-// which it needs at the same path as on the host. Then it checks loom answers as the new
-// version at /api/version, and if it doesn't in time, it puts the image loom ran before
+// which it needs at the same path as on the host. Then it checks Weave answers as the new
+// version at /api/version, and if it doesn't in time, it puts the image Weave ran before
 // back and recreates it with that, and says why.
 import std.env
 import std.fs
@@ -36,9 +36,9 @@ import shared.release.{newer}
 import server.backup.{keep_one}
 import server.store.{now}
 
-/// The folder in the data volume loom and its updater share.
+/// The folder in the data volume Weave and its updater share.
 pub const DIR: str = "updater"
-/// loom's image: the updater pulls each release of it by its version.
+/// Weave's image: the updater pulls each release of it by its version.
 pub const IMAGE: str = "ghcr.io/aaen-studios/loom"
 /// How long after its last heartbeat the updater counts as there.
 pub const FRESH_MS: i64 = 90000
@@ -49,12 +49,12 @@ const LONG_MS: u64 = 3600000
 // How long `loom` takes to answer once its container is made again, at the most, by default.
 const WAIT_S: i64 = 180
 
-/// The compose service to add beside loom, as the app shows it ("Add loom's updater").
+/// The compose service to add beside Weave, as the app shows it ("Add Weave's updater").
 pub fn snippet() -> String {
     return String("  loom-updater:\n    image: ghcr.io/aaen-studios/loom\n    command: updater --service loom\n    user: root\n    volumes:\n      - /var/run/docker.sock:/var/run/docker.sock\n      - loom-data:/data\n      - ./:$\{PWD\}:ro\n    restart: unless-stopped")
 }
 
-// --- The files loom and the updater share ---
+// --- The files Weave and the updater share ---
 
 /// The shared folder in the data folder `data`.
 pub fn folder(data: String) -> String {
@@ -80,10 +80,10 @@ fn read(path: String) -> Json {
     }
 }
 
-/// What loom asks its updater.
+/// What Weave asks its updater.
 pub struct Ask {
     pub id: String
-    pub step: String    // pull: get `to`'s image ready; switch: swap loom's container to it
+    pub step: String    // pull: get `to`'s image ready; switch: swap Weave's container to it
     pub to: String
     pub from: String
 }
@@ -125,9 +125,9 @@ pub fn finished(a: Ask, s: Said) -> bool {
     return s.step == "done" or s.step == "back" or s.step == "failed"
 }
 
-// loom's side.
+// Weave's side.
 
-/// Makes the shared folder, as loom's: the updater only writes in it.
+/// Makes the shared folder, as Weave's: the updater only writes in it.
 pub fn prepare(data: String) ! Error {
     try fs.make_dir_all(folder(data))
 }
@@ -155,10 +155,10 @@ pub fn present(beat: Json, t: i64) -> bool {
     return when > 0 and t - when < FRESH_MS and when - t < FRESH_MS
 }
 
-/// How many backups loom keeps from before its updates, newest first, in `backups/`.
+/// How many backups Weave keeps from before its updates, newest first, in `backups/`.
 pub const BACKUPS_KEPT: usize = 3
 
-/// Where loom keeps the backups it makes before each update.
+/// Where Weave keeps the backups it makes before each update.
 pub fn backups(data: String) -> String {
     return "{folder(data)}/backups"
 }
@@ -215,9 +215,9 @@ pub fn steps_json(now_step: String, failed: bool, backup: String, busy: String) 
     return Json.Array(out)
 }
 
-// --- loom's container, as compose made it ---
+// --- Weave's container, as compose made it ---
 
-/// loom's container, from what `docker inspect` says of it.
+/// Weave's container, from what `docker inspect` says of it.
 pub struct Project {
     pub name: String    // the compose project
     pub dir: String    // its folder on the host
@@ -228,20 +228,20 @@ pub struct Project {
     pub image_ref: String    // the name it was made from
 }
 
-/// Reads compose's labels off `docker inspect`'s answer about loom's container.
+/// Reads compose's labels off `docker inspect`'s answer about Weave's container.
 pub fn project_of(inspect: Json) -> Project ! Error {
     var c = inspect.copy()
     if let Json.Array(list) = inspect {
-        if list.len() == 0 { fail "the runtime said nothing of loom's container" }
+        if list.len() == 0 { fail "the runtime said nothing of Weave's container" }
         c = list[0].copy()
     }
     let config = at(c.copy(), "Config")
     let labels = at(config.copy(), "Labels")
     let name = str_at(labels.copy(), "com.docker.compose.project") else {
-        fail "loom's container wasn't made by compose, and the updater makes it again with compose: run loom from a compose file (docs/updates.md, \"In a container\")"
+        fail "Weave's container wasn't made by compose, and the updater makes it again with compose: run loom from a compose file (docs/updates.md, \"In a container\")"
     }
     let dir = str_at(labels.copy(), "com.docker.compose.project.working_dir") ?? String()
-    if dir.len() == 0 { fail "loom's container doesn't say its compose project's folder" }
+    if dir.len() == 0 { fail "Weave's container doesn't say its compose project's folder" }
     var files = List<String>()
     for f in (str_at(labels.copy(), "com.docker.compose.project.config_files") ?? String()).split(",") {
         if f.trim().len() > 0 { files.push(f.trim().copy()) }
@@ -260,10 +260,10 @@ pub fn compose(p: Project, rest: List<String>) -> List<String> {
     return out
 }
 
-/// How a service gets a release of loom.
+/// How a service gets a release of Weave.
 pub enum Way {
-    Image    // it runs loom's image: pull the release's, and name it as compose does
-    Build    // it builds an image of its own, FROM loom's: build it again with LOOM_VERSION
+    Image    // it runs Weave's image: pull the release's, and name it as compose does
+    Build    // it builds an image of its own, FROM Weave's: build it again with LOOM_VERSION
     Pinned(String)    // compose would keep another image, which the updater leaves alone: why
 }
 
@@ -280,15 +280,15 @@ fn name_and_tag(image: String) -> (String, String)? {
 /// How `service` in compose's `config` (read with LOOM_VERSION set to `to`) gets release `to`.
 pub fn way_of(config: Json, service: String, to: String) -> Way {
     let s = at(config, "services").get(service.copy()) ?? Json.Null
-    if s == Json.Null { return Way.Pinned("The compose file has no service {service}: give --service the name loom's service has there.") }
+    if s == Json.Null { return Way.Pinned("The compose file has no service {service}: give --service the name Weave's service has there.") }
     if at(s.copy(), "build") != Json.Null { return Way.Build }
     let image = str_at(s, "image") ?? String()
     let (name, tag) = name_and_tag(image.copy()) else {
-        return Way.Pinned("The compose file names loom's image by its digest, {image}, so compose keeps it. Give the {service} service image: {IMAGE}:$\{LOOM_VERSION:-latest\} and the updater moves it to each release.")
+        return Way.Pinned("The compose file names Weave's image by its digest, {image}, so compose keeps it. Give the {service} service image: {IMAGE}:$\{LOOM_VERSION:-latest\} and the updater moves it to each release.")
     }
-    if name != IMAGE { return Way.Pinned("The {service} service runs {image}, not loom's image, so the updater leaves it.") }
+    if name != IMAGE { return Way.Pinned("The {service} service runs {image}, not Weave's image, so the updater leaves it.") }
     if tag.len() == 0 or tag == "latest" or tag == to { return Way.Image }
-    return Way.Pinned("The compose file pins loom's image to {image}, so compose keeps it. Give the {service} service image: {IMAGE}:$\{LOOM_VERSION:-latest\} and the updater moves it to each release.")
+    return Way.Pinned("The compose file pins Weave's image to {image}, so compose keeps it. Give the {service} service image: {IMAGE}:$\{LOOM_VERSION:-latest\} and the updater moves it to each release.")
 }
 
 /// The commands that get release `to` ready, without touching the container that runs.
@@ -299,7 +299,7 @@ pub fn pull_steps(p: Project, way: Way, to: String) -> List<List<String>> {
     }
 }
 
-/// The commands that make loom's container again from release `to`. `latest` follows the
+/// The commands that make Weave's container again from release `to`. `latest` follows the
 /// newest release, as it does on the registry, so a `docker compose up` by hand keeps it.
 pub fn switch_steps(p: Project, way: Way, to: String) -> List<List<String>> {
     return match way {
@@ -308,7 +308,7 @@ pub fn switch_steps(p: Project, way: Way, to: String) -> List<List<String>> {
     }
 }
 
-/// The commands that put loom's container back as it was, at release `from`: the image it
+/// The commands that put Weave's container back as it was, at release `from`: the image it
 /// ran named again as it was made from (and as that release, for a compose file that
 /// names it by LOOM_VERSION), then made again from it.
 pub fn back_steps(p: Project, from: String) -> List<List<String>> {
@@ -327,12 +327,12 @@ pub fn back_steps(p: Project, from: String) -> List<List<String>> {
     return out
 }
 
-/// Whether the check passed: loom answered as `to`.
+/// Whether the check passed: Weave answered as `to`.
 pub fn answered_as(answer: String?, to: String) -> bool {
     return answer == some(to.copy())
 }
 
-/// Why the updater went back, after loom last answered `answer` (none for not at all)
+/// Why the updater went back, after Weave last answered `answer` (none for not at all)
 /// within `wait` seconds of being made again as `to`.
 pub fn why_back(answer: String?, to: String, wait: i64) -> String {
     return match answer {
@@ -347,8 +347,8 @@ pub fn why_back(answer: String?, to: String, wait: i64) -> String {
 pub struct Options {
     pub service: String
     pub data: String
-    pub check: String    // loom's address, which answers /api/version
-    pub wait: i64    // seconds loom has to answer once it's made again
+    pub check: String    // Weave's address, which answers /api/version
+    pub wait: i64    // seconds Weave has to answer once it's made again
     pub version: String    // the updater's own
 }
 
@@ -393,7 +393,7 @@ fn tail(text: String) -> String {
 struct Updater {
     o: Options
     runtime: String    // docker or podman, as it answers
-    why: String    // why it can't update loom, as it found last
+    why: String    // why it can't update Weave, as it found last
     next_beat: i64
     told: String    // the last thing it said in its log about why, so it says each once
     acting: bool    // an ask is under way, so a long command keeps the heartbeat going
@@ -435,7 +435,7 @@ impl Updater {
         self.next_beat = now() + BEAT_MS
         let dir = folder(self.o.data.copy())
         if not fs.is_dir(dir.copy()) {
-            self.tell("loom: waiting for loom to make {dir}, which it shares with its updater")
+            self.tell("loom: waiting for Weave to make {dir}, which it shares with its updater")
             return
         }
         let beat = Obj.new().s("runtime", self.runtime.copy()).s("version", self.o.version.copy()).s("service", self.o.service.copy()).i("at", now()).b("busy", busy).maybe("why", if self.why.len() > 0 { some(self.why.copy()) } else { none }).done()
@@ -449,7 +449,7 @@ impl Updater {
         self.told = line.copy()
     }
 
-    // Looks at the runtime and loom's container, for the heartbeat's why.
+    // Looks at the runtime and Weave's container, for the heartbeat's why.
     fn look(mut self) {
         let v = self.docker([String("version"), String("--format"), String("\{\{json .Server.Components\}\}")], String(), String(), SHORT_MS)
         if not v.ok {
@@ -463,10 +463,10 @@ impl Updater {
             ok(p) => {
                 self.why = String()
                 if not fs.is_dir(p.dir.copy()) {
-                    self.why = "The updater doesn't see loom's compose project, {p.dir}: mount it at the same path, - ./:$\{PWD\}:ro"
+                    self.why = "The updater doesn't see Weave's compose project, {p.dir}: mount it at the same path, - ./:$\{PWD\}:ro"
                 } else {
                     for f in p.files {
-                        if not fs.exists(f.copy()) { self.why = "The updater doesn't see loom's compose file, {f}: mount its folder at the same path, - ./:$\{PWD\}:ro" }
+                        if not fs.exists(f.copy()) { self.why = "The updater doesn't see Weave's compose file, {f}: mount its folder at the same path, - ./:$\{PWD\}:ro" }
                     }
                 }
             },
@@ -478,7 +478,7 @@ impl Updater {
         self.tell(line)
     }
 
-    // loom's container: the compose service `--service` of the updater's own project.
+    // Weave's container: the compose service `--service` of the updater's own project.
     fn find(mut self) -> Project ! Error {
         var filters: List<String> = [String("ps"), String("-a"), String("--format"), String("\{\{.ID\}\}"), String("--filter"), "label=com.docker.compose.service={self.o.service}"]
         // The updater's own container names its project, by the host name the runtime gives it.
@@ -499,10 +499,10 @@ impl Updater {
         for line in listed.out.split("\n") {
             if line.trim().len() > 0 { ids.push(line.trim().copy()) }
         }
-        if ids.len() == 0 { fail "There's no container of the compose service {self.o.service}. The updater makes loom's container again with compose, so loom runs from a compose file; give --service its service's name there." }
+        if ids.len() == 0 { fail "There's no container of the compose service {self.o.service}. The updater makes Weave's container again with compose, so Weave runs from a compose file; give --service its service's name there." }
         if ids.len() > 1 { fail "There are {ids.len()} containers of the compose service {self.o.service}, and the updater swaps only one." }
         let seen = self.docker([String("inspect"), ids[0].copy()], String(), String(), SHORT_MS)
-        if not seen.ok { fail "the runtime didn't say what loom's container is: {tail(seen.err)}" }
+        if not seen.ok { fail "the runtime didn't say what Weave's container is: {tail(seen.err)}" }
         let j = match parse(seen.out) {
             ok(v) => v,
             err(_) => fail "the runtime's inspect wasn't JSON",
@@ -520,7 +520,7 @@ impl Updater {
         if error.len() > 0 { eprintln("loom: {step}: {error}") } else { println("loom: {a.step} {a.to}: {step}") }
     }
 
-    // The version loom answers with, or none when it doesn't.
+    // The version Weave answers with, or none when it doesn't.
     fn answers(self) -> String? {
         var req = get("{self.o.check}/api/version", List<Header>(), 3000, 65536)
         let r = match req.wait() {
@@ -547,7 +547,7 @@ impl Updater {
     fn plan(mut self, to: String) -> (Project, Way) ! Error {
         let p = try self.find()
         let config = self.docker(compose(p.copy(), [String("config"), String("--format"), String("json")]), to.copy(), p.dir.copy(), SHORT_MS)
-        if not config.ok { fail "compose couldn't read loom's compose files: {tail(config.err)}" }
+        if not config.ok { fail "compose couldn't read Weave's compose files: {tail(config.err)}" }
         let j = match parse(config.out) {
             ok(v) => v,
             err(_) => fail "compose's config wasn't JSON",
@@ -560,15 +560,15 @@ impl Updater {
     // Does what `a` asks.
     fn act(mut self, a: Ask) {
         if not taggable(a.to.copy()) {
-            self.state(a.copy(), "failed", "{a.to} isn't the tag of a release of loom")
+            self.state(a.copy(), "failed", "{a.to} isn't the tag of a release of Weave")
             return
         }
         if a.step == "pull" {
             self.state(a.copy(), "pulling", String())
-            // Never to an older loom than runs, which an ask from anything else in the volume could want.
+            // Never to an older Weave than runs, which an ask from anything else in the volume could want.
             if let v = self.answers() {
                 if not newer(a.to.copy(), v.copy()) {
-                    self.state(a.copy(), "failed", "loom runs {v}, which {a.to} isn't newer than")
+                    self.state(a.copy(), "failed", "Weave runs {v}, which {a.to} isn't newer than")
                     return
                 }
             }
@@ -591,14 +591,14 @@ impl Updater {
             return
         }
         self.state(a.copy(), "switching", String())
-        // Only from a loom that answers, to a newer one: anything else that can write to
+        // Only from a Weave that answers, to a newer one: anything else that can write to
         // the volume could ask for an older image still on the disk.
         let running = self.answers() else {
-            self.state(a.copy(), "failed", String("loom doesn't answer, so it isn't switched"))
+            self.state(a.copy(), "failed", String("Weave doesn't answer, so it isn't switched"))
             return
         }
         if not newer(a.to.copy(), running.copy()) {
-            self.state(a.copy(), "failed", "loom runs {running}, which {a.to} isn't newer than")
+            self.state(a.copy(), "failed", "Weave runs {running}, which {a.to} isn't newer than")
             return
         }
         let (p, way) = match self.plan(a.to.copy()) {
@@ -626,7 +626,7 @@ impl Updater {
             }
             why = why_back(last, a.to.copy(), self.o.wait)
         }
-        // Back to the image loom ran before, saying why first, so the loom that starts
+        // Back to the image Weave ran before, saying why first, so the Weave that starts
         // again finds it.
         self.state(a.copy(), "going_back", why.copy())
         if let failed = self.run_all(p.copy(), back_steps(p, a.from.copy()), a.from.copy()) {
@@ -652,7 +652,7 @@ pub fn taggable(version: String) -> bool {
     return true
 }
 
-/// `loom updater --service loom`: runs beside loom's container until it's stopped, and
+/// `loom updater --service loom`: runs beside Weave's container until it's stopped, and
 /// gives the status to exit with when it can't start.
 pub fn command(args: List<String>, version: String) -> u8 {
     let o = match options(args, version) {
@@ -714,11 +714,11 @@ fn the_service_says_how_it_gets_a_release() {
     // A compose file that names it by LOOM_VERSION, which the updater sets.
     assert(way_of(config("ghcr.io/aaen-studios/loom:0.7.2"), String("loom"), String("0.7.2")) == Way.Image)
     assert(match way_of(config("ghcr.io/aaen-studios/loom:0.7.1"), String("loom"), String("0.7.2")) {
-        Way.Pinned(why) => why.contains("pins loom's image to ghcr.io/aaen-studios/loom:0.7.1") and why.contains("$\{LOOM_VERSION:-latest\}"),
+        Way.Pinned(why) => why.contains("pins Weave's image to ghcr.io/aaen-studios/loom:0.7.1") and why.contains("$\{LOOM_VERSION:-latest\}"),
         _ => false,
     })
     assert(match way_of(config("example.com/other:1"), String("loom"), String("0.7.2")) {
-        Way.Pinned(why) => why.contains("not loom's image"),
+        Way.Pinned(why) => why.contains("not Weave's image"),
         _ => false,
     })
     assert(match way_of(config("ghcr.io/aaen-studios/loom@sha256:ab"), String("loom"), String("0.7.2")) {

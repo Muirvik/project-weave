@@ -87,7 +87,7 @@ fn run(i: Instance, fake: String) ! Error {
     let code = str_at(at(at(linked, "chat"), "code"), "code") ?? String()
     let dm = Obj.new().s("id", String("d1")).s("channel_id", String("dm1")).s("content", "link {code}").j("author", Obj.new().s("id", String("9001")).s("username", String("elliot")).done()).j("mentions", Json.Array(List<Json>())).j("mention_roles", Json.Array(List<Json>())).j("attachments", Json.Array(List<Json>())).done()
     try dispatch(fake.copy(), "MESSAGE_CREATE", dm)
-    _ = try call_like(fake.copy(), "POST", "/channels/dm1/messages", "Linked to loom")
+    _ = try call_like(fake.copy(), "POST", "/channels/dm1/messages", "Linked to Weave")
     _ = try ok_cmd(mut app, "q_5", "chat.place", Obj.new().j("place", Obj.new().s("id", String("501")).j("agents", Json.Array([Json.Str(agent.copy())])).done()).done())
     _ = try ok_cmd(mut app, "q_6", "voice.key", Obj.new().s("service", String("deepgram")).s("key", String("dg-key")).done())
     _ = try ok_cmd(mut app, "q_7", "voice.put", Obj.new().j("dictation", Obj.new().s("engine", String("deepgram")).done()).done())
@@ -96,7 +96,7 @@ fn run(i: Instance, fake: String) ! Error {
     try app.send(Obj.new().s("t", String("send")).s("cid", String("s_1")).s("conversation", chat.copy()).s("text", String(#"/mcp meeting_join {"channel":"Voice"}"#)).done())
     _ = try said(mut app, chat.copy(), "agent", "Joining Voice as a notetaker")
     try check(true, "meeting_join joins a voice channel of a server the agent answers in")
-    _ = try call_like(fake.copy(), "POST", "/channels/502/messages", "(loom notetaker) is listening to this call")
+    _ = try call_like(fake.copy(), "POST", "/channels/502/messages", "(Weave notetaker) is listening to this call")
     try check(true, "and everyone in the call is told it's being transcribed")
 
     // Ola speaks, once DAVE has welcomed the bot to her group.

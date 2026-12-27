@@ -103,7 +103,7 @@ fn run(i: Instance) ! Error {
 
     // --- A mention the person writes ---
     let told = try say(mut app, coach_chat.copy(), "m_12", "/context\nSend that to [@Casper](loom:agent/{casper}), [@Rosa](loom:agent/{rosa}) and [@Old](loom:agent/a_999).")
-    try see(told.contains("@Casper is Casper (id {casper}), another of your person's agents: loom's message_agent tool with agent \"{casper}\" reaches it, not your program's own agent or session tools"), "a mention tells the agent the other's id, and the tool that reaches it", told.copy())
+    try see(told.contains("@Casper is Casper (id {casper}), another of your person's agents: Weave's message_agent tool with agent \"{casper}\" reaches it, not your program's own agent or session tools"), "a mention tells the agent the other's id, and the tool that reaches it", told.copy())
     try check(told.contains("@Rosa is Rosa, another of your person's agents, which you can't reach: it's secluded, until your person turns that off with Make normal in its menu"), "one that's secluded says so, and the setting")
     try check(told.contains("@Old isn't one of your person's agents on this server"), "and one that isn't the person's agent here says so")
 

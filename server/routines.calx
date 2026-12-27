@@ -242,7 +242,7 @@ pub fn describe(s: Schedule) -> String {
     }
 }
 
-// Whether `tz` names a time zone loom knows, as the IANA tz database has them.
+// Whether `tz` names a time zone Weave knows, as the IANA tz database has them.
 // What a routine's revision keeps that rolling back to it puts back (LOO-455):
 // what the person or an agent set, not where its runs are.
 const RESTORED: [str; 16] = ["name", "agent", "prompt", "schedule", "event", "gate", "script_only", "gate_may", "model", "effort", "on", "notify", "catch_up", "post", "flow", "tz"]
@@ -440,7 +440,7 @@ pub fn hint(status: String, error: String) -> String {
 // name took it that it had no such tool.
 pub fn quiet_note(flow: bool, code: bool) -> String {
     let on = if flow { " Your answer goes on to the routine's next steps, which the person doesn't see either." } else { "" }
-    let tools = if code { #" Call routine_post, routine_quiet and routine_failed directly, as tools: not in a run_code script. Any other tool the prompt names by its own name, such as one of a connection's, is called in run_code, under `loom.` for loom's own and `mcp.<server>.` for the rest; search_tools finds it by that name."# } else { "" }
+    let tools = if code { #" Call routine_post, routine_quiet and routine_failed directly, as tools: not in a run_code script. Any other tool the prompt names by its own name, such as one of a connection's, is called in run_code, under `loom.` for Weave's own and `mcp.<server>.` for the rest; search_tools finds it by that name."# } else { "" }
     return "[loom: Your person sees nothing of this turn: not this message, nor what you answer. It runs in a session of its own, apart from your chat with them, so none of that chat is here; search_messages finds it if you need it. When there's something worth telling them, post it with routine_post: it goes in your chat with them as your message, and they're notified. With nothing new, just finish, or end with routine_quiet. If it can't be done, say why with routine_failed, which they're told.{tools}{on}]"
 }
 
@@ -884,10 +884,10 @@ pub fn steered_note(what: String, s: Steer) -> String {
     return "{parts.join("\n\n")}]"
 }
 
-// How a gate in Calx runs: `program`, the Calx loom has where it runs, on the
-// script's file. loom's Docker image carries the Calx loom is built with, so a
+// How a gate in Calx runs: `program`, the Calx Weave has where it runs, on the
+// script's file. Weave's Docker image carries the Calx Weave is built with, so a
 // server in Docker and every sandbox (which runs that image) has it; elsewhere
-// it's a calx on loom's PATH, or in ~/.calx/bin, where Calx's own installer
+// it's a calx on Weave's PATH, or in ~/.calx/bin, where Calx's own installer
 // puts it, which a service's PATH leaves out.
 pub fn calx_run(program: String, file: String) -> (String, List<String>) {
     return (program.copy(), [file.copy()])
@@ -899,9 +899,9 @@ pub fn home_calx(home: String, windows: bool) -> String {
     return "{home}/.calx/bin/calx"
 }
 
-// Why a gate in Calx can't run, where loom has no Calx: what schedule,
+// Why a gate in Calx can't run, where Weave has no Calx: what schedule,
 // routine.put and routine.test refuse it with, and a run fails with.
-pub const NO_CALX: str = "This instance has no Calx to run a gate written in Calx with: loom's Docker image and its sandboxes carry one, and elsewhere loom uses a calx on its PATH. Write the gate as a command instead, which reaches loom the same way (loom tool, loom state and loom post), or use a ready-made one."
+pub const NO_CALX: str = "This instance has no Calx to run a gate written in Calx with: Weave's Docker image and its sandboxes carry one, and elsewhere Weave uses a calx on its PATH. Write the gate as a command instead, which reaches Weave the same way (loom tool, loom state and loom post), or use a ready-made one."
 
 // The shell a gate's command runs in: `sh -c` in a sandbox and off Windows,
 // and `cmd /C` on Windows.
@@ -1114,7 +1114,7 @@ pub const BUSY_AT_NEXT: str = "Its chat was still busy at its next time."
 pub const RUN_AGAIN: str = "It was run again before its chat was free."
 pub const RESTARTED_WAITING: str = "The instance restarted before its chat was free."
 // Why a run failed that an update stopped, when the update then didn't go in.
-pub const UPDATE_CUT: str = "loom stopped it for an update, which then didn't go in."
+pub const UPDATE_CUT: str = "Weave stopped it for an update, which then didn't go in."
 
 // Why a run that waited `minutes` for its busy chat was skipped.
 pub fn busy_for(minutes: i64) -> String {
@@ -1145,7 +1145,7 @@ pub fn cut(text: String, most: usize) -> String {
     return "{out}…"
 }
 
-// A prompt with OpenBot's routine tools named as loom's (docs/moving.md, "Importing
+// A prompt with OpenBot's routine tools named as Weave's (docs/moving.md, "Importing
 // from OpenBot and Grok Bot"): openbot.routine_no_update is routine_quiet, and
 // openbot.routine_report_failure is routine_failed.
 pub fn loom_tools(prompt: String) -> String {
@@ -1156,10 +1156,10 @@ pub fn loom_tools(prompt: String) -> String {
 // its agent said with routine_failed or routine_quiet (`mark`, with `why`),
 // whether it posted, and whether the routine has a flow: done (it posted, or
 // its answer goes on to the flow), quiet (nothing to say), failed with why, or
-// how the turn ended when it didn't end by itself. A run loom stopped because
+// how the turn ended when it didn't end by itself. A run Weave stopped because
 // it would have waited for its person's yes (`needs_yes`, #532) failed, with
-// why, however its turn ended. So did one loom stopped at its cap (`capped`,
-// #586). A run whose agent said it was quiet ends there, stopped by loom (#586),
+// why, however its turn ended. So did one Weave stopped at its cap (`capped`,
+// #586). A run whose agent said it was quiet ends there, stopped by Weave (#586),
 // so its turn ending cancelled is the quiet end it asked for.
 pub fn outcome(status: String, error: String?, mark: String, why: String, posted: bool, flow: bool) -> (String, String?) {
     if mark == NEEDS_YES or mark == CAPPED { return (String("failed"), some(why.copy())) }
@@ -1171,11 +1171,11 @@ pub fn outcome(status: String, error: String?, mark: String, why: String, posted
     return (String("done"), none)
 }
 
-// The mark of a routine's run that loom stopped, failed, because something in
+// The mark of a routine's run that Weave stopped, failed, because something in
 // it would have waited for its person's yes, with no one there to give it (#532).
 pub const NEEDS_YES: str = "needs_yes"
 
-// The mark of a routine's run that loom stopped, failed, because it went past
+// The mark of a routine's run that Weave stopped, failed, because it went past
 // its cap: RUN_CALLS_MOST tool calls, or RUN_MINUTES_MOST minutes (#586). No
 // routine's run needs more, and one stuck in a loop otherwise goes on until its
 // program's provider stops it, spending its person's usage where no one sees.
@@ -1186,8 +1186,8 @@ pub const RUN_MINUTES_MOST: i64 = 60
 // Why a routine's run that made `calls` tool calls and has gone on for
 // `minutes` is stopped, or none while it's under its cap.
 pub fn over_cap(calls: usize, minutes: i64) -> String? {
-    if calls > RUN_CALLS_MOST { return some("It made more than {RUN_CALLS_MOST} tool calls, so loom stopped it. A run that needs more is likely stuck in a loop.") }
-    if minutes >= RUN_MINUTES_MOST { return some("It ran for {RUN_MINUTES_MOST} minutes, so loom stopped it. A run that needs longer is likely stuck in a loop.") }
+    if calls > RUN_CALLS_MOST { return some("It made more than {RUN_CALLS_MOST} tool calls, so Weave stopped it. A run that needs more is likely stuck in a loop.") }
+    if minutes >= RUN_MINUTES_MOST { return some("It ran for {RUN_MINUTES_MOST} minutes, so Weave stopped it. A run that needs longer is likely stuck in a loop.") }
     return none
 }
 
@@ -1242,12 +1242,12 @@ fn a_run_is_quiet_unless_it_posts() {
     assert(outcome(String("done"), none_given.copy(), String("failed"), String("the shop was down"), true, false) == (String("failed"), some(String("the shop was down"))))
     assert(outcome(String("failed"), some(String("it crashed")), String("quiet"), String(), false, false) == (String("failed"), some(String("it crashed"))))
     assert(outcome(String("cancelled"), none_given.copy(), String(), String(), false, false) == (String("cancelled"), none_given.copy()))
-    // Stopped by loom where it would have waited for a yes: failed, with why.
+    // Stopped by Weave where it would have waited for a yes: failed, with why.
     assert(outcome(String("cancelled"), none_given.copy(), String(NEEDS_YES), String("it needed your yes"), true, false) == (String("failed"), some(String("it needed your yes"))))
-    // Said it was quiet, so loom ended its turn (#586): quiet, not cancelled.
+    // Said it was quiet, so Weave ended its turn (#586): quiet, not cancelled.
     assert(outcome(String("cancelled"), none_given.copy(), String("quiet"), String(), false, false) == (String("quiet"), none_given.copy()))
     assert(outcome(String("cancelled"), none_given.copy(), String("quiet"), String(), true, false) == (String("done"), none_given.copy()))
-    // Stopped by loom at its cap: failed, with why, even after a post.
+    // Stopped by Weave at its cap: failed, with why, even after a post.
     assert(outcome(String("cancelled"), none_given, String(CAPPED), String("too many calls"), true, false) == (String("failed"), some(String("too many calls"))))
 }
 

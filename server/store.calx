@@ -160,7 +160,7 @@ CREATE TABLE IF NOT EXISTS model_fallbacks (
     conversation TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(id), now TEXT NOT NULL DEFAULT '',
     card TEXT NOT NULL DEFAULT '', back TEXT NOT NULL DEFAULT '');
 -- A group chat member on its backup program there, while its `member_backup` card
--- (the loom message `card`) still has its Move back button.
+-- (the weave message `card`) still has its Move back button.
 CREATE TABLE IF NOT EXISTS member_backups (
     conversation TEXT NOT NULL, agent TEXT NOT NULL, user TEXT NOT NULL REFERENCES users(id),
     card TEXT NOT NULL, PRIMARY KEY (conversation, agent));
@@ -185,7 +185,7 @@ CREATE TABLE IF NOT EXISTS made_threads (
 CREATE TABLE IF NOT EXISTS archived_threads (
     conversation TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(id), at INTEGER NOT NULL);
 -- A group chat (docs/chat.md, "Group chats"): the conversation, and its room as JSON: name,
--- members, colour, default agent and corrections. `everyone` marks Everyone, the one loom
+-- members, colour, default agent and corrections. `everyone` marks Everyone, the one weave
 -- once made itself, which it puts away (`drop_everyone` in instance.calx).
 CREATE TABLE IF NOT EXISTS rooms (
     conversation TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(id), json TEXT NOT NULL,
@@ -213,12 +213,12 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE TABLE IF NOT EXISTS acp_sessions (
     user TEXT NOT NULL REFERENCES users(id), conversation TEXT NOT NULL, program TEXT NOT NULL,
     session TEXT NOT NULL, at INTEGER NOT NULL, tools TEXT NOT NULL DEFAULT '', told TEXT NOT NULL DEFAULT '',
-    PRIMARY KEY (user, conversation));
+    profile TEXT NOT NULL DEFAULT '', PRIMARY KEY (user, conversation));
 -- How full a conversation's session context is, as its program last said: the tokens
 -- in it of its window (docs/acp.md, "One endless chat"); when its program last compacted
 -- it (0 for not since it began); whether its program compacts one on request; in a
 -- group chat, the member whose it is; and whether the person asked for its next turn
--- to start a fresh session; and what fills it, its turns as loom counted them
+-- to start a fresh session; and what fills it, its turns as weave counted them
 -- (server/fill.calx).
 CREATE TABLE IF NOT EXISTS contexts (
     user TEXT NOT NULL REFERENCES users(id), conversation TEXT NOT NULL, used INTEGER NOT NULL,
@@ -231,6 +231,10 @@ CREATE TABLE IF NOT EXISTS contexts (
 CREATE TABLE IF NOT EXISTS plan_limits (
     user TEXT NOT NULL REFERENCES users(id), program TEXT NOT NULL, json TEXT NOT NULL,
     PRIMARY KEY (user, program));
+-- Account-pool limits, keyed by the real profile folder. No tokens or credentials.
+CREATE TABLE IF NOT EXISTS acp_account_limits (
+    user TEXT NOT NULL REFERENCES users(id), program TEXT NOT NULL, profile TEXT NOT NULL,
+    json TEXT NOT NULL, PRIMARY KEY (user, program, profile));
 CREATE TABLE IF NOT EXISTS files (
     sha TEXT NOT NULL, user TEXT NOT NULL REFERENCES users(id), name TEXT NOT NULL,
     mime TEXT NOT NULL, size INTEGER NOT NULL, at INTEGER NOT NULL, width INTEGER NOT NULL DEFAULT 0,
@@ -272,7 +276,7 @@ CREATE TABLE IF NOT EXISTS routine_days (
     tokens INTEGER NOT NULL, posts INTEGER NOT NULL, PRIMARY KEY (user, routine, day));
 CREATE TABLE IF NOT EXISTS flows (
     id TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(id), json TEXT NOT NULL);
--- What each person follows outside loom (server/watches.calx), with how far each has read,
+-- What each person follows outside weave (server/watches.calx), with how far each has read,
 -- and when they last checked a board or a thread from a chat (status.since).
 CREATE TABLE IF NOT EXISTS watches (
     id TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(id), json TEXT NOT NULL);
@@ -281,7 +285,7 @@ CREATE TABLE IF NOT EXISTS watches (
 CREATE TABLE IF NOT EXISTS chat_apps (
     user TEXT PRIMARY KEY REFERENCES users(id), json TEXT NOT NULL);
 -- Each person's connection to every other chat app, by the app (Telegram's), sealed as
--- Discord's is. Discord's stays in chat_apps, which a loom from before reads.
+-- Discord's is. Discord's stays in chat_apps, which a weave from before reads.
 CREATE TABLE IF NOT EXISTS chat_connections (
     user TEXT NOT NULL REFERENCES users(id), app TEXT NOT NULL, json TEXT NOT NULL,
     PRIMARY KEY (user, app));
@@ -384,8 +388,8 @@ CREATE TABLE IF NOT EXISTS view_reminders (
 CREATE INDEX IF NOT EXISTS view_reminders_due ON view_reminders (due);
 "#
 
-/// The meta key for the version of loom that last served the data, which the instance
-/// writes as it opens: the command line won't change data a newer loom served.
+/// The meta key for the version of Weave that last served the data, which the instance
+/// writes as it opens: the command line won't change data a newer weave served.
 pub const SERVED_VERSION: str = "served_version"
 
 /// What search marks a matched word with, before and after.
@@ -530,7 +534,7 @@ fn conversation_of(r: List<Value>) -> Json {
     // When the newest message its person has read is from, once they've read one.
     let read = int(r[21].copy())
     if read > 0 { o = o.i("read", read) }
-    // The model it's on in place of the one loom set, after a fallback (docs/agents-that-do-things.md,
+    // The model it's on in place of the one weave set, after a fallback (docs/agents-that-do-things.md,
     // "A model fallback").
     let model_now = text(r[22].copy())
     if model_now.len() > 0 {
@@ -670,7 +674,7 @@ impl Store {
         }
         if not weighed { try s.db.execute_script(String("ALTER TABLE memories ADD COLUMN essential INTEGER NOT NULL DEFAULT 0;")) }
         if not sited { try s.db.execute_script(String("ALTER TABLE memories ADD COLUMN site TEXT NOT NULL DEFAULT '';")) }
-        // Phones registered before a phone could name the loom get the column, empty
+        // Phones registered before a phone could name the weave get the column, empty
         // for none.
         var labelled = false
         for r in try s.db.query(String("PRAGMA table_info(push_tokens)")) {
@@ -679,16 +683,19 @@ impl Store {
         if not labelled { try s.db.execute_script(String("ALTER TABLE push_tokens ADD COLUMN label TEXT NOT NULL DEFAULT '';")) }
         // ACP sessions from before a session kept its tools get the column,
         // empty for not known.
-        // And from before it kept what loom has told it, the column, empty for
+        // And from before it kept what weave has told it, the column, empty for
         // nothing told yet, so the next turn tells it once.
         var tooled = false
         var told = false
+        var profiled = false
         for r in try s.db.query(String("PRAGMA table_info(acp_sessions)")) {
             if text(r[1].copy()) == "tools" { tooled = true }
             if text(r[1].copy()) == "told" { told = true }
+            if text(r[1].copy()) == "profile" { profiled = true }
         }
         if not tooled { try s.db.execute_script(String("ALTER TABLE acp_sessions ADD COLUMN tools TEXT NOT NULL DEFAULT '';")) }
         if not told { try s.db.execute_script(String("ALTER TABLE acp_sessions ADD COLUMN told TEXT NOT NULL DEFAULT '';")) }
+        if not profiled { try s.db.execute_script(String("ALTER TABLE acp_sessions ADD COLUMN profile TEXT NOT NULL DEFAULT '';")) }
         // Conversations from before they kept what their person has read count
         // as read up to their newest message, so an update shows no dots.
         var reads = false
@@ -739,7 +746,7 @@ impl Store {
         }
         if not versioned { try s.db.execute_script(String("ALTER TABLE devices ADD COLUMN app TEXT NOT NULL DEFAULT '';")) }
         // People from before the owner set how many computers each may have awake get
-        // the column, -1 for their role's. A loom from before ignores it.
+        // the column, -1 for their role's. A weave from before ignores it.
         var computered = false
         for r in try s.db.query(String("PRAGMA table_info(users)")) {
             if text(r[1].copy()) == "computers" { computered = true }
@@ -1446,7 +1453,7 @@ impl Store {
     // Keeps device `device`'s APNs token, `env` production or development,
     // in place of any it had. A phone that takes push through the relay keeps its
     // sealed token, base64, with `env` `relay:` and its X25519 key, base64.
-    // `label` is what the phone calls this loom while it has several, which each
+    // `label` is what the phone calls this weave while it has several, which each
     // notification to it names first; "" for none.
     pub fn set_push_token(self, user: String, device: String, token: String, env: String, label: String, time: i64) ! Error {
         _ = try self.db.execute(String("INSERT INTO push_tokens (device, user, token, env, at, label) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (device) DO UPDATE SET token = excluded.token, env = excluded.env, at = excluded.at, label = excluded.label WHERE push_tokens.user = excluded.user"), [t(device), t(user), t(token), t(env), Value.Int(time), t(label)])
@@ -1471,7 +1478,7 @@ impl Store {
         return out
     }
 
-    // The APNs key loom signs push with, and what goes with it (the key's id,
+    // The APNs key weave signs push with, and what goes with it (the key's id,
     // the team and the app's bundle id), or none until the owner sets it up.
     // The key is kept sealed.
     pub fn apns(self) -> Json? ! Error {
@@ -1518,7 +1525,7 @@ impl Store {
     }
 
     // Where an ACP agent came from (a registry id, or "" for one added by
-    // hand), its version, and its settings: the environment variables loom
+    // hand), its version, and its settings: the environment variables weave
     // starts it with, as a JSON object. Keys are among them, so they're sealed.
     pub fn set_acp_settings(self, name: String, source: String, version: String, env: Json) ! Error {
         let sealed = self.seal("{env}", settings_aad(name.copy()))
@@ -1649,7 +1656,7 @@ impl Store {
 
     // --- A model fallback (docs/agents-that-do-things.md, "A model fallback") ---
 
-    // The model a chat is on now in place of the one loom set, its `model_now`,
+    // The model a chat is on now in place of the one weave set, its `model_now`,
     // or none while it's on its own.
     pub fn model_now(self, user: String, conversation: String) -> Json? ! Error {
         let r = try self.db.query_one(String("SELECT now FROM model_fallbacks WHERE conversation = ? AND user = ? AND now != ''"), [t(conversation), t(user)]) else return none
@@ -1683,7 +1690,7 @@ impl Store {
         _ = try self.db.execute(String("INSERT INTO model_fallbacks (conversation, user, back) VALUES (?, ?, ?) ON CONFLICT (conversation) DO UPDATE SET back = excluded.back WHERE model_fallbacks.user = excluded.user"), [t(conversation), t(user), t(value)])
     }
 
-    // `user`'s chats with `agent` on another model than loom set.
+    // `user`'s chats with `agent` on another model than weave set.
     pub fn fallback_chats(self, user: String, agent: String) -> List<String> ! Error {
         var out = List<String>()
         for r in try self.db.query(String("SELECT f.conversation FROM model_fallbacks f JOIN conversations c ON c.id = f.conversation WHERE f.user = ? AND c.agent = ? AND f.now != '' AND c.deleted = 0"), [t(user), t(agent)]) {
@@ -1750,7 +1757,7 @@ impl Store {
         _ = try self.db.execute(String("INSERT INTO agent_revisions (agent, user, revision, json, by, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (agent, revision) DO UPDATE SET json = excluded.json, by = excluded.by, at = excluded.at WHERE agent_revisions.user = excluded.user"), [t(id), t(user), Value.Int(revision), t("{agent}"), t(by), Value.Int(now())])
     }
 
-    // Stores an agent without a revision of it: for what loom learns about
+    // Stores an agent without a revision of it: for what weave learns about
     // it, such as the options its program offers, rather than a change made.
     pub fn put_agent_json(self, user: String, agent: Json) ! Error {
         let id = (agent.get(String("id")) ?? Json.Null).as_str() ?? String()
@@ -1973,7 +1980,7 @@ impl Store {
         _ = try self.db.execute(String("INSERT INTO rooms (conversation, user, json, everyone) VALUES (?, ?, ?, ?) ON CONFLICT (conversation) DO UPDATE SET json = excluded.json WHERE rooms.user = excluded.user"), [t(conversation), t(user), t("{room}"), Value.Int(everyone)])
     }
 
-    // The conversation of `user`'s Everyone chat, the one loom made, if it's still
+    // The conversation of `user`'s Everyone chat, the one weave made, if it's still
     // there.
     pub fn everyone_room(self, user: String) -> String? ! Error {
         let r = try self.db.query_one(String("SELECT rm.conversation FROM rooms rm JOIN conversations c ON c.id = rm.conversation WHERE rm.user = ? AND rm.everyone = 1 AND c.deleted = 0 ORDER BY c.rowid LIMIT 1"), [t(user)]) else return none
@@ -2057,7 +2064,7 @@ impl Store {
 
     // Puts `conversation` on the agent program `program`, in place of its
     // agent's. With `from`, the program it was on, its next turn starts with
-    // loom's summary of it; with "", it doesn't.
+    // Weave's summary of it; with "", it doesn't.
     pub fn set_conversation_program(self, user: String, conversation: String, program: String, from: String) ! Error {
         _ = try self.db.execute(String("DELETE FROM chat_picks WHERE user=? AND conversation=? AND program!=?"), [t(user.copy()), t(conversation.copy()), t(program.copy())])
         _ = try self.db.execute(String("INSERT INTO conversation_programs (conversation, user, program, summary_from) VALUES (?, ?, ?, ?) ON CONFLICT (conversation) DO UPDATE SET program = excluded.program, summary_from = excluded.summary_from WHERE conversation_programs.user = excluded.user"), [t(conversation), t(user), t(program), t(from)])
@@ -2087,7 +2094,7 @@ impl Store {
     }
 
     // The program `conversation` moved from by hand, while its next turn is to
-    // start with loom's summary of it; none once it has.
+    // start with Weave's summary of it; none once it has.
     pub fn summary_to_hand(self, user: String, conversation: String) -> String? ! Error {
         let r = try self.db.query_one(String("SELECT summary_from FROM conversation_programs WHERE conversation = ? AND user = ? AND summary_from != ''"), [t(conversation), t(user)]) else return none
         return some(text(r[0].copy()))
@@ -2297,14 +2304,14 @@ impl Store {
     // --- Imports (docs/moving.md, "Importing from OpenBot and Grok Bot") ---
 
     // What the thing another app calls `id`, of `kind` (agent, message, ...),
-    // became in loom when it was brought over from `source`, if it was.
+    // became in Weave when it was brought over from `source`, if it was.
     pub fn imported(self, user: String, source: String, kind: str, id: String) -> String? ! Error {
         let r = try self.db.query_one(String("SELECT loom FROM imported WHERE user = ? AND source = ? AND kind = ? AND id = ?"), [t(user), t(source), t(String(kind)), t(id)]) else return none
         return some(text(r[0].copy()))
     }
 
     // What came from imports of `kind`: each one's source, its id there, and
-    // what it is in loom.
+    // what it is in Weave.
     pub fn imported_of(self, user: String, kind: str) -> List<(String, String, String)> ! Error {
         var out = List<(String, String, String)>()
         for r in try self.db.query(String("SELECT source, id, loom FROM imported WHERE user = ? AND kind = ? ORDER BY at"), [t(user), t(String(kind))]) {
@@ -3863,7 +3870,7 @@ impl Store {
 
     fn remove_rows(self, user: String) ! Error {
         _ = try self.db.execute(String("DELETE FROM sent WHERE device IN (SELECT id FROM devices WHERE user = ?)"), [t(user.copy())])
-        for table in ["push_tokens", "link_codes", "script_grants", "resets", "agent_revisions", "agents", "activity", "secrets", "mcp_auth", "mcp_icons", "mcp_servers", "skills", "messages", "conversations", "runs", "queue", "tasks", "sides", "branches", "deleted_untold", "posts_untold", "routine_threads", "asks", "main_chats", "made_threads", "archived_threads", "rooms", "events", "acp_sessions", "contexts", "plan_limits", "files", "profiles", "defaults", "agent_groups", "rules", "routine_runs", "routine_revisions", "routines", "flows", "watches", "chat_apps", "chat_connections", "status_checks", "plugin_data", "plugin_revisions", "plugins", "usage", "memories", "memories_fts", "messages_fts", "shared_rows", "shared_tables", "script_tokens", "status_tokens", "imported", "recordings", "proposals", "skill_failures", "code_runs", "code_tools", "emoji", "whatsnew", "star", "view_reminders", "devices"] {
+        for table in ["push_tokens", "link_codes", "script_grants", "resets", "agent_revisions", "agents", "activity", "secrets", "mcp_auth", "mcp_icons", "mcp_servers", "skills", "messages", "conversations", "runs", "queue", "tasks", "sides", "branches", "deleted_untold", "posts_untold", "routine_threads", "asks", "main_chats", "made_threads", "archived_threads", "rooms", "events", "acp_sessions", "acp_account_limits", "contexts", "plan_limits", "files", "profiles", "defaults", "agent_groups", "rules", "routine_runs", "routine_revisions", "routines", "flows", "watches", "chat_apps", "chat_connections", "status_checks", "plugin_data", "plugin_revisions", "plugins", "usage", "memories", "memories_fts", "messages_fts", "shared_rows", "shared_tables", "script_tokens", "status_tokens", "imported", "recordings", "proposals", "skill_failures", "code_runs", "code_tools", "emoji", "whatsnew", "star", "view_reminders", "devices"] {
             _ = try self.db.execute("DELETE FROM {table} WHERE user = ?", [t(user.copy())])
         }
         _ = try self.db.execute(String("DELETE FROM invites WHERE by = ?"), [t(user.copy())])
@@ -3942,6 +3949,13 @@ impl Store {
     pub fn acp_session(self, user: String, conversation: String, program: String) -> String? ! Error {
         let r = try self.db.query_one(String("SELECT session FROM acp_sessions WHERE user = ? AND conversation = ? AND program = ?"), [t(user), t(conversation), t(program)]) else return none
         return some(text(r[0].copy()))
+    }
+
+    // The account folder that session was started on, or "" for the old single
+    // account behaviour. A pool may only resume a session on the same folder.
+    pub fn acp_session_profile(self, user: String, conversation: String, program: String) -> String ! Error {
+        let r = try self.db.query_one(String("SELECT profile FROM acp_sessions WHERE user = ? AND conversation = ? AND program = ?"), [t(user), t(conversation), t(program)]) else return String()
+        return text(r[0].copy())
     }
 
     // The tools `session` was started with: "code" (Code Mode) or "plain", or
@@ -4052,12 +4066,26 @@ impl Store {
         _ = try self.db.execute(String("INSERT INTO plan_limits (user, program, json) VALUES (?, ?, ?) ON CONFLICT (user, program) DO UPDATE SET json = excluded.json"), [t(user), t(program), t("{limits}")])
     }
 
-    // `conversation`'s session, new, which loom has told nothing yet, or picked up again.
-    pub fn put_acp_session(self, user: String, conversation: String, program: String, session: String, tools: String) ! Error {
-        _ = try self.db.execute(String("INSERT INTO acp_sessions (user, conversation, program, session, at, tools, told) VALUES (?, ?, ?, ?, ?, ?, '') ON CONFLICT (user, conversation) DO UPDATE SET program = excluded.program, told = CASE WHEN acp_sessions.session = excluded.session THEN acp_sessions.told ELSE '' END, session = excluded.session, at = excluded.at, tools = excluded.tools"), [t(user), t(conversation), t(program), t(session), Value.Int(now()), t(tools)])
+    // The limits reported for one real account folder, without its tokens.
+    pub fn account_limits(self, user: String, program: String, profile: String) -> Json? ! Error {
+        let r = try self.db.query_one(String("SELECT json FROM acp_account_limits WHERE user = ? AND program = ? AND profile = ?"), [t(user), t(program), t(profile)]) else return none
+        return some(try parse(text(r[0].copy())))
     }
 
-    // What loom has told `session` that it says once a session (docs/acp.md, "One
+    pub fn put_account_limits(self, user: String, program: String, profile: String, limits: Json) ! Error {
+        _ = try self.db.execute(String("INSERT INTO acp_account_limits (user, program, profile, json) VALUES (?, ?, ?, ?) ON CONFLICT (user, program, profile) DO UPDATE SET json = excluded.json"), [t(user), t(program), t(profile), t("{limits}")])
+    }
+
+    // `conversation`'s session, new, which weave has told nothing yet, or picked up again.
+    pub fn put_acp_session(self, user: String, conversation: String, program: String, session: String, tools: String) ! Error {
+        try self.put_acp_session_profile(user, conversation, program, session, tools, String())
+    }
+
+    pub fn put_acp_session_profile(self, user: String, conversation: String, program: String, session: String, tools: String, profile: String) ! Error {
+        _ = try self.db.execute(String("INSERT INTO acp_sessions (user, conversation, program, session, at, tools, told, profile) VALUES (?, ?, ?, ?, ?, ?, '', ?) ON CONFLICT (user, conversation) DO UPDATE SET program = excluded.program, told = CASE WHEN acp_sessions.session = excluded.session THEN acp_sessions.told ELSE '' END, session = excluded.session, at = excluded.at, tools = excluded.tools, profile = excluded.profile"), [t(user), t(conversation), t(program), t(session), Value.Int(now()), t(tools), t(profile)])
+    }
+
+    // What weave has told `session` that it says once a session (docs/acp.md, "One
     // endless chat"), as an object of what each was when it was told: kept with
     // the session, so a program started again on it, or an instance, doesn't tell
     // it again. An empty object for nothing told, or a session that isn't
@@ -5502,6 +5530,22 @@ fn acp_sessions_are_kept_per_conversation_and_program() {
     assert("{s.acp_session_told(a.id.copy(), String("c_1"), String("s_2"))!}" == #"{"shared":"1","profile":"3"}"#)
     s.put_acp_session(a.id.copy(), String("c_1"), String("codex"), String("s_3"), String("plain"))!
     assert("{s.acp_session_told(a.id.copy(), String("c_1"), String("s_3"))!}" == "\{\}")
+}
+
+@test
+fn account_limits_and_session_profiles_are_kept_separately() {
+    let s = test_store()
+    let a = s.add_user(String("a"), String("password1"), "owner")!
+    let limits = parse(#"{"session":{"used":100,"resets":123000}}"#)!
+    s.put_account_limits(a.id.copy(), String("claude"), String("/tmp/account-a"), limits.copy())!
+    let kept = s.account_limits(a.id.copy(), String("claude"), String("/tmp/account-a"))! ?? Json.Null
+    assert("{kept}" == "{limits}")
+    assert(s.account_limits(a.id.copy(), String("claude"), String("/tmp/account-b"))! == none)
+    s.put_acp_session_profile(a.id.copy(), String("c_1"), String("claude"), String("s_1"), String("code"), String("/tmp/account-a"))!
+    assert(s.acp_session_profile(a.id.copy(), String("c_1"), String("claude"))! == "/tmp/account-a")
+    s.put_acp_session_profile(a.id.copy(), String("c_1"), String("claude"), String("s_2"), String("code"), String("/tmp/account-b"))!
+    assert(s.acp_session_profile(a.id.copy(), String("c_1"), String("claude"))! == "/tmp/account-b")
+    assert(s.acp_session(a.id.copy(), String("c_1"), String("claude"))! == some(String("s_2")))
 }
 
 @test

@@ -4,13 +4,13 @@ module tests.protocol.chat_telegram
 // (tests/fake_telegram). A token Telegram turns away is bad_token; the fake's is taken.
 // The bot added to a group makes it one the person can link, and a place there gives
 // the agent a command in the group's menu. The person links their Telegram account
-// with the code loom shows, from the app's link. Their own ask, by the agent's
+// with the code weave shows, from the app's link. Their own ask, by the agent's
 // command, is their message in the agent's chat, told it's from Telegram; the bot
 // answers as a reply to it under the agent's name, its working message becoming the
 // answer. Someone the place lets ask by username goes in a thread of the agent's,
 // whose step that changes something asks with Allow and Deny, which only the
 // person can press. A reply to an agent's post goes on to it, "start a job on this"
-// reads what loom heard in the group, an agent posts there with chat_post, and
+// reads what weave heard in the group, an agent posts there with chat_post, and
 // anyone else is ignored.
 //
 //     calx tests/protocol/chat_telegram.calx
@@ -170,7 +170,7 @@ fn run(i: Instance, fake: String) ! Error {
     try update(fake.copy(), message(1, 9001, "private", elliot.copy(), "/start link{code}", 0))
     let you = try chat_with(mut app, "you", "9001")
     try check(str_at(at(you, "you"), "name") == some(String("Elliot")), "sent to the bot, it links the person's Telegram account")
-    _ = try call_like(fake.copy(), 0, "sendMessage", "Linked to loom as Elliot")
+    _ = try call_like(fake.copy(), 0, "sendMessage", "Linked to Weave as Elliot")
 
     // What's said in the group before is heard, for context.
     try update(fake.copy(), message(48, GROUP, "supergroup", ola.copy(), String("The server crashed at 03:00. Can someone look?"), 0))
@@ -234,7 +234,7 @@ fn run(i: Instance, fake: String) ! Error {
     let more = try created(mut app, thread.copy(), "person")
     try check("{at(more, "blocks")}".contains("thanks"), "a reply to an agent's post goes on to it, in the same thread")
 
-    // The person's "start a job on this": a task, told what loom heard there.
+    // The person's "start a job on this": a task, told what weave heard there.
     let before_job = (try calls(fake.copy())).len()
     try update(fake.copy(), message(80, GROUP, "supergroup", elliot.copy(), String("/minecraft start a job on this: /context"), 0))
     var task_chat = String()
@@ -247,9 +247,9 @@ fn run(i: Instance, fake: String) ! Error {
         }
     }
     let (job, _) = try call_like(fake.copy(), before_job, "sendMessage", "Started a job: /context")
-    try check("{at(job, "body")}".contains(#""text":"Open in loom","url":"https://loom.rip/open/#c="#), "the person's \"start a job on this\" starts a task, with Open in loom")
+    try check("{at(job, "body")}".contains(#""text":"Open in Weave","url":"https://loom.rip/open/#c="#), "the person's \"start a job on this\" starts a task, with Open in Weave")
     let job_reply = try created(mut app, task_chat.copy(), "agent")
-    try check("{at(job_reply, "blocks")}".contains("Ola: The server crashed at 03:00"), "told what loom heard in the group")
+    try check("{at(job_reply, "blocks")}".contains("Ola: The server crashed at 03:00"), "told what weave heard in the group")
 
     // An agent posts as itself in a group it answers in.
     let before_post = (try calls(fake.copy())).len()

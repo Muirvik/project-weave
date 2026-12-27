@@ -5,7 +5,7 @@ module server.oauth
 // PKCE. A server that wants a sign-in answers 401 with a WWW-Authenticate
 // challenge. Its Protected Resource Metadata (RFC 9728) names its
 // authorization server, whose metadata (RFC 8414, or OpenID Connect's
-// discovery) gives where to sign in and where tokens come from. Loom uses the
+// discovery) gives where to sign in and where tokens come from. Weave uses the
 // client id the person gave; or, where the authorization server takes Client
 // ID Metadata Documents, its own, whose address is its client id
 // (CLIENT_DOCUMENT); or signs up there as a client by itself (RFC 7591) when
@@ -38,9 +38,9 @@ const MOST: usize = 1048576
 // A token is renewed this long before it ends at the most, or halfway
 // through its life when that's shorter.
 const EARLY_MS: i64 = 300000
-// Loom's Client ID Metadata Document, which loom.rip serves from
+// Weave's Client ID Metadata Document, which loom.rip serves from
 // site/public/client.json: at an authorization server that takes them, its
-// address is loom's client id, for the return addresses it names, which are
+// address is Weave's client id, for the return addresses it names, which are
 // the desktop's loopback on port 47251 and the iPhone's.
 pub const CLIENT_DOCUMENT: str = "https://loom.rip/client.json"
 pub const DOCUMENT_REDIRECTS: [str; 3] = ["http://127.0.0.1:47251/callback", "http://localhost:47251/callback", "loom:/callback"]
@@ -151,8 +151,8 @@ fn reachable(address: String, https_only: bool) ! Error {
     fail "{address} isn't an https:// address"
 }
 
-// A request's answer, or why loom got none from `address`, in plain words
-// where it's that loom can't reach it from where it runs (server/reach.calx).
+// A request's answer, or why Weave got none from `address`, in plain words
+// where it's that Weave can't reach it from where it runs (server/reach.calx).
 fn answer_from(req: mut Request, address: String) -> Response ! Error {
     return match req.wait() {
         ok(r) => r,
@@ -178,7 +178,7 @@ fn object_at(address: String, https_only: bool) -> Json? ! Error {
 }
 
 // What the server answers a request without a token, server/discover as
-// loom first asks any server (server/mcpclient.calx): its status, and its
+// Weave first asks any server (server/mcpclient.calx): its status, and its
 // WWW-Authenticate when it asks for a sign-in.
 fn probe(address: String, https_only: bool) -> (u32, String) ! Error {
     try reachable(address.copy(), https_only)
@@ -202,7 +202,7 @@ fn strings(list: Json) -> List<String> {
 // Whether the authorization server `issuer`, which the server at `address`
 // named as its own (at the same origin), says in its metadata it's another,
 // `theirs`, at another origin: one reached by two names, such as a T3 Code
-// set up with its Tailscale address and reached by loom at its Docker
+// set up with its Tailscale address and reached by Weave at its Docker
 // network's. One at another origin than the server is a hosted service's own,
 // which isn't checked.
 fn issuer_elsewhere(address: String, issuer: String, theirs: String) -> bool {
@@ -250,7 +250,7 @@ pub fn discover(address: String, https_only: bool) -> Json ! Error {
     if meta != Json.Null {
         let named = str_at(meta.copy(), "resource") ?? String()
         // One that builds its addresses from how it's reached, as T3 Code does,
-        // names the one it was set up with: loom and the browser must use that.
+        // names the one it was set up with: Weave and the browser must use that.
         if not resource_for(address.copy(), named.copy()) {
             if named.len() == 0 { fail "Its metadata names no resource, so it can't be told apart from another server." }
             fail "{reach.same_address(address, named, reach.in_docker())}"
@@ -276,14 +276,14 @@ pub fn discover(address: String, https_only: bool) -> Json ! Error {
     if server == Json.Null { fail "It asks for a sign-in, but {issuer} says nowhere how." }
     // A server that signs in at its own address but whose sign-in says it's
     // at another is one reached by two names (RFC 8414 3.3): the browser
-    // would be sent to the other, and its sign-in wouldn't be loom's.
+    // would be sent to the other, and its sign-in wouldn't be Weave's.
     let theirs = str_at(server.copy(), "issuer") ?? String()
     if issuer_elsewhere(address.copy(), issuer.copy(), theirs.copy()) { fail "{reach.same_address(issuer.copy(), theirs, reach.in_docker())}" }
     let authorize = str_at(server.copy(), "authorization_endpoint") ?? String()
     let token = str_at(server.copy(), "token_endpoint") ?? String()
     if authorize.len() == 0 or token.len() == 0 { fail "{issuer} doesn't say where to sign in and get tokens." }
     if not strings(at(server.copy(), "code_challenge_methods_supported")).contains(String("S256")) {
-        fail "{issuer} doesn't say it checks a PKCE challenge (S256), so loom doesn't sign in there."
+        fail "{issuer} doesn't say it checks a PKCE challenge (S256), so Weave doesn't sign in there."
     }
     // A refresh token, where scopes ask for one.
     if strings(at(server.copy(), "scopes_supported")).contains(String("offline_access")) and not scope.split(" ").contains(String("offline_access")) {
@@ -295,7 +295,7 @@ pub fn discover(address: String, https_only: bool) -> Json ! Error {
     return Obj.new().s("resource", resource).s("issuer", str_at(server.copy(), "issuer") ?? issuer).s("authorize", authorize).s("token", token).s("register", str_at(server.copy(), "registration_endpoint") ?? String()).s("revoke", str_at(server, "revocation_endpoint") ?? String()).s("scope", scope).s("methods", methods).s("grants", grants).b("documents", documents).b("https_only", https_only).s("resource_name", resource_name).done()
 }
 
-// Whether the browser coming back to `redirect` lets loom be its Client ID
+// Whether the browser coming back to `redirect` lets Weave be its Client ID
 // Metadata Document's client: it's one of the addresses the document names.
 fn document_takes(redirect: String) -> bool {
     for r in DOCUMENT_REDIRECTS {
@@ -304,7 +304,7 @@ fn document_takes(redirect: String) -> bool {
     return false
 }
 
-// The grant types loom asks for when it signs up: a code, and refresh tokens
+// The grant types Weave asks for when it signs up: a code, and refresh tokens
 // unless the authorization server lists the ones it takes (`grants`, space
 // separated) and refresh tokens aren't among them, as Acta's and T3's aren't.
 fn grant_types(grants: String) -> List<String> {
@@ -313,7 +313,7 @@ fn grant_types(grants: String) -> List<String> {
     return [String("authorization_code"), String("refresh_token")]
 }
 
-// What kind of app loom signs up as, for `redirect`: `native` for a loopback or
+// What kind of app Weave signs up as, for `redirect`: `native` for a loopback or
 // an app's own scheme, as a desktop app and the iPhone come back to, and `web`
 // for an https address.
 fn application_type(redirect: String) -> String {
@@ -329,7 +329,7 @@ fn method_for(methods: String, secret: String) -> String {
     return String("client_secret_post")
 }
 
-// Signs loom up at the authorization server as a client, for `redirect`.
+// Signs Weave up at the authorization server as a client, for `redirect`.
 fn sign_up(grant: Json, redirect: String) -> Json ! Error {
     let endpoint = str_at(grant.copy(), "register") ?? String()
     try reachable(endpoint.copy(), bool_at(grant.copy(), "https_only") ?? false)
@@ -344,8 +344,8 @@ fn sign_up(grant: Json, redirect: String) -> Json ! Error {
         err(_) => Json.Null,
     }
     let issuer = str_at(grant.copy(), "issuer") ?? String()
-    if r.status != 200 and r.status != 201 { fail "{issuer} didn't let loom sign up ({r.status}{said_why(answer)})." }
-    let id = str_at(answer.copy(), "client_id") else { fail "{issuer} signed loom up without a client id." }
+    if r.status != 200 and r.status != 201 { fail "{issuer} didn't let Weave sign up ({r.status}{said_why(answer)})." }
+    let id = str_at(answer.copy(), "client_id") else { fail "{issuer} signed Weave up without a client id." }
     let secret = str_at(answer.copy(), "client_secret") ?? String()
     let method = str_at(answer, "token_endpoint_auth_method") ?? method_for(str_at(grant.copy(), "methods") ?? String(), secret.copy())
     return merge(grant, Obj.new().s("client_id", id).s("client_secret", secret).s("auth_method", method).b("registered", true).s("redirect", redirect).done())
@@ -364,7 +364,7 @@ fn said_why(answer: Json) -> String {
 // Everything a sign-in needs before the person's browser goes: where, and
 // the client, in the order MCP gives. `client_id` (with `client_secret`) is
 // the person's own, for a server that doesn't let apps sign up, and comes
-// first. Then loom's Client ID Metadata Document, where the authorization
+// first. Then Weave's Client ID Metadata Document, where the authorization
 // server takes one and the browser comes back to an address it names. Then
 // signing up: `had` is the last grant, whose client is used again when it's
 // for the same place and return address.
@@ -386,8 +386,8 @@ pub fn begin(address: String, redirect: String, client_id: String, client_secret
     }
     if (str_at(found.copy(), "register") ?? String()).len() == 0 {
         let issuer = str_at(found, "issuer") ?? String()
-        if documents { fail "{issuer} takes loom only by its client document, which doesn't name {redirect}, where the browser would come back: on the desktop, sign in again once port 47251 is free, or add a client ID from it to the server in loom." }
-        fail "{issuer} doesn't let apps sign up by themselves: it needs a client ID from it, added to the server in loom."
+        if documents { fail "{issuer} takes Weave only by its client document, which doesn't name {redirect}, where the browser would come back: on the desktop, sign in again once port 47251 is free, or add a client ID from it to the server in Weave." }
+        fail "{issuer} doesn't let apps sign up by themselves: it needs a client ID from it, added to the server in Weave."
     }
     return try sign_up(found, redirect)
 }
@@ -506,7 +506,7 @@ fn with_tokens(grant: Json, answer: Json, at_ms: i64) -> Json ! Error {
 }
 
 // Swaps the code the browser brought back for tokens, with the verifier
-// only loom holds.
+// only Weave holds.
 pub fn exchange(grant: Json, code: String, pkce: String) -> Json ! Error {
     let pairs: List<(String, String)> = [(String("grant_type"), String("authorization_code")), (String("code"), code.copy()), (String("redirect_uri"), str_at(grant.copy(), "redirect") ?? String()), (String("code_verifier"), pkce.copy()), (String("resource"), str_at(grant.copy(), "resource") ?? String())]
     let (status, answer) = try ask_token(grant.copy(), pairs)
@@ -756,7 +756,7 @@ fn signs_up_for_what_the_server_takes() {
     assert(application_type(String("https://app.example/callback")) == "web")
 }
 
-// The document loom.rip serves is the one loom signs in as: run from the
+// The document loom.rip serves is the one Weave signs in as: run from the
 // repository's root, as scripts/check.calx runs it.
 @test
 fn is_the_client_its_document_says() {

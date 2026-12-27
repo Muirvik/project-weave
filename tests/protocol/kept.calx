@@ -1,8 +1,8 @@
 module tests.protocol.kept
 
-// A long result from an MCP server that isn't loom's is cut when it comes
+// A long result from an MCP server that isn't Weave's is cut when it comes
 // (docs/acp.md, "Brief answers", #429): each of Claude Code's sessions is given
-// `loom hook` as its PostToolUse hook for every MCP server's tools but loom's,
+// `loom hook` as its PostToolUse hook for every MCP server's tools but Weave's,
 // in its settings, and the hook answers a long result with its first part,
 // what it holds and where the whole of it is kept, in `.loom/kept` in the
 // agent's folder. The fake agent says its session's _meta with /meta, and the
@@ -55,7 +55,7 @@ fn run(i: Instance) ! Error {
         Json.Array(list) => if list.len() > 0 { str_at(list[0].copy(), "command") ?? String() } else { String() },
         _ => String(),
     }
-    try check(str_at(given, "matcher") == some(String("^mcp__(?!loom__)")) and command.ends_with(" hook"), "a session is given loom's hook for every MCP server's tools but loom's")
+    try check(str_at(given, "matcher") == some(String("^mcp__(?!loom__)")) and command.ends_with(" hook"), "a session is given Weave's hook for every MCP server's tools but Weave's")
 
     // A long listing, as a mail server gives it.
     var mails = List<String>()
@@ -72,12 +72,12 @@ fn run(i: Instance) ! Error {
     let whole = if kept.len() == 1 { try fs.read_text("{folder}/.loom/kept/{kept[0]}") ?? String() } else { String() }
     try check(whole.contains(#""messageId": "m299""#), "and the whole of it is kept in the agent's folder, a member a line")
 
-    // A short result, and one of loom's own tools, are left as they are.
+    // A short result, and one of Weave's own tools, are left as they are.
     let short = Obj.new().s("tool_name", String("mcp__gmail__GMAIL_FETCH_EMAILS")).s("cwd", folder.copy()).s("tool_response", String("one mail")).done()
     let own_tool = Obj.new().s("tool_name", String("mcp__loom__run_code")).s("cwd", folder.copy()).s("tool_response", listing).done()
     let left = try Command.new(program_of(command.copy())).arg("hook").input_text("{short}").output()
     let left_too = try Command.new(program_of(command)).arg("hook").input_text("{own_tool}").output()
-    try check(left.text().trim().len() == 0 and left_too.text().trim().len() == 0 and left.status.success(), "a short result and loom's own are left as they are")
+    try check(left.text().trim().len() == 0 and left_too.text().trim().len() == 0 and left.status.success(), "a short result and Weave's own are left as they are")
     try fs.remove_dir_all(folder)
 }
 

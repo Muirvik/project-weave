@@ -1,6 +1,6 @@
 module server.outside
 
-// Data from outside loom for views (docs/weft-spec.md, "Data from outside"). A
+// Data from outside Weave for views (docs/weft-spec.md, "Data from outside"). A
 // view has no network, so the instance reads for it, on a thread of its own:
 //
 // - the weather where a view says (`<data source="weather" place="Voss">`), the
@@ -16,7 +16,7 @@ module server.outside
 // and a secret the person allowed there in its headers; the instance waits on
 // it in its loop.
 //
-// Each read is asked of the services with loom's own User-Agent, which names
+// Each read is asked of the services with Weave's own User-Agent, which names
 // loom and loom.rip, never the person. A test points every address at a fake
 // of its own (`--test-outside`): https://HOST/PATH is asked of BASE/HOST/PATH.
 import std.csv
@@ -37,7 +37,7 @@ import shared.weft.draw
 // Where the place is found, and its forecast.
 pub const GEOCODE: str = "https://geocoding-api.open-meteo.com/v1/search"
 pub const FORECAST: str = "https://api.met.no/weatherapi/locationforecast/2.0/complete"
-// Who the services are told reads them: loom, with its site.
+// Who the services are told reads them: Weave, with its site.
 pub const USER_AGENT: str = "loom (+https://loom.rip)"
 // Who to credit for the weather, which a view shows, small.
 pub const CREDIT: str = "MET Norway"
@@ -49,7 +49,7 @@ pub const URL_EVERY: i64 = 900
 pub const URL_MOST: usize = 1048576
 pub const URL_MS: u32 = 5000
 pub const ROWS_MOST: usize = 10000
-// The weather's answers are bigger, and from services loom knows.
+// The weather's answers are bigger, and from services Weave knows.
 const WEATHER_MOST: usize = 4194304
 const WEATHER_MS: u32 = 10000
 // The hours of a forecast: two days.
@@ -301,13 +301,13 @@ impl Task for Worker {
     fn run(own self) {
         var w = self
         while let job = w.jobs.wait() {
-            // A read that panics, a bug of loom's, fails as one the service refused
+            // A read that panics, a bug of Weave's, fails as one the service refused
             // does, and the next is read (server/panics.calx).
             let done = match isolate(|| read(job)) {
                 ok(d) => d,
                 err(p) => {
                     panics.caught("reading a view's data from outside", p)
-                    Done { key: job.key.copy(), rows: List<Json>(), place: Place { name: String(), lat: 0.0, lon: 0.0, zone: String() }, error: String("loom hit a bug of its own reading it") }
+                    Done { key: job.key.copy(), rows: List<Json>(), place: Place { name: String(), lat: 0.0, lon: 0.0, zone: String() }, error: String("Weave hit a bug of its own reading it") }
                 },
             }
             w.done.send(done)

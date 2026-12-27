@@ -1,6 +1,6 @@
 module server.panics
 
-// What loom does with a panic, a bug in loom's own code (docs/architecture.md, "A
+// What Weave does with a panic, a bug in Weave's own code (docs/architecture.md, "A
 // panic"): one in work that can't change anything outside it, such as wording a step
 // or building a view, is caught there with std.panic's `isolate`, logged, and the
 // rest of the instance goes on; one that isn't caught names what the instance was
@@ -8,13 +8,13 @@ module server.panics
 import std.panic.{Panic, PanicHook, pop_context, push_context, push_context_values}
 import server.diagnose
 
-/// Logs a panic `isolate` caught while loom was `what` ("wording a step"), as the
+/// Logs a panic `isolate` caught while Weave was `what` ("wording a step"), as the
 /// runtime writes one it doesn't catch, with its context and its trace.
 pub fn caught(what: str, p: Panic) {
     eprint("loom: caught a panic while {what}, and went on without it:\n{p}")
 }
 
-/// The number an id of loom's ends in, 1505 for run_1505, for a panic's context,
+/// The number an id of Weave's ends in, 1505 for run_1505, for a panic's context,
 /// which holds numbers; -1 for one that doesn't end in a number.
 pub fn number_of(id: String) -> i64 {
     let k = id.find_last("_") else return -1
@@ -45,7 +45,7 @@ pub fn pop_run() {
 
 /// `loom serve`'s hook for a panic nothing caught (std.panic's `on_panic`). It runs
 /// on a thread of its own once the runtime has written the panic, and says which
-/// loom it was and what the panic does to the runs going, before the program ends
+/// Weave it was and what the panic does to the runs going, before the program ends
 /// and its service starts it again.
 pub struct Report {
     pub version: String
@@ -53,7 +53,7 @@ pub struct Report {
 
 impl PanicHook for Report {
     fn run(own self, p: Panic) {
-        eprintln("loom {self.version}: the instance stops on this panic, on thread {p.thread}. The runs going now are cut short, and say so when it starts again. Report it at {diagnose.ISSUES} with the lines above.")
+        eprintln("Weave {self.version}: the instance stops on this panic, on thread {p.thread}. The runs going now are cut short, and say so when it starts again. Report it at {diagnose.ISSUES} with the lines above.")
     }
 }
 

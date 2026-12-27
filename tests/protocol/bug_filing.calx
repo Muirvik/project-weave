@@ -1,6 +1,6 @@
 module tests.protocol.bug_filing
 
-// A report of a bug in loom filed from its card (docs/agents-that-do-things.md,
+// A report of a bug in Weave filed from its card (docs/agents-that-do-things.md,
 // "Diagnosis and bug reports"; #751). Without GitHub connected the card says so,
 // and Report on GitHub (`file`) files nothing. Once the person has a GitHub
 // server (the fake MCP server's issue_write, which writes what it got to a
@@ -130,7 +130,7 @@ fn run(i: Instance, issues: String) ! Error {
     let sent = lines[0].copy()
     try check(str_at(sent.copy(), "method") == some(String("create")) and str_at(sent.copy(), "owner") == some(String("Muirvik")) and str_at(sent.copy(), "repo") == some(String("project-weave")), "as a new issue on Muirvik/project-weave")
     let body = str_at(sent.copy(), "body") ?? String()
-    try check(str_at(sent.copy(), "title") == some(String("Sidebar jumps to the top (slow)")) and body.contains("### What happened\n\nAfter an agent replies") and body.contains("### How to make it happen\n\nScroll down") and body.contains("### loom version\n\n") and "{at(sent, "labels")}" == "[\"bug\"]", "with the person's title and the bug form's fields")
+    try check(str_at(sent.copy(), "title") == some(String("Sidebar jumps to the top (slow)")) and body.contains("### What happened\n\nAfter an agent replies") and body.contains("### How to make it happen\n\nScroll down") and body.contains("### Weave version\n\n") and "{at(sent, "labels")}" == "[\"bug\"]", "with the person's title and the bug form's fields")
     let again = try answer(mut app, "q_8", message.copy(), id.copy(), "file", Obj.new())
     try check(code_of(again) == "not_now" and filed_lines(issues.copy()).len() == 1, "a filed card isn't filed again")
 

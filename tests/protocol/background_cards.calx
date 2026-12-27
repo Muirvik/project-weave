@@ -2,7 +2,7 @@ module tests.protocol.background_cards
 
 // Cards and approvals raised during a background run (docs/agents.md, "Background mode"):
 // a grant card (`use_device` when a tool is off), `ask_secret`, `add_mcp_server`,
-// `spool_connect` and loom's own risky approvals (`use_device` in ask mode, `run_command`)
+// `spool_connect` and Weave's own risky approvals (`use_device` in ask mode, `run_command`)
 // all reach the lead's chat, live on every open app and after a reload, with a
 // notification; answering them resumes the waiting call. A foreground lead turn waiting
 // on a card isn't handed on. When no app can answer, the card notifies and times out
@@ -322,7 +322,7 @@ fn run(i: Instance, pc: mut Core) ! Error {
     _ = try wait_worker(mut app, mark, String(), "done")
     _ = try reply_saying(mut app, mark, chat.copy(), "From workers:")
 
-    // --- 4. Loom's own risky tool approval from a worker carries worker (LOO-590) ---
+    // --- 4. Weave's own risky tool approval from a worker carries worker (LOO-590) ---
     let risky_worker = Obj.new().s("job", String("Risky command")).s("prompt", String(#"/mcp run_command {"name":"agent.delete","args":{"agent":"nonexistent"}}"#)).done()
     mark = app.frames.len()
     // Make a dummy agent to ask about deleting so run_command asks the person.
@@ -332,7 +332,7 @@ fn run(i: Instance, pc: mut Core) ! Error {
     _ = risky_worker
     _ = try send(mut app, chat.copy(), "m_7", "/mcp start_worker {del_worker}")
     let del_ask = try app.until("event", "approval.needed", 30000)
-    try check(str_at(at(del_ask.copy(), "worker"), "job") == some(String("Delete temp")) and str_at(at(del_ask.copy(), "worker"), "lead") == some(chat.copy()), "loom's own risky tool approval from a worker names the worker and its lead's chat")
+    try check(str_at(at(del_ask.copy(), "worker"), "job") == some(String("Delete temp")) and str_at(at(del_ask.copy(), "worker"), "lead") == some(chat.copy()), "Weave's own risky tool approval from a worker names the worker and its lead's chat")
     try app.send(Obj.new().s("t", String("approve")).s("call", str_at(del_ask, "call") ?? String()).b("allow", false).done())
     _ = try wait_worker(mut app, mark, String(), "done")
     _ = try reply_saying(mut app, mark, chat.copy(), "From workers:")
@@ -371,7 +371,7 @@ fn run(i: Instance, pc: mut Core) ! Error {
     if let Json.Array(msgs) = at(at(list_res, "value"), "messages") {
         for m in msgs {
             let txt = reply_text(m.copy())
-            if txt.contains("no loom app is open") { relayed = true }
+            if txt.contains("no Weave app is open") { relayed = true }
             if let Json.Array(blocks) = at(m, "blocks") {
                 for b in blocks {
                     let card = at(b, "card")
@@ -381,8 +381,8 @@ fn run(i: Instance, pc: mut Core) ! Error {
         }
     }
     if not relayed {
-        let got = try reply_saying(mut back, 0, chat.copy(), "no loom app is open")
-        relayed = got.contains("no loom app is open")
+        let got = try reply_saying(mut back, 0, chat.copy(), "no Weave app is open")
+        relayed = got.contains("no Weave app is open")
     }
     try check(notified_late, "when no app is open, a waiting notification is still sent")
     try check(closed_late, "when no app is open, the waiting card closes on timeout")

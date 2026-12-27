@@ -25,7 +25,7 @@ import core.install.{Install}
 import shared.hosts.{install_plan}
 
 // What a device offers, as the instance and the app name them.
-// What a host does beside commands: put loom on it, as a plan the person signed.
+// What a host does beside commands: put Weave on it, as a plan the person signed.
 pub const INSTALL: str = "install_loom"
 pub const TOOLS: [str; 7] = ["run_command", "read_file", "list_files", "open", "screenshot", "read_clipboard", "write_clipboard"]
 // And the mouse and keys (core/control.calx), only where the app drives them.
@@ -65,7 +65,7 @@ pub struct Device {
     scan: Child?    // `tailscale status --json`, while hosts are being found
     scan_ssh: List<String>    // what the ssh config named, meanwhile
     scan_out: List<u8>    // what Tailscale said so far
-    installs: List<Install>    // loom going onto the person's hosts (core/install.calx)
+    installs: List<Install>    // Weave going onto the person's hosts (core/install.calx)
     pub waker: Waker?    // the core's loop's, which commands, the scan and installs wake
     pub control: Control    // the mouse and keys, for one agent at a time (core/control.calx)
     out: List<Json>    // what the mouse and keys said, for the conn to send on (`take`)
@@ -366,9 +366,9 @@ impl Device {
                 if h.name == host_name { host = some(Host { name: h.name.copy(), target: h.target.copy(), via: h.via.copy(), mode: h.mode.copy() }) }
             }
             if host == none { return some(refused(call, "This device has no host {host_name}.")) }
-            if tool != "run_command" and tool != INSTALL { return some(refused(call, "A host only runs commands, and installs loom.")) }
+            if tool != "run_command" and tool != INSTALL { return some(refused(call, "A host only runs commands, and installs Weave.")) }
         } else if tool == INSTALL {
-            return some(refused(call, String("loom is installed on one of the person's hosts.")))
+            return some(refused(call, String("Weave is installed on one of the person's hosts.")))
         }
         let mode = if let h = host { h.mode.copy() } else if mouse_and_keys { self.mode(String(CONTROL)) } else { self.mode(tool.copy()) }
         if mode == "off" { return some(refused(call, if host_name.len() > 0 { "Commands are off on {host_name}. The person can turn them on in their app." } else if mouse_and_keys { String("The mouse and keys are off on this device. The person can turn them on in its app.") } else { "{tool} is off on this device. The person can turn it on in its app." })) }
@@ -402,7 +402,7 @@ impl Device {
                 return some(Obj.new().s("t", String("core.device_ask")).s("call", call).s("tool", tool.copy()).j("args", args).done())
             }
         }
-        // loom onto the host, as the plan the person signed says: its commands
+        // Weave onto the host, as the plan the person signed says: its commands
         // are made here, from the plan (core/install.calx).
         if tool == INSTALL {
             let (plan, why) = install_plan(args)

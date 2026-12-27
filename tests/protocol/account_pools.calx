@@ -1,0 +1,167 @@
+module tests.protocol.account_pools
+
+// Account pools and normalized quota usage, with two temporary Codex profiles.
+// No provider account, container or volume is used.
+//
+//     calx tests/protocol/account_pools.calx
+import std.fs
+import std.json.{Json}
+import std.process.{exit}
+import shared.obj.{Obj, at, bool_at, str_at}
+import shared.client.{Session, reply_text}
+import tests.kit.{Instance, check, loom, calx, remove_all}
+
+fn start() -> (Instance, String) ! Error {
+    let data = try fs.temp_dir()
+    let home = try fs.temp_dir()
+    try fs.make_dir_all("{home}/.codex")
+    try fs.make_dir_all("{home}/.codex_work")
+    try fs.write("{home}/.codex/auth.json", #"{"OPENAI_API_KEY":"test-default"}"#.to_bytes())
+    try fs.write("{home}/.codex_work/auth.json", #"{"OPENAI_API_KEY":"test-work"}"#.to_bytes())
+    let agent = try fs.absolute(String("tests/fake_agent/main.calx"))
+    let add_args: List<String> = [String("acp"), String("add"), String("codex"), calx(), agent, String("--load"), String("--quota"), String("--mode"), "--log={data}/agent.log", "--record={data}/record.jsonl", "--profile-log"]
+    let added = try loom(data.copy(), add_args).output()
+    if not added.status.success() { fail "could not add the fake Codex agent: {added.error_text()}" }
+    var cmd = loom(data.copy(), [String("serve"), String("--port"), String("0"), String("--allow-root")])
+    cmd = cmd.env(String("HOME"), home.copy()).env(String("CODEX_HOME"), "{home}/.codex")
+    let inst = try Instance.launch(data, cmd)
+    return (inst, home)
+}
+
+fn reply_in(app: mut Session, conversation: String) -> Json ! Error {
+    loop {
+        let created = try app.until("event", "message.created")
+        let m = at(created, "message")
+        if str_at(m.copy(), "role") == some(String("agent")) and str_at(m.copy(), "conversation") == some(conversation.copy()) { return m }
+    }
+}
+
+fn say(app: mut Session, conversation: String, cid: str, text: String) -> Json ! Error {
+    try app.send(Obj.new().s("t", String("send")).s("cid", String(cid)).s("conversation", conversation.copy()).s("text", text.copy()).done())
+    let reply = try reply_in(mut app, conversation)
+    _ = try app.until("event", "run.finished")
+    return reply
+}
+
+fn program(app: mut Session, id: str, name: str) -> Json ! Error {
+    let listed = try app.cmd(id, "acp.list", Obj.new().done())
+    if let Json.Array(programs) = at(at(listed, "value"), "programs") {
+        for p in programs {
+            if str_at(p.copy(), "name") == some(String(name)) { return p.copy() }
+        }
+    }
+    return Json.Null
+}
+
+fn latest_limits(app: Session) -> Json {
+    var found = Json.Null
+    for f in app.frames {
+        if str_at(f.copy(), "kind") == some(String("limits.updated")) { found = f.copy() }
+    }
+    return found
+}
+
+fn log_text(path: String) -> String {
+    return match fs.read_text(path) {
+        ok(text) => text ?? String(),
+        err(_) => String(),
+    }
+}
+
+fn occurrences(text: String, needle: String) -> usize {
+    var count: usize = 0
+    for line in text.lines() {
+        if line.contains(needle.copy()) { count += 1 }
+    }
+    return count
+}
+
+fn run(i: Instance, home: String) ! Error {
+    var app = try Session.connect(i.base.copy(), i.token.copy(), 0)
+    let made = try app.cmd("q_agent", "agent.create", Obj.new().s("name", String("Main")).s("acp_agent", String("codex")).s("instructions", String("You are a test.")).done())
+    let agent = str_at(at(at(made, "value"), "agent"), "id") ?? String()
+    _ = try app.cmd("q_effort", "agent.update", Obj.new().s("agent", agent.copy()).j("config", Obj.new().s("effort", String("high")).s("mode", String("plan")).done()).done())
+    let made_chat = try app.cmd("q_chat", "conversation.create", Obj.new().s("agent", agent).done())
+    let chat = str_at(at(made_chat, "value"), "conversation") ?? String()
+
+    let off = try program(mut app, "q_off", "codex")
+    try check(bool_at(at(off.copy(), "accountPool"), "enabled") == some(false), "the account pool is off by default")
+    try check(bool_at(at(off.copy(), "accountPool"), "supported") == some(true), "a program with sign-in folders can hold several accounts")
+    let member_token = try i.second_account("member")
+    var member = try Session.connect(i.base.copy(), member_token, 0)
+    let denied = try member.cmd("q_member", "acp.account_pool", Obj.new().s("name", String("codex")).b("on", true).done())
+    try check(str_at(at(denied, "error"), "code") == some(String("not_allowed")), "only the owner can change the account pool")
+    member.close()
+    _ = try app.cmd("q_login_default", "acp.login", Obj.new().s("name", String("codex")).s("profile", "{home}/.codex").done())
+    _ = try say(mut app, chat.copy(), "m_seed", String("/limits 100 4102444800 0 0\n/fail You've hit your usage limit."))
+
+    let on = try app.cmd("q_on", "acp.account_pool", Obj.new().s("name", String("codex")).b("on", true).done())
+    try check(bool_at(at(at(on, "value"), "accountPool"), "enabled") == some(true), "the owner can turn the account pool on")
+    _ = try app.cmd("q_login_work", "acp.login", Obj.new().s("name", String("codex")).s("profile", "{home}/.codex_work").done())
+    let selected = try say(mut app, chat.copy(), "m_selected", String("/env CODEX_HOME\nok"))
+    try check(reply_text(selected.copy()).contains("CODEX_HOME={home}/.codex_work"), "the next account with room gets its own profile environment")
+
+    _ = try program(mut app, "q_quota", "codex")
+    let quota_event = try app.until("event", "limits.updated")
+    let quota_usage = at(quota_event, "usage")
+    try check("{quota_usage}".contains("\"used\":42") and "{quota_usage}".contains("measuredAt"), "quota/status becomes measuredAt and windows")
+    try check(not "{quota_usage}".contains("do-not-keep"), "raw quota responses and tokens never enter events")
+    let listed = try program(mut app, "q_list", "codex")
+    try check("{at(listed, "usage")}" == "{quota_usage}", "acp.list and limits.updated share one usage shape")
+    _ = try program(mut app, "q_list_again", "codex")
+    try check(occurrences(log_text("{i.data}/agent.log"), "quota/status") == 1, "quota/status is refreshed at most once per minute")
+
+    _ = try say(mut app, chat.copy(), "m_push", String(#"/quota {"pools":[{"poolId":"codex","state":"available","meters":[{"meterId":"primary","usedPercent":77,"window":"PT5H","resetsAt":"2027-01-01T00:00:00Z"}]}]}"#))
+    let pushed = latest_limits(app)
+    try check("{at(pushed, "usage")}".contains("\"used\":77"), "quota/status_update replaces the normalized windows")
+
+    // Make both profiles available again, then hit a limit on work. The chat is
+    // carried to the default account and the finite retry ends there.
+    _ = try app.cmd("q_pool_off", "acp.account_pool", Obj.new().s("name", String("codex")).b("on", false).done())
+    _ = try app.cmd("q_default_again", "acp.login", Obj.new().s("name", String("codex")).s("profile", "{home}/.codex").done())
+    _ = try say(mut app, chat.copy(), "m_reset_default", String("/limits 100 1 0 0\n/fail reset"))
+    _ = try app.cmd("q_pool_on_again", "acp.account_pool", Obj.new().s("name", String("codex")).b("on", true).done())
+    _ = try app.cmd("q_work_again", "acp.login", Obj.new().s("name", String("codex")).s("profile", "{home}/.codex_work").done())
+    let preview_before = occurrences(log_text("{i.data}/agent.log"), "session/new CODEX_HOME={home}/.codex_work")
+    _ = try app.cmd("q_preview_account", "acp.models", Obj.new().s("program", String("codex")).done())
+    try check(occurrences(log_text("{i.data}/agent.log"), "session/new CODEX_HOME={home}/.codex_work") == preview_before + 1, "model preview uses the selected account")
+    _ = try say(mut app, chat.copy(), "m_carry", String("/limits 100 1 0 0\n/fail You've hit your usage limit. context-marker"))
+    var switched = Json.Null
+    var last = Json.Null
+    for f in app.frames {
+        if str_at(f.copy(), "kind") != some(String("account_pool.updated")) or str_at(f.copy(), "reason") != some(String("limit")) { continue }
+        if switched == Json.Null { switched = f.copy() }
+        last = f.copy()
+    }
+    try check(str_at(switched.copy(), "from") == some("{home}/.codex_work") and str_at(switched.copy(), "to") == some("{home}/.codex"), "a switch on a limit tells the apps from which account to which")
+    try check(str_at(last, "to") == some(String()), "and that none has room once the last one is out too")
+    try check("{switched}".contains("\"state\":\"over\",\"until\":0,\"retryAt\":1"), "an account over a limit without a reset says when it's tried again")
+    let recorded = log_text("{i.data}/record.jsonl")
+    try check(recorded.contains("another account"), "carry_over preserves the chat context with Renew.Account")
+    try check(recorded.contains("\"effort\":\"high\"") and recorded.contains("\"mode\":\"plan\""), "thought level and work mode survive the account switch separately")
+    try check(recorded.contains("\"effort\":\"medium\"") and recorded.contains("\"mode\":\"build\""), "options do not leak between account profiles")
+
+    // Picking an account by hand has it tried at once, limit or not.
+    _ = try app.cmd("q_work_by_hand", "acp.login", Obj.new().s("name", String("codex")).s("profile", "{home}/.codex_work").done())
+    // A tool call already happened. The next account gets the context, but the
+    // original prompt is not sent again, so this marker occurs only once.
+    _ = try say(mut app, chat.copy(), "m_effect", String("/tool write\nside-effect-marker\n/limits 100 1 0 0\n/fail You've hit your usage limit. stop"))
+    try check(occurrences(log_text("{i.data}/record.jsonl"), "side-effect-marker") == 1, "a prompt with side-effects is not duplicated")
+    app.close()
+}
+
+fn main() ! Error {
+    let (inst, home) = try start()
+    var failure: String? = none
+    match run(inst.copy(), home.copy()) {
+        ok => {},
+        err(e) => failure = some("{e}"),
+    }
+    inst.stop()
+    remove_all(home)
+    if let f = failure {
+        eprintln("\n{f}")
+        exit(1)
+    }
+    println("\naccount pools: all good")
+}

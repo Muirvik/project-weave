@@ -20,7 +20,7 @@ pub const APPLE: str = "https://api.push.apple.com"
 pub const APPLE_SANDBOX: str = "https://api.sandbox.push.apple.com"
 
 // Apple takes a token for an hour, and refuses one made anew more often than
-// every 20 minutes: loom makes one every 50.
+// every 20 minutes: Weave makes one every 50.
 const TOKEN_MS: i64 = 3000000
 const TIMEOUT_MS: u32 = 15000
 
@@ -40,7 +40,7 @@ pub struct Phone {
     pub env: String    // production or development
     pub box: String    // for a phone that takes push through the relay: its X25519 key, base64, which each notification is sealed for; "" for one that doesn't
     pub sound: String    // its `aps.sound`, as its sound prefs have it (shared/sounds.calx): a bundled file, `default`, or "" for none
-    pub label: String    // what the phone calls this loom while it has several, which its notifications name first; "" for none
+    pub label: String    // what the phone calls this Weave while it has several, which its notifications name first; "" for none
 }
 
 // A phone APNs says doesn't take push with this token any more.
@@ -228,9 +228,9 @@ pub fn with_sound(body: Json, sound: String) -> Json {
     return obj.merge(body, Obj.new().j("aps", given).done())
 }
 
-// `body` as a phone with several looms gets it: the loom it calls this one by, `label`,
+// `body` as a phone with several looms gets it: the Weave it calls this one by, `label`,
 // before the alert's title, "work · Ops", and the lock screen's group kept apart from
-// another loom's conversation of the same id. As it was for "".
+// another Weave's conversation of the same id. As it was for "".
 pub fn with_label(body: own Json, label: String) -> Json {
     if label.len() == 0 { return body }
     let aps = obj.at(body.copy(), "aps")
