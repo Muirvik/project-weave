@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
-import { askedBefore } from './components/ChatView';
+import { askedBefore, mentionAt } from './components/ChatView';
 import { changedAgentFields, agentForm } from './components/AgentModal';
 import { clearDrafts, getDraft, patchDraft } from './lib/drafts';
 import { frameCount, setFrame } from './lib/frames';
@@ -27,6 +27,7 @@ beforeEach(() => {
   localStorage.setItem(SESSION_KEY, JSON.stringify({ baseUrl: 'https://weave.example', token: 'tok', user: 'u_1', device: 'd_1' }));
 });
 afterEach(() => {
+  window.getSelection()?.removeAllRanges();
   cleanup();
   vi.unstubAllGlobals();
 });
@@ -49,6 +50,21 @@ async function open(messages: unknown[] = [], runs: unknown[] = []) {
 }
 const box = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: /^Message/ });
 const say = async (frame: Record<string, unknown> & { t: string }) => act(async () => FakeSocket.last.say(frame));
+
+function selectMessage(text: string) {
+  const target = within(screen.getByRole('region', { name: 'Messages' })).getByText(text);
+  const range = document.createRange();
+  range.selectNodeContents(target);
+  range.getBoundingClientRect = () =>
+    ({ left: 100, right: 220, top: 100, bottom: 120, width: 120, height: 20, x: 100, y: 100, toJSON: () => ({}) }) as unknown as DOMRect;
+  const selection = window.getSelection();
+  if (!selection) throw new Error('No selection in the test browser');
+  selection.removeAllRanges();
+  selection.addRange(range);
+  act(() => {
+    document.dispatchEvent(new Event('selectionchange'));
+  });
+}
 
 describe('sending', () => {
   it('gives the words back when the server cannot be reached, and says so', async () => {
@@ -100,7 +116,7 @@ describe('leaving', () => {
     const revoke = vi.fn();
     URL.revokeObjectURL = revoke; // jsdom has none
     await open([{ id: 'm_1', conversation: 'c_1', role: 'person', at: 1, blocks: [{ kind: 'text', text: 'private words' }] }]);
-    expect(screen.getByText('private words')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Messages' })).getByText('private words')).toBeTruthy();
     patchDraft('c_1', { text: 'half a thought' });
     setFrame({ agent: 'a_1', width: 1, height: 1, url: 'blob:x' });
     await act(async () => FakeSocket.last.hangUp(4001));
@@ -168,7 +184,7 @@ describe('turns', () => {
   it('says why a turn failed and sends the question again', async () => {
     const s = await open([asked, { id: 'm_2', conversation: 'c_1', role: 'agent', agent: 'a_1', at: 2, status: 'failed', error: 'Out of tokens.', blocks: [] }]);
     expect(screen.getByText('Failed')).toBeTruthy();
-    expect(screen.getByText('Out of tokens.')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Messages' })).getByText('Out of tokens.')).toBeTruthy();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Retry' })));
     expect(s.of('send')).toMatchObject([{ conversation: 'c_1', text: 'do it' }]);
   });
@@ -256,6 +272,26 @@ describe('signing a brain in', () => {
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
   });
 
+  it('tests a Qwen session with its provider address and model', async () => {
+    const s = await brains({
+      kind: 'qwen',
+      providers: [{ id: 'openai', name: 'OpenAI-compatibel' }],
+      baseUrl: 'https://openrouter.ai/api/v1',
+      model: 'qwen3-coder-plus',
+    });
+    expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Test session' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Use an API key' }));
+    expect(screen.getByLabelText('Base URL')).toHaveProperty('value', 'https://openrouter.ai/api/v1');
+    expect(screen.getByLabelText('Model')).toHaveProperty('value', 'qwen3-coder-plus');
+    fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'k-qwen' } });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save key' })));
+    expect(last(s)).toMatchObject({
+      name: 'acp.api_key',
+      args: { name: 'claude-acp', key: 'k-qwen', provider: 'openai', baseUrl: 'https://openrouter.ai/api/v1', model: 'qwen3-coder-plus' },
+    });
+  });
+
   it('saves a key for the chosen provider and does not keep it on screen', async () => {
     const s = await brains({ api_key: false, providers: [{ id: 'anthropic', name: 'Anthropic' }, { id: 'openai', name: 'OpenAI' }] });
     expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
@@ -269,10 +305,67 @@ describe('signing a brain in', () => {
   });
 });
 
+describe('message selection', () => {
+  const message = { id: 'm_1', conversation: 'c_1', role: 'agent', agent: 'a_1', at: 2, blocks: [{ kind: 'text', text: 'private words' }] };
+
+  it('quotes a selection without changing the draft', async () => {
+    await open([message]);
+    patchDraft('c_1', { text: 'keep this draft' });
+    selectMessage('private words');
+    expect(screen.getByRole('toolbar', { name: 'Selection actions' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Quote' }));
+    expect(getDraft('c_1').text).toBe('keep this draft');
+    expect(getDraft('c_1').reply).toEqual({ message: 'm_1', quote: 'private words' });
+    expect(screen.queryByRole('toolbar', { name: 'Selection actions' })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: /^Message/ })));
+  });
+
+  it('waits for the end of a drag before it shows the actions', async () => {
+    await open([message]);
+    fireEvent.pointerDown(document.body);
+    selectMessage('private words');
+    expect(screen.queryByRole('toolbar', { name: 'Selection actions' })).toBeNull();
+    fireEvent.pointerUp(document.body);
+    expect(await screen.findByRole('toolbar', { name: 'Selection actions' })).toBeTruthy();
+  });
+
+  it('takes a selection into Explain and Improve', async () => {
+    await open([message]);
+    selectMessage('private words');
+    fireEvent.click(screen.getByRole('button', { name: 'Explain' }));
+    expect(box().value).toContain('Explain the selected text');
+    expect(box().value).toContain('private words');
+    await waitFor(() => expect(document.activeElement).toBe(box()));
+    selectMessage('private words');
+    fireEvent.click(screen.getByRole('button', { name: 'Improve' }));
+    expect(box().value).toContain('Improve the selected text');
+    expect(getDraft('c_1').reply?.quote).toBe('private words');
+  });
+
+  it('takes a described selection into the composer and closes on Escape', async () => {
+    await open([message]);
+    selectMessage('private words');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Describe changes' }), { target: { value: 'fix this' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Describe changes' }));
+    expect(box().value).toContain('fix this');
+    expect(box().value).toContain('private words');
+    selectMessage('private words');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('toolbar', { name: 'Selection actions' })).toBeNull();
+  });
+});
+
 describe('keyboard', () => {
   it('goes to the agent filter on Ctrl+K', async () => {
     await open();
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
     expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Filter agents' }));
+  });
+
+  it('finds an active @mention query in group chats', () => {
+    expect(mentionAt('hi @ro', 6)).toEqual({ start: 3, query: 'ro' });
+    expect(mentionAt('@', 1)).toEqual({ start: 0, query: '' });
+    expect(mentionAt('mail@example.com', 16)).toBeNull();
+    expect(mentionAt('hello @Robin ', 13)).toBeNull();
   });
 });

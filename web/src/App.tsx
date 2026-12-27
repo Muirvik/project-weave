@@ -78,7 +78,7 @@ export const App: React.FC = () => {
             <span>
               <strong>{t('Preview:')}</strong> {t('sample data, not connected to a server.')}
             </span>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               {import.meta.env.DEV && (
                 <button type="button" className="btn btn-sm" onClick={() => setWorstCase(!worstCase)}>
                   {worstCase ? t('Switch to normal sample') : t('Stress-test worst-case data')}

@@ -47,6 +47,7 @@ export const AuthScreen: React.FC = () => {
   const { setSession, startDemo, theme, toggleTheme } = useWeave();
 
   const [serverUrl, setServerUrl] = useState('');
+  const [showServerInput, setShowServerInput] = useState(false);
   const [info, setInfo] = useState<ServerInfo | null>(null);
   const [checking, setChecking] = useState(true);
   const [serverError, setServerError] = useState('');
@@ -221,10 +222,35 @@ export const AuthScreen: React.FC = () => {
           </div>
         </div>
 
+        {!showServerInput && !serverError && !moved && !serverUrl && !isInsecureRemote(baseUrl) ? (
+          <div className="auth-server-strip">
+            <span className="auth-server-strip-left">
+              <span className={`status-dot ${info ? 'connected' : 'connecting'}`} aria-hidden="true" />
+              <span className="auth-server-strip-text">
+                {info
+                  ? `${t('Connected to server v{version} (protocol {protocol})', {
+                      version: info.version,
+                      protocol: info.protocol.join(', '),
+                    })}${info.setup ? t(' | ready for first-time owner setup') : ''}`
+                  : t('Checking the server...')}
+              </span>
+            </span>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowServerInput(true)}>
+              {t('Change server')}
+            </button>
+          </div>
+        ) : (
         <div className="field">
-          <label className="field-label" htmlFor="weave-server-url">
-            {t('Server address (leave empty for current host)')}
-          </label>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <label className="field-label" htmlFor="weave-server-url">
+              {t('Server address (leave empty for current host)')}
+            </label>
+            {info && !serverUrl && !serverError && !moved && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowServerInput(false)}>
+                {t('Hide server')}
+              </button>
+            )}
+          </div>
           <div style={{ display: 'flex', gap: 8 }}>
             <input
               id="weave-server-url"
@@ -299,6 +325,7 @@ export const AuthScreen: React.FC = () => {
             </div>
           )}
         </div>
+        )}
 
         <Tabs<AuthMode>
           name="auth"

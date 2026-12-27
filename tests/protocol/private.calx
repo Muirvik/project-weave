@@ -74,6 +74,13 @@ fn run(i: Instance) ! Error {
     let listed = try call(mut app, chat_c.copy(), "m_5", "run_command", Obj.new().s("name", String("memory.list")).j("args", Obj.new().s("agent", rosa.copy()).done()).done())
     try check(listed.contains("There's no such") and not listed.contains("secluded") and not listed.contains("grey"), "nor lists them with memory.list, nor learns it's there")
 
+    // A command editing by number must respect the same boundary as reading a note.
+    let saved = try app.cmd("q_own", "memory.put", Obj.new().s("agent", rosa.copy()).s("text", String("Keep this note.")).done())
+    let number = at(at(saved, "value"), "id")
+    let edit = try call(mut app, chat_c.copy(), "m_edit", "run_command", Obj.new().s("name", String("memory.put")).j("args", Obj.new().j("id", number).s("text", String("Unwanted change.")).done()).done())
+    let notes = "{try app.cmd("q_notes", "memory.list", Obj.new().s("agent", rosa.copy()).done())}"
+    try check(edit.contains("no note") and notes.contains("Keep this note.") and not notes.contains("Unwanted change."), "another agent cannot edit a secluded note by number")
+
     // --- The shared folder ---
     var shared = String()
     for name in try fs.list("{i.data}/shared") { shared = "{i.data}/shared/{name}" }

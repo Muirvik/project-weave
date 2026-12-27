@@ -3,8 +3,10 @@ import {
   Archive,
   ArchiveRestore,
   ArrowUp,
+  Check,
   ChevronDown,
   ChevronRight,
+  Copy,
   Download,
   GitBranch,
   Globe,
@@ -18,13 +20,13 @@ import {
   RotateCcw,
   Settings,
   ShieldAlert,
-  Sparkles,
   Square,
   Terminal,
   Trash2,
   X,
 } from 'lucide-react';
 import { fetchAuthBlobUrl } from '../lib/api';
+import { copyText } from '../lib/clipboard';
 import { patchDraft, useDraft } from '../lib/drafts';
 import { errorText, formatBytes, formatNumber, formatTime, threadColorCss, threadName, threadTitle } from '../lib/format';
 import { safeHttpUrl } from '../lib/url';
@@ -32,6 +34,8 @@ import { useWeave } from '../state/store';
 import type { Agent, ApprovalRequest, Message, MessageBlock } from '../types/protocol';
 import { BrowserPanel } from './BrowserPanel';
 import { Markdown } from './Markdown';
+import { SelectionToolbar, type MessageSelection, type SelectionAction } from './SelectionToolbar';
+import { agentThreadState, ThreadLine } from './ThreadLine';
 import { Dialog, HoldButton, useConfirm } from './ui';
 import { msg, serverText, t } from '../i18n';
 import { word } from '../i18n/words';
@@ -66,11 +70,76 @@ export function approvalsFor(
   });
 }
 
+/** Finds an active `@query` right before the caret for group chat mentions. */
+export function mentionAt(text: string, caret: number): { start: number; query: string } | null {
+  const before = text.slice(0, caret);
+  const match = /(?:^|\s)@([^\s@]{0,40})$/.exec(before);
+  if (!match) return null;
+  return { start: caret - match[1].length - 1, query: match[1] };
+}
+
 interface ChatViewProps {
   onOpenMenu: () => void;
   onEditAgent: (agent: Agent) => void;
   onCreateAgent: () => void;
 }
+
+const ContextRing: React.FC<{ pct: number; used: number; size: number }> = ({ pct, used, size }) => {
+  const r = 5.5;
+  const c = 2 * Math.PI * r;
+  const dash = c - (c * Math.min(100, Math.max(0, pct))) / 100;
+  const stroke = pct >= 85 ? 'var(--bad)' : pct >= 65 ? 'var(--warn)' : 'var(--ink)';
+  const label = t('context {ctxPct}% ({ctxUsed})', { ctxPct: pct, ctxUsed: `${formatNumber(used)} / ${formatNumber(size)}` });
+  return (
+    <span className="context-ring" title={label} aria-label={label}>
+      <svg viewBox="0 0 14 14" aria-hidden="true">
+        <circle cx="7" cy="7" r={r} fill="none" stroke="var(--border-strong)" strokeWidth="1.8" />
+        <circle
+          cx="7"
+          cy="7"
+          r={r}
+          fill="none"
+          stroke={stroke}
+          strokeWidth="1.8"
+          strokeDasharray={c}
+          strokeDashoffset={dash}
+          strokeLinecap="round"
+        />
+      </svg>
+      <span>{pct}%</span>
+    </span>
+  );
+};
+
+const CopyMessageButton: React.FC<{ blocks: MessageBlock[] }> = ({ blocks }) => {
+  const [copied, setCopied] = useState(false);
+  const text = blocks
+    .filter((b) => b.kind === 'text' && b.text)
+    .map((b) => b.text)
+    .join('\n\n')
+    .trim();
+  if (!text) return null;
+
+  const onCopy = async () => {
+    if (await copyText(text)) {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      className="btn-icon"
+      style={{ width: 26, height: 26 }}
+      onClick={onCopy}
+      aria-label={copied ? t('Copied') : t('Copy')}
+      title={copied ? t('Copied') : t('Copy')}
+    >
+      {copied ? <Check size={13} /> : <Copy size={13} />}
+    </button>
+  );
+};
 
 const ThoughtBlock: React.FC<{ text: string }> = ({ text }) => {
   const [open, setOpen] = useState(false);
@@ -485,6 +554,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
     messagesByConv,
     moreByConv,
     runs,
+    tools,
     approvals,
     browserStates,
     sendMessage,
@@ -505,9 +575,13 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
   const [retrying, setRetrying] = useState('');
   const [showArchive, setShowArchive] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
+  const [mentionIdx, setMentionIdx] = useState(0);
+  const [messageSelection, setMessageSelection] = useState<MessageSelection | null>(null);
   const { confirm, node: confirmNode } = useConfirm();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const atBottom = useRef(true);
   const shownConv = useRef<string | null>(null);
@@ -524,6 +598,18 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
     [agents, activeConv]
   );
 
+  const roomMembers = useMemo(() => {
+    if (!activeConv?.room) return [];
+    const ids = new Set(activeConv.room.members);
+    return agents.filter((a) => ids.has(a.id));
+  }, [activeConv, agents]);
+
+  const mentionMatches = useMemo(() => {
+    if (!mention || !roomMembers.length) return [];
+    const q = mention.query.toLowerCase();
+    return roomMembers.filter((a) => a.name.toLowerCase().includes(q));
+  }, [mention, roomMembers]);
+
   const agentThreads = useMemo(() => {
     if (!activeAgent) return [];
     return conversations
@@ -532,8 +618,8 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
   }, [conversations, activeAgent]);
 
   const archivedThreads = agentThreads.filter((c) => c.archived);
-  // The open thread stays in the row, also from the archive.
   const shownThreads = agentThreads.filter((c) => showArchive || !c.archived || c.id === activeConv?.id);
+  const showThreadStrip = Boolean(activeAgent && (agentThreads.length > 1 || archivedThreads.length > 0));
 
   const messages = useMemo(
     () => (activeConv ? messagesByConv[activeConv.id] || [] : []),
@@ -553,6 +639,90 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
     () => approvalsFor(approvals, runs, activeConv?.id),
     [approvals, runs, activeConv]
   );
+
+  // Auto-size the composer textarea cleanly as text grows or resets.
+  useLayoutEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    const next = Math.min(200, Math.max(36, el.scrollHeight));
+    el.style.height = `${next}px`;
+    el.style.overflowY = el.scrollHeight > 200 ? 'auto' : 'hidden';
+  }, [draft.text, activeConversationId]);
+
+  useEffect(() => {
+    setMention(null);
+    setMentionIdx(0);
+    setMessageSelection(null);
+  }, [activeConversationId]);
+
+  useEffect(() => {
+    let pointerHeld = false;
+    const clear = () => setMessageSelection(null);
+    const update = () => {
+      // Wait for the end of a drag, so the toolbar never gets in its way.
+      if (pointerHeld) return;
+      const active = document.activeElement as HTMLElement | null;
+      if (active?.closest('.selection-toolbar')) return;
+      const selection = window.getSelection();
+      if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
+        clear();
+        return;
+      }
+      const text = selection.toString().trim();
+      const articleFor = (node: Node | null) => {
+        const element = node instanceof Element ? node : node?.parentElement;
+        return element?.closest<HTMLElement>('[data-message-id]') || null;
+      };
+      const anchor = articleFor(selection.anchorNode);
+      const focus = articleFor(selection.focusNode);
+      if (!text || !anchor || !focus || anchor !== focus) {
+        clear();
+        return;
+      }
+      const rect = selection.getRangeAt(0).getBoundingClientRect();
+      setMessageSelection({
+        messageId: anchor.dataset.messageId || '',
+        text,
+        left: rect.left,
+        right: rect.right,
+        top: rect.top,
+        bottom: rect.bottom,
+      });
+    };
+    const outside = (event: PointerEvent) => {
+      const target = event.target as HTMLElement;
+      if (target.closest('.selection-toolbar')) return;
+      pointerHeld = true;
+      clear();
+    };
+    const released = () => {
+      if (!pointerHeld) return;
+      pointerHeld = false;
+      // A click that drops the selection does so just after this event.
+      window.setTimeout(update, 0);
+    };
+    const keyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        clear();
+        window.getSelection()?.removeAllRanges();
+      }
+    };
+    document.addEventListener('selectionchange', update);
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('pointerup', released);
+    document.addEventListener('pointercancel', released);
+    window.addEventListener('keydown', keyDown);
+    scrollRef.current?.addEventListener('scroll', clear);
+    return () => {
+      document.removeEventListener('selectionchange', update);
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('pointerup', released);
+      document.removeEventListener('pointercancel', released);
+      window.removeEventListener('keydown', keyDown);
+      scrollRef.current?.removeEventListener('scroll', clear);
+    };
+  }, [activeConversationId]);
 
   // Follow new text only while the reader is at the bottom. Older messages never move what they read.
   useLayoutEffect(() => {
@@ -611,8 +781,61 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
   const handleSend = (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!activeConv) return;
+    setMention(null);
     atBottom.current = true;
     void sendDraft(activeConv.id);
+  };
+
+  const pickMention = (agent: Agent) => {
+    if (!activeConv || !mention) return;
+    const caret = textareaRef.current?.selectionStart ?? draft.text.length;
+    const before = draft.text.slice(0, mention.start);
+    const after = draft.text.slice(caret);
+    const insert = `@${agent.name} `;
+    const next = `${before}${insert}${after}`;
+    patchDraft(activeConv.id, { text: next, error: '' });
+    setMention(null);
+    setMentionIdx(0);
+    window.requestAnimationFrame(() => {
+      const pos = before.length + insert.length;
+      textareaRef.current?.focus();
+      textareaRef.current?.setSelectionRange(pos, pos);
+    });
+  };
+
+  const closeSelection = () => {
+    setMessageSelection(null);
+    window.getSelection()?.removeAllRanges();
+  };
+
+  const quoteSelection = () => {
+    if (!activeConv || !messageSelection) return;
+    patchDraft(activeConv.id, { reply: { message: messageSelection.messageId, quote: messageSelection.text } });
+    closeSelection();
+    window.requestAnimationFrame(() => textareaRef.current?.focus());
+  };
+
+  const composeSelection = (action: SelectionAction, description: string) => {
+    if (!activeConv || !messageSelection) return;
+    const selected = messageSelection.text;
+    const instruction =
+      action === 'explain'
+        ? t('Explain the selected text')
+        : action === 'improve'
+          ? t('Improve the selected text')
+          : description;
+    const addition = `${instruction}\n\n${selected}`;
+    const text = draft.text.trim() ? `${draft.text}\n\n${addition}` : addition;
+    patchDraft(activeConv.id, {
+      text,
+      reply: { message: messageSelection.messageId, quote: selected },
+      error: '',
+    });
+    closeSelection();
+    window.requestAnimationFrame(() => {
+      textareaRef.current?.focus();
+      textareaRef.current?.setSelectionRange(text.length, text.length);
+    });
   };
 
   const retry = async (asked: Message, failed: Message) => {
@@ -742,9 +965,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
       );
     }
     if (block.kind === 'file') {
-      return (
-        <FileBlock key={idx} block={block} />
-      );
+      return <FileBlock key={idx} block={block} />;
     }
     if (block.kind === 'card' && block.card) {
       return <InteractiveCardBlock key={idx} msg={msg} card={block.card} />;
@@ -777,12 +998,12 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
         </header>
         <div className="page-scroll">
           <div className="page-inner">
-            <div className="empty-state" style={{ marginTop: 40 }}>
-              <Sparkles size={26} style={{ color: 'var(--accent)' }} />
-              <h2 className="page-title" style={{ fontSize: 18 }}>
+            <div className="empty-chat-stage" style={{ marginTop: 48 }}>
+              <ThreadLine color="periwinkle" state="idle" size="lg" />
+              <h2 className="page-title" style={{ fontSize: 20 }}>
                 {t('Pick an agent or create one to begin')}
               </h2>
-              <p className="page-desc" style={{ maxWidth: 460 }}>
+              <p className="page-desc" style={{ maxWidth: 440 }}>
                 {t('Every agent gets its own memory, sealed secrets access, browser profile, and routines.')}
               </p>
               <button type="button" className="btn btn-primary" onClick={onCreateAgent}>
@@ -801,6 +1022,10 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
   const accentColor = activeConv.room
     ? threadColorCss(activeConv.room.color)
     : threadColorCss(activeAgent?.color);
+  const liveState = activeAgent
+    ? agentThreadState(activeAgent.id, runs, tools, approvals, conversations, messagesByConv)
+    : 'idle';
+  const brainName = activeConv.program || activeAgent?.acp_agent || t('default brain');
   const ctxUsed = activeConv.context?.used || 0;
   const ctxSize = activeConv.context?.size || 0;
   const ctxPct = ctxSize > 0 ? Math.min(100, Math.round((ctxUsed / ctxSize) * 100)) : 0;
@@ -826,38 +1051,42 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
           >
             <Menu size={18} />
           </button>
-          <span className="thread-bar" style={{ background: accentColor, height: 22 }} aria-hidden="true" />
+          <ThreadLine color={activeConv.room ? activeConv.room.color : activeAgent?.color} state={liveState} />
           <div className="topbar-title-wrap">
-            <h1 className="topbar-title">{isThread ? threadName(activeConv) : title}</h1>
-            <span className="topbar-sub tabular">
-              {activeConv.room
-                ? t('{members} agents in group chat', { members: activeConv.room.members.length })
-                : [
-                    isThread ? title : '',
-                    activeConv.program || activeAgent?.acp_agent || t('default brain'),
-                    activeConv.model_now ? t('model: {model_now}', { model_now: activeConv.model_now }) : '',
-                    ctxSize > 0 ? t('context {ctxPct}% ({ctxUsed})', { ctxPct, ctxUsed: formatNumber(ctxUsed) }) : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' | ')}
-            </span>
+            <div className="topbar-title-row">
+              <h1 className="topbar-title">{isThread ? threadName(activeConv) : title}</h1>
+              {activeConv.room ? (
+                <span className="topbar-chip tabular">
+                  {t('{members} agents in group chat', { members: activeConv.room.members.length })}
+                </span>
+              ) : (
+                <span className="topbar-chip">
+                  {activeConv.model_now
+                    ? `${brainName} (${t('model: {model_now}', { model_now: activeConv.model_now })})`
+                    : brainName}
+                </span>
+              )}
+            </div>
+            {isThread && <span className="topbar-sub">{title}</span>}
           </div>
         </div>
 
         <div className="topbar-actions">
+          {ctxSize > 0 && <ContextRing pct={ctxPct} used={ctxUsed} size={ctxSize} />}
           {activeAgent && (
             <>
               <button
                 type="button"
-                className={`btn btn-sm ${showBrowser ? 'btn-primary' : ''}`}
+                className={`btn btn-sm browser-toggle-btn ${showBrowser ? 'btn-primary' : ''}`}
                 aria-pressed={showBrowser}
+                aria-label={browserOpen ? t('Browser (live)') : t('Browser')}
                 onClick={() => setShowBrowser((s) => !s)}
                 title={t('Watch or take over the agent\'s browser')}
               >
-                <Globe size={14} />
+                <Globe size={13} />
                 <span>{browserOpen ? t('Browser (live)') : t('Browser')}</span>
               </button>
-              {isThread && (
+              {isThread ? (
                 <>
                   <button
                     type="button"
@@ -878,6 +1107,16 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                     {activeConv.archived ? <ArchiveRestore size={15} /> : <Archive size={15} />}
                   </button>
                 </>
+              ) : (
+                <button
+                  type="button"
+                  className="btn-icon"
+                  onClick={handleNewChat}
+                  title={t('New thread')}
+                  aria-label={t('New thread')}
+                >
+                  <Plus size={15} />
+                </button>
               )}
               <button
                 type="button"
@@ -902,7 +1141,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
         </div>
       </header>
 
-      {activeAgent && agentThreads.length > 0 && (
+      {showThreadStrip && (
         <div className="thread-strip" role="group" aria-label={t('Threads')}>
           {shownThreads.map((thread) => (
             <button
@@ -979,10 +1218,10 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
               )}
 
               {messages.length === 0 && !openId && (
-                <div className="empty-state">
-                  <Sparkles size={22} style={{ color: accentColor }} />
+                <div className="empty-chat-stage">
+                  <ThreadLine color={activeConv.room ? activeConv.room.color : activeAgent?.color} state={liveState} size="lg" />
                   <strong>{t('Start a conversation with {name}', { name: title })}</strong>
-                  <span className="field-hint">
+                  <span className="field-hint" style={{ maxWidth: 440 }}>
                     {t('Ask a question, drop a file, or delegate a task. Every tool action follows your permission rules.')}
                   </span>
                 </div>
@@ -1046,7 +1285,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                 const msgColor = threadColorCss(senderAgent?.color);
 
                 return (
-                  <article key={msg.id} className={`msg-row ${msg.role}`}>
+                  <article key={msg.id} data-message-id={msg.id} className={`msg-row ${msg.role}`}>
                     <div className="msg-head">
                       <span className="msg-sender">
                         {msg.role === 'person'
@@ -1075,9 +1314,13 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                       </div>
                     ) : (
                       <div
-                        className="msg-agent-body"
+                        className="msg-agent-wrap"
                         style={{ '--agent-color': msgColor } as React.CSSProperties}
                       >
+                        <span
+                          className={`msg-spine ${msg.status === 'streaming' ? 'streaming' : ''}`}
+                          aria-hidden="true"
+                        />
                         {msg.blocks.length === 0 && msg.status === 'streaming' ? (
                           <span className="field-hint">{t('Thinking...')}</span>
                         ) : (
@@ -1095,15 +1338,15 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                                 );
                               }
                               return (
-                              <a
-                                key={sIdx}
-                                href={href}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="badge"
-                              >
-                                {s.title || s.site || s.url}
-                              </a>
+                                <a
+                                  key={sIdx}
+                                  href={href}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="badge"
+                                >
+                                  {s.title || s.site || s.url}
+                                </a>
                               );
                             })}
                           </div>
@@ -1136,6 +1379,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
 
                     {msg.status !== 'streaming' && (
                       <div className="msg-actions">
+                        <CopyMessageButton blocks={msg.blocks} />
                         <button
                           type="button"
                           className="btn-icon"
@@ -1192,6 +1436,15 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
             </div>
           </div>
 
+          {messageSelection && activeConv && (
+            <SelectionToolbar
+              selection={messageSelection}
+              onQuote={quoteSelection}
+              onCompose={composeSelection}
+              onClose={closeSelection}
+            />
+          )}
+
           <div className="composer-area">
             <form className="composer-inner" onSubmit={handleSend}>
               {draft.error && (
@@ -1234,14 +1487,91 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                 </div>
               )}
 
+              {mention && mentionMatches.length > 0 && (
+                <div className="mention-popover" role="listbox" aria-label={t('Mention an agent')}>
+                  {mentionMatches.map((a, idx) => (
+                    <button
+                      key={a.id}
+                      type="button"
+                      role="option"
+                      aria-selected={idx === mentionIdx}
+                      className={`mention-item ${idx === mentionIdx ? 'active' : ''}`}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        pickMention(a);
+                      }}
+                    >
+                      <span className="thread-swatch" style={{ background: threadColorCss(a.color) }} aria-hidden="true" />
+                      <span>{a.name}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
               <div className="composer-box">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  hidden
+                  onChange={(e) => {
+                    const files = Array.from(e.target.files || []);
+                    if (files.length) void uploadToDraft(activeConv.id, files);
+                    e.target.value = '';
+                  }}
+                />
+                <button
+                  type="button"
+                  className="composer-attach-btn"
+                  disabled={draft.uploading > 0}
+                  onClick={() => fileInputRef.current?.click()}
+                  aria-label={t('Attach files')}
+                  title={t('Attach files')}
+                >
+                  <Paperclip size={16} />
+                </button>
+
                 <textarea
+                  ref={textareaRef}
+                  rows={1}
                   className="composer-textarea"
                   aria-label={t('Message {title}', { title })}
                   placeholder={t('Message {title}', { title })}
                   value={draft.text}
-                  onChange={(e) => patchDraft(activeConv.id, { text: e.target.value, error: '' })}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    patchDraft(activeConv.id, { text: val, error: '' });
+                    if (activeConv.room) {
+                      const next = mentionAt(val, e.target.selectionStart ?? val.length);
+                      setMention(next);
+                      setMentionIdx(0);
+                    } else if (mention) {
+                      setMention(null);
+                    }
+                  }}
                   onKeyDown={(e) => {
+                    if (mention && mentionMatches.length > 0) {
+                      if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        setMentionIdx((i) => (i + 1) % mentionMatches.length);
+                        return;
+                      }
+                      if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        setMentionIdx((i) => (i - 1 + mentionMatches.length) % mentionMatches.length);
+                        return;
+                      }
+                      if (e.key === 'Enter' || e.key === 'Tab') {
+                        e.preventDefault();
+                        pickMention(mentionMatches[mentionIdx] || mentionMatches[0]);
+                        return;
+                      }
+                      if (e.key === 'Escape') {
+                        e.preventDefault();
+                        setMention(null);
+                        return;
+                      }
+                    }
                     // Enter also picks a word in Japanese, Chinese and Korean keyboards.
                     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                       e.preventDefault();
@@ -1249,58 +1579,38 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                     }
                   }}
                 />
-                <div className="composer-bar">
-                  <div className="composer-tools">
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      multiple
-                      hidden
-                      onChange={(e) => {
-                        const files = Array.from(e.target.files || []);
-                        if (files.length) void uploadToDraft(activeConv.id, files);
-                        e.target.value = '';
-                      }}
-                    />
+
+                <div className="composer-end">
+                  {activeRun && (
                     <button
                       type="button"
-                      className="btn-icon"
-                      disabled={draft.uploading > 0}
-                      onClick={() => fileInputRef.current?.click()}
-                      aria-label={t('Attach files')}
-                      title={t('Attach files')}
+                      className="composer-stop"
+                      onClick={() => cancelRun(activeRun.run)}
+                      aria-label={t('Stop')}
+                      title={t('Stop')}
                     >
-                      <Paperclip size={16} />
+                      <Square size={12} fill="currentColor" />
                     </button>
-                    {draft.uploading > 0 ? (
-                      <span className="field-hint" role="status">
-                        {t('Uploading...')}
-                      </span>
-                    ) : (
-                      <span className="field-hint composer-hint">{t('Enter to send, Shift+Enter for a new line')}</span>
-                    )}
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    {activeRun && (
-                      <button
-                        type="button"
-                        className="btn btn-danger btn-sm"
-                        onClick={() => cancelRun(activeRun.run)}
-                      >
-                        <Square size={12} />
-                        <span>{t('Stop')}</span>
-                      </button>
-                    )}
-                    <button
-                      type="submit"
-                      className="btn btn-primary btn-sm"
-                      disabled={draft.uploading > 0 || (!draft.text.trim() && draft.files.length === 0)}
-                    >
-                      <ArrowUp size={15} />
-                      <span>{t('Send')}</span>
-                    </button>
-                  </div>
+                  )}
+                  <button
+                    type="submit"
+                    className="composer-send"
+                    aria-label={t('Send')}
+                    title={t('Send')}
+                    disabled={draft.uploading > 0 || (!draft.text.trim() && draft.files.length === 0)}
+                  >
+                    <ArrowUp size={17} />
+                  </button>
                 </div>
+              </div>
+
+              <div className="composer-foot">
+                {draft.uploading > 0 ? (
+                  <span role="status">{t('Uploading...')}</span>
+                ) : (
+                  <span>{t('Enter to send, Shift+Enter for a new line')}</span>
+                )}
+                {activeConv.room && <span>{t('Type @ to mention an agent')}</span>}
               </div>
             </form>
           </div>

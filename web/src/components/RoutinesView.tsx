@@ -214,9 +214,11 @@ export const RoutinesView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu 
                   <select
                     id="rt-agent"
                     className="select"
+                    disabled={agents.length === 0}
                     value={agentId || agents[0]?.id || ''}
                     onChange={(e) => setAgentId(e.target.value)}
                   >
+                    {agents.length === 0 && <option value="">{t('Create an agent first.')}</option>}
                     {agents.map((a) => (
                       <option key={a.id} value={a.id}>
                         {a.name}
@@ -284,7 +286,11 @@ export const RoutinesView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu 
                 <button type="button" className="btn" onClick={closeAdd} disabled={saving}>
                   {t('Cancel')}
                 </button>
-                <button type="submit" className="btn btn-primary" disabled={saving || !name.trim() || !prompt.trim()}>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={saving || !name.trim() || !prompt.trim() || !(agentId || agents[0]?.id)}
+                >
                   {saving ? t('Saving...') : t('Create routine')}
                 </button>
               </div>

@@ -43,6 +43,8 @@ export const BrainLogin: React.FC<{ program: AcpProgram }> = ({ program }) => {
   const [keyOpen, setKeyOpen] = useState(false);
   const [key, setKey] = useState('');
   const [provider, setProvider] = useState('');
+  const [baseUrl, setBaseUrl] = useState('');
+  const [model, setModel] = useState('');
   const [copied, setCopied] = useState(false);
 
   const login = program.login;
@@ -196,14 +198,25 @@ export const BrainLogin: React.FC<{ program: AcpProgram }> = ({ program }) => {
           </button>
         )}
         {takesKey && (
-          <button type="button" className="btn btn-sm" aria-expanded={keyOpen} onClick={() => setKeyOpen((on) => !on)}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            aria-expanded={keyOpen}
+            onClick={() => {
+              if (!keyOpen) {
+                setBaseUrl(login.baseUrl || '');
+                setModel(login.model || '');
+              }
+              setKeyOpen((on) => !on);
+            }}
+          >
             <KeyRound size={13} />
             <span>{t('Use an API key')}</span>
           </button>
         )}
         <button type="button" className="btn btn-sm" disabled={busy} onClick={() => run('acp.check', {}, t('Could not check the brain'))}>
           <Check size={13} />
-          <span>{t('Check that it answers')}</span>
+          <span>{login.kind === 'qwen' ? t('Test session') : t('Check that it answers')}</span>
         </button>
       </div>
 
@@ -213,7 +226,11 @@ export const BrainLogin: React.FC<{ program: AcpProgram }> = ({ program }) => {
           onSubmit={async (e) => {
             e.preventDefault();
             if (!key.trim()) return;
-            const args = { key: key.trim(), ...(chosen ? { provider: chosen } : {}) };
+            const args = {
+              key: key.trim(),
+              ...(chosen ? { provider: chosen } : {}),
+              ...(login.kind === 'qwen' ? { baseUrl: baseUrl.trim(), model: model.trim() } : {}),
+            };
             if (await run('acp.api_key', args, t('Could not save the key'))) {
               setKey('');
               setKeyOpen(false);
@@ -233,6 +250,41 @@ export const BrainLogin: React.FC<{ program: AcpProgram }> = ({ program }) => {
                 ))}
               </select>
             </div>
+          )}
+          {login.kind === 'qwen' && (
+            <>
+              <div className="field">
+                <label className="field-label" htmlFor={`${id}-base-url`}>
+                  {t('Base URL')}
+                </label>
+                <input
+                  id={`${id}-base-url`}
+                  className="input mono"
+                  type="url"
+                  inputMode="url"
+                  autoComplete="url"
+                  spellCheck={false}
+                  placeholder="https://openrouter.ai/api/v1"
+                  value={baseUrl}
+                  onChange={(e) => setBaseUrl(e.target.value)}
+                />
+                <span className="field-hint">{t('For Alibaba, OpenRouter, or your own OpenAI-compatible address.')}</span>
+              </div>
+              <div className="field">
+                <label className="field-label" htmlFor={`${id}-model`}>
+                  {t('Model')}
+                </label>
+                <input
+                  id={`${id}-model`}
+                  className="input mono"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="qwen/qwen3-coder-next"
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                />
+              </div>
+            </>
           )}
           <div className="field">
             <label className="field-label" htmlFor={`${id}-key`}>

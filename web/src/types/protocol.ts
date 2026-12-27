@@ -370,6 +370,9 @@ export interface BrainLogin {
   api_key?: boolean;
   /** For a program of many providers, each with a key of its own. `kept`: the key is stored here. */
   providers?: { id: string; name: string; connected?: boolean; kept?: boolean }[];
+  /** Qwen's non-secret provider settings, shown beside its API key. */
+  baseUrl?: string;
+  model?: string;
   /** A sign-in or check under way, or why the last one failed. */
   signing?: { url?: string; message?: string; checking?: boolean; check_only?: boolean; error?: string };
 }

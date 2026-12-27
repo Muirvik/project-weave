@@ -1,7 +1,6 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import '@fontsource-variable/plus-jakarta-sans';
-import '@fontsource-variable/jetbrains-mono';
+import './styles/fonts.css';
 import './styles/tokens.css';
 import './styles/global.css';
 import { App } from './App';

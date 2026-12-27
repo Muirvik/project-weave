@@ -1,5 +1,7 @@
 // Keep the English wire text intact. Only interpolated values use placeholders.
 export const serverNl: Record<string, string> = {
+  "Qwen did not answer. Check the key, base URL and model.": "Qwen gaf geen antwoord. Controleer de sleutel, de basis-URL en het model.",
+  "Use a provider URL and model without credentials or URL parameters.": "Vul een adres en model zonder inloggegevens of URL-parameters in.",
   "Couldn't log in: That code wasn't accepted. It may be incomplete, expired, already used, or from an earlier sign-in attempt. Sign in again to get a new code.": "De code werd niet geaccepteerd. Hij is onvolledig, verlopen, al gebruikt of hoort bij een eerdere poging. Log opnieuw in voor een nieuwe code.",
   "it didn't answer in time": "het brein antwoordde niet op tijd",
   "it ended: {value0}": "het programma stopte: {value0}",

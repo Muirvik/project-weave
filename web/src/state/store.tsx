@@ -329,7 +329,7 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     document.documentElement.setAttribute('data-theme', theme);
     writeStorage(THEME_KEY, theme);
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', theme === 'dark' ? '#110F12' : '#FAF7F2');
+    if (meta) meta.setAttribute('content', theme === 'dark' ? '#0B0B0C' : '#FFFFFF');
   }, [theme]);
 
   useEffect(() => {

@@ -19,10 +19,11 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { errorText, threadColorCss, threadName } from '../lib/format';
+import { errorText, formatTime, threadColorCss, threadName } from '../lib/format';
 import { useWeave, type NavSection } from '../state/store';
+import { agentThreadState, ThreadLine } from './ThreadLine';
 import { WeaveLogo } from './WeaveLogo';
-import { LanguageSwitch, t } from '../i18n';
+import { LanguageSwitch, serverText, t } from '../i18n';
 
 interface SidebarProps {
   open: boolean;
@@ -34,6 +35,22 @@ interface SidebarProps {
 
 /** How many threads show under an agent before "more". */
 const THREADS = 6;
+
+/** Strips Markdown markers so a sidebar preview reads like plain text. */
+function plainPreview(raw: string): string {
+  const cleaned = raw
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^\s*>\s?/gm, '')
+    .replace(/^\s*[-*+]\s+/gm, '')
+    .replace(/^\s*\|.*$/gm, ' ')
+    .replace(/[`*_~]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned.length > 100 ? `${cleaned.slice(0, 100)}...` : cleaned;
+}
 
 export const Sidebar: React.FC<SidebarProps> = ({
   open,
@@ -57,9 +74,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     agents,
     groups,
     conversations,
+    messagesByConv,
     activeConversationId,
     setActiveConversationId,
     runs,
+    tools,
     approvals,
     linkAsks,
     signOut,
@@ -95,18 +114,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
     wantSearch.current = false;
   }, [open]);
 
+  const pendingApprovalsByAgent = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const a of Object.values(approvals)) {
+      if (a.answered) continue;
+      const run = runs[a.run];
+      if (run?.agent) counts[run.agent] = (counts[run.agent] || 0) + 1;
+    }
+    return counts;
+  }, [approvals, runs]);
+
   const pendingApprovalsCount = useMemo(
     () => Object.values(approvals).filter((a) => !a.answered).length,
     [approvals]
   );
-
-  const runningAgentIds = useMemo(() => {
-    const set = new Set<string>();
-    for (const r of Object.values(runs)) {
-      if (!r.routine && !r.quiet) set.add(r.agent);
-    }
-    return set;
-  }, [runs]);
 
   const rooms = useMemo(
     () => conversations.filter((c) => Boolean(c.room) && !c.archived),
@@ -148,6 +169,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
     onClose();
   };
 
+  const openNewThreadFor = async (agentId: string) => {
+    setSection('chat');
+    try {
+      const res = await cmd<{ conversation?: string | { id: string } }>('conversation.create', {
+        agent: agentId,
+        beside: true,
+      });
+      const newId =
+        typeof res?.conversation === 'string'
+          ? res.conversation
+          : res?.conversation?.id;
+      if (newId) setActiveConversationId(newId);
+    } catch (err) {
+      pushToast(t('New chat failed'), errorText(err), 'bad');
+    }
+    onClose();
+  };
+
   const openRoom = (convId: string) => {
     setSection('chat');
     setActiveConversationId(convId);
@@ -166,18 +205,49 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const activeConv = conversations.find((c) => c.id === activeConversationId);
 
   const navItems: { id: NavSection; label: string; icon: React.ReactNode; badge?: number }[] = [
-    { id: 'secrets', label: t('Secrets Vault'), icon: <KeyRound size={15} /> },
-    { id: 'routines', label: t('Routines'), icon: <Clock size={15} /> },
-    { id: 'memory', label: t('Memory & Skills'), icon: <BookOpen size={15} /> },
-    { id: 'brains', label: t('Brains & MCP'), icon: <Cpu size={15} /> },
-    { id: 'people', label: canManagePeople ? t('People & Devices') : t('Devices'), icon: <Users size={15} />, badge: linkAsks.length },
-    { id: 'activity', label: t('Activity Log'), icon: <Activity size={15} /> },
-    { id: 'settings', label: t('Settings'), icon: <Settings size={15} /> },
+    { id: 'secrets', label: t('Secrets Vault'), icon: <KeyRound size={14} /> },
+    { id: 'routines', label: t('Routines'), icon: <Clock size={14} /> },
+    { id: 'memory', label: t('Memory & Skills'), icon: <BookOpen size={14} /> },
+    { id: 'brains', label: t('Brains & MCP'), icon: <Cpu size={14} /> },
+    { id: 'people', label: canManagePeople ? t('People & Devices') : t('Devices'), icon: <Users size={14} />, badge: linkAsks.length },
+    { id: 'activity', label: t('Activity Log'), icon: <Activity size={14} /> },
+    { id: 'settings', label: t('Settings'), icon: <Settings size={14} /> },
   ];
+
+  const agentPreview = (agentId: string, state: ReturnType<typeof agentThreadState>) => {
+    if (state === 'waiting') return { text: t('Waiting for approval'), bad: false, time: '' };
+    if (state === 'tool') {
+      const activeRun = Object.values(runs).find((r) => r.agent === agentId && !r.routine && !r.quiet);
+      const running = activeRun
+        ? Object.values(tools).find((tc) => tc.run === activeRun.run && tc.status === 'running')
+        : undefined;
+      return { text: serverText(running?.doing || running?.title) || t('Running tool'), bad: false, time: '' };
+    }
+    if (state === 'writing') return { text: t('Writing...'), bad: false, time: '' };
+    if (state === 'thinking') return { text: t('Thinking...'), bad: false, time: '' };
+
+    const main =
+      conversations.find((c) => c.agent === agentId && c.main && !c.room) ||
+      conversations.find((c) => c.agent === agentId && !c.room);
+    const list = main ? messagesByConv[main.id] || [] : [];
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      const m = list[i];
+      if (m.deleted || m.role === 'loom' || m.answer) continue;
+      if (m.status === 'failed') {
+        return { text: serverText(m.error) || t('Failed'), bad: true, time: formatTime(m.at) };
+      }
+      const line = plainPreview(m.blocks.find((b) => b.kind === 'text' && b.text)?.text || '');
+      if (line) return { text: line, bad: false, time: formatTime(m.at) };
+    }
+    return { text: '', bad: false, time: '' };
+  };
 
   const renderAgentRow = (agent: typeof agents[number]) => {
     const isActive = section === 'chat' && activeConv && !activeConv.room && activeConv.agent === agent.id;
-    const isWorking = runningAgentIds.has(agent.id);
+    const state = agentThreadState(agent.id, runs, tools, approvals, conversations, messagesByConv);
+    const preview = agentPreview(agent.id, state);
+    const pending = pendingApprovalsByAgent[agent.id] || 0;
+
     // The threads of the agent that is open: the newest, and the one that is read now.
     const threads = isActive
       ? conversations
@@ -185,49 +255,82 @@ export const Sidebar: React.FC<SidebarProps> = ({
           .sort((a, b) => (b.at || 0) - (a.at || 0))
       : [];
     const shown = threads.filter((c, n) => allThreads || n < THREADS || c.id === activeConversationId);
+
     return (
       <React.Fragment key={agent.id}>
-      <button
-        type="button"
-        className={`nav-item ${isActive ? 'active' : ''}`}
-        aria-current={isActive ? 'page' : undefined}
-        onClick={() => openAgentChat(agent.id)}
-        title={agent.name}
-      >
-        <span
-          className={`thread-bar ${isWorking ? 'working' : ''}`}
-          style={{ background: threadColorCss(agent.color) }}
-          aria-hidden="true"
-        />
-        <span className="nav-item-label">{agent.name}</span>
-        {agent.pinned ? <Pin size={12} style={{ color: 'var(--ink-3)', flexShrink: 0 }} /> : null}
-      </button>
-      {threads.length > 0 && (
-        <div className="nav-threads" role="group" aria-label={t('Threads of {name}', { name: agent.name })}>
-          {shown.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              className={`nav-item ${c.id === activeConversationId ? 'active' : ''}`}
-              aria-current={c.id === activeConversationId ? 'page' : undefined}
-              onClick={() => openRoom(c.id)}
-              title={threadName(c)}
-            >
-              <span className="nav-item-label">{threadName(c)}</span>
-            </button>
-          ))}
-          {threads.length > THREADS && (
-            <button type="button" className="nav-item" aria-expanded={allThreads} onClick={() => setAllThreads((s) => !s)}>
-              <span className="nav-item-label">
-                {allThreads ? t('Show fewer') : t('{count} more', { count: threads.length - shown.length })}
+        <button
+          type="button"
+          className={`agent-row ${isActive ? 'active' : ''}`}
+          aria-current={isActive ? 'page' : undefined}
+          onClick={() => openAgentChat(agent.id)}
+          title={agent.name}
+        >
+          <ThreadLine color={agent.color} state={state} />
+          <span className="agent-row-name">{agent.name}</span>
+          <span className="agent-row-meta tabular">
+            {pending > 0 ? (
+              <span
+                className="agent-pending-pill"
+                style={{ '--c': threadColorCss(agent.color) } as React.CSSProperties}
+              >
+                {pending}
               </span>
-            </button>
+            ) : (
+              <>
+                {agent.pinned ? <Pin size={11} aria-hidden="true" /> : null}
+                {preview.time ? <span>{preview.time}</span> : null}
+              </>
+            )}
+          </span>
+          {preview.text && (
+            <span className={`agent-row-sub ${preview.bad ? 'bad' : ''}`} aria-hidden="true">
+              {preview.text}
+            </span>
           )}
-        </div>
-      )}
+        </button>
+
+        {isActive && (
+          <div className="nav-threads" role="group" aria-label={t('Threads of {name}', { name: agent.name })}>
+            {shown.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                className={`nav-item ${c.id === activeConversationId ? 'active' : ''}`}
+                aria-current={c.id === activeConversationId ? 'page' : undefined}
+                onClick={() => openRoom(c.id)}
+                title={threadName(c)}
+              >
+                <span className="nav-item-label">{threadName(c)}</span>
+              </button>
+            ))}
+            {threads.length > THREADS && (
+              <button type="button" className="nav-item" aria-expanded={allThreads} onClick={() => setAllThreads((s) => !s)}>
+                <span className="nav-item-label">
+                  {allThreads ? t('Show fewer') : t('{count} more', { count: threads.length - shown.length })}
+                </span>
+              </button>
+            )}
+            <button type="button" className="nav-item" onClick={() => openNewThreadFor(agent.id)}>
+              <Plus size={12} aria-hidden="true" />
+              <span className="nav-item-label">{t('New thread')}</span>
+            </button>
+          </div>
+        )}
       </React.Fragment>
     );
   };
+
+  const connectionLabel = demoMode
+    ? t('Local Preview')
+    : moved
+      ? t('Server moved')
+      : wsStatus === 'connected'
+        ? t('Connected (v{loom})', { loom: welcome?.loom || '2' })
+        : wsStatus === 'unauthorized'
+          ? t('Signed out')
+          : wsStatus === 'connecting'
+            ? t('Connecting...')
+            : t('Reconnecting...');
 
   return (
     <>
@@ -235,10 +338,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <aside className={`sidebar ${open ? 'open' : ''}`} aria-label={t('Workspace navigation')}>
         <div className="sidebar-top">
           <div className="brand-lockup">
-            <WeaveLogo size={26} />
+            <WeaveLogo size={24} />
             <span className="brand-name">Weave</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+            {pendingApprovalsCount > 0 && (
+              <span className="badge badge-warn tabular" title={t('{count} pending', { count: pendingApprovalsCount })}>
+                {t('{count} pending', { count: pendingApprovalsCount })}
+              </span>
+            )}
             <button
               type="button"
               className="btn-icon"
@@ -259,31 +367,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </div>
 
-        <div className="status-row">
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
-            <span className={`status-dot ${wsStatus}`} aria-hidden="true" />
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {demoMode
-                ? t('Local Preview')
-                : moved
-                  ? t('Server moved')
-                  : wsStatus === 'connected'
-                  ? t('Connected (v{loom})', { loom: welcome?.loom || '2' })
-                  : wsStatus === 'unauthorized'
-                    ? t('Signed out')
-                    : wsStatus === 'connecting'
-                    ? t('Connecting...')
-                    : t('Reconnecting...')}
-            </span>
-          </span>
-          {pendingApprovalsCount > 0 && (
-            <span className="badge badge-warn tabular">{t('{count} pending', { count: pendingApprovalsCount })}</span>
-          )}
-        </div>
-
         <div className="sidebar-search">
           <div className="search-wrap">
-            <Search size={14} aria-hidden="true" />
+            <Search size={13} aria-hidden="true" />
             <input
               ref={searchRef}
               type="search"
@@ -294,6 +380,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
+            {!query && <kbd className="search-kbd" aria-hidden="true">⌘K</kbd>}
           </div>
         </div>
 
@@ -311,7 +398,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 const folderAgents = visibleAgents.filter((a) => a.group === folder.id);
                 if (query.trim() && folderAgents.length === 0) return null;
                 return (
-                  <div key={folder.id} style={{ marginTop: 6 }}>
+                  <div key={folder.id} style={{ marginTop: 4 }}>
                     <button
                       type="button"
                       className="nav-item"
@@ -323,14 +410,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           t('Could not change the folder')
                         )
                       }
-                      style={{ fontSize: 12.5, color: 'var(--ink-3)', minHeight: 28 }}
+                      style={{ fontSize: 12, color: 'var(--ink-3)', minHeight: 26 }}
                     >
                       {folder.collapsed ? <Folder size={13} /> : <FolderOpen size={13} />}
                       <span className="nav-item-label">{folder.name}</span>
                       <span className="nav-count">{folderAgents.length}</span>
                     </button>
                     {!folder.collapsed && (
-                      <div style={{ paddingLeft: 10 }}>
+                      <div style={{ paddingLeft: 8 }}>
                         {folderAgents.map(renderAgentRow)}
                       </div>
                     )}
@@ -340,7 +427,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
               {visibleAgents.length === 0 && (
                 <button type="button" className="nav-item" onClick={onOpenNewAgent}>
-                  <Bot size={15} />
+                  <Bot size={14} />
                   <span className="nav-item-label">{t('Create your first agent')}</span>
                 </button>
               )}
@@ -412,13 +499,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         <div className="sidebar-footer">
-          <div className="user-chip">
+          <div className="user-chip" title={`${welcome?.username || t('Signed in')} (${isOwner ? t('Owner') : canManagePeople ? t('Admin') : t('Member')}) - ${connectionLabel}`}>
             <div className="user-avatar" aria-hidden="true">
               {(welcome?.username || 'U').slice(0, 1).toUpperCase()}
             </div>
             <div className="user-meta">
               <span className="user-name">{welcome?.username || t('Signed in')}</span>
-              <span className="user-role">{isOwner ? t('Owner') : canManagePeople ? t('Admin') : t('Member')}</span>
+              <span className="user-status">
+                <span className={`status-dot ${wsStatus}`} aria-hidden="true" />
+                <span className="user-status-text">{connectionLabel}</span>
+              </span>
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
@@ -430,7 +520,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               aria-label={theme === 'dark' ? t('Switch to light theme') : t('Switch to dark theme')}
               title={theme === 'dark' ? t('Light theme') : t('Dark theme')}
             >
-              {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+              {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
             </button>
             <button
               type="button"
@@ -439,7 +529,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               aria-label={t('Sign out')}
               title={t('Sign out')}
             >
-              <LogOut size={15} />
+              <LogOut size={14} />
             </button>
           </div>
         </div>

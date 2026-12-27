@@ -141,6 +141,24 @@ fn run(i: Instance) ! Error {
     try put(mut app, "q_12", "defaults.put", Obj.new().b("auto_threads", false).done())
     let quiet = try say(mut app, third, "m_8", String("/context"))
     try see(not quiet.contains("open_topic"), "off in the defaults, no agent is told", quiet)
+    // Turning titles off while a reply is still on its way keeps the first title.
+    let pending = try new_chat(mut app, "q_pending", agent.copy())
+    try app.send(Obj.new().s("t", String("send")).s("cid", String("m_pending")).s("conversation", pending.copy()).s("text", String("please name this chat now\n/nap 650\nTITLE:Later_name")).done())
+    let initial = try title(mut app, pending.copy())
+    try put(mut app, "q_disable", "agent.update", Obj.new().s("agent", agent.copy()).b("auto_title", false).done())
+    // Wait for this turn, then another one so a late title event would be seen.
+    loop {
+        let m = at(try app.until("event", "message.created"), "message")
+        if str_at(m.copy(), "role") == some(String("agent")) and str_at(m.copy(), "conversation") == some(pending.copy()) { break }
+    }
+    _ = try say(mut app, pending.copy(), "m_next", String("/nap 350\nthank you"))
+    for f in app.frames {
+        let c = at(f.copy(), "conversation")
+        if str_at(f, "kind") == some(String("conversation.updated")) and str_at(c.copy(), "id") == some(pending.copy()) {
+            if let t = str_at(c, "title") { if t.len() > 0 and t != initial { fail "a late title replaced the first one" } }
+        }
+    }
+    try check(initial.len() > 0, "turning titles off mid-reply keeps the first title")
     app.close()
 }
 

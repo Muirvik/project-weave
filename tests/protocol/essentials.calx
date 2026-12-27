@@ -70,6 +70,17 @@ fn run(i: Instance) ! Error {
     let all_off = try say(mut app, off, "m_5", String(#"/mcp recall {"query":"bike"}"#))
     try see(all_off.contains("turned your memory off"), "nor with it off for every agent", all_off)
 
+    // The settings apply to commands too. The person can still manage their notes.
+    let read = try say(mut app, chat.copy(), "m_read", String(#"/mcp run_command {"name":"memory.list","args":{}}"#))
+    let write = try say(mut app, chat.copy(), "m_write", String(#"/mcp run_command {"name":"memory.put","args":{"text":"A blocked note."}}"#))
+    let visible = "{try put(mut app, "q_visible", "memory.list", Obj.new().done())}"
+    try see(read.contains("turned your memory off") and not read.contains("bike is green") and write.contains("turned your memory off") and not visible.contains("A blocked note.") and visible.contains("bike is green"), "memory commands respect the switch without hiding notes from the person", String())
+
+    // Count characters rather than bytes, and respect existing notes in either order.
+    let large = try put(mut app, "q_large", "memory.put", Obj.new().s("agent", agent.copy()).s("text", "é".repeat(3960)).b("essential", true).done())
+    let extra = try put(mut app, "q_extra", "memory.put", Obj.new().s("text", String("An additional shared note that no longer fits.")).b("essential", true).done())
+    try see(bool_at(large, "essential") == some(true) and bool_at(extra, "full") == some(true), "a shared note added last respects the combined character limit", String())
+
     // A skill off for every agent isn't in its list; its own list wins over that.
     _ = try put(mut app, "q_12", "skill.put", Obj.new().s("name", String("tidy")).s("description", String("When asked to tidy.")).s("body", String("Put things back.")).done())
     let has_tidy = "{i.data}/agents/{agent}/.claude/skills/tidy/SKILL.md"

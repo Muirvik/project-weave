@@ -2985,6 +2985,21 @@ impl Store {
         _ = try self.db.execute(String("UPDATE memories SET essential = ? WHERE id = ? AND user = ?"), [Value.Int(if essential { 1 } else { 0 }), Value.Int(id), t(user)])
     }
 
+    // Existing characters sharing the new note's budget, excluding the note
+    // being edited. A shared note must fit even for the fullest eligible agent.
+    pub fn essential_size(self, user: String, agent: String, editing: i64) -> usize ! Error {
+        let size_sql = "SELECT coalesce(sum(length(text)), 0) FROM memories WHERE user = ? AND essential = 1 AND id != ? AND agent = ?"
+        let shared = try self.db.query_one(String(size_sql), [t(user.copy()), Value.Int(editing), t(String())])
+        let common = if let r = shared { usize.try_from(int(r[0].copy())) ?? 0 } else { 0 }
+        if agent.len() > 0 {
+            let a = try self.agent(user.copy(), agent.copy()) ?? Json.Null
+            let row = try self.db.query_one(String(size_sql), [t(user), Value.Int(editing), t(agent)]) else return common
+            return (usize.try_from(int(row[0].copy())) ?? 0) + if bool_at(a, "private") == some(true) { 0 } else { common }
+        }
+        let row = try self.db.query_one(String("SELECT sum(length(m.text)) FROM memories m JOIN agents a ON a.id = m.agent AND a.user = m.user WHERE m.user = ? AND m.essential = 1 AND m.id != ? AND a.deleted = 0 AND coalesce(json_extract(a.json, '$.private'), 0) = 0 GROUP BY m.agent ORDER BY 1 DESC LIMIT 1"), [t(user), Value.Int(editing)]) else return common
+        return common + (usize.try_from(int(row[0].copy())) ?? 0)
+    }
+
     // `agent`'s essential notes, oldest first, with the shared ones unless `shared`
     // is false. With `agent` "", only the shared ones.
     pub fn essential_notes(self, user: String, agent: String, shared: bool) -> List<Json> ! Error {

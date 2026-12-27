@@ -2483,6 +2483,7 @@ const PROFILE_MOST: usize = 4000
 // How much of its essential notes, its own and the shared ones, every session of an
 // agent starts with, in characters: past that a note is found with recall only.
 const ESSENTIAL_MOST: usize = 4000
+const MEMORY_OFF: str = "Your person turned your memory off, in Settings, so there are no notes to keep or read. Carry on without them, and don't try again in this chat."
 // How many bytes of a message's words name it on an ask (`Instance.named`).
 const MESSAGE_NAME_MOST: usize = 48
 // Side questions: how long one may be, and how much of the chat the agent is given.
@@ -5761,7 +5762,8 @@ impl Instance {
         let has_key = key_name.len() > 0 and (at(a.env.copy(), key_name) != Json.Null or (kind == "devin" and (variable(String(key_name)) ?? String()).len() > 0))
         var login = if logins.providers_of(kind).len() > 0 {
             // A program of many providers, each with a key of its own (LOO-717).
-            logins.providers_now(kind, a.env.copy())
+            let verified = kind != "qwen" or try i.store.meta("login_ok:{a.name}") == some(String("1"))
+            logins.providers_now(kind, a.env.copy(), verified)
         } else if logins.has_folders(kind) {
             let chosen = try i.store.meta("login:{a.name}") ?? String()
             logins.login_json(i.profiles_of(a.copy()), chosen, has_key)
@@ -5775,6 +5777,11 @@ impl Instance {
         if let Json.Object(m) = mut login {
             m.insert(String("kind"), Json.Str(String(kind)))
             m.insert(String("api_key"), Json.Bool(key_name.len() > 0))
+            if kind == "qwen" {
+                let base = str_at(a.env.copy(), "OPENAI_BASE_URL") ?? String()
+                if logins.provider_address(base.copy()) { m.insert(String("baseUrl"), Json.Str(base)) }
+                m.insert(String("model"), Json.Str(str_at(a.env.copy(), "OPENAI_MODEL") ?? String()))
+            }
             if let s = i.signing.find(a.name.copy()) {
                 m.insert(String("signing"), Obj.new().s("url", s.url.copy()).s("message", s.message.copy()).b("checking", s.checking).b("check_only", s.check_only).s("error", s.error.copy()).done())
             }
@@ -5804,13 +5811,14 @@ impl Instance {
     // Starts program `a` signing in (to a folder of loom's own with `another`,
     // with sign-in method `method` where it names one), or with `check_only`, a
     // check that it answers.
-    fn start_signing(i: mut Instance, user: String, a: AcpAgent, another: bool, method: String, check_only: bool) ! Error {
+    fn start_signing(i: mut Instance, user: String, a: AcpAgent, another: bool, method: String, requested_check: bool) ! Error {
         let name = a.name.copy()
         if let old = i.signing.remove(name.copy()) {
             var to = old.to
             to.send(logins.In.Stop)
         }
         let kind = i.login_kind(a.copy())
+        let check_only = requested_check or kind == "qwen"
         var env = acp.program_env(try i.settings_filled(a.env.copy()))
         var dir = String()
         if check_only {
@@ -5826,7 +5834,7 @@ impl Instance {
         if kind == "copilot" and not check_only and reach.in_docker() {
             if let err(e) = logins.copilot_keeps_login(logins.copilot_home()) { eprintln("loom: Copilot may not keep its login: {e}") }
         }
-        let job = logins.Job { program: name.copy(), model: String(), command: a.command.copy(), args: a.args.copy(), env: env, method: method.copy(), away: reach.in_docker(), check_only: check_only }
+        let job = logins.Job { program: name.copy(), model: String(), command: a.command.copy(), args: a.args.copy(), env: env, method: method.copy(), away: reach.in_docker(), check_only: check_only, test_answer: kind == "qwen" }
         let to = logins.start(job, i.login_said.sender(), i.waker)
         i.signing.insert(name.copy(), Signing { preview: none, program: name.copy(), to: to, user: user.copy(), dir: dir, url: String(), message: String(), checking: check_only, check_only: check_only, error: String() })
         try i.login_changed(user, name)
@@ -10098,11 +10106,8 @@ impl Instance {
         let wanted = essential ?? weight
         var full = false
         if wanted {
-            var held = what.len()
-            for n in try i.store.essential_notes(user.copy(), whose, true) {
-                if int_at(n.copy(), "id") != some(note) { held += (str_at(n, "text") ?? String()).len() }
-            }
-            full = held > ESSENTIAL_MOST
+            let held = try i.store.essential_size(user.copy(), whose, note)
+            full = held + rooms.chars(what) > ESSENTIAL_MOST
         }
         if (wanted and not full) != weight { try i.store.weigh_note(user, note, wanted and not full) }
         return NotePut { id: note, had: had, essential: wanted and not full, full: full }
@@ -10254,7 +10259,7 @@ impl Instance {
         let run_id = try i.store.new_id("run")
         i.looking_back.insert(run_id.copy(), p.message.copy())
         i.pause_turns.insert(run_id.copy(), (seat, looking, summing))
-        try i.start_run_as(p.user, conversation, run_id, String(), String(), List<Json>(), String(), learn.pause_turn(failures, room != Json.Null, since, looking, summing), String("person"), p.agent, Json.Null, List<String>())
+        try i.start_run_as(p.user, conversation, run_id, String(), String(), List<Json>(), String(), learn.pause_with_review(failures, room != Json.Null, since, looking, summing, keeps), String("person"), p.agent, Json.Null, List<String>())
     }
 
     // What the person and `agent` said in `conversation` after `looked` (ms, 0 for
@@ -12695,7 +12700,7 @@ impl Instance {
         if name == "new_topic" { return try i.new_topic(req.copy(), g.copy()) }
         if name == "open_topic" { return some(i.open_topic(g.copy(), str_at(args.copy(), "title") ?? String())) }
         if (name == "propose_note" or name == "remember" or name == "recall" or name == "forget") and not i.switched_on(g.user.copy(), g.agent.copy(), "memory") {
-            return some(tool_error(String("Your person turned your memory off, in Settings, so there are no notes to keep or read. Carry on without them, and don't try again in this chat.")))
+            return some(tool_error(String(MEMORY_OFF)))
         }
         if name == "propose_note" {
             let what = (str_at(args.copy(), "text") ?? String()).trim().copy()
@@ -14475,6 +14480,8 @@ impl Instance {
         var a = at(args, "args")
         if a == Json.Null { a = Obj.new().done() }
         if let Json.Object(_) = a.copy() {} else { return some(tool_error(String("args is an object of the command's arguments, as list_commands gives them."))) }
+        // Check before an approval request as well as when the command runs.
+        if name.starts_with("memory.") and not i.switched_on(g.user.copy(), g.agent.copy(), "memory") { return some(tool_error(String(MEMORY_OFF))) }
         var access = commands.access(name.copy())
         if name == "agent.create" {
             a = merge(a, Obj.new().s("permission", String("ask")).done())
@@ -32406,7 +32413,8 @@ impl Instance {
     fn ask_title(i: mut Instance, user: String, conversation: String, asked: String, reply: String) ! Error {
         let had = i.titling.remove(conversation.copy()) else return
         let c = try i.store.conversation(user.copy(), conversation.copy()) else return
-        if str_at(c, "title") != some(had.copy()) { return }
+        if str_at(c.copy(), "title") != some(had.copy()) { return }
+        if not i.switched_on(user.copy(), str_at(c, "agent") ?? String(), "auto_title") { return }
         let (program, model) = try i.router_of(user.copy())
         if program.len() == 0 { return }
         if let (left, _) = try i.budget_left(user.copy(), program.copy()) {
@@ -32426,7 +32434,8 @@ impl Instance {
         let title = chat_titles.cleaned(said)
         if title.len() == 0 or title == had { return }
         let c = try i.store.conversation(user.copy(), conversation.copy()) else return
-        if str_at(c, "title") != some(had.copy()) { return }
+        if str_at(c.copy(), "title") != some(had.copy()) { return }
+        if not i.switched_on(user.copy(), str_at(c, "agent") ?? String(), "auto_title") { return }
         try i.name_chat(user, conversation, title)
     }
 
@@ -38152,7 +38161,7 @@ impl Instance {
         }
         i.next_job += 1
         let tag = "{key}{i.next_job}"
-        let job = logins.Job { program: tag.copy(), model: model, command: a.command.copy(), args: a.args.copy(), env: env, method: String(), away: false, check_only: true }
+        let job = logins.Job { program: tag.copy(), model: model, command: a.command.copy(), args: a.args.copy(), env: env, method: String(), away: false, check_only: true, test_answer: false }
         let to = logins.start(job, i.login_said.sender(), i.waker)
         i.signing.insert(tag, Signing { preview: some(w), program: program.copy(), to: to, user: user.copy(), dir: String(), url: String(), message: String(), checking: true, check_only: true, error: String() })
     }
@@ -39044,6 +39053,7 @@ impl Instance {
     // it never reaches across between that agent and the rest.
     fn command(i: mut Instance, user: String, device: String, name: String, args: Json) -> Answer ! Error {
         if not device.starts_with("a_") { return try i.command_of(user, device, name, args) }
+        if name.starts_with("memory.") and not i.switched_on(user.copy(), device.copy(), "memory") { return Answer.Refused(String("forbidden"), String(MEMORY_OFF)) }
         let private = i.private_ids(user.copy())
         if private.len() == 0 { return try i.command_of(user, device, name, args) }
         let (given, refused) = try i.walled(user.copy(), device.copy(), name.copy(), args, private.copy())
@@ -39066,6 +39076,15 @@ impl Instance {
         // Who it's about: the agent it names, a group chat's members, and whose
         // the conversation, the message, the task or the routine it names is.
         // Each with what named it, for what another agent is told isn't there.
+        // A numbered edit or deletion is about the stored owner, even if the
+        // caller left out the agent or supplied a different one.
+        if name == "memory.put" or name == "memory.delete" {
+            if let id = int_at(args.copy(), "id") {
+                let note = try i.store.note(user.copy(), id, none, true) ?? Json.Null
+                let owner = str_at(note, "agent") ?? String()
+                if walls.apart(by.copy(), owner, private.copy()) { return (args.copy(), some(Answer.Refused(String("not_found"), "There's no note {id}."))) }
+            }
+        }
         var about = List<(String, String)>()
         if let a = str_at(args.copy(), "agent") {
             if a.len() > 0 { about.push((a, String("agent.x"))) }
@@ -41061,6 +41080,24 @@ impl Instance {
                 } else {
                     env.m.insert(String(var_name), Json.Str(key.copy()))
                 }
+                if kind == "qwen" and (at(args.copy(), "baseUrl") != Json.Null or at(args, "model") != Json.Null) {
+                    let base_url = (str_at(args, "baseUrl") ?? String()).trim().copy()
+                    let model = (str_at(args, "model") ?? String()).trim().copy()
+                    if not logins.provider_address(base_url.copy()) or (key.len() > 0 and (base_url.contains(key.copy()) or model.contains(key.copy()))) {
+                        return Answer.Refused(String("bad_request"), String("Use a provider URL and model without credentials or URL parameters."))
+                    }
+                    if base_url.len() > 0 {
+                        env.m.insert(String("OPENAI_BASE_URL"), Json.Str(base_url))
+                    } else {
+                        _ = env.m.remove(String("OPENAI_BASE_URL"))
+                    }
+                    if model.len() > 0 {
+                        env.m.insert(String("OPENAI_MODEL"), Json.Str(model))
+                    } else {
+                        _ = env.m.remove(String("OPENAI_MODEL"))
+                    }
+                }
+                if kind == "qwen" { try i.store.delete_meta("login_ok:{program_name}") }
                 try i.store.set_acp_settings(program_name.copy(), a.source.copy(), a.version.copy(), env.done())
                 i.stop_program(program_name.copy())
                 let changed = try i.store.acp_agent(program_name.copy()) else return Answer.Value(empty)
@@ -41166,6 +41203,7 @@ impl Instance {
                     }
                 }
             }
+            if i.login_kind(program.copy()) == "qwen" { try i.store.delete_meta("login_ok:{program_name}") }
             try i.store.set_acp_settings(program_name.copy(), program.source.copy(), program.version.copy(), env.done())
             i.stop_program(program_name.copy())
             let changed = try i.store.acp_agent(program_name) else return Answer.Value(empty)

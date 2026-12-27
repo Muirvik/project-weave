@@ -5,29 +5,32 @@
 - **Users:** Instance owner (manages agents, brains, MCP servers, vault, routines, and members) and invited members (isolated private chats, agents, secrets, and routines).
 - **Primary actions:** Chat with agents and group rooms, review streaming tool calls and approve actions, inspect and take over an agent's live browser, manage sealed secrets (passwords, API keys, cards, notes, TOTP seeds), and schedule routines.
 
-## 2. Visual World: Hearthlight Atelier
-Warm, calm, low-glare dark workspace built around obsidian-plum charcoal surfaces, warm parchment typography, crisp 1px structural rules, and hearthlight amber accents. Agent identity comes from the 12 thread colors carried over from `design/tokens.toml`.
+## 2. Visual World: Loom Monochrome + OpenBot Chat Stage
+Near-monochrome, calm obsidian workspace directly aligned with upstream Loom (`design/tokens.toml` and `design/explorations/round-4.html`) and OpenBot/Grok chat clarity. The interface stays quiet and neutral so the only colour on screen belongs to the agents' living threads and semantic status signals.
 
 ### Core Tokens (Dark Default)
-- Canvas: `--bg: #110F12`
-- Sidebar & recessed surfaces: `--surface-side: #171419`
-- Elevated cards & inputs: `--surface-raised: #1E1A21`
-- Interactive hover / active: `--surface-hover: #26212A`, `--surface-active: #2F2834`
-- Structural hairlines: `--border: #2F2834`, `--border-strong: #43394A`, `--input-border: #7A6D83` (at least 3:1, for fields)
-- Text: `--ink: #EEE6DB` (15.4:1), `--ink-2: #B8ACA0` (8.6:1), `--ink-3: #9B8F83` (5.8:1 on side)
-- Accent: `--accent: #D9944A` (7.2:1 on side), `--accent-ink: #14100D` (7.5:1 on accent)
-- Semantic: `--ok: #6CC494`, `--warn: #E5A15C`, `--bad: #F08074`
+- Canvas: `--bg: #0B0B0C`
+- Sidebar & recessed surfaces: `--surface-side: #0F0F10`
+- Raised cards & floating composer: `--surface-raised: #161618`
+- Message bubbles & elevated surfaces: `--surface-elevated: #1C1C1F`, `--surface-bubble: #1C1C1F`
+- Interactive hover / active: `--surface-hover: #18181B`, `--surface-active: #202024`
+- Structural hairlines: `--border: #222226`, `--border-strong: #2E2E33`, `--input-border: #6F6F78` (at least 3:1, for fields)
+- Text: `--ink: #EDEDEE`, `--ink-2: #B8B8C0`, `--ink-3: #95959E` (all >= 4.5:1 across surfaces)
+- Primary monochrome action: `--accent: #EDEDEE`, `--accent-hover: #FFFFFF`, `--accent-ink: #0B0B0C`
+- Semantic: `--ok: #6CCF9A`, `--warn: #F2A77A`, `--bad: #FF7A6B`
 
 ### Light Theme
-Optional calm paper-linen theme (`#FAF7F2` canvas, `#F2ECE3` sidebar, `#1D1815` ink, `#874B12` accent) toggled from the sidebar footer and synced to `localStorage`.
+Crisp white Loom light theme (`#FFFFFF` canvas, `#F7F7F8` sidebar, `#F3F3F4` raised, `#111113` ink & primary button, `#FFFFFF` primary button ink) toggled from the sidebar footer and synced to `localStorage`.
 
-## 3. Typography & Layout
-- **Fonts:** bundled with the app, no outside requests. `Plus Jakarta Sans` (UI and prose) + `JetBrains Mono` (code, IDs, token counts, tabular metrics).
-- **Layout:** Fixed 256px left sidebar with 1px hairline border on desktop (slide-over drawer on mobile <= 900px); main chat reading column capped at `760px` (`~70ch`) with optional right-hand live browser panel (46% of the width, at least 360px; on <= 900px it covers the chat below the top bar).
+## 3. Typography, Living Threads & Layout
+- **Fonts:** Self-hosted `Geist` (UI & prose, copied from `desktop/assets/fonts/`, OFL) + `Geist Mono` (code, IDs, token counts, tabular metrics). Zero external font requests.
+- **Living threads:** Each agent carries one of the 12 thread colours from `design/tokens.toml`. A 24px horizontal thread in the sidebar and topbar reflects live state (idle line, thinking slow wave, writing wave, tool stitch, waiting knot, failed fray); streaming agent replies show a live vertical wave spine that settles into a crisp hairline when finished.
+- **Layout:** Fixed 260px left sidebar with 1px hairline border on desktop (slide-over drawer on mobile <= 900px); main chat reading column capped at `720px` with floating rounded pill composer (`24px` radius, circular monochrome send button), SVG context ring in the topbar, hover/focus-revealed message actions (including Copy), `@` mention autocomplete in group chats, an OpenBot-like floating selection toolbar (Describe changes, Quote, Explain, Improve), and optional right-hand live browser panel.
 - **Hard CSS floor:** `overflow-x: clip` on root, `minmax(0, 1fr)` grid tracks, `min-width: 0` on flex children, `tabular-nums` on counts/timestamps, instant `:focus-visible` ring, full `prefers-reduced-motion` support, zero `transition: all`, zero glassmorphism blur, zero emoji UI chrome.
 
 ## 4. Motion & Interaction
-- Button press: `transform: scale(0.98)` at `140ms var(--ease-out)`.
+- Button press: `transform: scale(0.98)` (or `0.94` for circular send) at `140ms var(--ease-out)`.
+- Switches: `160ms var(--ease-out)` pill switches.
 - Drawer: `220ms var(--ease-drawer)`. Dialogs open at once.
 - Risky approvals: hold for one second; the button fills while held.
-- Keyboard shortcuts: `Enter` sends (with `Shift+Enter` newline), `Esc` closes modals/drawers, `Cmd/Ctrl+K` focuses the agent filter.
+- Keyboard shortcuts: `Enter` sends (with `Shift+Enter` newline), `@` triggers agent mention autocomplete in group chats, `Esc` closes modals/drawers/popovers, `Cmd/Ctrl+K` focuses the agent filter.

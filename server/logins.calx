@@ -26,6 +26,7 @@ import std.process.{Child, Command, Stdio}
 import std.text.utf8.{decode_lossy}
 import std.thread.{Task}
 import std.time.{Timestamp}
+import std.url.{Url}
 import shared.obj.{Obj, at, int_at, merge, str_at}
 
 // How long a program has to start and answer `initialize` (npx may fetch it
@@ -52,8 +53,8 @@ impl Profile {
 }
 
 // Which kind of program a program is, for its logins: "claude", "codex",
-// "devin", "gemini", "opencode", "copilot", "cursor", or "" for one loom knows
-// no logins or keys of.
+// "devin", "gemini", "opencode", "copilot", "cursor", "qwen", or "" for one
+// loom knows no logins or keys of.
 pub fn kind_of(name: String, command: String, args: List<String>, source: String) -> str {
     let exe = last_part(command.copy()).to_lower_root()
     if source == "devin" or exe == "devin" or exe == "devin.exe" or name == "devin" { return "devin" }
@@ -66,6 +67,7 @@ pub fn kind_of(name: String, command: String, args: List<String>, source: String
     if s.contains("gemini") { return "gemini" }
     if s.contains("copilot") { return "copilot" }
     if s.contains("cursor") { return "cursor" }
+    if s.contains("qwen") { return "qwen" }
     return ""
 }
 
@@ -93,6 +95,7 @@ pub fn key_variable(kind: str) -> str {
     if kind == "gemini" { return "GEMINI_API_KEY" }
     if kind == "copilot" { return "COPILOT_GITHUB_TOKEN" }
     if kind == "cursor" { return "CURSOR_API_KEY" }
+    if kind == "qwen" { return "OPENAI_API_KEY" }
     return ""
 }
 
@@ -107,6 +110,11 @@ pub struct Provider {
 // The providers `kind`'s program takes keys for, each in a variable of its own:
 // OpenCode's best known. Every other kind takes one key (key_variable).
 pub fn providers_of(kind: str) -> List<Provider> {
+    if kind == "qwen" {
+        // Qwen Code 0.32 accepts OpenAI-compatible providers through these
+        // variables. The base URL and model are saved beside the key.
+        return [Provider { id: "openai", name: "OpenAI-compatibel", variable: "OPENAI_API_KEY" }].to_list()
+    }
     if kind != "opencode" { return List<Provider>() }
     return [Provider { id: "anthropic", name: "Anthropic", variable: "ANTHROPIC_API_KEY" }, Provider { id: "openai", name: "OpenAI", variable: "OPENAI_API_KEY" }, Provider { id: "openrouter", name: "OpenRouter", variable: "OPENROUTER_API_KEY" }, Provider { id: "google", name: "Google", variable: "GOOGLE_GENERATIVE_AI_API_KEY" }, Provider { id: "groq", name: "Groq", variable: "GROQ_API_KEY" }, Provider { id: "xai", name: "xAI", variable: "XAI_API_KEY" }].to_list()
 }
@@ -129,12 +137,12 @@ pub fn opencode_signed(home: String, data_home: String) -> List<String> {
 // in to it itself, in `signed`) and `kept` (its key is a setting loom keeps,
 // which Remove takes away); `state` signed_in once one is connected, and
 // `account`, the connected ones' names.
-pub fn providers_login(kind: str, has: List<String>, settings: List<String>, signed: List<String>) -> Json {
+pub fn providers_login(kind: str, has: List<String>, settings: List<String>, signed: List<String>, verified: bool = false) -> Json {
     var listed = List<Json>()
     var names = List<String>()
     for p in providers_of(kind) {
         let kept = settings.contains(String(p.variable))
-        let connected = kept or has.contains(String(p.variable)) or signed.contains(String(p.id))
+        let connected = (kind != "qwen" or verified) and (kept or has.contains(String(p.variable)) or signed.contains(String(p.id)))
         if connected { names.push(String(p.name)) }
         listed.push(Obj.new().s("id", String(p.id)).s("name", String(p.name)).b("connected", connected).b("kept", kept).done())
     }
@@ -145,14 +153,29 @@ pub fn providers_login(kind: str, has: List<String>, settings: List<String>, sig
 // providers_login for `kind`'s program with its `settings`, as it is now: the
 // keys in its settings and the instance's environment, and what it signed in
 // to itself.
-pub fn providers_now(kind: str, settings: Json) -> Json {
+fn signed_providers(kind: str, home: String, data_home: String) -> List<String> {
+    if kind != "opencode" { return List<String>() }
+    return opencode_signed(home, data_home)
+}
+
+pub fn providers_now(kind: str, settings: Json, verified: bool) -> Json {
     var kept = List<String>()
     var has = List<String>()
     for p in providers_of(kind) {
         if at(settings.copy(), p.variable) != Json.Null { kept.push(String(p.variable)) }
         if (variable(String(p.variable)) ?? String()).len() > 0 { has.push(String(p.variable)) }
     }
-    return providers_login(kind, has, kept, opencode_signed(home_dir(), variable(String("XDG_DATA_HOME")) ?? String()))
+    return providers_login(kind, has, kept, signed_providers(kind, home_dir(), variable(String("XDG_DATA_HOME")) ?? String()), verified)
+}
+
+// This address is shown to the owner again. Credentials belong in the key field.
+pub fn provider_address(address: String) -> bool {
+    if address.len() == 0 { return true }
+    let u = match Url.parse(address) {
+        ok(parsed) => parsed,
+        err(_) => return false,
+    }
+    return (u.scheme == "https" or u.scheme == "http") and (u.host ?? String()).len() > 0 and u.user == none and u.password == none and not address.contains("?") and not address.contains("#")
 }
 
 // Whether `kind`'s program keeps its logins in folders loom reads (find).
@@ -404,6 +427,7 @@ pub struct Job {
     pub method: String    // the sign-in method's id, or "" for the program's own first
     pub away: bool    // the person's browser isn't on this computer: a sign-in with a code to enter goes first
     pub check_only: bool
+    pub test_answer: bool    // ask for a real answer before calling a Qwen key valid
 }
 
 struct Worker {
@@ -448,7 +472,8 @@ impl Task for Worker {
         }
         let error = match w.check(dir.copy()) {
             ok => String(),
-            err(e) => if w.stopped { String("stopped") } else { plain_error("{e}") },
+            // Provider diagnostics can quote the submitted credential.
+            err(e) => if w.stopped { String("stopped") } else if w.job.test_answer { String("Qwen did not answer. Check the key, base URL and model.") } else { plain_error("{e}") },
         }
         drop_dir(dir)
         w.tell(false, true, error)
@@ -489,7 +514,7 @@ impl Worker {
     // Looks for the sign-in page's address in what the program said, and tells
     // the loop the first time it's there, or when it changes.
     fn scan(mut self, text: String) {
-        if text.len() == 0 { return }
+        if self.job.test_answer or text.len() == 0 { return }
         self.last.push_str(text.copy())
         if self.last.len() > LAST_WORDS * 4 { self.last = tail(self.last.copy(), LAST_WORDS) }
         // A page the program asked to open stays the one to go to.
@@ -531,6 +556,7 @@ impl Worker {
     // no, so it doesn't wait on loom.
     fn answer(mut self, child: Child, id: i64, ms: i64) -> Json ! Error {
         let until = now_ms() + ms
+        var received_text = false
         loop {
             if self.take_inbox(child) { fail "stopped" }
             let errs = child.read_errors(0)
@@ -542,7 +568,14 @@ impl Worker {
                         let rid = m.get(String("id"))
                         if method == none and int_at(m.copy(), "id") == some(id) {
                             if let e = m.get(String("error")) { fail (str_at(e.copy(), "message") ?? "{e}") }
+                            if self.job.test_answer and id == 5 {
+                                if not received_text or str_at(at(m.copy(), "result"), "stopReason") != some(String("end_turn")) { fail "No complete answer." }
+                            }
                             return at(m, "result")
+                        }
+                        if self.job.test_answer and id == 5 and method == some(String("session/update")) {
+                            let update = at(at(m.copy(), "params"), "update")
+                            if str_at(update.copy(), "sessionUpdate") == some(String("agent_message_chunk")) and (str_at(at(update, "content"), "text") ?? String()).trim().len() > 0 { received_text = true }
                         }
                         if let asked = method {
                             if let r = rid {
@@ -583,6 +616,13 @@ impl Worker {
         }
         let terminal = at(at(method.copy(), "_meta"), "terminal-auth")
         let is_terminal = str_at(method.copy(), "type") == some(String("terminal")) or terminal != Json.Null
+        // Qwen 0.32's terminal-auth method opens an interactive provider
+        // picker. Weave has pipes, not a terminal, so use the same OpenAI
+        // variables with the ACP session instead of that picker.
+        if is_terminal and qwen_terminal_picker(method.copy()) {
+            end(mut child)
+            return
+        }
         if not is_terminal {
             let id = str_at(method, "id") ?? String()
             put(child, "{request(2, "authenticate", Obj.new().s("methodId", id).done())}\n")
@@ -624,6 +664,10 @@ impl Worker {
             // still be given a code.
             let ended = if login.ended() { login.wait_timeout(500) } else { login.try_wait() }
             if let status = ended {
+                // A process can write its last output just before it exits.
+                while let line = login.read_line(0) { self.scan("{line}\n") }
+                let last_errs = login.read_errors(0)
+                if last_errs.len() > 0 { self.scan(decode_lossy(last_errs.copy(), 0, last_errs.len())) }
                 if status.success() { return }
                 fail "the sign-in didn't finish ({status.code ?? -1}): {tail(self.last.copy(), LAST_WORDS).trim()}"
             }
@@ -671,6 +715,16 @@ impl Worker {
                 error = "{e}"
                 Json.Null
             },
+        }
+        // Opening a session does not validate a provider key. Ask for one
+        // tiny answer before the check is called successful.
+        if self.job.test_answer {
+            let sid = str_at(made.copy(), "sessionId") ?? String()
+            if sid.len() == 0 { fail "The program gave no session to test." }
+            let text = Obj.new().s("type", String("text")).s("text", String("Reply with OK.")).done()
+            let params = Obj.new().s("sessionId", sid.copy()).j("prompt", Json.Array([text])).done()
+            put(child, "{request(5, "session/prompt", params)}\n")
+            _ = try self.answer(child, 5, START_MS)
         }
         if closes {
             if let sid = str_at(made, "sessionId") {
@@ -824,6 +878,12 @@ pub fn pick_method(methods: Json, wanted: String, away: bool) -> Json? {
     return none
 }
 
+// Qwen's terminal picker needs a real terminal. Its API-key route works with
+// the pipes that the server has instead.
+fn qwen_terminal_picker(m: Json) -> bool {
+    return str_at(at(m.copy(), "env"), "QWEN_ACP_TERMINAL_AUTH") == some(String("1"))
+}
+
 // Whether a sign-in method is a person's account, not an API key or a gateway.
 fn for_an_account(m: Json) -> bool {
     let id = (str_at(m.copy(), "id") ?? String()).to_lower_root()
@@ -851,6 +911,7 @@ fn kinds_are_told_by_their_program() {
     assert(kind_of(String("claude"), String("npx"), [String("-y"), String("@agentclientprotocol/claude-agent-acp@0.109.1")], String()) == "claude")
     assert(kind_of(String("codex"), String("npx"), [String("-y"), String("@agentclientprotocol/codex-acp@2.9.0")], String()) == "codex")
     assert(kind_of(String("work"), String("C:/Users/x/.claude/bin/opencode"), List<String>(), String("opencode")) == "opencode")
+    assert(kind_of(String("qwen-code"), String("npx"), [String("-y"), String("@qwen-code/qwen-code@0.32.0")].to_list(), String("qwen-code")) == "qwen")
     assert(kind_of(String("mine"), String("/usr/local/bin/my-agent"), List<String>(), String()) == "")
     assert(variable_of("claude") == "CLAUDE_CONFIG_DIR" and variable_of("codex") == "CODEX_HOME" and variable_of("") == "")
 }
@@ -991,4 +1052,40 @@ fn a_program_of_many_providers_says_which_are_connected() {
     assert(k == "gemini" and key_variable(k) == "GEMINI_API_KEY" and has_folders(k))
     assert(kind_of(String("opencode"), String("opencode"), [String("acp")].to_list(), String("opencode")) == "opencode")
     assert(key_variable("copilot") == "COPILOT_GITHUB_TOKEN" and key_variable("cursor") == "CURSOR_API_KEY" and not has_folders("cursor"))
+    assert(key_variable("qwen") == "OPENAI_API_KEY")
+    let qwen = providers_of("qwen")
+    assert(qwen.len() == 1 and qwen[0].id == "openai" and qwen[0].variable == "OPENAI_API_KEY")
+}
+
+@test
+fn qwen_does_not_inherit_opencode_providers() {
+    let root = fs.temp_dir()!
+    fs.make_dir_all("{root}/opencode")!
+    fs.write("{root}/opencode/auth.json", #"{"openai":{}}"#.to_bytes())!
+    assert(signed_providers("opencode", String(), root.copy()).contains(String("openai")))
+    assert(signed_providers("qwen", String(), root).len() == 0)
+    fs.remove_dir_all(root)!
+}
+
+@test
+fn qwen_terminal_auth_is_recognized_without_losing_other_methods() {
+    let terminal = parse(#"{"type":"terminal","env":{"QWEN_ACP_TERMINAL_AUTH":"1"}}"#)!
+    assert(qwen_terminal_picker(terminal))
+    assert(not qwen_terminal_picker(parse(#"{"type":"terminal","args":["--login"]}"#)!))
+}
+
+@test
+fn qwen_saved_is_not_connected_until_verified() {
+    let saved = [String("OPENAI_API_KEY")].to_list()
+    let pending = providers_login("qwen", List<String>(), saved.copy(), List<String>())
+    assert(str_at(pending.copy(), "state") == some(String("signed_out")))
+    if let Json.Array(items) = at(pending, "providers") {
+        assert(at(items[0].copy(), "connected") == Json.Bool(false))
+        assert(at(items[0].copy(), "kept") == Json.Bool(true))
+    }
+    assert(str_at(providers_login("qwen", List<String>(), saved, List<String>(), true), "state") == some(String("signed_in")))
+    assert(provider_address(String("http://127.0.0.1:8080/v1")))
+    assert(provider_address(String("https://example.org/api/v1")))
+    assert(not provider_address(String("https://user@example.org/v1")))
+    assert(not provider_address(String("https://example.org/v1?key=value")))
 }
