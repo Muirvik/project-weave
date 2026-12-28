@@ -8,8 +8,8 @@ export function questions(messages: Message[] = []) {
     if (m.role === 'person' && !m.deleted && !m.answer) break;
     if (m.deleted || m.role !== 'agent' || (m.status && m.status !== 'done')) continue;
     for (const { kind, card } of m.blocks) {
-      if (kind === 'card' && card?.type === 'choices' && !card.answered && !card.chosen
-        && Array.isArray(card.options) && card.options.length) open.push(card);
+      if (kind === 'card' && ((card?.type === 'choices' && !card.answered && !card.chosen
+        && Array.isArray(card.options) && card.options.length) || (card?.type === 'form' && !card.answers))) open.push(card);
     }
   }
   return open;

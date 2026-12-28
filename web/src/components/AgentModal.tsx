@@ -88,6 +88,7 @@ const NewAgent: React.FC<{ group?: string; onClose: () => void }> = ({ group, on
   // Set at once, where `saving` waits for the next render: two quick presses make one agent.
   const busy = useRef(false);
   const [error, setError] = useState('');
+  const [more, setMore] = useState(false);
 
   const set = <K extends keyof AgentForm>(key: K, value: AgentForm[K]) => setForm((prev) => ({ ...prev, [key]: value }));
   // Without a default brain it takes the one the newest agent runs on, or else a signed-in one.
@@ -95,6 +96,11 @@ const NewAgent: React.FC<{ group?: string; onClose: () => void }> = ({ group, on
   const newest = [...agents].sort((a, b) => (b.at || 0) - (a.at || 0)).find((a) => usable.some((p) => p.name === a.acp_agent));
   const auto = usable.find((p) => p.name === (defaults.brain || newest?.acp_agent)) || usable[0];
   const brain = form.acp_agent || auto?.name || '';
+  // Without a brain it can't answer, so that choice may not hide.
+  const noBrain = programs.length > 0 && !auto;
+  useEffect(() => {
+    if (noBrain) setMore(true);
+  }, [noBrain]);
   const known = programs.find((p) => p.name === brain);
   const own = Object.fromEntries(Object.entries(form.config).filter((entry): entry is [string, string] => Boolean(entry[1])));
 
@@ -172,6 +178,9 @@ const NewAgent: React.FC<{ group?: string; onClose: () => void }> = ({ group, on
           <label className="field-label" htmlFor="agent-name">{t('Name')}</label>
           <input id="agent-name" className="input name-input" required autoFocus data-autofocus maxLength={80} value={form.name} onChange={(e) => set('name', e.target.value)} placeholder={t('Give it a name')} />
         </div>
+        <details className="more-options" open={more} onToggle={(e) => setMore(e.currentTarget.open)}>
+        <summary>{t('More options')}</summary>
+        <div className="more-options-body">
         <div className="field">
           <label className="field-label" htmlFor="agent-instructions">{t('What does this agent do?')}</label>
           <textarea id="agent-instructions" className="textarea" rows={4} value={form.instructions} onChange={(e) => set('instructions', e.target.value)} placeholder={t('Role, tone, limits and how it should work')} />
@@ -180,10 +189,15 @@ const NewAgent: React.FC<{ group?: string; onClose: () => void }> = ({ group, on
           <span className="field-label" aria-hidden="true">{t('Model')}</span>
           <ModelPickerLauncher program={brain} values={form.config} label={label} onOpen={() => setOpened(true)} onCommit={chooseModel} />
         </div>
+        </div>
+        </details>
         {error && <div className="alert-box" role="alert">{error}</div>}
-        <button type="submit" className="btn btn-primary btn-wide" disabled={saving || !form.name.trim()}>
-          {saving ? t('Saving...') : t('Create agent')}
-        </button>
+        <div className="new-agent-actions">
+          <button type="button" className="btn" disabled={saving} onClick={onClose}>{t('Cancel')}</button>
+          <button type="submit" className="btn btn-primary" disabled={saving || !form.name.trim()}>
+            {saving ? t('Saving...') : t('Create agent')}
+          </button>
+        </div>
       </form>
     </Dialog>
   );

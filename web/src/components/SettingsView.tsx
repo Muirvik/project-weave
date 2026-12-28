@@ -7,6 +7,9 @@ import { LoadNote, TabPanel, Tabs, useLoad } from './ui';
 import { AgentAccessPanel } from './AgentAccessPanel';
 import { BrainDefaults } from './BrainDefaults';
 import { AgentSettingsPanel } from './AgentSettingsPanel';
+import { ChatSettings } from './ChatSettings';
+import { EmojiSettings } from './EmojiSettings';
+import { SoundSettings } from './SoundSettings';
 import { ImportPanel } from './ImportPanel';
 import { SharedLinksPanel } from './SharedLinksPanel';
 import { VoiceSettings } from './VoiceSettings';
@@ -145,6 +148,9 @@ export const SettingsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu 
             onChange={(next) => setSettingsTab(next as typeof settingsTab)}
             tabs={[
               { id: 'general', label: t('General') },
+              { id: 'chat', label: t('Chat') },
+              { id: 'emoji', label: t('Emoji') },
+              { id: 'sounds', label: t('Sounds') },
               ...(isOwner ? [{ id: 'access', label: t('Agent access') }] : []),
               { id: 'voice', label: t('Voice') },
               { id: 'shares', label: t('Shared links') },
@@ -153,7 +159,19 @@ export const SettingsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu 
           />
 
           <TabPanel name="settings" value={tab} className="tab-panel">
-          {tab === 'import' ? (
+          {tab === 'chat' ? (
+            <ChatSettings
+              defaults={defaults}
+              onDefault={async (key, value) => {
+                await cmd('defaults.put', { [key]: value });
+                await refreshDefaults();
+              }}
+            />
+          ) : tab === 'emoji' ? (
+            <EmojiSettings />
+          ) : tab === 'sounds' ? (
+            <SoundSettings />
+          ) : tab === 'import' ? (
             <ImportPanel />
           ) : tab === 'access' ? (
             <AgentAccessPanel />

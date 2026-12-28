@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  CornerDownRight,
   GitBranch,
   Menu,
   Monitor,
@@ -18,12 +19,15 @@ import {
   Reply,
   RotateCcw,
   ShieldAlert,
+  Smile,
   SmilePlus,
   Square,
   Terminal,
   Trash2,
   X,
 } from 'lucide-react';
+import { emojiAsWords, findEmoji, shortcodeAt, smileyAt, toned, useBuiltinEmoji, useCustomEmoji, usedEmoji, type FoundEmoji } from '../lib/emoji';
+import { chatPrefs } from '../lib/prefs';
 import { copyText } from '../lib/clipboard';
 import { mainOf, newestReply } from '../lib/chats';
 import { getDraft, patchDraft, useDraft } from '../lib/drafts';
@@ -33,7 +37,10 @@ import { safeHttpUrl } from '../lib/url';
 import { useWeave } from '../state/store';
 import type { Agent, ApprovalRequest, Conversation, Message, MessageBlock } from '../types/protocol';
 import { BrowserPanel } from './BrowserPanel';
+import { chatCard, ComputerCard } from './ChatCards';
 import { AgentDetails, GroupDetails } from './DetailsPanel';
+import { EmojiPicker } from './EmojiPicker';
+import { OwnEmoji } from './OwnEmoji';
 import { DictateButton } from './DictateButton';
 import { FileBlock } from './FileBlock';
 import { WordFiles } from './InlineFile';
@@ -124,7 +131,7 @@ const CopyMessageButton: React.FC<{ blocks: MessageBlock[] }> = ({ blocks }) => 
   const [copied, setCopied] = useState(false);
   const text = blocks
     .filter((b) => b.kind === 'text' && b.text)
-    .map((b) => plainWords(b.text || ''))
+    .map((b) => emojiAsWords(plainWords(b.text || '')))
     .join('\n\n')
     .trim();
   if (!text) return null;
@@ -150,8 +157,8 @@ const CopyMessageButton: React.FC<{ blocks: MessageBlock[] }> = ({ blocks }) => 
   );
 };
 
-const ThoughtBlock: React.FC<{ text: string }> = ({ text }) => {
-  const [open, setOpen] = useState(false);
+const ThoughtBlock: React.FC<{ text: string; start?: boolean }> = ({ text, start = false }) => {
+  const [open, setOpen] = useState(start);
   return (
     <div className="thought-box">
       <button type="button" className="thought-toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
@@ -310,6 +317,12 @@ const ApprovalCard: React.FC<{ req: ApprovalRequest }> = ({ req }) => {
   );
 };
 
+/** Whether the person has said nothing since this message. */
+function unanswered(messages: Message[] = [], id: string): boolean {
+  const at = messages.findIndex((m) => m.id === id);
+  return at >= 0 && !messages.slice(at + 1).some((m) => m.role === 'person' && !m.deleted);
+}
+
 const InteractiveCardBlock: React.FC<{
   msg: Message;
   card: Record<string, unknown>;
@@ -323,6 +336,8 @@ const InteractiveCardBlock: React.FC<{
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
+  const Known = chatCard(type);
+  if (Known) return <Known msg={msg} card={card} live={type === 'form' ? live : unanswered(messagesByConv[msg.conversation], msg.id)} />;
   if (type === 'routine') return <RoutineCard id={String(card.routine)} title={title} fresh={state === 'new'} />;
   if (type === 'choices') {
     const options = Array.isArray(card.options) ? (card.options as string[]) : [];
@@ -511,6 +526,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
     cmd,
     act,
     pushToast,
+    defaults,
     teachFor,
     teach,
   } = useWeave();
@@ -543,6 +559,18 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
   const [openError, setOpenError] = useState('');
   const [retrying, setRetrying] = useState('');
   const [reacting, setReacting] = useState('');
+  const prefs = chatPrefs.use();
+  /** The `:name` being typed, and whether the list with all emoji is open. */
+  const [emojiAsk, setEmojiAsk] = useState<{ start: number; query: string } | null>(null);
+  const [emojiIdx, setEmojiIdx] = useState(0);
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const closeEmoji = useCallback(() => setEmojiOpen(false), []);
+  const { list: builtinEmoji } = useBuiltinEmoji(Boolean(emojiAsk));
+  const ownEmoji = useCustomEmoji();
+  const emojiMatches = useMemo(
+    () => (emojiAsk ? findEmoji(emojiAsk.query, ownEmoji, builtinEmoji, 8) : []),
+    [builtinEmoji, emojiAsk, ownEmoji]
+  );
   const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
   const [mentionIdx, setMentionIdx] = useState(0);
   const [dropping, setDropping] = useState(false);
@@ -569,6 +597,15 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
     () => (activeConv && !activeConv.room ? agents.find((a) => a.id === activeConv.agent) || null : null),
     [agents, activeConv]
   );
+
+  const browserId = activeConv?.room?.room_browser ? activeConv.id : activeAgent?.id;
+  const browserAsked = browserId ? browserStates[browserId]?.asked || '' : '';
+  // Opened from the card in the chat, so handing back also comes back to the chat.
+  const helping = useRef('');
+  useEffect(() => {
+    if (side !== 'computer') helping.current = '';
+    else if (helping.current && helping.current === browserId && !browserAsked) setSide('');
+  }, [side, browserId, browserAsked]);
 
   const roomMembers = useMemo(() => {
     if (!activeConv?.room) return [];
@@ -619,6 +656,8 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
   useEffect(() => {
     setMention(null);
     setMentionIdx(0);
+    setEmojiAsk(null);
+    setEmojiOpen(false);
     setMessageSelection(null);
   }, [activeConversationId]);
 
@@ -708,7 +747,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
       }
     }
     if (atBottom.current) el.scrollTop = el.scrollHeight;
-  }, [activeConversationId, messages, activeApprovals]);
+  }, [activeConversationId, messages, activeApprovals, browserAsked]);
 
   const openId = activeConv?.partial && messages.length === 0 ? activeConv.id : '';
   const ready = demoMode || wsStatus === 'connected';
@@ -748,6 +787,8 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
     e?.preventDefault();
     if (!activeConv) return;
     setMention(null);
+    setEmojiAsk(null);
+    setEmojiOpen(false);
     atBottom.current = true;
     void sendDraft(activeConv.id);
   };
@@ -783,6 +824,28 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
       textareaRef.current?.focus();
       textareaRef.current?.setSelectionRange(pos, pos);
     });
+  };
+
+  /** Puts an emoji where the caret is, over the `:name` that was typed for it. */
+  const putEmoji = (text: string, start?: number) => {
+    if (!activeConv) return;
+    const now = getDraft(activeConv.id).text;
+    const caret = textareaRef.current?.selectionStart ?? now.length;
+    const from = start ?? caret;
+    const insert = start === undefined ? text : `${text} `;
+    patchDraft(activeConv.id, { text: now.slice(0, from) + insert + now.slice(caret), error: '' });
+    setEmojiAsk(null);
+    setEmojiOpen(false);
+    window.requestAnimationFrame(() => {
+      textareaRef.current?.focus();
+      textareaRef.current?.setSelectionRange(from + insert.length, from + insert.length);
+    });
+  };
+  const pickEmoji = (found: FoundEmoji) => {
+    if (!emojiAsk) return;
+    const text = 'own' in found ? `:${found.own.name}:` : toned(found.builtin, prefs.tone);
+    if ('builtin' in found) usedEmoji(text);
+    putEmoji(text, emojiAsk.start);
   };
 
   const closeSelection = () => {
@@ -887,7 +950,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
       return <Markdown key={idx} content={block.text} />;
     }
     if (block.kind === 'thought' && block.text) {
-      return <ThoughtBlock key={idx} text={block.text} />;
+      return <ThoughtBlock key={idx} text={block.text} start={prefs.thoughts === 'open'} />;
     }
     if (block.kind === 'tool' && block.call) {
       return <ToolBlock key={idx} callId={block.call} />;
@@ -1035,6 +1098,9 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
   const isThread = Boolean(activeAgent && !activeConv.main && !activeConv.side);
   // Your own words wear the colour of the chat.
   const mine = { '--mine': threadColorCss(activeConv.room ? activeConv.room.color : activeAgent?.color) } as React.CSSProperties;
+  const context = prefs.context && !activeConv.room ? activeConv.context : undefined;
+  const contextUsed = context?.size ? Math.min(100, Math.ceil(((context.used || 0) / context.size) * 100)) : 0;
+  const suggestion = defaults?.suggest !== false && !activeRun && !draft.text && !draft.files.length && !activeApprovals.length ? activeConv.suggestion : '';
   const liveState = activeAgent
     ? agentThreadState(activeAgent.id, runs, tools, approvals, conversations, messagesByConv)
     : 'idle';
@@ -1042,12 +1108,13 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
   const replyTo = draft.reply ? messages.find((m) => m.id === draft.reply?.message) : undefined;
   const announce = activeApprovals.length
     ? t('Approval needed: {title}', { title: serverText(activeApprovals[activeApprovals.length - 1].title) })
+    : browserAsked
+    ? t('Needs you: {what}', { what: browserAsked })
     : activeRun
       ? t('{agent} is writing', { agent: agents.find((a) => a.id === activeRun.agent)?.name || t('The agent') })
       : messages[messages.length - 1]?.role === 'agent'
         ? t('Reply finished')
         : '';
-  const browserId = activeConv?.room?.room_browser ? activeConv.id : activeAgent?.id;
   const browserOpen = browserId ? browserStates[browserId]?.open : false;
 
   const speaker = activeAgent || roomMembers.find(a => a.id === activeConv.room?.default) || roomMembers[0];
@@ -1121,7 +1188,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
             {announce}
           </div>
           <div
-            className="messages-scroll"
+            className={`messages-scroll ${prefs.replies === 'plain' ? 'plain-replies' : ''} ${prefs.vibrant ? '' : 'soft-mine'}`}
             style={mine}
             ref={scrollRef}
             tabIndex={0}
@@ -1165,10 +1232,12 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
               {messages.length === 0 && !openId && (
                 <div className="empty-chat-stage">
                   {activeAgent ? <AgentAvatar agent={activeAgent} size={96} state={liveState} /> : activeConv.room?.icon ? <RoomIcon icon={activeConv.room.icon} color={activeConv.room.color} size={96} /> : <GroupAvatar members={roomMembers} size={96} />}
-                  <strong>{t('Start a conversation with {name}', { name: title })}</strong>
-                  <span className="field-hint" style={{ maxWidth: 440 }}>
-                    {t('Ask a question, drop a file, or delegate a task. Every tool action follows your permission rules.')}
-                  </span>
+                  {activeAgent ? <strong>{t("Hi, I'm {name}. What shall we start with?", { name: activeAgent.name })}</strong> : <>
+                    <strong>{t('Start a conversation with {name}', { name: title })}</strong>
+                    <span className="field-hint" style={{ maxWidth: 440 }}>
+                      {t('Ask a question, drop a file, or delegate a task. Every tool action follows your permission rules.')}
+                    </span>
+                  </>}
                 </div>
               )}
 
@@ -1273,7 +1342,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
                         {msg.blocks.length === 0 && msg.status === 'streaming' ? (
                           <span className="typing" role="img" aria-label={t('Thinking...')}><i /><i /><i /></span>
                         ) : (
-                          groupMessageBlocks(msg.blocks).map((group) =>
+                          groupMessageBlocks(msg.blocks, prefs.thoughts).map((group) =>
                             group.kind === 'other'
                               ? renderBlock(msg, group.block, group.index)
                               : <WorkGroup key={group.items[0]?.index} message={msg} items={group.items} />
@@ -1419,6 +1488,12 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
               {activeApprovals.map((req) => (
                 <ApprovalCard key={req.call} req={req} />
               ))}
+              {browserId && browserAsked && side !== 'computer' && (
+                <ComputerCard key={browserId} agentId={browserId} onOpen={() => {
+                  helping.current = browserId;
+                  setSide('computer');
+                }} />
+              )}
             </div>
           </div>
 
@@ -1494,6 +1569,47 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
                 </div>
               )}
 
+              {emojiAsk && emojiMatches.length > 0 && !mention && (
+                <div className="mention-popover" role="listbox" aria-label={t('Emoji')}>
+                  {emojiMatches.map((found, idx) => {
+                    const name = 'own' in found ? found.own.name : found.builtin.names[0];
+                    return (
+                      <button
+                        key={'own' in found ? found.own.id : found.builtin.text}
+                        type="button"
+                        role="option"
+                        aria-selected={idx === emojiIdx}
+                        className={`mention-item ${idx === emojiIdx ? 'active' : ''}`}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          pickEmoji(found);
+                        }}
+                      >
+                        <span aria-hidden="true">{'own' in found ? <OwnEmoji id={found.own.id} name={name} /> : toned(found.builtin, prefs.tone)}</span>
+                        <span>:{name}:</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {emojiOpen && <EmojiPicker onPick={(text) => putEmoji(text)} onClose={closeEmoji} />}
+
+              {suggestion && (
+                <button
+                  type="button"
+                  className="suggestion"
+                  title={t('Put this in the message field')}
+                  onClick={() => {
+                    patchDraft(activeConv.id, { text: suggestion, error: '' });
+                    textareaRef.current?.focus();
+                  }}
+                >
+                  <CornerDownRight size={13} aria-hidden="true" />
+                  <span>{suggestion}</span>
+                </button>
+              )}
+
               <div className="composer-box">
                 <input
                   ref={fileInputRef}
@@ -1523,8 +1639,14 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
                   value={draft.text}
                   files={draft.files}
                   onFiles={addFiles}
-                  onEdit={(val, files, caret) => {
+                  onEdit={(typed, files, at) => {
+                    const smiley = prefs.smileys && typed.length > draft.text.length ? smileyAt(typed, at) : null;
+                    const val = smiley?.text ?? typed;
+                    const caret = smiley?.caret ?? at;
                     patchDraft(activeConv.id, { text: val, files, error: '' });
+                    if (smiley) window.requestAnimationFrame(() => textareaRef.current?.setSelectionRange(caret, caret));
+                    setEmojiAsk(shortcodeAt(val, caret));
+                    setEmojiIdx(0);
                     if (activeConv.room) {
                       const next = mentionAt(val, caret);
                       setMention(next);
@@ -1556,12 +1678,30 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
                         return;
                       }
                     }
+                    if (emojiAsk && emojiMatches.length > 0 && !e.nativeEvent.isComposing) {
+                      const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? emojiMatches.length - 1 : 0;
+                      if (step) {
+                        e.preventDefault();
+                        setEmojiIdx((i) => (i + step) % emojiMatches.length);
+                        return;
+                      }
+                      if (e.key === 'Enter' || e.key === 'Tab') {
+                        e.preventDefault();
+                        pickEmoji(emojiMatches[emojiIdx] || emojiMatches[0]);
+                        return;
+                      }
+                      if (e.key === 'Escape') {
+                        e.preventDefault();
+                        setEmojiAsk(null);
+                        return;
+                      }
+                    }
                     if (e.key === 'ArrowUp' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && !e.nativeEvent.isComposing &&
                       !draft.text && !draft.reply && !draft.files.length && !draft.uploading) {
                       const last = [...messages].reverse().find(m => m.role === 'person' && !m.answer && !('form' in m) && !m.deleted);
                       if (last?.blocks.length && last.blocks.every(b => b.kind === 'text')) {
                         e.preventDefault();
-                        patchDraft(activeConv.id, { text: last.blocks.map(b => b.text).join('\n'), error: '' });
+                        patchDraft(activeConv.id, { text: emojiAsWords(last.blocks.map(b => b.text).join('\n')), error: '' });
                         return;
                       }
                     }
@@ -1573,6 +1713,11 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
                   }}
                 />
                 <div className="composer-end">
+                  {prefs.emojiButton && (
+                    <button type="button" className="composer-mic" data-emoji-toggle aria-label={t('Emoji')} title={t('Emoji')} aria-haspopup="dialog" aria-expanded={emojiOpen} onClick={() => setEmojiOpen((open) => !open)}>
+                      <Smile size={18} />
+                    </button>
+                  )}
                   {!draft.text && (
                     <DictateButton
                       onText={(text) => {
@@ -1616,7 +1761,16 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
                 </div>
               </div>
 
-              {draft.uploading > 0 && <div className="composer-foot"><span role="status">{t('Uploading...')}</span></div>}
+              {(draft.uploading > 0 || contextUsed > 0) && (
+                <div className="composer-foot">
+                  <span role="status">{draft.uploading > 0 ? t('Uploading...') : ''}</span>
+                  {contextUsed > 0 && (
+                    <span className={`context-line tabular ${contextUsed >= 80 ? 'full' : ''}`} title={t('How full the memory of this chat is')}>
+                      {t('Context {percent}%', { percent: contextUsed })}
+                    </span>
+                  )}
+                </div>
+              )}
             </form>
           </div>
         </div>

@@ -3,6 +3,7 @@ import { Check, Copy } from 'lucide-react';
 import { copyText } from '../lib/clipboard';
 import { safeHttpUrl } from '../lib/url';
 import { msg, t, useLang } from '../i18n';
+import { OwnEmoji } from './OwnEmoji';
 import { InlineFile } from './InlineFile';
 
 interface CodeBlockProps {
@@ -36,7 +37,7 @@ const CodeBlock: React.FC<CodeBlockProps> = ({ lang, code }) => {
 };
 
 const INLINE =
-  /\u2063[^\u2063\u2064\n]*\u2064|`[^`]+`|\*\*[^*]+\*\*|\*[^*\s](?:[^*]*[^*\s])?\*|(!?)\[([^[\]]*)\]\(([^()\s]*(?:\([^()\s]*\)[^()\s]*)*)(?:\s+"[^"]*")?\)/g;
+  /\u2063[^\u2063\u2064\n]*\u2064|<a?:[a-z0-9_]{2,32}:[A-Za-z0-9_-]+>|`[^`]+`|\*\*[^*]+\*\*|\*[^*\s](?:[^*]*[^*\s])?\*|(!?)\[([^[\]]*)\]\(([^()\s]*(?:\([^()\s]*\)[^()\s]*)*)(?:\s+"[^"]*")?\)/g;
 
 function renderInline(text: string): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
@@ -50,6 +51,9 @@ function renderInline(text: string): React.ReactNode[] {
 
     if (token.startsWith('\u2063')) {
       nodes.push(<InlineFile key={key++} name={token.slice(1, -1)} />);
+    } else if (token.startsWith('<')) {
+      const [, name, id] = token.slice(1, -1).split(':');
+      nodes.push(<OwnEmoji key={key++} id={id} name={name} />);
     } else if (token.startsWith('`')) {
       nodes.push(<code key={key++}>{token.slice(1, -1)}</code>);
     } else if (token.startsWith('**')) {

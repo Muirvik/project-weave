@@ -188,9 +188,11 @@ describe('Voice conversation helpers and UI', () => {
     );
 
     expect(screen.getByText('Browser (default)')).toBeTruthy();
-    expect(screen.getByText('Browser voice (default)')).toBeTruthy();
     expect(screen.getByLabelText('Language')).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Speech' }));
+    expect(screen.getByText('Browser voice (default)')).toBeTruthy();
     expect(screen.getByLabelText('Read replies aloud')).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Dictation' }));
 
     // Clicking Add key on Deepgram opens the sealed API key dialog.
     const addKeyBtns = screen.getAllByRole('button', { name: 'Add key' });

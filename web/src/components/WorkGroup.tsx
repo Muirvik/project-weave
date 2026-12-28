@@ -3,14 +3,15 @@ import { ChevronDown, ChevronRight, Terminal } from 'lucide-react';
 import { serverText, t } from '../i18n';
 import { word } from '../i18n/words';
 import { useWeave } from '../state/store';
+import type { ChatPrefs } from '../lib/prefs';
 import type { Message, MessageBlock, ToolCallState } from '../types/protocol';
 
 export type GroupedBlock =
   | { kind: 'process'; items: { index: number; block: MessageBlock }[] }
   | { kind: 'other'; index: number; block: MessageBlock };
 
-/** Only consecutive process blocks collapse. Text, files and cards stay outside. */
-export function groupMessageBlocks(blocks: MessageBlock[]): GroupedBlock[] {
+/** Only consecutive process blocks collapse. Text, files and cards stay outside, and so do thoughts that must stay open. */
+export function groupMessageBlocks(blocks: MessageBlock[], thoughts: ChatPrefs['thoughts'] = 'folded'): GroupedBlock[] {
   const grouped: GroupedBlock[] = [];
   let process: { index: number; block: MessageBlock }[] = [];
   const flush = () => {
@@ -19,7 +20,8 @@ export function groupMessageBlocks(blocks: MessageBlock[]): GroupedBlock[] {
   };
   blocks.forEach((block, index) => {
     if (block.parent) return;
-    if (block.kind === 'thought' || block.kind === 'tool' || block.kind === 'plan') {
+    if (block.kind === 'thought' && thoughts === 'hidden') return;
+    if ((block.kind === 'thought' && thoughts === 'folded') || block.kind === 'tool' || block.kind === 'plan') {
       process.push({ index, block });
     } else {
       flush();

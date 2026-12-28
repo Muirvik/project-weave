@@ -10,8 +10,10 @@ import {
   type BrowserVoicePrefs,
 } from '../lib/voice';
 import { useWeave } from '../state/store';
-import { Dialog, LoadNote, useLoad } from './ui';
-import { msg, t } from '../i18n';
+import type { VoiceEngine } from '../types/protocol';
+import { SpoolMark } from './SpoolMark';
+import { Dialog, LoadNote, TabPanel, Tabs, useLoad } from './ui';
+import { msg, serverText, t } from '../i18n';
 
 const LANGUAGES: { code: string; label: string; bcp: string }[] = [
   { code: 'nl', label: 'Nederlands', bcp: 'nl-NL' },
@@ -22,18 +24,19 @@ const LANGUAGES: { code: string; label: string; bcp: string }[] = [
   { code: 'auto', label: msg('Auto-detect'), bcp: 'nl-NL' },
 ];
 
-const CLOUD_DICTATION = [
-  { id: 'deepgram', name: 'Deepgram', note: msg('Streaming transcription') },
-  { id: 'elevenlabs', name: 'ElevenLabs', note: msg('Scribe realtime transcription') },
-  { id: 'openai', name: 'OpenAI', note: msg('Realtime transcription') },
-  { id: 'groq', name: 'Groq', note: msg('Fast Whisper after you pause') },
+/** What a server without its own list of engines can do. */
+const CLOUD_DICTATION: VoiceEngine[] = [
+  { id: 'deepgram', name: 'Deepgram', line: msg('Streaming transcription') },
+  { id: 'elevenlabs', name: 'ElevenLabs', line: msg('Scribe realtime transcription') },
+  { id: 'openai', name: 'OpenAI', line: msg('Realtime transcription') },
+  { id: 'groq', name: 'Groq', line: msg('Fast Whisper after you pause') },
 ];
 
-const CLOUD_SPEECH = [
-  { id: 'elevenlabs', name: 'ElevenLabs', note: msg('Natural multilingual voices') },
-  { id: 'deepgram', name: 'Deepgram', note: msg('Low-latency voices') },
-  { id: 'openai', name: 'OpenAI', note: msg('Realtime speech voices') },
-  { id: 'fish', name: 'Fish Audio', note: msg('Expressive voices') },
+const CLOUD_SPEECH: VoiceEngine[] = [
+  { id: 'elevenlabs', name: 'ElevenLabs', line: msg('Natural multilingual voices') },
+  { id: 'deepgram', name: 'Deepgram', line: msg('Low-latency voices') },
+  { id: 'openai', name: 'OpenAI', line: msg('Realtime speech voices') },
+  { id: 'fish', name: 'Fish Audio', line: msg('Expressive voices') },
 ];
 
 const OPENAI_VOICES = ['marin', 'cedar', 'alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse'];
@@ -42,6 +45,7 @@ const OPENAI_VOICES = ['marin', 'cedar', 'alloy', 'ash', 'ballad', 'coral', 'ech
 export const VoiceSettings: React.FC = () => {
   const { voiceSettings, refreshVoice, session, demoMode, cmd, pushToast } = useWeave();
   const load = useLoad(refreshVoice);
+  const [tab, setTab] = useState<'dictation' | 'speech' | 'live'>('dictation');
 
   const [prefs, setPrefs] = useState<BrowserVoicePrefs>(() => loadBrowserVoicePrefs());
   const [browserVoices, setBrowserVoices] = useState<SpeechSynthesisVoice[]>([]);
@@ -61,6 +65,15 @@ export const VoiceSettings: React.FC = () => {
   const keys = useMemo(() => new Set(voiceSettings?.keys || []), [voiceSettings?.keys]);
   const serverDict = voiceSettings?.dictation;
   const serverSpeech = voiceSettings?.speech;
+  const dictationEngines = voiceSettings?.engines?.dictation?.length ? voiceSettings.engines.dictation : CLOUD_DICTATION;
+  const speechEngines = voiceSettings?.engines?.speech?.length ? voiceSettings.engines.speech : CLOUD_SPEECH;
+  // Two services can share one key, so an engine names the key it uses.
+  const keyOf = (svc: VoiceEngine) => svc.key || svc.id;
+  const hasKeyFor = (svc?: VoiceEngine) => Boolean(svc && keys.has(keyOf(svc)));
+  const askKey = (svc: VoiceEngine) => {
+    setKeyValue('');
+    setKeyModal({ service: keyOf(svc), name: svc.name });
+  };
   // These have no fixed list of voices: without an ID they can't speak.
   const needsVoiceId = serverSpeech?.engine === 'elevenlabs' || serverSpeech?.engine === 'fish';
 
@@ -77,10 +90,9 @@ export const VoiceSettings: React.FC = () => {
       updatePrefs({ dictationMode: 'browser' });
       return;
     }
-    if (!keys.has(engine)) {
-      const info = CLOUD_DICTATION.find((d) => d.id === engine);
-      setKeyValue('');
-      setKeyModal({ service: engine, name: info?.name || engine });
+    const svc = dictationEngines.find((d) => d.id === engine);
+    if (svc && !hasKeyFor(svc)) {
+      askKey(svc);
       return;
     }
     setSaving(`dict-${engine}`);
@@ -101,10 +113,9 @@ export const VoiceSettings: React.FC = () => {
       updatePrefs({ speechMode: 'browser' });
       return;
     }
-    if (!keys.has(engine)) {
-      const info = CLOUD_SPEECH.find((d) => d.id === engine);
-      setKeyValue('');
-      setKeyModal({ service: engine, name: info?.name || engine });
+    const svc = speechEngines.find((d) => d.id === engine);
+    if (svc && !hasKeyFor(svc)) {
+      askKey(svc);
       return;
     }
     setSaving(`speech-${engine}`);
@@ -141,8 +152,8 @@ export const VoiceSettings: React.FC = () => {
     setSaving(`rm-${service}`);
     try {
       await cmd('voice.key', { service, key: '' });
-      if (serverDict?.engine === service) updatePrefs({ dictationMode: 'browser' });
-      if (serverSpeech?.engine === service) updatePrefs({ speechMode: 'browser' });
+      if (dictationEngines.some((d) => d.id === serverDict?.engine && keyOf(d) === service)) updatePrefs({ dictationMode: 'browser' });
+      if (speechEngines.some((d) => d.id === serverSpeech?.engine && keyOf(d) === service)) updatePrefs({ speechMode: 'browser' });
       await refreshVoice();
       pushToast(t('Voice key removed'), undefined, 'info');
     } catch (err) {
@@ -192,7 +203,7 @@ export const VoiceSettings: React.FC = () => {
       : 'Hello! This is a short voice test from Weave.';
     setTesting(true);
     try {
-      if (prefs.speechMode === 'server' && serverSpeech?.engine && keys.has(serverSpeech.engine) && session && !demoMode) {
+      if (prefs.speechMode === 'server' && serverSpeech?.engine && hasKeyFor(speechEngines.find((d) => d.id === serverSpeech.engine)) && session && !demoMode) {
         const blob = await serverVoiceSay(session.baseUrl, session.token, sample, {
           voice: serverSpeech.voice || undefined,
           speed: prefs.speed,
@@ -233,10 +244,92 @@ export const VoiceSettings: React.FC = () => {
     }
   };
 
+  const pickModel = async (kind: 'dictation' | 'speech', engine: string, model: string) => {
+    setSaving(`model-${engine}`);
+    try {
+      await cmd('voice.put', { [kind]: { engine, model } });
+      await refreshVoice();
+      pushToast(t('Voice setting saved'), undefined, 'ok');
+    } catch (err) {
+      notSaved(err);
+    } finally {
+      setSaving('');
+    }
+  };
+
+  const tile = (kind: 'dictation' | 'speech', svc: VoiceEngine) => {
+    const local = svc.icon === 'laptop';
+    const hasKey = hasKeyFor(svc);
+    const active =
+      !local && (kind === 'dictation' ? prefs.dictationMode === 'server' && serverDict?.engine === svc.id : prefs.speechMode === 'server' && serverSpeech?.engine === svc.id);
+    const models = svc.models || [];
+    return (
+      <div key={svc.id} className={`voice-tile ${active ? 'active' : ''} ${local ? 'local' : ''}`}>
+        <div className="voice-tile-head">
+          <SpoolMark entry={svc} small />
+          <strong>{svc.name}</strong>
+          {active ? <span className="badge badge-ok">{t('In use')}</span> : hasKey && !local ? <span className="badge">{t('Key saved')}</span> : null}
+        </div>
+        <span className="field-hint">{serverText(svc.line)}</span>
+        {local ? (
+          <span className="field-hint voice-local">{t('Runs on your computer, not in the browser')}</span>
+        ) : (
+          <>
+            {active && models.length > 0 && (
+              <select
+                className="select"
+                aria-label={t('Model of {name}', { name: svc.name })}
+                value={svc.picked || models[0].id}
+                disabled={saving === `model-${svc.id}`}
+                onChange={(e) => void pickModel(kind, svc.id, e.target.value)}
+              >
+                {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              </select>
+            )}
+            {!active && models.length > 0 && <span className="field-hint">{(models.find((m) => m.id === svc.picked) || models[0]).name}</span>}
+            <div className="voice-tile-actions">
+              {!active && (
+                <button type="button" className="btn btn-sm" disabled={Boolean(saving)} onClick={() => void (kind === 'dictation' ? pickDictation(svc.id) : pickSpeech(svc.id))}>
+                  {hasKey ? t('Use') : t('Add key')}
+                </button>
+              )}
+              {hasKey && (
+                <>
+                  <button type="button" className="btn btn-sm" onClick={() => askKey(svc)}>
+                    <KeyRound size={12} aria-hidden="true" />
+                    <span>{t('Change key')}</span>
+                  </button>
+                  <button type="button" className="btn-icon" aria-label={t('Remove {name} key', { name: svc.name })} onClick={() => void removeKey(keyOf(svc))}>
+                    <Trash2 size={13} />
+                  </button>
+                </>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="voice-settings-stack">
       <LoadNote load={load} empty={false} what={msg('voice settings')} />
+      <Tabs
+        name="voice"
+        label={t('Voice')}
+        className="filter-pills"
+        tabClassName="pill-btn"
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { id: 'dictation', label: t('Dictation') },
+          { id: 'speech', label: t('Speech') },
+          { id: 'live', label: t('Live') },
+        ]}
+      />
+      <TabPanel name="voice" value={tab} className="tab-panel">
 
+      {tab === 'dictation' && (
       <section className="panel-card">
         <h2 className="panel-title">{t('Listening (Speech to text)')}</h2>
         <p className="field-hint" style={{ margin: 0 }}>
@@ -262,56 +355,7 @@ export const VoiceSettings: React.FC = () => {
             </div>
           </div>
 
-          {CLOUD_DICTATION.map((svc) => {
-            const hasKey = keys.has(svc.id);
-            const active = prefs.dictationMode === 'server' && serverDict?.engine === svc.id;
-            return (
-              <div key={svc.id} className={`voice-tile ${active ? 'active' : ''}`}>
-                <div className="voice-tile-head">
-                  <strong>{svc.name}</strong>
-                  {active ? (
-                    <span className="badge badge-ok">{t('In use')}</span>
-                  ) : hasKey ? (
-                    <span className="badge">{t('Key saved')}</span>
-                  ) : null}
-                </div>
-                <span className="field-hint">{t(svc.note)}</span>
-                <div className="voice-tile-actions">
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${active ? '' : 'btn-primary'}`}
-                    disabled={saving === `dict-${svc.id}` || active}
-                    onClick={() => void pickDictation(svc.id)}
-                  >
-                    {active ? t('In use') : hasKey ? t('Use') : t('Add key')}
-                  </button>
-                  {hasKey && (
-                    <>
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        onClick={() => {
-                          setKeyValue('');
-                          setKeyModal({ service: svc.id, name: svc.name });
-                        }}
-                      >
-                        <KeyRound size={12} aria-hidden="true" />
-                        <span>{t('Change key')}</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-icon"
-                        aria-label={t('Remove {name} key', { name: svc.name })}
-                        onClick={() => void removeKey(svc.id)}
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-            );
-          })}
+          {dictationEngines.map((svc) => tile('dictation', svc))}
         </div>
 
         <div className="setting-row">
@@ -331,7 +375,9 @@ export const VoiceSettings: React.FC = () => {
           </select>
         </div>
       </section>
+      )}
 
+      {tab === 'speech' && (
       <section className="panel-card">
         <h2 className="panel-title">{t('Speaking (Text to speech)')}</h2>
         <div className="voice-tile-grid">
@@ -353,56 +399,7 @@ export const VoiceSettings: React.FC = () => {
             </div>
           </div>
 
-          {CLOUD_SPEECH.map((svc) => {
-            const hasKey = keys.has(svc.id);
-            const active = prefs.speechMode === 'server' && serverSpeech?.engine === svc.id;
-            return (
-              <div key={svc.id} className={`voice-tile ${active ? 'active' : ''}`}>
-                <div className="voice-tile-head">
-                  <strong>{svc.name}</strong>
-                  {active ? (
-                    <span className="badge badge-ok">{t('In use')}</span>
-                  ) : hasKey ? (
-                    <span className="badge">{t('Key saved')}</span>
-                  ) : null}
-                </div>
-                <span className="field-hint">{t(svc.note)}</span>
-                <div className="voice-tile-actions">
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${active ? '' : 'btn-primary'}`}
-                    disabled={saving === `speech-${svc.id}` || active}
-                    onClick={() => void pickSpeech(svc.id)}
-                  >
-                    {active ? t('In use') : hasKey ? t('Use') : t('Add key')}
-                  </button>
-                  {hasKey && (
-                    <>
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        onClick={() => {
-                          setKeyValue('');
-                          setKeyModal({ service: svc.id, name: svc.name });
-                        }}
-                      >
-                        <KeyRound size={12} aria-hidden="true" />
-                        <span>{t('Change key')}</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-icon"
-                        aria-label={t('Remove {name} key', { name: svc.name })}
-                        onClick={() => void removeKey(svc.id)}
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-            );
-          })}
+          {speechEngines.map((svc) => tile('speech', svc))}
         </div>
 
         <div className="setting-row">
@@ -487,7 +484,9 @@ export const VoiceSettings: React.FC = () => {
           </select>
         </div>
       </section>
+      )}
 
+      {tab === 'live' && (
       <section className="panel-card">
         <h2 className="panel-title">
           <Volume2 size={15} aria-hidden="true" style={{ marginRight: 6, verticalAlign: -2 }} />
@@ -536,6 +535,8 @@ export const VoiceSettings: React.FC = () => {
           />
         </div>
       </section>
+      )}
+      </TabPanel>
 
       {keyModal && (
         <Dialog title={t('Add {name} API key', { name: keyModal.name })} onClose={() => setKeyModal(null)} width={420}>

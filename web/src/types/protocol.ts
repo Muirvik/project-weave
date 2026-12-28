@@ -121,6 +121,12 @@ export interface Defaults {
   /** Days without a message until a thread is archived. 0 is never. */
   archive_days: number;
   skills_off: string[];
+  /** Agents may offer the next message. */
+  suggest?: boolean;
+  /** What happens when a long chat turns to another subject. */
+  new_topic?: 'fresh' | 'ask' | 'keep';
+  /** Agents may offer to report a bug in Weave itself. */
+  report_bugs?: boolean;
   brain?: string | null;
   backup?: string | null;
   config?: Record<string, Record<string, string>>;
@@ -680,6 +686,112 @@ export interface McpServerItem {
   tools?: string[];
   /** The agents that have it. */
   agents?: string[];
+  /** The entry of the catalog it came from. */
+  catalog?: string;
+  icon_svg?: string;
+  mark?: string;
+  badge?: string;
+}
+
+/** One of the person's own emoji. */
+export interface CustomEmoji {
+  id: string;
+  name: string;
+  file?: string;
+  animated?: boolean;
+  at?: number;
+}
+
+export interface CatalogField {
+  name: string;
+  label: string;
+  placeholder?: string;
+  default?: string;
+  description?: string;
+  choices?: string[];
+}
+
+export interface CatalogSecret {
+  name: string;
+  label: string;
+  placeholder?: string;
+  have?: boolean;
+  description?: string;
+  optional?: boolean;
+}
+
+export interface CatalogApp {
+  toolkit: string;
+  name: string;
+  status?: string;
+  link?: string;
+  why?: string;
+}
+
+/** An app or service agents can use, from Weave's own list or the public registry. */
+export interface CatalogEntry {
+  id: string;
+  name: string;
+  category?: string;
+  description?: string;
+  maker?: string;
+  website?: string;
+  icon_svg?: string;
+  mark?: string;
+  badge?: string;
+  runs?: 'remote' | 'instance' | string;
+  url?: string;
+  command?: string;
+  fields?: CatalogField[];
+  secrets?: CatalogSecret[];
+  sign_in?: 'oauth' | 'secret' | 'none' | 'unknown' | string;
+  note?: string;
+  tools?: { name: string; kind?: 'read' | 'change' | string }[];
+  tools_checked?: boolean | string;
+  /** The names it is connected as. */
+  servers?: string[];
+  connected?: boolean;
+  several?: boolean;
+  own?: { url?: string; fields?: CatalogField[]; secrets?: CatalogSecret[]; sign_in?: string; note?: string } | null;
+  apps?: CatalogApp[];
+  community?: boolean;
+  registry?: string;
+  version?: string;
+  unsupported?: string;
+}
+
+export type ConnectStep = 'adding' | 'sign_in' | 'agents' | 'failed' | 'done';
+
+export interface CatalogConnect {
+  entry: string;
+  server: string;
+  step: ConnectStep;
+  said?: string;
+  tools?: string[];
+}
+
+/** Something from the Loom shop: views and skills other people made. */
+export interface ShopPackage {
+  name: string;
+  author?: string;
+  verified?: boolean;
+  version?: string;
+  description?: string;
+  license?: string;
+  categories?: string[];
+  can_do?: string[];
+  components?: string[];
+  installs?: number;
+  preview?: ShopExample | null;
+  examples?: ShopExample[];
+  /** The version that is installed, empty for none. */
+  installed?: string;
+}
+
+export interface ShopExample {
+  name?: string;
+  source?: string;
+  view?: WeftView | null;
 }
 
 export interface UserItem {
@@ -732,13 +844,29 @@ export interface ActivityEntry {
 /** What `voice.get` and `voice.updated` give, as far as the web app uses it (protocol.md, "Voice"). */
 export interface VoiceWire {
   settings?: {
-    dictation?: { engine?: string; language?: string };
-    speech?: { engine?: string; voice?: string; voice_name?: string; speed?: number; read_aloud?: string };
+    dictation?: { engine?: string; language?: string; models?: Record<string, string> };
+    speech?: { engine?: string; models?: Record<string, string>; voice?: string; voice_name?: string; speed?: number; read_aloud?: string };
     /** `pause` is in seconds. */
     live?: { barge_in?: boolean; pause?: number; captions?: boolean };
   };
   /** Whether the person has a key for each service, never a key. */
   keys?: Record<string, boolean>;
+  engines?: { dictation?: VoiceEngine[]; speech?: VoiceEngine[] };
+}
+
+/** A service, or a model on a computer, that can listen or speak. */
+export interface VoiceEngine {
+  id: string;
+  name: string;
+  line?: string;
+  /** Whether it runs on the computer of the person instead of at a service. */
+  icon?: 'cloud' | 'laptop' | string;
+  icon_svg?: string;
+  mark?: string;
+  key?: string;
+  have?: boolean;
+  models?: { id: string; name: string; line?: string }[];
+  picked?: string;
 }
 
 /** The voice settings as the app keeps them: `voiceFromServer` makes them from a `VoiceWire`. */
@@ -761,6 +889,7 @@ export interface VoiceSettingsData {
   };
   /** The services the person has a key for. */
   keys?: string[];
+  engines?: { dictation: VoiceEngine[]; speech: VoiceEngine[] };
 }
 
 /** A server agents may reach over SSH, by the name they call it. */

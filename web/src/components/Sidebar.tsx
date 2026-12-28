@@ -298,6 +298,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const pages = (): MenuItem[] => [
     page('settings', t('Settings'), <Settings size={15} />),
+    page('spools', t('Spools'), <Plug size={15} />),
     page('apps', t('Apps'), <AppWindow size={15} />),
     page('brains', t('Brains & MCP'), <Cpu size={15} />),
     page('routines', t('Routines'), <Clock size={15} />),
@@ -765,7 +766,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span className="user-avatar" aria-hidden="true">{userName.slice(0, 1).toUpperCase()}</span>
             <span className={`status-dot ${wsStatus}`} aria-hidden="true" />
           </button>
-          <button type="button" className="connect-apps" onClick={() => { openBrains('mcp'); onClose(); }} aria-label={t('Connect apps')} data-tooltip={t('Connect apps')}>
+          <button type="button" className="connect-apps" onClick={() => { setSection('spools'); onClose(); }} aria-label={t('Connect apps')} data-tooltip={t('Connect apps')}>
             <Plug size={15} aria-hidden="true" />
             <span>{t('Connect apps')}</span>
           </button>

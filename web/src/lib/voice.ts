@@ -62,6 +62,7 @@ export function voiceFromServer(wire: VoiceWire): VoiceSettingsData {
     keys: Object.entries(wire.keys || {})
       .filter(([, have]) => have === true)
       .map(([service]) => service),
+    ...(wire.engines ? { engines: { dictation: wire.engines.dictation || [], speech: wire.engines.speech || [] } } : {}),
   };
 }
 

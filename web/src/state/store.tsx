@@ -5,6 +5,8 @@ import type {
   ActivityEntry,
   Agent,
   AccountPool,
+  CatalogConnect,
+  CustomEmoji,
   ApprovalRequest,
   BrowserState,
   Conversation,
@@ -46,6 +48,7 @@ import { clearDrafts, draftPrint, getDraft, patchDraft } from '../lib/drafts';
 import { freeName, kindOfFile, putTokens, remember, sentText, tokenOf } from '../lib/inlineFiles';
 import { browserTimeZone, errorText, randomId } from '../lib/format';
 import { takeReturn } from '../lib/mcpSignIn';
+import { waitingEntry } from '../lib/spools';
 import { clearFrame, clearFrames, setFrame } from '../lib/frames';
 import { followMoved, readMoved } from '../lib/moved';
 import { safeHttpUrl } from '../lib/url';
@@ -59,9 +62,14 @@ import {
   snapshotChat,
   type ChatState,
 } from './chat';
+import { chatPrefs, soundPrefs } from '../lib/prefs';
+import { playSound } from '../lib/sounds';
+import { forgetEmoji, setCustomEmoji, withEmoji } from '../lib/emoji';
 import { locale, serverText, t, useLang, type Lang } from '../i18n';
 
-export type NavSection = 'chat' | 'apps' | 'secrets' | 'routines' | 'memory' | 'brains' | 'people' | 'activity' | 'settings';
+export type NavSection = 'chat' | 'apps' | 'secrets' | 'routines' | 'memory' | 'brains' | 'people' | 'activity' | 'spools' | 'settings';
+
+export type SettingsTab = 'general' | 'chat' | 'emoji' | 'sounds' | 'access' | 'voice' | 'shares' | 'import';
 
 export interface ToastNotice {
   id: string;
@@ -125,9 +133,9 @@ interface WeaveContextValue {
   /** The agent whose chat should open on the computer, ready to be shown a task. */
   teachFor: string;
   teach: (agent: string) => void;
-  settingsTab: 'general' | 'access' | 'voice' | 'shares' | 'import';
-  setSettingsTab: (tab: 'general' | 'access' | 'voice' | 'shares' | 'import') => void;
-  openSettings: (agent: string, tab?: 'general' | 'access' | 'voice' | 'shares' | 'import') => void;
+  settingsTab: SettingsTab;
+  setSettingsTab: (tab: SettingsTab) => void;
+  openSettings: (agent: string, tab?: SettingsTab) => void;
   memoryTab: 'memory' | 'apps' | 'skills' | 'library' | 'proposals';
   setMemoryTab: (tab: 'memory' | 'apps' | 'skills' | 'library' | 'proposals') => void;
   openMemory: (tab: 'memory' | 'apps' | 'skills' | 'library' | 'proposals') => void;
@@ -198,6 +206,10 @@ interface WeaveContextValue {
   refreshDevices: () => Promise<void>;
   refreshActivity: (before?: string) => Promise<void>;
   refreshVoice: () => Promise<void>;
+  /** The last step of a service that is being connected from Spools. */
+  connecting: CatalogConnect | null;
+  /** Goes up when the server says something in the shop or the connected apps changed. */
+  spoolsNews: number;
 }
 
 export const SESSION_KEY = 'weave.session.v1';
@@ -212,6 +224,9 @@ const FIRST_DEFAULTS: Defaults = {
   auto_threads: true,
   archive_days: 30,
   skills_off: [],
+  suggest: true,
+  new_topic: 'fresh',
+  report_bugs: true,
 };
 
 /** Commands that download, start programs or ask other servers take longer than a normal answer. */
@@ -223,10 +238,20 @@ const SLOW_COMMANDS: Record<string, number> = {
   'mcp.test': 3 * 60_000,
   'mcp.sign_in': 60_000,
   'mcp.signed_in': 3 * 60_000,
+  'mcp.add_answer': 5 * 60_000,
+  'spool.connect': 5 * 60_000,
+  'spool.app': 60_000,
   'activity.export': 2 * 60_000,
   'browser.watch': 90_000,
   'import.scan': 2 * 60_000,
   'import.run': 5 * 60_000,
+  'catalog.connect': 5 * 60_000,
+  'catalog.list': 60_000,
+  'catalog.search': 60_000,
+  'catalog.app': 60_000,
+  'shop.search': 60_000,
+  'shop.package': 60_000,
+  'shop.install': 3 * 60_000,
 };
 
 const WeaveContext = createContext<WeaveContextValue | null>(null);
@@ -283,7 +308,7 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [section, setSection] = useState<NavSection>('chat');
   const [settingsAgent, setSettingsAgent] = useState('');
   const [teachFor, teach] = useState('');
-  const [settingsTab, setSettingsTab] = useState<'general' | 'access' | 'voice' | 'shares' | 'import'>('general');
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
   const [memoryTab, setMemoryTab] = useState<'memory' | 'apps' | 'skills' | 'library' | 'proposals'>('memory');
   const [brainsTab, setBrainsTab] = useState<'brains' | 'mcp'>('brains');
   const [activeAppId, setActiveAppId] = useState<string | null>(null);
@@ -321,6 +346,8 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [devices, setDevices] = useState<DeviceItem[]>([]);
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
   const [activityMore, setActivityMore] = useState(false);
+  const [connecting, setConnecting] = useState<CatalogConnect | null>(null);
+  const [spoolsNews, setSpoolsNews] = useState(0);
   const [voiceSettings, setVoiceSettings] = useState<VoiceSettingsData | null>(null);
   const [toasts, setToasts] = useState<ToastNotice[]>([]);
 
@@ -352,10 +379,14 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   routinesRef.current = routines;
   const voiceSettingsRef = useRef(voiceSettings);
   voiceSettingsRef.current = voiceSettings;
+  const mcpRef = useRef(mcpServers);
+  mcpRef.current = mcpServers;
   const conversationsRef = useRef(conversations);
   conversationsRef.current = conversations;
   const frontRef = useRef(activeConversationId || '');
   frontRef.current = activeConversationId || '';
+  const sectionRef = useRef(section);
+  sectionRef.current = section;
 
   const commitChat = useCallback((next: ChatState) => {
     if (next === chatRef.current) return;
@@ -407,6 +438,8 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setActivity([]);
     setActivityMore(false);
     setVoiceSettings(null);
+    forgetEmoji();
+    setConnecting(null);
     setToasts([]);
   }, [commitChat]);
 
@@ -427,7 +460,13 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (wsStatus === 'connected') socketRef.current?.sendRaw({ t: 'device', locale: locale() });
   }, [lang, wsStatus]);
 
-  const openSettings = useCallback((agent: string, tab: 'general' | 'access' | 'voice' | 'shares' | 'import' = 'general') => {
+  const soundChoice = soundPrefs.use();
+  useEffect(() => {
+    const { views: _views, ...sounds } = soundChoice;
+    if (wsStatus === 'connected') socketRef.current?.sendRaw({ t: 'device', sounds });
+  }, [soundChoice, wsStatus]);
+
+  const openSettings = useCallback((agent: string, tab: SettingsTab = 'general') => {
     setSettingsAgent(agent);
     setSettingsTab(tab);
     setSection('settings');
@@ -497,10 +536,16 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setProposals(d.proposals);
       setPrograms(d.programs);
       setMcpServers(d.mcpServers);
+      void import('../lib/demoSpools').then((sample) => {
+        if (!demoRef.current) return;
+        setCustomEmoji(sample.demoEmoji());
+        setVoiceSettings((prev) => ({ ...(prev || {}), engines: sample.demoVoice() }));
+      });
       setUsers(d.users);
       setInvites(d.invites);
       setDevices(d.devices);
       setActivity(d.activity);
+      setBrowserStates({ a_2: { agent: 'a_2', open: true, person: false, asked: t('Sign in to the news site. After that I read along again.') } });
       setVoiceSettings({
         dictation: { engine: '', language: 'nl' },
         speech: { engine: '', voice: '', speed: 1, read_aloud: 'live' },
@@ -1210,6 +1255,25 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               : {}),
           } as T;
         }
+        const { demoCards, DEMO_CARDS_CHAT } = await import('../lib/demoCards');
+        const epoch = epochRef.current;
+        const later = (ms: number, work: () => void) => (ms ? void window.setTimeout(() => epoch === epochRef.current && work(), ms) : work());
+        const answered = demoCards(name, args, {
+          change: (message, card, patch, ms = 0) => later(ms, () => {
+            const chat = Object.values(chatRef.current.messagesByConv).flat().find((m) => m.id === message);
+            // Taken back in the meantime: then it isn't sent after all.
+            if (!chat || (patch.state === 'sent' && !chat.blocks.some((b) => b.card?.id === card && b.card.state === 'sending'))) return;
+            commitChat(putMessage(chatRef.current, chat.conversation, { ...chat, blocks: chat.blocks.map((b) => (b.card?.id === card ? { ...b, card: { ...b.card, ...patch } } : b)) }));
+          }),
+          say: (text, ms) => later(ms, () => commitChat(putMessage(chatRef.current, DEMO_CARDS_CHAT, {
+            id: randomId('msg'), conversation: DEMO_CARDS_CHAT, role: 'agent', agent: 'a_2', at: Date.now(), status: 'done', blocks: [{ kind: 'text', text }],
+          }))),
+          setBrowser: (agent, patch) => setBrowserStates((prev) => ({ ...prev, [agent]: { ...prev[agent], agent, ...patch } })),
+        });
+        if (answered !== undefined) return answered as T;
+        const { demoSpools } = await import('../lib/demoSpools');
+        const sample = demoSpools(name, args, { servers: mcpRef.current, setServers: setMcpServers, onConnect: setConnecting });
+        if (sample !== undefined) return sample as T;
         throw new WeaveError('preview', t('This needs a real server. The preview only shows sample data.'));
       }
       if (!socketRef.current) throw new WeaveError('offline', t('Not connected to the server.'));
@@ -1419,6 +1483,7 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       if (typeof frame.seq === 'number' && (type === 'event' || type === 'synced')) seqRef.current = frame.seq;
 
+      const finished = chatRef.current.runs[String(frame.run || '')];
       const result = applyChatFrame(chatRef.current, frame);
       commitChat(result.state);
       if (result.gap) socketRef.current?.resync();
@@ -1433,8 +1498,13 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         refreshDefaults().catch(quiet('the settings'));
         refreshProposals().catch(quiet('the proposals'));
         refreshVoice().catch(quiet('voice settings'));
+        cmd<{ emoji?: CustomEmoji[] }>('emoji.list')
+          .then((res) => setCustomEmoji(res?.emoji || []))
+          .catch(quiet('the emoji'));
         const back = takeReturn();
         if (back) {
+          if (back.chat && conversationsRef.current.some((c) => c.id === back.chat)) setActiveConversationId(back.chat);
+          else if (waitingEntry()) setSection('spools');
           cmd('mcp.signed_in', { query: back.query })
             .then(() => pushToast(t('Signed in'), back.name, 'ok'))
             .catch((err) => pushToast(t('Could not sign in'), errorText(err), 'bad'))
@@ -1446,6 +1516,15 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (type === 'event') {
         const kind = String(frame.kind || '');
         const news = syncedRef.current;
+        const about = (conversation: string) => {
+          const chat = conversationsRef.current.find((c) => c.id === conversation);
+          const agent = chat && agentsRef.current.find((a) => a.id === chat.agent);
+          return { inFront: conversation !== '' && conversation === frontRef.current && !document.hidden, muted: Boolean(agent?.muted) };
+        };
+        if (kind === 'run.finished' && news && finished && frame.status !== 'cancelled') {
+          const room = conversationsRef.current.find((c) => c.id === finished.conversation)?.room;
+          playSound(room ? 'other' : 'reply', about(finished.conversation));
+        }
 
         if (kind === 'agent.created' || kind === 'agent.updated') {
           const ag = frame.agent as Agent;
@@ -1480,7 +1559,10 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           setActiveConversationId((cur) => (cur === id ? null : cur));
           patchDraft(id, { text: '', files: [], reply: null, error: '', uploading: 0, retry: undefined });
         } else if (kind === 'approval.needed') {
-          if (news) pushToast(t('Approval required'), serverText(String(frame.title || '')), 'info');
+          if (news) {
+            pushToast(t('Approval required'), serverText(String(frame.title || '')), 'info');
+            playSound('waiting', about(String(frame.conversation || chatRef.current.runs[String(frame.run || '')]?.conversation || '')));
+          }
         } else if (kind === 'group.updated') {
           const g = frame.group as GroupFolder;
           if (g?.id) {
@@ -1557,12 +1639,23 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               pushToast(t('New proposal'), p.skill?.name || p.fix?.name || p.note?.text || t('Review under Proposals'), 'info');
             }
           }
+        } else if (kind === 'emoji.changed') {
+          setCustomEmoji((frame.emoji as CustomEmoji[]) || []);
+        } else if (kind === 'shop.changed') {
+          setSpoolsNews((n) => n + 1);
         } else if (kind === 'voice.updated') {
           if (frame.voice && typeof frame.voice === 'object') {
             setVoiceSettings(voiceFromServer(frame.voice as VoiceWire));
           }
         } else if (kind === 'notify' && news) {
-          pushToast(serverText(String(frame.title || 'Weave')), serverText(String(frame.body || '')), 'info');
+          const what = String(frame.about || '');
+          // A question in the chat on screen has its own card there. A second notice would cover the message box.
+          const shown = what === 'waiting' && sectionRef.current === 'chat' && about(String(frame.conversation || '')).inFront;
+          if (!shown) pushToast(serverText(String(frame.title || 'Weave')), serverText(String(frame.body || '')), 'info');
+          playSound(
+            what === 'routine.posted' ? 'routine' : what === 'routine.failed' ? 'failed' : what === 'waiting' ? 'waiting' : 'reply',
+            about(String(frame.conversation || ''))
+          );
         }
         return;
       }
@@ -1611,7 +1704,7 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
 
       if (type === 'view.sound') {
-        getWeft()?.sound(frame);
+        if (soundPrefs.get().views) getWeft()?.sound(frame);
         return;
       }
 
@@ -1622,6 +1715,21 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           run: typeof frame.run === 'string' ? frame.run : undefined,
           text: frame.text,
         });
+        return;
+      }
+
+      if (type === 'connect' && frame.connect && typeof frame.connect === 'object') {
+        const step = frame.connect as CatalogConnect;
+        setConnecting(step);
+        if (step.step === 'agents' || step.step === 'done') {
+          setSpoolsNews((n) => n + 1);
+          refreshMcp().catch((err) => console.warn('Weave: the connected apps could not be read.', err));
+        }
+        return;
+      }
+
+      if (type === 'apps') {
+        setSpoolsNews((n) => n + 1);
         return;
       }
 
@@ -1653,7 +1761,7 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         pushToast(t('The server refused something'), serverText(String(frame.message || frame.code || '')) || t('Request failed'), 'bad');
       }
     },
-    [amendSession, commitChat, dropSession, pushToast, refreshBrains, refreshDefaults, refreshPeople, refreshProposals, refreshVoice]
+    [amendSession, commitChat, dropSession, pushToast, refreshBrains, refreshDefaults, refreshMcp, refreshPeople, refreshProposals, refreshVoice]
   );
 
   const handleBinaryFrame = useCallback((head: WsFrame, bytes: Uint8Array) => {
@@ -1733,13 +1841,14 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const runId = randomId('run');
         const agentId = conv?.agent || conv?.room?.default || agentsRef.current[0]?.id || 'a_1';
         let chat = chatRef.current;
-        const source = chat.messagesByConv[conversationId]?.find(m => m.id === opts?.answer?.message);
+        const picked = opts?.answer || opts?.form;
+        const source = chat.messagesByConv[conversationId]?.find(m => m.id === picked?.message);
         if (source) chat = putMessage(chat, conversationId, {
-          ...source, blocks: source.blocks.map(b => b.card && b.card.id === opts?.answer?.card
-            ? { ...b, card: { ...b.card, chosen: text, answered: Date.now() } } : b),
+          ...source, blocks: source.blocks.map(b => b.card && b.card.id === picked?.card
+            ? { ...b, card: { ...b.card, ...(opts?.form ? { answers: opts.form.answers } : { chosen: text }), answered: Date.now() } } : b),
         });
         const withMine = putMessage(chat, conversationId, {
-          ...(source ? { answer: { message: source.id, how: 'picked' } } : {}),
+          ...(source ? { answer: { message: source.id, how: opts?.form ? 'form' : 'picked' } } : {}),
           id: randomId('msg'),
           conversation: conversationId,
           role: 'person',
@@ -1803,7 +1912,7 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const sendDraft = useCallback(
     async (conversationId: string): Promise<boolean> => {
       const draft = getDraft(conversationId);
-      const text = sentText(draft.text, draft.files).trim();
+      const text = withEmoji(sentText(draft.text, draft.files).trim(), undefined, undefined, chatPrefs.get().tone);
       if (draft.uploading > 0 || (!text && draft.files.length === 0)) return false;
       const epoch = epochRef.current;
       const print = draftPrint(draft);
@@ -1811,6 +1920,7 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       patchDraft(conversationId, { text: '', files: [], reply: null, error: '', retry: undefined });
       try {
         await sendMessage(conversationId, text, { cid, files: draft.files, reply: draft.reply || undefined });
+        playSound('sent');
         for (const f of draft.files) if (f.preview) window.setTimeout(() => URL.revokeObjectURL(f.preview || ''), 60_000);
         return true;
       } catch (err) {
@@ -2014,6 +2124,8 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       refreshDevices,
       refreshActivity,
       refreshVoice,
+      connecting,
+      spoolsNews,
     }),
     [
       lang,
@@ -2095,6 +2207,8 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       refreshDevices,
       refreshActivity,
       refreshVoice,
+      connecting,
+      spoolsNews,
     ]
   );
 

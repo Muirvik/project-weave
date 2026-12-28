@@ -4,6 +4,7 @@ import type { Agent, Conversation } from './types/protocol';
 import { useWeave } from './state/store';
 import { ActivityView } from './components/ActivityView';
 import { AgentModal } from './components/AgentModal';
+import { SpoolsView } from './components/SpoolsView';
 import { AppsView } from './components/AppsView';
 import { AuthScreen } from './components/AuthScreen';
 import { BrainsMcpView } from './components/BrainsMcpView';
@@ -129,6 +130,7 @@ export const App: React.FC = () => {
             onCreateAgent={() => setAgentModal({ open: true, agent: null })}
           />
         )}
+        {section === 'spools' && <SpoolsView onOpenMenu={() => setDrawerOpen(true)} />}
         {section === 'apps' && <AppsView onOpenMenu={() => setDrawerOpen(true)} />}
         {section === 'secrets' && <SecretsView onOpenMenu={() => setDrawerOpen(true)} />}
         {section === 'routines' && <RoutinesView onOpenMenu={() => setDrawerOpen(true)} />}

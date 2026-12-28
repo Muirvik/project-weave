@@ -1,4 +1,5 @@
 import { browserTimeZone } from './format';
+import { DEMO_CARDS_CHAT, demoCardMessages } from './demoCards';
 import type {
   AcpProgram,
   AccountPool,
@@ -337,6 +338,7 @@ export function createDemoDataset(worstCase = false): DemoDataset {
       title: worstCase ? 'Vergelijking van back-upstrategieen voor de databaseservers in Amsterdam' : t('Backup plan'),
       at: now - 5400000,
     },
+    { id: 'c_6', agent: 'a_2', title: t('Morning mail'), at: now - 480000 },
     {
       id: 'c_5',
       agent: 'a_1',
@@ -605,6 +607,7 @@ export function createDemoDataset(worstCase = false): DemoDataset {
       : [],
   };
 
+  messages[DEMO_CARDS_CHAT] = demoCardMessages(now);
   if (!worstCase) messages.c_3.push({
     id: 'msg_ask', conversation: 'c_3', role: 'agent', agent: 'a_1', at: now - 1800000, status: 'done',
     blocks: [{ kind: 'card', card: { id: 'demo_question', type: 'choices', title: t('Which overview would you like?'),

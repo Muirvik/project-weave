@@ -32,3 +32,14 @@ describe('signing in to an MCP server', () => {
     expect(sessionStorage.length).toBe(0);
   });
 });
+
+it('comes back to the chat it left from', async () => {
+  const cmd = vi.fn().mockResolvedValue({ url: 'javascript:alert(1)' });
+  await expect(startMcpSignIn(cmd, 'gmail', 'c_1')).rejects.toThrow();
+  expect(sessionStorage.length).toBe(0);
+  sessionStorage.setItem('weave.mcp.sign-in', 'gmail');
+  sessionStorage.setItem('weave.mcp.sign-in.chat', 'c_1');
+  window.history.replaceState(null, '', '/?code=abc&state=xyz');
+  expect(takeReturn()).toEqual({ name: 'gmail', query: 'code=abc&state=xyz', chat: 'c_1' });
+  expect(sessionStorage.length).toBe(0);
+});

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Mic } from 'lucide-react';
+import { playSound } from '../lib/sounds';
 import { t, useLang } from '../i18n';
 
 /** The part of the browser's speech recognition used here. Types for it are not in every TypeScript. */
@@ -34,6 +35,7 @@ export const DictateButton: React.FC<{ onText: (text: string) => void }> = ({ on
     recognition.lang = lang === 'nl' ? 'nl-NL' : 'en-US';
     recognition.interimResults = false;
     const done = () => {
+      if (active.current) playSound('dictation', { off: true });
       active.current = null;
       setListening(false);
     };
@@ -47,6 +49,7 @@ export const DictateButton: React.FC<{ onText: (text: string) => void }> = ({ on
     setListening(true);
     try {
       recognition.start();
+      playSound('dictation');
     } catch {
       done();
     }
