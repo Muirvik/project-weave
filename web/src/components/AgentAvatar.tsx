@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import bodies from '../assets/bodies.json';
 import { fetchAuthBlobUrl } from '../lib/api';
+import { avatarInView, greetAvatar } from '../lib/avatarPlay';
 import { paint, darkEyes } from '../lib/format';
 import { useWeave } from '../state/store';
 import type { Agent } from '../types/protocol';
@@ -75,10 +76,16 @@ let visibility: IntersectionObserver | undefined;
 function observe(node: HTMLSpanElement | null) {
   if (!node || typeof IntersectionObserver === 'undefined') return;
   visibility ??= new IntersectionObserver(entries => {
-    for (const entry of entries) entry.target.toggleAttribute('data-visible', entry.isIntersecting);
+    for (const entry of entries) {
+      entry.target.toggleAttribute('data-visible', entry.isIntersecting);
+      avatarInView(entry.target, entry.isIntersecting);
+    }
   });
   visibility.observe(node);
-  return () => visibility?.unobserve(node);
+  return () => {
+    visibility?.unobserve(node);
+    avatarInView(node, false);
+  };
 }
 export const AgentAvatar: React.FC<AgentAvatarProps> = ({ agent, size = 28, state, className = '' }) => {
   const { session, demoMode } = useWeave();
@@ -96,7 +103,6 @@ export const AgentAvatar: React.FC<AgentAvatarProps> = ({ agent, size = 28, stat
     return () => clearTimeout(timer);
   }, [visualState]);
   const hash = fnv1a(agent.id);
-  const blinkDelay = `-${((hash % 37) / 10).toFixed(1)}s`;
   const loopName = useMemo(() => resolveLoopName(agent), [agent.id, agent.shape]);
   const wantsPicture = agent.shape === 'picture' && Boolean(agent.picture);
 
@@ -138,8 +144,6 @@ export const AgentAvatar: React.FC<AgentAvatarProps> = ({ agent, size = 28, stat
     '--av-size': `${size}px`,
     '--c': color,
     '--eye': darkEyes(color) ? '#191929' : '#fff',
-    '--cadence': (4 + hash % 25 / 10) + 's',
-    '--blink-delay': blinkDelay,
   } as React.CSSProperties;
   const stateDot = <span className="av-state-dot" aria-hidden="true" />;
 
@@ -167,6 +171,7 @@ export const AgentAvatar: React.FC<AgentAvatarProps> = ({ agent, size = 28, stat
       className={`agent-avatar ${className}`}
       data-state={visualState}
       ref={observe}
+      onPointerEnter={event => greetAvatar(event.currentTarget)}
       data-cheer={cheer || undefined}
       data-loop={drawn ? 'drawn' : loopName}
       style={style}
