@@ -158,3 +158,17 @@ export function deviceMeta(): { name: string; kind: string; tz: string } {
   else if (ua.includes('Safari')) browser = 'Safari Web';
   return { name: `Weave (${browser})`, kind: 'web', tz };
 }
+
+// Keep bubble contrast theme-specific. Characters wear the same colour in both themes.
+const paints: Record<string, string> = {
+  apricot: '#e65b16', mint: '#078653', periwinkle: '#4851df', gold: '#ffcf32',
+  coral: '#df3644', sky: '#1376d8', lavender: '#8444de', teal: '#008589',
+  pink: '#d52d81', moss: '#53832a', plum: '#f9fafb', grey: '#3e4253',
+};
+export function paint(color = '') {
+  return /^#[a-f0-9]{6}$/i.test(color) ? color : Object.hasOwn(paints, color) ? paints[color] : paints.periwinkle;
+}
+export function darkEyes(color: string) {
+  const [r,g,b] = [1,3,5].map(i => parseInt(color.slice(i,i+2),16));
+  return .299*r + .587*g + .114*b > 160;
+}

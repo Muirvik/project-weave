@@ -343,12 +343,21 @@ fn run(i: Instance) ! Error {
     try check(str_at(alone.copy(), "agent") == some(casper.copy()) and at(alone, "routed") == Json.Null and at(alone_started, "routed") == Json.Null, "an agent's own chat never routes")
     _ = try app.cmd("q_9", "message.pin", Obj.new().s("message", str_at(again, "id") ?? String()).done())
     let in_room = "{try app.cmd("q_10", "messages.pinned", Obj.new().s("conversation", all.copy()).done())}"
-    let in_own = "{try app.cmd("q_11", "messages.pinned", Obj.new().s("conversation", single).done())}"
+    let in_own = "{try app.cmd("q_11", "messages.pinned", Obj.new().s("conversation", single.copy()).done())}"
     try check(in_room.contains("\"pinned\"") and not in_own.contains("\"pinned\""), "a pin in a group chat isn't in the member's own chat")
 
     // --- Any group chat is deleted ---
     let gone = try app.cmd("q_12", "conversation.delete", Obj.new().s("conversation", all.copy()).done())
-    try check(at(gone, "error") == Json.Null and try count_once(i.copy(), "SELECT COUNT(*) FROM conversations WHERE id = ? AND deleted = 1", all, 1) == 1, "a group chat with all of the person's agents is deleted as any other")
+    try check(at(gone, "error") == Json.Null and try count_once(i.copy(), "SELECT COUNT(*) FROM conversations WHERE id = ? AND deleted != 0", all.copy(), 1) == 1, "a group chat with all of the person's agents is deleted as any other")
+    // Its content goes too, not only its place in the lists (docs/chat.md, "Deleting a chat").
+    try check(try count_once(i.copy(), "SELECT COUNT(*) FROM conversations WHERE id = ? AND deleted = 2 AND title = ''", all.copy(), 1) == 1, "its content is taken out of the data")
+    try check(try count_once(i.copy(), "SELECT COUNT(*) FROM messages WHERE conversation = ?", all.copy(), 0) == 0, "none of its messages are left")
+    try check(try count_once(i.copy(), "SELECT COUNT(*) FROM events WHERE json LIKE '%\"' || ? || '\"%' AND json_extract(json, '$.kind') != 'conversation.deleted'", all.copy(), 0) == 0, "nor any of its events")
+    try check(try count_once(i.copy(), "SELECT COUNT(*) FROM messages_fts WHERE rowid NOT IN (SELECT rowid FROM messages) AND ? != ''", all, 0) == 0, "nor its words in search")
+    // A deleted agent's chats go with it.
+    try check(try count_once(i.copy(), "SELECT COUNT(*) FROM messages WHERE conversation = ?", single.copy(), 2) >= 2, "another chat keeps its messages")
+    _ = try app.cmd("q_13z", "agent.delete", Obj.new().s("agent", casper).done())
+    try check(try count_once(i.copy(), "SELECT COUNT(*) FROM messages WHERE conversation = ?", single, 0) == 0, "and an agent that's deleted takes its chat along")
     app.close()
 }
 

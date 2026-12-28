@@ -167,7 +167,7 @@ const NewAgent: React.FC<{ group?: string; onClose: () => void }> = ({ group, on
   return (
     <Dialog title={t('New agent')} onClose={onClose} dirty={dirty} busy={saving} width={500}>
       <form onSubmit={submit} className="modal-form new-agent">
-        <AgentLook colors agent={{ id: 'new-agent', name: form.name, color: form.color, shape: form.shape }} onShape={(shape) => set('shape', shape)} onColor={(color) => set('color', color)} />
+        <AgentLook onSurprise={(shape, color) => setForm(prev => ({ ...prev, shape, color }))} colors agent={{ id: 'new-agent', name: form.name, color: form.color, shape: form.shape }} onShape={(shape) => set('shape', shape)} onColor={(color) => set('color', color)} />
         <div className="field">
           <label className="field-label" htmlFor="agent-name">{t('Name')}</label>
           <input id="agent-name" className="input name-input" required autoFocus data-autofocus maxLength={80} value={form.name} onChange={(e) => set('name', e.target.value)} placeholder={t('Give it a name')} />

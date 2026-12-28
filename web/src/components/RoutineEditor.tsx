@@ -92,7 +92,7 @@ export const RoutineEditor: React.FC<RoutineEditorProps> = ({ routine, agent, on
     };
   }, [routine?.id, routine?.last?.at, routine?.last?.status, testing, cmd]);
 
-  const ready = Boolean(name.trim() && prompt.trim() && agentId && planOk(plan));
+  const ready = Boolean(name.trim() && !prompt.includes('[URL]') && prompt.trim() && agentId && planOk(plan));
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -157,6 +157,15 @@ export const RoutineEditor: React.FC<RoutineEditorProps> = ({ routine, agent, on
         )}
       </div>
 
+      {!routine && <div className="templates" role="group" aria-label={t('Templates')}>
+        {[
+          { name: t('Morning overview'), prompt: t('Summarize my open tasks for today in order of priority.'), plan: NEW_PLAN },
+          { name: t('Week in review'), prompt: t('Summarize this week’s decisions and list open questions.'), plan: { ...NEW_PLAN, kind: 'days', days: ['fri'], times: ['16:00'] } as Plan },
+          { name: t('Watch a website'), prompt: t('Check [URL] for changes. Only report new information.'), plan: { ...NEW_PLAN, kind: 'every', minutes: 60 } as Plan },
+        ].map(item => <button key={item.name} type="button" className="btn" onClick={() => {
+          setName(item.name); setPrompt(item.prompt); edit(item.plan);
+        }}>{item.name}</button>)}
+      </div>}
       <div className="field">
         <label className="field-label" htmlFor="rt-name">{t('Name')}</label>
         <input id="rt-name" className="input" required value={name} onChange={(e) => setName(e.target.value)} placeholder={t('Morning check')} />

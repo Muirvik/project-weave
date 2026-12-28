@@ -390,6 +390,21 @@ pub fn shown(r: Json, minute_ms: i64) -> Json {
     return merge(r, Obj.new().j("upcoming", Json.Array(times)).done())
 }
 
+// Only the first outstanding deadline counts. after_run advances past all older slots.
+pub fn skip_late(s: Schedule, tz: String, due: i64, now: i64, minute_ms: i64, catch_up: bool) -> bool {
+    return now - due >= 43200000 or (not catch_up and missed(s, tz, due, now, minute_ms))
+}
+
+@test
+fn one_catch_up_inside_twelve_hours_only() {
+    let n: i64 = 43200000
+    let s = Schedule.Every(5)
+    assert(not skip_late(s.copy(), String("UTC"), 1, n, 60000, true))
+    assert(skip_late(s.copy(), String("UTC"), 0, n, 60000, true))
+    assert(skip_late(s.copy(), String("UTC"), 1, n, 60000, false))
+    assert(after_run(s, String("UTC"), 1, n, 60000) > n)
+}
+
 // Whether a run due at `due` and starting at `now` was missed, while the
 // instance was off, rather than just started a little late: by a whole gap
 // for one every N minutes, and by more than two minutes for a time of day.
@@ -415,7 +430,7 @@ pub fn after_run(s: Schedule, tz: String, due: i64, now: i64, minute_ms: i64) ->
 pub fn hint(status: String, error: String) -> String {
     if status == "skipped" {
         if error == STILL_RUNNING { return String("Its runs take longer than the time between them. Run it less often, or ask for less each time.") }
-        if error == MISSED { return String("Turn on Catch up, and a run missed while the instance is off happens once it starts again.") }
+        if error == MISSED { return String("Catch up runs once if the first missed time was less than 12 hours ago.") }
         if error == RESTARTED_WAITING { return String("Nothing to do: it runs again at its next time.") }
         return String("Its chat was busy then. Give it a thread of its own, or a time its chat is free.")
     }

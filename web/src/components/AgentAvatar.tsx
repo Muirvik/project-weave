@@ -1,15 +1,15 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import bodies from '../assets/bodies.json';
 import { fetchAuthBlobUrl } from '../lib/api';
-import { threadColorCss } from '../lib/format';
+import { paint, darkEyes } from '../lib/format';
 import { useWeave } from '../state/store';
 import type { Agent } from '../types/protocol';
 import type { ThreadState } from './ThreadLine';
 
 /*
  * The solid bodies come from Rakazo (https://github.com/elie222/rakazo),
- * Copyright 2026 Rakazo contributors, Apache License 2.0. Weave drew three of its
- * own (Dot, Clover, Rook) and stores them all as fixed paths. See web/public/licenses.
+ * Copyright 2026 Rakazo contributors, Apache License 2.0. Weave drew nine of its
+ * own, including Dot, Clover, Rook and the six added in round 4. See web/public/licenses.
  */
 const BODIES = bodies as Record<string, string>;
 export const LOOP_NAMES = Object.keys(BODIES);
@@ -17,7 +17,7 @@ export const LOOP_NAMES = Object.keys(BODIES);
 type LoopName = string;
 
 /** How far the face sits from the middle, for bodies whose widest part is not there. */
-const FACE_Y: Record<string, number> = { Finn: 12, Sprout: 10, Tango: -16, Scout: 3, Peach: -8, Casper: -4, Clover: 4 };
+const FACE_Y: Record<string, number> = { Finn: 12, Sprout: 10, Tango: -16, Scout: 3, Peach: -8, Casper: -4, Clover: 4, Cosmo: 6, Ember: 10, Luna: 5 };
 
 /** The older line characters, each shown as the solid body closest to it. */
 const OLD_SHAPES: Record<string, LoopName> = {
@@ -47,7 +47,7 @@ export function bodyPath(name: LoopName): string {
 export function resolveLoopName(agent: Pick<Agent, 'id' | 'shape'>): LoopName {
   if (agent.shape && Object.hasOwn(BODIES, agent.shape)) return agent.shape;
   if (agent.shape && Object.hasOwn(OLD_SHAPES, agent.shape)) return OLD_SHAPES[agent.shape] || 'Pip';
-  return LOOP_NAMES[fnv1a(agent.id) % LOOP_NAMES.length] || 'Pip';
+  return LOOP_NAMES[fnv1a(agent.id) % 15] || 'Pip';
 }
 
 const SAMPLE_PICTURE =
@@ -60,7 +60,7 @@ export type AvatarState = 'idle' | 'working' | 'waiting' | 'failed';
 
 export function avatarState(state?: ThreadState | AvatarState): AvatarState {
   if (state === 'waiting' || state === 'failed') return state;
-  if (state === 'thinking' || state === 'writing' || state === 'tool') return 'working';
+  if (state === 'working' || state === 'thinking' || state === 'writing' || state === 'tool') return 'working';
   return 'idle';
 }
 
@@ -71,12 +71,30 @@ interface AgentAvatarProps {
   className?: string;
 }
 
-/** Fifteen solid characters, with a stable automatic choice and four live states. */
+let visibility: IntersectionObserver | undefined;
+function observe(node: HTMLSpanElement | null) {
+  if (!node || typeof IntersectionObserver === 'undefined') return;
+  visibility ??= new IntersectionObserver(entries => {
+    for (const entry of entries) entry.target.toggleAttribute('data-visible', entry.isIntersecting);
+  });
+  visibility.observe(node);
+  return () => visibility?.unobserve(node);
+}
 export const AgentAvatar: React.FC<AgentAvatarProps> = ({ agent, size = 28, state, className = '' }) => {
   const { session, demoMode } = useWeave();
   const [picture, setPicture] = useState('');
   const visualState = avatarState(state);
-  const color = threadColorCss(agent.color);
+  const color = paint(agent.color);
+  const last = useRef(visualState);
+  const [cheer, setCheer] = useState(false);
+  useEffect(() => {
+    const done = last.current === 'working' && visualState === 'idle';
+    last.current = visualState;
+    setCheer(done);
+    if (!done) return;
+    const timer = setTimeout(() => setCheer(false), 560);
+    return () => clearTimeout(timer);
+  }, [visualState]);
   const hash = fnv1a(agent.id);
   const blinkDelay = `-${((hash % 37) / 10).toFixed(1)}s`;
   const loopName = useMemo(() => resolveLoopName(agent), [agent.id, agent.shape]);
@@ -119,6 +137,8 @@ export const AgentAvatar: React.FC<AgentAvatarProps> = ({ agent, size = 28, stat
   const style = {
     '--av-size': `${size}px`,
     '--c': color,
+    '--eye': darkEyes(color) ? '#191929' : '#fff',
+    '--cadence': (4 + hash % 25 / 10) + 's',
     '--blink-delay': blinkDelay,
   } as React.CSSProperties;
   const stateDot = <span className="av-state-dot" aria-hidden="true" />;
@@ -146,6 +166,8 @@ export const AgentAvatar: React.FC<AgentAvatarProps> = ({ agent, size = 28, stat
     <span
       className={`agent-avatar ${className}`}
       data-state={visualState}
+      ref={observe}
+      data-cheer={cheer || undefined}
       data-loop={drawn ? 'drawn' : loopName}
       style={style}
     >
@@ -160,8 +182,8 @@ export const AgentAvatar: React.FC<AgentAvatarProps> = ({ agent, size = 28, stat
             <path className="av-body" d={bodyPath(loopName)} />
             <g transform={`translate(0 ${FACE_Y[loopName] || 0}) rotate(${tilt})`}>
               <g className="av-eyes-group">
-                <rect className="av-eye" x="-14.5" y="-12" width="8" height="24" rx="4" />
-                <rect className="av-eye" x="6.5" y="-12" width="8" height="24" rx="4" />
+                <rect className="av-eye" x="-20" y="-16" width="14" height="32" rx="7" />
+                <rect className="av-eye" x="6" y="-16" width="14" height="32" rx="7" />
               </g>
               <g className="av-eyes-failed">
                 <path d="M-17-6 L-6 6 M-6-6 L-17 6" />

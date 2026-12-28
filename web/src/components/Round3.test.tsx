@@ -105,7 +105,8 @@ describe('round 3 new agent and model picker', () => {
     expect(within(dialog).getByRole('radiogroup')).toBeTruthy();
     expect(within(dialog).getByText('default')).toBeTruthy();
     const levels = Array.from((within(dialog).getByLabelText('Thinking level') as HTMLSelectElement).options).map((option) => option.value);
-    expect(levels).toEqual(['low', 'high']);
+    expect(levels).toEqual(['', 'low', 'high']);
+    expect(within(dialog).getAllByText('Follow default').length).toBeGreaterThan(0);
     // A mode that asks first is no reason to warn.
     expect(within(dialog).queryByText(/Affects permissions/)).toBeNull();
     fireEvent.change(within(dialog).getByLabelText('Work mode'), { target: { value: 'accept-edits' } });
@@ -136,9 +137,9 @@ describe('round 3 grouped agent settings', () => {
     render(<WeaveProvider><AgentSettingsPanel agent={agent} /></WeaveProvider>);
     await welcome();
     const groups = Array.from(document.querySelectorAll('[data-setting-group]')).map((node) => node.getAttribute('data-setting-group'));
-    expect(groups).toEqual(['brain', 'know', 'do', 'conversations']);
+    expect(groups).toEqual(['brain', 'know', 'do', 'voice', 'conversations']);
     expect(screen.getByLabelText('Title')).toHaveProperty('value', 'A helper');
-    expect(screen.queryByText('Voice')).toBeNull();
+    expect(screen.getByLabelText('Voice')).toBeTruthy();
   });
 
   it('puts an explicit null reset and restores the old value after a failure', async () => {

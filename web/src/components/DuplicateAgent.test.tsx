@@ -30,6 +30,7 @@ describe('Complete agent duplication', () => {
 
     // Open details for Robin and click Duplicate.
     fireEvent.click(await screen.findByTitle(/Open details/i));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Advanced' }));
     fireEvent.click(await screen.findByRole('button', { name: /^Duplicate$/i }));
 
     expect(await screen.findByText(/Duplicate Robin/i)).toBeTruthy();
@@ -119,6 +120,7 @@ describe('Complete agent duplication', () => {
     );
 
     fireEvent.click(await screen.findByTitle(/Open details/i));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Advanced' }));
     fireEvent.click(await screen.findByRole('button', { name: /^Duplicate$/i }));
 
     // Wait for memories/routines counts to load, then tick Conversations too.

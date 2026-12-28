@@ -13,6 +13,20 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
   const { memories, skills, proposals, agents, refreshMemories, refreshSkills, cmd, act, pushToast, memoryTab: tab, setMemoryTab: setTab, setSection } = useWeave();
   const waitingProposals = useMemo(() => proposals.filter((p) => p.status === 'waiting').length, [proposals]);
 
+  const [removed, setRemoved] = useState<MemoryItem[]>([]);
+  const restore = async (m: MemoryItem) => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const result = await cmd<{ full?: boolean }>('memory.put', {
+        text:m.text, agent:m.shared ? undefined : m.agent || undefined, site:m.site || undefined, essential:m.essential,
+      });
+      setRemoved(prev => prev.filter(item => item.id !== m.id));
+      if (result?.full) pushToast(t('Saved, but not as essential'), t('There is no room for more essential notes. Agents still find this one by searching.'), 'info');
+      memoryLoad.reload();
+    } catch (e) { pushToast(t('Could not save the note'), errorText(e), 'bad'); }
+    finally { setSaving(false); }
+  };
   const [memText, setMemText] = useState('');
   const [memAgent, setMemAgent] = useState('');
   const [memSite, setMemSite] = useState('');
@@ -65,7 +79,7 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
         text: memText.trim(),
         id: memId ?? undefined,
         agent: memId === null ? memAgent || undefined : undefined,
-        site: memSite.trim() || undefined,
+        site: memSite.trim(),
         essential: memEssential,
       });
       clearMemory();
@@ -224,31 +238,27 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
                   />
                 </div>
               )}
-              <div className="data-table-wrap">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>{t('Note')}</th>
-                      <th>{t('Scope')}</th>
-                      <th>{t('Saved')}</th>
-                      <th>
-                        <span className="sr-only">{t('Actions')}</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
+              <div aria-live="polite">
+                {removed.map(m => <div className="alert-box info" key={m.id}>
+                  <span>{t('Note forgotten')} · {m.text.slice(0,60)}</span>
+                  <button type="button" disabled={saving} className="btn" onClick={() => void restore(m)}>{t('Undo')}</button>
+                </div>)}
+              </div>
+              <div className="note-list" aria-label={t('Note')}>
                     {found.map((m) => {
                       const ag = agents.find((a) => a.id === m.agent);
                       return (
-                        <tr key={m.id}>
-                          <td>
+                        <article key={m.id}>
+                          <div>
                             <div className="note-text">{m.text}</div>
                             {m.essential && <span className="badge badge-accent" style={{ marginTop: 4, marginRight: 4 }}>{t('Essential')}</span>}
                             {m.site && <span className="badge mono" style={{ marginTop: 4 }}>{m.site}</span>}
-                          </td>
-                          <td>{m.shared || !m.agent ? t('Shared') : ag?.name || m.agent}</td>
-                          <td className="tabular">{formatDateShort(m.at)}</td>
-                          <td>
+                          </div>
+                          <div className="field-hint" aria-label={t('Scope')}>{m.shared || !m.agent ? t('Shared') : ag?.name || m.agent}</div>
+                          <div className="field-hint" aria-label={t('Saved')}>
+                            {agents.find(a => a.id === m.by)?.name || (m.by?.startsWith('d_') ? t('Added by you') : t('Source unknown'))}
+                            {' · '}{new Date(m.at).toDateString() === new Date().toDateString() ? t('Today') : formatDateShort(m.at)}</div>
+                          <div>
                             <div style={{ display: 'flex', gap: 4 }}>
                             <button type="button" className="btn-icon" aria-label={t('Edit note')} onClick={() => editMemory(m)}>
                               <Pencil size={14} />
@@ -264,6 +274,7 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
                                   action: t('Delete note'),
                                 });
                                 if (yes && (await act('memory.delete', { id: m.id }, t('Could not delete the note')))) {
+                                  setRemoved(prev => [m,...prev]);
                                   if (memId === m.id) clearMemory();
                                   memoryLoad.reload();
                                 }
@@ -272,20 +283,14 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
                               <Trash2 size={14} />
                             </button>
                             </div>
-                          </td>
-                        </tr>
+                          </div>
+                        </article>
                       );
                     })}
-                    {found.length === 0 && !memoryLoad.loading && !memoryLoad.error && (
-                      <tr>
-                        <td colSpan={4} style={{ textAlign: 'center', color: 'var(--ink-3)', padding: 24 }}>
-                          {memories.length === 0 ? t('No saved memories yet.') : t('No note matches your search')}
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
               </div>
+              {found.length === 0 && !memoryLoad.loading && !memoryLoad.error && (
+                <p className="field-hint">{memories.length === 0 ? t('No saved memories yet.') : t('No note matches your search')}</p>
+              )}
             </>
           ) : tab === 'apps' ? (
             <MemoryApps />

@@ -190,6 +190,9 @@ CREATE TABLE IF NOT EXISTS archived_threads (
 CREATE TABLE IF NOT EXISTS rooms (
     conversation TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(id), json TEXT NOT NULL,
     everyone INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS room_notes (
+    user TEXT NOT NULL, conversation TEXT NOT NULL, id TEXT NOT NULL, body TEXT NOT NULL,
+    author TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(user, conversation, id));
 CREATE INDEX IF NOT EXISTS rooms_by_user ON rooms (user, everyone);
 CREATE TABLE IF NOT EXISTS sides (
     user TEXT NOT NULL REFERENCES users(id), agent TEXT NOT NULL, conversation TEXT NOT NULL,
@@ -1957,6 +1960,7 @@ impl Store {
         _ = try self.db.execute(String("DELETE FROM member_backups WHERE conversation = ? AND user = ?"), [t(id.copy()), t(user.copy())])
         _ = try self.db.execute(String("DELETE FROM deleted_untold WHERE conversation = ? AND user = ?"), [t(id.copy()), t(user.copy())])
         _ = try self.db.execute(String("DELETE FROM posts_untold WHERE conversation = ? AND user = ?"), [t(id.copy()), t(user.copy())])
+        _ = try self.db.execute(String("DELETE FROM room_notes WHERE user = ? AND conversation = ?"), [t(user.copy()), t(id.copy())])
         _ = try self.db.execute(String("DELETE FROM rooms WHERE conversation = ? AND user = ?"), [t(id.copy()), t(user.copy())])
         _ = try self.db.execute(String("UPDATE conversations SET deleted = 1 WHERE id = ? AND user = ?"), [t(id), t(user)])
     }
@@ -2003,6 +2007,49 @@ impl Store {
         _ = try self.db.execute(String("INSERT INTO rooms (conversation, user, json, everyone) VALUES (?, ?, ?, ?)"), [t(id), t(user), r[0].copy(), r[1].copy()])
     }
 
+    // Takes the content of what the person deleted out of the data: each deleted
+    // conversation's, and every chat of a deleted agent (docs/chat.md, "Deleting a chat").
+    // One with a turn still going waits until that's over, so its last words go too.
+    // A room put away with its history kept (`put_away_room`) stays. A conversation
+    // that's done is marked 2, so it's looked at once. Gives how many went and how
+    // many wait.
+    pub fn purge_deleted(self) -> (i64, i64) ! Error {
+        var gone: i64 = 0
+        var waiting: i64 = 0
+        for r in try self.db.query(String("SELECT c.id, c.user, EXISTS (SELECT 1 FROM runs r WHERE r.conversation = c.id AND r.user = c.user AND r.status = 'running') FROM conversations c WHERE (c.deleted = 1 OR (c.deleted = 0 AND c.agent IN (SELECT id FROM agents WHERE deleted = 1 AND user = c.user))) AND c.id NOT IN (SELECT conversation FROM rooms) ORDER BY c.rowid"), List<Value>()) {
+            if int(r[2].copy()) != 0 {
+                waiting += 1
+                continue
+            }
+            let began = try self.begin()
+            match self.purge_rows(text(r[1].copy()), text(r[0].copy())) {
+                ok => try self.commit(began),
+                err(e) => {
+                    self.rollback(began)
+                    fail e
+                },
+            }
+            gone += 1
+        }
+        return (gone, waiting)
+    }
+
+    fn purge_rows(self, user: String, id: String) ! Error {
+        // The events first: they're found by the conversation's runs, calls and messages.
+        // Each leaves a bare `event.removed` in its place, as a person's seqs have no gaps
+        // (protocol.md, "The event log").
+        let rows = try self.db.query(String("WITH its_runs AS (SELECT id FROM runs WHERE user = ?1 AND conversation = ?2), its_messages AS (SELECT id FROM messages WHERE user = ?1 AND conversation = ?2), its_calls AS (SELECT json_extract(json, '$.call') AS id FROM events WHERE user = ?1 AND json_extract(json, '$.run') IN its_runs AND json_extract(json, '$.call') IS NOT NULL) SELECT seq, at FROM events WHERE user = ?1 AND json_extract(json, '$.kind') != 'conversation.deleted' AND (json_extract(json, '$.conversation') = ?2 OR json_extract(json, '$.conversation.id') = ?2 OR json_extract(json, '$.message.conversation') = ?2 OR json_extract(json, '$.task.conversation') = ?2 OR json_extract(json, '$.run') IN its_runs OR json_extract(json, '$.message') IN its_messages OR json_extract(json, '$.call') IN its_calls)"), [t(user.copy()), t(id.copy())])
+        for r in rows {
+            let bare = Obj.new().s("t", String("event")).i("seq", int(r[0].copy())).s("kind", String("event.removed")).i("at", int(r[1].copy())).done()
+            _ = try self.db.execute(String("UPDATE events SET json = ? WHERE user = ? AND seq = ?"), [t("{bare}"), t(user.copy()), r[0].copy()])
+        }
+        try self.clear_room_rows(user.copy(), id.copy())
+        _ = try self.db.execute(String("DELETE FROM code_runs WHERE user = ? AND conversation = ?"), [t(user.copy()), t(id.copy())])
+        _ = try self.db.execute(String("DELETE FROM chat_picks WHERE user = ? AND (conversation = ? OR substr(conversation, 1, length(?) + 1) = ? || '/')"), [t(user.copy()), t(id.copy()), t(id.copy()), t(id.copy())])
+        try self.delete_conversation(user.copy(), id.copy())
+        _ = try self.db.execute(String("UPDATE conversations SET deleted = 2, title = '' WHERE id = ? AND user = ?"), [t(id), t(user)])
+    }
+
     // How many messages a conversation has.
     pub fn message_count(self, user: String, conversation: String) -> i64 ! Error {
         let row = try self.db.query_one(String("SELECT COUNT(*) FROM messages WHERE user = ? AND conversation = ?"), [t(user), t(conversation)]) else return 0
@@ -2032,6 +2079,29 @@ impl Store {
             out.push((text(r[0].copy()), try parse(text(r[1].copy()))))
         }
         return out
+    }
+
+    // Separate from the searchable agent memories and from conversation events.
+    pub fn room_notes(self, user: String, chat: String) -> List<Json> ! Error {
+        var out = List<Json>()
+        for r in try self.db.query(String("SELECT id, body, author, at FROM room_notes WHERE user = ? AND conversation = ? ORDER BY at, rowid"), [t(user), t(chat)]) {
+            out.push(Obj.new().s("id", text(r[0].copy())).s("text", text(r[1].copy())).s("by", text(r[2].copy())).i("at", int(r[3].copy())).done())
+        }
+        return out
+    }
+
+    pub fn change_room_note(self, user: String, chat: String, author: String, id: String, body: String, remove: bool) -> bool ! Error {
+        if remove {
+            return try self.db.execute(String("DELETE FROM room_notes WHERE user = ? AND conversation = ? AND id = ?"), [t(user), t(chat), t(id)]) == 1
+        }
+        if body.len() == 0 or body.len() > 1000 { return false }
+        if id.len() > 0 {
+            return try self.db.execute(String("UPDATE room_notes SET body = ?, author = ?, at = ? WHERE user = ? AND conversation = ? AND id = ?"), [t(body), t(author), Value.Int(now()), t(user), t(chat), t(id)]) == 1
+        }
+        if (try self.room_notes(user.copy(), chat.copy())).len() >= 24 { return false }
+        let made = try self.new_id("rn")
+        _ = try self.db.execute(String("INSERT INTO room_notes (user, conversation, id, body, author, at) VALUES (?, ?, ?, ?, ?, ?)"), [t(user), t(chat), t(made), t(body), t(author), Value.Int(now())])
+        return true
     }
 
     // The newest agent reply in `conversation`: its agent, or "".
@@ -2625,7 +2695,8 @@ impl Store {
         let conversation = (message.get(String("conversation")) ?? Json.Null).as_str() ?? String()
         let at = (message.get(String("at")) ?? Json.Null).as_i64() ?? now()
         // A message with someone else's id changes nothing, and isn't found in a search.
-        let kept = try self.db.execute(String("INSERT INTO messages (id, user, conversation, json, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET json = excluded.json WHERE messages.user = excluded.user"), [t(id), t(user.copy()), t(conversation), t("{message}"), Value.Int(at)])
+        // Nor does one for a chat whose content is gone (`purge_deleted`).
+        let kept = try self.db.execute(String("INSERT INTO messages (id, user, conversation, json, at) SELECT ?1, ?2, ?3, ?4, ?5 WHERE NOT EXISTS (SELECT 1 FROM conversations WHERE id = ?3 AND deleted = 2) ON CONFLICT (id) DO UPDATE SET json = excluded.json WHERE messages.user = excluded.user"), [t(id), t(user.copy()), t(conversation), t("{message}"), Value.Int(at)])
         if kept == 0 { return }
         try self.index_message(user, message)
     }
@@ -3908,7 +3979,7 @@ impl Store {
 
     fn remove_rows(self, user: String) ! Error {
         _ = try self.db.execute(String("DELETE FROM sent WHERE device IN (SELECT id FROM devices WHERE user = ?)"), [t(user.copy())])
-        for table in ["push_tokens", "link_codes", "script_grants", "resets", "agent_revisions", "agents", "activity", "secrets", "mcp_auth", "mcp_icons", "mcp_servers", "skills", "messages", "conversations", "runs", "queue", "tasks", "sides", "branches", "deleted_untold", "posts_untold", "routine_threads", "asks", "main_chats", "made_threads", "archived_threads", "rooms", "events", "acp_sessions", "acp_account_limits", "contexts", "plan_limits", "files", "public_shares", "profiles", "defaults", "agent_groups", "rules", "routine_runs", "routine_revisions", "routines", "flows", "watches", "chat_apps", "chat_connections", "status_checks", "plugin_data", "plugin_revisions", "plugins", "usage", "memories", "memories_fts", "messages_fts", "shared_rows", "shared_tables", "script_tokens", "status_tokens", "imported", "recordings", "proposals", "skill_failures", "code_runs", "code_tools", "emoji", "whatsnew", "star", "view_reminders", "devices"] {
+        for table in ["push_tokens", "link_codes", "script_grants", "resets", "agent_revisions", "agents", "activity", "secrets", "mcp_auth", "mcp_icons", "mcp_servers", "skills", "messages", "conversations", "runs", "queue", "tasks", "sides", "branches", "deleted_untold", "posts_untold", "routine_threads", "asks", "main_chats", "made_threads", "archived_threads", "room_notes", "rooms", "events", "acp_sessions", "acp_account_limits", "contexts", "plan_limits", "files", "public_shares", "profiles", "defaults", "agent_groups", "rules", "routine_runs", "routine_revisions", "routines", "flows", "watches", "chat_apps", "chat_connections", "status_checks", "plugin_data", "plugin_revisions", "plugins", "usage", "memories", "memories_fts", "messages_fts", "shared_rows", "shared_tables", "script_tokens", "status_tokens", "imported", "recordings", "proposals", "skill_failures", "code_runs", "code_tools", "emoji", "whatsnew", "star", "view_reminders", "devices"] {
             _ = try self.db.execute("DELETE FROM {table} WHERE user = ?", [t(user.copy())])
         }
         _ = try self.db.execute(String("DELETE FROM invites WHERE by = ?"), [t(user.copy())])
@@ -4173,7 +4244,7 @@ impl Store {
             args.push(t(agent))
         }
         args.push(Value.Int(RECENT_LOOKED))
-        let rows = try self.db.query("SELECT b.value, m.conversation, m.at FROM (SELECT rowid AS r, json, conversation, at FROM messages WHERE user = ? AND conversation NOT IN (SELECT id FROM conversations WHERE user = ? AND deleted = 1){only} ORDER BY at DESC, rowid DESC LIMIT ?) m, json_each(m.json, '$.blocks') b WHERE json_extract(b.value, '$.kind') = 'file' ORDER BY m.at DESC, m.r DESC, b.key", args)
+        let rows = try self.db.query("SELECT b.value, m.conversation, m.at FROM (SELECT rowid AS r, json, conversation, at FROM messages WHERE user = ? AND conversation NOT IN (SELECT id FROM conversations WHERE user = ? AND deleted != 0){only} ORDER BY at DESC, rowid DESC LIMIT ?) m, json_each(m.json, '$.blocks') b WHERE json_extract(b.value, '$.kind') = 'file' ORDER BY m.at DESC, m.r DESC, b.key", args)
         for r in rows {
             if out.len() >= most { break }
             let block = try parse(text(r[0].copy()))
@@ -5306,6 +5377,26 @@ fn old_events_are_pruned_but_the_newest_kept() {
 }
 
 @test
+fn channel_notes_stay_local_and_leave_with_the_channel() {
+    let s = test_store()
+    let user = s.add_user(String("owner"), String("pw"), "owner")!.id
+    let chat = str_at(s.add_conversation(user.copy(), String(), String("Channel"))!, "id") ?? String()
+    assert(s.change_room_note(user.copy(), chat.copy(), String("a_1"), String(), String("north_marker"), false)!)
+    let note = str_at(s.room_notes(user.copy(), chat.copy())![0].copy(), "id") ?? String()
+    assert(note.len() > 0)
+    assert(s.memories(user.copy(), none, String("north_marker"), 10)!.len() == 0)
+    assert(not s.change_room_note(user.copy(), String("c_other"), String("d_1"), note.copy(), String(), true)!)
+    assert(not s.change_room_note(String("u_other"), chat.copy(), String("d_1"), note.copy(), String("wrong"), false)!)
+    assert(s.change_room_note(user.copy(), chat.copy(), String("d_1"), note.copy(), String("updated"), false)!)
+    assert(str_at(s.room_notes(user.copy(), chat.copy())![0].copy(), "text") == some(String("updated")))
+    assert(s.change_room_note(user.copy(), chat.copy(), String("d_1"), note, String(), true)!)
+    assert(s.room_notes(user.copy(), chat.copy())!.len() == 0)
+    assert(s.change_room_note(user.copy(), chat.copy(), String("d_1"), String(), String("temporary"), false)!)
+    s.delete_conversation(user.copy(), chat.copy())!
+    assert(s.room_notes(user, chat)!.len() == 0)
+}
+
+@test
 fn conversations_are_per_person() {
     let s = test_store()
     let a = s.add_user(String("a"), String("password1"), "owner")!
@@ -5541,6 +5632,59 @@ fn search_finds_words_per_person() {
     s.delete_conversation(a.id.copy(), id1)!
     assert(s.search(a.id.copy(), String("build"), none, none, none, 10)!.len() == 1)
     assert(s.search(a.id.copy(), String("   "), none, none, none, 10)!.len() == 0)
+}
+
+fn count_of(s: Store, sql: String) -> i64 {
+    return int((s.db.query_one(sql, List<Value>())! ?? List<Value>())[0].copy())
+}
+
+@test
+fn a_deleted_chat_takes_its_content_with_it() {
+    let s = test_store()
+    let a = s.add_user(String("a"), String("password1"), "owner")!
+    let u = a.id.copy()
+    _ = s.db.execute(String("INSERT INTO agents (id, user, json) VALUES ('a_1', ?, 'null'), ('a_2', ?, 'null')"), [t(u.copy()), t(u.copy())])!
+    let gone = field(s.add_conversation(u.copy(), String("a_1"), String("Secret plan"))!, "id")
+    let kept = field(s.add_conversation(u.copy(), String("a_1"), String("Kept"))!, "id")
+    let other = field(s.add_conversation(u.copy(), String("a_2"), String("Other"))!, "id")
+    let away = field(s.add_conversation(u.copy(), String(), String("Everyone"))!, "id")
+    s.put_room(u.copy(), away.copy(), Obj.new().b("everyone", true).done())!
+    for (n, mid, words, c) in [("1", "msg_1", "harbour 1", gone.copy()), ("2", "msg_2", "harbour 2", kept.copy()), ("3", "msg_3", "harbour 3", other.copy()), ("4", "msg_4", "harbour 4", away.copy())] {
+        s.put_message(u.copy(), text_message(mid, c.copy(), "a_1", words, 100))!
+        _ = s.db.execute(String("INSERT INTO runs (id, user, conversation, status, at) VALUES (?, ?, ?, 'done', 1)"), [t("r_{n}"), t(u.copy()), t(c.copy())])!
+        _ = s.append(u.copy(), "message.created", Obj.new().j("message", text_message(mid, c.copy(), "a_1", words, 100)).done())!
+        _ = s.append(u.copy(), "tool.started", Obj.new().s("run", "r_{n}").s("call", "tc_{n}").s("title", "harbour {n}").done())!
+        _ = s.append(u.copy(), "tool.finished", Obj.new().s("call", "tc_{n}").s("status", String("completed")).done())!
+        _ = s.db.execute(String("INSERT INTO code_runs (user, agent, conversation, at, json) VALUES (?, 'a_1', ?, 1, 'null')"), [t(u.copy()), t(c.copy())])!
+    }
+    // Its turn is still going: it waits, and nothing of it goes half way.
+    _ = s.db.execute(String("UPDATE runs SET status = 'running' WHERE id = 'r_1'"), List<Value>())!
+    s.delete_conversation(u.copy(), gone.copy())!
+    s.put_away_room(u.copy(), away.copy())!
+    assert(s.purge_deleted()! == (0, 1))
+    assert(s.message_count(u.copy(), gone.copy())! == 1)
+    _ = s.db.execute(String("UPDATE runs SET status = 'done' WHERE id = 'r_1'"), List<Value>())!
+    // An event of its own may be the newest.
+    _ = s.append(u.copy(), "run.finished", Obj.new().s("run", String("r_1")).s("error", String("harbour 1")).done())!
+    let last = s.last_seq(u.copy())!
+    assert(s.purge_deleted()! == (1, 0) and s.purge_deleted()! == (0, 0))
+    // No seq is missing: each event left a bare one in its place.
+    assert(s.last_seq(u.copy())! == last and count_of(s, String("SELECT count(*) FROM events")) == last)
+    assert(count_of(s, String("SELECT count(*) FROM events WHERE json LIKE '%event.removed%'")) == 4)
+    assert(s.message_count(u.copy(), gone.copy())! == 0)
+    assert(count_of(s, String("SELECT count(*) FROM events WHERE json LIKE '%harbour 1%' OR json LIKE '%tc_1%'")) == 0)
+    assert(count_of(s, String("SELECT count(*) FROM messages_fts WHERE messages_fts MATCH 'harbour'")) == 3)
+    assert(count_of(s, String("SELECT count(*) FROM code_runs")) == 3 and count_of(s, String("SELECT count(*) FROM conversations WHERE title = 'Secret plan'")) == 0)
+    // A late word of it isn't kept.
+    s.put_message(u.copy(), text_message("msg_9", gone.copy(), "a_1", "harbour 9", 100))!
+    assert(s.message_count(u.copy(), gone.copy())! == 0)
+    // The others, and Everyone, put away with its history kept, have all of theirs.
+    for c in [kept.copy(), other.copy(), away.copy()] { assert(s.message_count(u.copy(), c)! == 1) }
+    assert(count_of(s, String("SELECT count(*) FROM events WHERE json LIKE '%harbour%'")) == 6)
+    // A deleted agent's chats go with it, and only its.
+    s.delete_agent(u.copy(), String("a_1"))!
+    assert(s.purge_deleted()! == (1, 0))
+    assert(s.message_count(u.copy(), kept)! == 0 and s.message_count(u.copy(), other)! == 1 and s.message_count(u.copy(), away)! == 1)
 }
 
 @test

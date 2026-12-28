@@ -191,7 +191,7 @@ describe('new Weave screens', () => {
   });
   it('adds and removes members of a channel, sending only what changed', async () => {
     const socket = await open();
-    fireEvent.click(screen.getByRole('button', { name: 'Project team' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Project team(, Waiting for you: .+)?$/ }));
     fireEvent.click(screen.getByTitle('Open details'));
     fireEvent.click(screen.getByRole('button', { name: 'Channel settings' }));
     const modal = await screen.findByRole('dialog', { name: 'Channel settings' });
@@ -216,13 +216,13 @@ describe('new Weave screens', () => {
 
   it('deletes a channel from its menu, after asking', async () => {
     const socket = await open();
-    fireEvent.contextMenu(screen.getByRole('button', { name: 'Project team' }));
+    fireEvent.contextMenu(screen.getByRole('button', { name: /^Project team(, Waiting for you: .+)?$/ }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete channel' }));
     expect(last(socket, 'conversation.delete')).toBeUndefined();
     await act(async () => fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete channel' })));
     expect(last(socket, 'conversation.delete')?.args).toEqual({ conversation: 'c_3' });
     await say({ t: 'event', seq: 2, kind: 'conversation.deleted', conversation: 'c_3' });
-    expect(screen.queryByRole('button', { name: 'Project team' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Project team(, Waiting for you: .+)?$/ })).toBeNull();
   });
 
   it('offers to sign in, and asks for no models, at a brain nobody is signed in to', async () => {

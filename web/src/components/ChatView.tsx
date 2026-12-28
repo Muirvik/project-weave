@@ -1,3 +1,6 @@
+import { Tabs } from './ui';
+import { RoutineCard } from './RoutineCard';
+import { question, questions } from '../lib/waiting';
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -36,6 +39,7 @@ import { FileBlock } from './FileBlock';
 import { WordFiles } from './InlineFile';
 import { ComposerText } from './ComposerText';
 import { LearnedStrip } from './ProposalsPanel';
+import { ReadReply } from './AgentSpeech';
 import { VoiceLiveView } from './VoiceLiveView';
 import { WeftViewBlock } from './WeftViewBlock';
 import { AppWindow, AudioWaveform } from 'lucide-react';
@@ -310,7 +314,8 @@ const InteractiveCardBlock: React.FC<{
   msg: Message;
   card: Record<string, unknown>;
 }> = ({ msg, card }) => {
-  const { cmd, act, sendMessage, pushToast } = useWeave();
+  const { cmd, act, sendMessage, pushToast, messagesByConv } = useWeave();
+  const live = questions(messagesByConv[msg.conversation]).includes(card);
   const fieldId = useId();
   const type = String(card.type || '');
   const title = serverText(String(card.title || '')) || t('Action');
@@ -318,6 +323,7 @@ const InteractiveCardBlock: React.FC<{
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
+  if (type === 'routine') return <RoutineCard id={String(card.routine)} title={title} fresh={state === 'new'} />;
   if (type === 'choices') {
     const options = Array.isArray(card.options) ? (card.options as string[]) : [];
     const chosen = typeof card.chosen === 'string' ? card.chosen : '';
@@ -327,13 +333,18 @@ const InteractiveCardBlock: React.FC<{
         {chosen ? (
           <span className="badge badge-ok">{t('Answered: {chosen}', { chosen })}</span>
         ) : (
-          <div className="action-card-footer">
-            {options.map((opt) => (
+          <div className="question-options" onKeyDown={e => {
+            if (e.altKey || e.ctrlKey || e.metaKey || e.repeat || !/^[a-f]$/i.test(e.key)) return;
+            e.preventDefault();
+            e.currentTarget.querySelectorAll('button')[e.key.toUpperCase().charCodeAt(0) - 65]?.click();
+          }}>
+            {options.map((opt, index) => (
               <button
                 key={opt}
                 type="button"
-                className="btn btn-sm"
-                disabled={busy}
+                className="btn"
+                aria-keyshortcuts={String.fromCharCode(65 + index)}
+                disabled={busy || !live}
                 onClick={async () => {
                   setBusy(true);
                   try {
@@ -347,7 +358,7 @@ const InteractiveCardBlock: React.FC<{
                   }
                 }}
               >
-                {opt}
+                <kbd>{String.fromCharCode(65 + index)}</kbd>{opt}
               </button>
             ))}
           </div>
@@ -507,6 +518,24 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
   const draft = useDraft(activeConversationId);
   // What is open beside the chat: the agent's details, its computer, or nothing.
   const [side, setSide] = useState<'' | 'details' | 'computer'>('');
+  type Info = 'details' | 'advanced' | 'computer';
+  const [info, setInfo] = useState<Info>(() => {
+    const saved = localStorage.getItem('weave.info');
+    return saved === 'advanced' || saved === 'computer' ? saved : 'details';
+  });
+  const switchTab = (next: Info) => {
+    localStorage.setItem('weave.info', next);
+    setInfo(next);
+    setSide(next === 'computer' ? 'computer' : 'details');
+    setTeachStart(false);
+    requestAnimationFrame(() => document.getElementById('agent-info-tab-' + next)?.focus());
+  };
+  const tabs = <Tabs<Info> name="agent-info" className="tabs-bar info-tabs" label={t('Agent settings')}
+    value={side === 'computer' ? 'computer' : info === 'advanced' ? 'advanced' : 'details'}
+    onChange={switchTab} tabs={[
+      { id: 'details', label: t('Details') }, { id: 'computer', label: t('Computer') },
+      { id: 'advanced', label: t('Advanced') },
+    ]} />;
   const [teachStart, setTeachStart] = useState(false);
   const [voiceLive, setVoiceLive] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -533,6 +562,9 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
     [conversations, activeConversationId]
   );
 
+  useEffect(() => {
+    if (side === 'computer' && activeConv?.room && !activeConv.room.room_browser) setSide('');
+  }, [activeConv, side]);
   const activeAgent = useMemo(
     () => (activeConv && !activeConv.room ? agents.find((a) => a.id === activeConv.agent) || null : null),
     [agents, activeConv]
@@ -936,7 +968,13 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
   // Ctrl+Shift+Space toggles live voice mode in a one-on-one chat.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!activeConv || activeConv.room || !activeAgent) return;
+      if (!activeConv || e.defaultPrevented || e.isComposing || e.repeat || document.querySelector('[aria-modal="true"], [role="alertdialog"]')) return;
+      if (activeRun && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === '.') {
+        e.preventDefault();
+        void cancelRun(activeRun.run);
+        return;
+      }
+      if (activeConv.room || !activeAgent) return;
       if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.code === 'Space') {
         e.preventDefault();
         setVoiceLive((v) => !v);
@@ -944,7 +982,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeConv, activeAgent]);
+  }, [activeConv, activeAgent, activeRun, cancelRun]);
 
   // The agent settings ask for a lesson: show the computer with the teaching open.
   useEffect(() => {
@@ -1009,12 +1047,14 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
       : messages[messages.length - 1]?.role === 'agent'
         ? t('Reply finished')
         : '';
-  const browserOpen = activeAgent ? browserStates[activeAgent.id]?.open : false;
+  const browserId = activeConv?.room?.room_browser ? activeConv.id : activeAgent?.id;
+  const browserOpen = browserId ? browserStates[browserId]?.open : false;
 
-  if (voiceLive && activeAgent && !activeConv.room) {
+  const speaker = activeAgent || roomMembers.find(a => a.id === activeConv.room?.default) || roomMembers[0];
+  if (voiceLive && speaker) {
     return (
       <div className="main-stage">
-        <VoiceLiveView agent={activeAgent} conversation={activeConv} onEnd={() => setVoiceLive(false)} />
+        <VoiceLiveView agent={speaker} conversation={activeConv} onEnd={() => setVoiceLive(false)} />
       </div>
     );
   }
@@ -1056,14 +1096,14 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
                 className="stage-pill"
                 aria-expanded={side === 'details'}
                 title={t('Open details')}
-                onClick={() => setSide(side === 'details' ? '' : 'details')}
+                onClick={() => side ? setSide('') : activeAgent ? switchTab(info) : setSide('details')}
               >
                 {activeAgent ? <AgentAvatar agent={activeAgent} size={26} state={liveState} /> : activeConv.room?.icon ? <RoomIcon icon={activeConv.room.icon} color={activeConv.room.color} size={26} /> : <GroupAvatar members={roomMembers} size={26} />}
                 <span className="stage-name">{title}</span>
                 {isThread && <span className="stage-thread">{threadName(activeConv)}</span>}
               </button>
             </h1>
-            {activeAgent && (
+            {browserId && (
               <button
                 type="button"
                 className="btn-icon stage-btn stage-computer"
@@ -1327,6 +1367,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
                             ))}
                           </span>
                         )}
+                        {msg.role === 'agent' && senderAgent && <ReadReply agent={senderAgent} text={msg.blocks.filter(b => b.kind === 'text').map(b => b.text).join(' ')} />}
                         <CopyMessageButton blocks={msg.blocks} />
                         <button
                           type="button"
@@ -1478,7 +1519,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
                 <ComposerText
                   ref={textareaRef}
                   aria-label={t('Message {title}', { title })}
-                  placeholder={t('Message {title}', { title })}
+                  placeholder={question(messages) || activeApprovals.length ? t('Type your answer, or start a new topic') : t('Message {title}', { title })}
                   value={draft.text}
                   files={draft.files}
                   onFiles={addFiles}
@@ -1515,6 +1556,15 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
                         return;
                       }
                     }
+                    if (e.key === 'ArrowUp' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && !e.nativeEvent.isComposing &&
+                      !draft.text && !draft.reply && !draft.files.length && !draft.uploading) {
+                      const last = [...messages].reverse().find(m => m.role === 'person' && !m.answer && !('form' in m) && !m.deleted);
+                      if (last?.blocks.length && last.blocks.every(b => b.kind === 'text')) {
+                        e.preventDefault();
+                        patchDraft(activeConv.id, { text: last.blocks.map(b => b.text).join('\n'), error: '' });
+                        return;
+                      }
+                    }
                     // Enter also picks a word in Japanese, Chinese and Korean keyboards.
                     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                       e.preventDefault();
@@ -1542,7 +1592,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
                       <Square size={12} fill="currentColor" />
                     </button>
                   )}
-                  {!activeConv.room && activeAgent && draft.uploading === 0 && !draft.text.trim() && draft.files.length === 0 ? (
+                  {speaker && draft.uploading === 0 && !draft.text.trim() && draft.files.length === 0 ? (
                     <button
                       type="button"
                       className="composer-send composer-voice"
@@ -1571,12 +1621,12 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
           </div>
         </div>
 
-        {side === 'computer' && activeAgent && (
-          <BrowserPanel
-            key={activeAgent.id}
-            agentId={activeAgent.id}
-            agentName={activeAgent.name}
-            teachStart={teachStart}
+        {side === 'computer' && browserId && (
+          <BrowserPanel tabs={activeAgent ? tabs : undefined}
+            key={browserId}
+            agentId={browserId}
+            agentName={activeAgent?.name || title}
+            teachStart={!!activeAgent && teachStart}
             onClose={() => {
               setSide('');
               setTeachStart(false);
@@ -1590,10 +1640,8 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
             conversation={activeConv}
             onClose={() => setSide('')}
             onEdit={() => onEditAgent(activeAgent)}
-            onWatch={() => {
-              setTeachStart(false);
-              setSide('computer');
-            }}
+            tabs={tabs}
+            tab={info === 'advanced' ? 'advanced' : 'details'}
             onTeach={() => {
               setTeachStart(true);
               setSide('computer');

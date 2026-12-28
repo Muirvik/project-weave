@@ -329,6 +329,7 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   /** Goes up with every reset, so late answers never land in another account. */
   const epochRef = useRef(0);
 
+  const demoNotes = useRef(new Map<string, { id: string; text: string }[]>());
   const demoRef = useRef(demoMode);
   demoRef.current = demoMode;
   const sessionRef = useRef(session);
@@ -339,6 +340,8 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   appsRef.current = apps;
   const proposalsRef = useRef(proposals);
   proposalsRef.current = proposals;
+  const skillsRef = useRef(skills);
+  skillsRef.current = skills;
   const memoriesRef = useRef(memories);
   memoriesRef.current = memories;
   const routinesRef = useRef(routines);
@@ -637,6 +640,7 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
         if (name === 'memory.put') {
           const m: MemoryItem = {
+            by: 'd_1',
             id: typeof args.id === 'number' ? args.id : Date.now(),
             agent: String(args.agent || ''),
             shared: !args.agent,
@@ -647,7 +651,7 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           };
           setMemories((prev) =>
             prev.some((x) => x.id === m.id)
-              ? prev.map((x) => (x.id === m.id ? { ...m, agent: x.agent, shared: x.shared, at: x.at } : x))
+              ? prev.map((x) => (x.id === m.id ? { ...m, agent: x.agent, shared: x.shared } : x))
               : [m, ...prev]
           );
           return { id: m.id, essential: m.essential, full: false } as T;
@@ -715,6 +719,7 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               when: existing?.when || t('Scheduled (preview)'),
               schedule: (args.schedule as RoutineItem['schedule']) ?? existing?.schedule ?? { daily: ['08:00'] },
               gate: (args.gate as RoutineItem['gate']) ?? existing?.gate,
+              upcoming: args.schedule ? undefined : existing?.upcoming,
               last: existing?.last,
               next: existing?.next,
               tz: String(args.tz ?? existing?.tz ?? browserTimeZone()),
@@ -755,6 +760,15 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             })
           );
           return {} as T;
+        }
+        if (name === 'room.notes') {
+          const key = String(args.conversation);
+          const notes = demoNotes.current.get(key) || [];
+          const next = args.remove ? notes.filter(n => n.id !== args.id) : args.text
+            ? [...notes.filter(n => n.id !== args.id), { id: String(args.id || Date.now()), text: String(args.text) }]
+            : notes;
+          demoNotes.current.set(key, next);
+          return { notes: next } as T;
         }
         if (name === 'room.update') {
           const { conversation, ...patch } = args;
@@ -797,7 +811,11 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (name === 'routine.runs') return { runs: [] } as T;
         if (name === 'routine.next') return { next: [1, 2, 3].map((day) => Date.now() + day * 86_400_000) } as T;
         if (name === 'files.recent') return { files: [] } as T;
-        if (name === 'agent.summary') return { memories: 3, skills: 2, files: 0, tokens_today: 18_400, tokens_month: 212_000 } as T;
+        if (name === 'agent.summary') return {
+          memories: memoriesRef.current.filter(m => m.shared || !m.agent || m.agent === args.agent).length,
+          skills: skillsRef.current.length,
+          files: 0,
+        } as T;
         if (name === 'message.react') {
           for (const [conv, list] of Object.entries(chatRef.current.messagesByConv)) {
             const found = list.find((m) => m.id === args.message);
@@ -1703,7 +1721,14 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const replyId = randomId('msg');
         const runId = randomId('run');
         const agentId = conv?.agent || conv?.room?.default || agentsRef.current[0]?.id || 'a_1';
-        const withMine = putMessage(chatRef.current, conversationId, {
+        let chat = chatRef.current;
+        const source = chat.messagesByConv[conversationId]?.find(m => m.id === opts?.answer?.message);
+        if (source) chat = putMessage(chat, conversationId, {
+          ...source, blocks: source.blocks.map(b => b.card && b.card.id === opts?.answer?.card
+            ? { ...b, card: { ...b.card, chosen: text, answered: Date.now() } } : b),
+        });
+        const withMine = putMessage(chat, conversationId, {
+          ...(source ? { answer: { message: source.id, how: 'picked' } } : {}),
           id: randomId('msg'),
           conversation: conversationId,
           role: 'person',

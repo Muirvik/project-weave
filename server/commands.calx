@@ -181,6 +181,7 @@ pub fn access(name: String) -> Access {
     if name == "queue.steer" { return Access.Never(String("Steering is your person's: it stops the turn that's running.")) }
     if name == "conversation.read" { return Access.Never(String("What your person has read is marked by their apps, as they read it.")) }
     if name == "conversation.clear" { return Access.Never(String("Only your person clears a group chat's history, on one of their devices.")) }
+    if name == "room.notes" or name == "room.reset_browser" { return Access.Never(String("Only a device manages channel notes and browser data.")) }
     if name == "room.resend" or name == "room.forget" { return Access.Never(String("Where a message in a group chat goes is your person's to correct, in the app. To give one to another member, use hand_off.")) }
     if name.starts_with("scripts.") { return Access.Never(String("Scripts are your person's own: they turn them on in the app.")) }
     if name.starts_with("t3.") { return Access.Never(String("T3's threads in the chat are your person's app's. To work with T3, use the T3 tools you have, if you have them.")) }
@@ -339,7 +340,7 @@ fn reading_runs_and_harm_asks() {
     assert(access(String("acp.install")) == Access.Asks(String("other")))
     assert(access(String("instance.move")) == Access.Asks(String("move")))
     assert(access(String("something.new")) == Access.Asks(String("other")))
-    for never in ["voice.put", "voice.key", "voice.start", "voice.card", "agent.copy_chats", "share.create", "share.list", "share.revoke", "secret.put", "secret.sites", "secret.reveal", "secret.export", "secret.import", "secret.answer", "secret.use_off", "secret.give", "secret.take", "routine.keep", "mcp.sign_in", "mcp.signed_in", "acp.sign_in", "acp.api_key", "mcp.add_answer", "draft.answer", "catalog.list", "catalog.search", "catalog.connect", "catalog.app", "mcp.agents", "spool.connect", "spool.app", "spool.tidy", "plugin.allow", "plugin.message", "account.delete", "instance.counts", "browser.open", "browser.record", "computer.setup", "computer.take", "queue.steer", "conversation.clear", "proposal.keep", "proposal.ask", "app.open", "app.close", "app.save", "star.shown", "star.answer", "access.answer", "agent.folder_remove"] {
+    for never in ["room.notes", "room.reset_browser", "voice.put", "voice.key", "voice.start", "voice.card", "agent.copy_chats", "share.create", "share.list", "share.revoke", "secret.put", "secret.sites", "secret.reveal", "secret.export", "secret.import", "secret.answer", "secret.use_off", "secret.give", "secret.take", "routine.keep", "mcp.sign_in", "mcp.signed_in", "acp.sign_in", "acp.api_key", "mcp.add_answer", "draft.answer", "catalog.list", "catalog.search", "catalog.connect", "catalog.app", "mcp.agents", "spool.connect", "spool.app", "spool.tidy", "plugin.allow", "plugin.message", "account.delete", "instance.counts", "browser.open", "browser.record", "computer.setup", "computer.take", "queue.steer", "conversation.clear", "proposal.keep", "proposal.ask", "app.open", "app.close", "app.save", "star.shown", "star.answer", "access.answer", "agent.folder_remove"] {
         if let Access.Never(_) = access(String(never)) {} else { panic("an agent could run {never}") }
     }
     for c in COMMANDS {

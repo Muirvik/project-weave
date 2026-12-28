@@ -151,6 +151,11 @@ Ask an agent about its chat without adding to it: "what did we decide about the 
 - **What goes.** The instance keeps only the mark: the message's id, place and who said it, and when and from which device it was deleted. Its words, files and cards go from the chat and from search; a file in it stays among the person's files.
 - **The agent.** With the next message in that chat, the agent is told, once, which messages are gone and how each began, and not to use, repeat or bring up what they said: `[loom: Your person deleted these messages from this chat: msg_311, your reply that began "…". They're gone: …]`. In a group chat each member is told with its own next turn there, and another member's reply is "Casper's reply". An agent running `message.delete` with `run_command` asks the person first.
 
+## Deleting a chat
+
+- **What goes.** Deleting a chat, a group chat or a thread takes its messages, its words in search, its events, notes, scripts and sessions out of the instance's data, not only out of the lists. Deleting an agent does the same to each of its chats. When a turn is still going there, the content goes a moment after it's over (`Store.purge_deleted`).
+- **What stays.** Files sent in it stay among the person's files. The count of turns and tokens stays, without what was said, and the activity log keeps its lines. A backup made before still has the chat, and a program that keeps a session file of its own keeps that. Everyone, the group chat an older Weave made, is put away with its messages kept.
+
 ## Long messages and tables
 
 - **Desktop chats show the whole message**, including older replies, group chats and the person's own messages. Only pinned previews cut the text after four lines. On iPhone, older read messages still fold after about ten lines (`folds` in `Model.swift`). Tap the words or Show more to open one.

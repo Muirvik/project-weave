@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
-import { Pencil } from 'lucide-react';
+import { Pencil, Shuffle } from 'lucide-react';
 import { t } from '../i18n';
 import { AgentAvatar, LOOP_NAMES } from './AgentAvatar';
+import { THREAD_COLORS } from '../lib/format';
 import { ColorSwatches } from './ui';
 
 interface AgentLookProps {
   agent: { id: string; name: string; color?: string; shape?: string; drawing?: number[][]; picture?: string };
+  onSurprise: (shape: string, color: string) => void;
   onShape: (shape: string) => void;
   onColor: (color: string) => void;
   /** Colours always in sight, the characters behind the face. */
@@ -13,7 +15,7 @@ interface AgentLookProps {
 }
 
 /** The face of an agent. A press on it shows the characters and colours to choose from. */
-export const AgentLook: React.FC<AgentLookProps> = ({ agent, onShape, onColor, colors = false }) => {
+export const AgentLook: React.FC<AgentLookProps> = ({ agent, onSurprise, onShape, onColor, colors = false }) => {
   const [open, setOpen] = useState(false);
   const [had] = useState(agent.shape);
   const shape = agent.shape || '';
@@ -28,6 +30,11 @@ export const AgentLook: React.FC<AgentLookProps> = ({ agent, onShape, onColor, c
         <AgentAvatar agent={agent} size={96} />
         <span className="look-pencil" aria-hidden="true"><Pencil size={13} /></span>
       </button>
+      {open && <button type="button" className="btn btn-ghost" onClick={() => {
+        const choices = LOOP_NAMES.filter(name => name !== shape);
+        const colors = THREAD_COLORS.filter(name => name !== agent.color);
+        onSurprise(choices[Math.floor(Math.random()*choices.length)], colors[Math.floor(Math.random()*colors.length)]);
+      }}><Shuffle size={16} />{t('Surprise me')}</button>}
       {open && (
         <div className="shape-grid" role="group" aria-label={t('Character')}>
           {LOOP_NAMES.map((name) => (
@@ -40,7 +47,7 @@ export const AgentLook: React.FC<AgentLookProps> = ({ agent, onShape, onColor, c
           ))}
         </div>
       )}
-      {(open || colors) && <ColorSwatches label={t('Color')} value={agent.color || ''} onChange={onColor} />}
+      {(open || colors) && <ColorSwatches avatar label={t('Color')} value={agent.color || ''} onChange={onColor} />}
     </div>
   );
 };

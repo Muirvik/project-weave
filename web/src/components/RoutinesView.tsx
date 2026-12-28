@@ -122,7 +122,7 @@ export const RoutinesView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu 
                               }}
                             >
                               <Play size={12} />
-                              <span>{t('Run')}</span>
+                              <span>{t('Run now')}</span>
                             </button>
                             <button
                               type="button"

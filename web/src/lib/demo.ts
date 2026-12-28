@@ -605,6 +605,12 @@ export function createDemoDataset(worstCase = false): DemoDataset {
       : [],
   };
 
+  if (!worstCase) messages.c_3.push({
+    id: 'msg_ask', conversation: 'c_3', role: 'agent', agent: 'a_1', at: now - 1800000, status: 'done',
+    blocks: [{ kind: 'card', card: { id: 'demo_question', type: 'choices', title: t('Which overview would you like?'),
+      options: [t('Today’s tasks'), t('The whole week'), t('Only open questions')] } }],
+  });
+
   const runs: DemoDataset['runs'] = {
     run_live: { run: 'run_live', conversation: 'c_1', agent: 'a_1', message: 'msg_live' },
     run_work: { run: 'run_work', conversation: 'c_2', agent: 'a_2', message: 'msg_work' },
@@ -612,11 +618,11 @@ export function createDemoDataset(worstCase = false): DemoDataset {
   };
   messages.c_1.push({
     id: 'msg_live', conversation: 'c_1', role: 'agent', agent: 'a_1', run: 'run_live', at: now - 1000, status: 'streaming',
-    blocks: [{ kind: 'tool', call: 'tc_live' }, { kind: 'card', card: { id: 'approval_demo', type: 'choices', title: 'Delete the old cache?', options: ['Keep it', 'Delete it'] } }],
+    blocks: [{ kind: 'tool', call: 'tc_live' }],
   });
   messages.c_2.push({
     id: 'msg_work', conversation: 'c_2', role: 'agent', agent: 'a_2', run: 'run_work', at: now - 2000, status: 'streaming',
-    blocks: [{ kind: 'thought', text: 'Checking the web app.' }, { kind: 'tool', call: 'tc_work' }],
+    blocks: [{ kind: 'thought', text: t('Checking the web app.') }, { kind: 'tool', call: 'tc_work' }],
   });
   messages.c_4.push({
     id: 'msg_fail', conversation: 'c_4', role: 'agent', agent: 'a_5', run: 'run_fail', at: now - 3000, status: 'failed', error: 'The server connection failed.',
@@ -638,9 +644,9 @@ export function createDemoDataset(worstCase = false): DemoDataset {
   };
 
   Object.assign(tools, {
-    tc_live: { call: 'tc_live', run: 'run_live', tool: 'execute', name: 'run_command', doing: 'Checking the server config', status: 'running', input: { command: 'cat weave.toml' } },
-    tc_work: { call: 'tc_work', run: 'run_work', tool: 'search_tools', name: 'search_tools', doing: 'Reading the web components', status: 'running' },
-    tc_fail: { call: 'tc_fail', run: 'run_fail', tool: 'execute', name: 'run_command', did: 'Checking the server connection', status: 'failed', output: 'Connection reset by peer.' },
+    tc_live: { call: 'tc_live', run: 'run_live', tool: 'execute', name: 'run_command', doing: t('Checking the server config'), status: 'running', input: { command: 'cat weave.toml' } },
+    tc_work: { call: 'tc_work', run: 'run_work', tool: 'search_tools', name: 'search_tools', doing: t('Reading the web components'), status: 'running' },
+    tc_fail: { call: 'tc_fail', run: 'run_fail', tool: 'execute', name: 'run_command', did: t('Checking the server connection'), status: 'failed', output: t('Connection reset by peer.') },
   });
 
   const approvals: Record<string, ApprovalRequest> = worstCase
@@ -687,7 +693,7 @@ export function createDemoDataset(worstCase = false): DemoDataset {
           run: 'run_live',
           call: 'tc_live',
           tool: 'execute',
-          title: 'Delete the old cache?',
+          title: t('Delete the old cache?'),
           detail: { command: 'rm /tmp/weave-demo/old-index.tmp' },
           can_always: false,
           risky: true,
@@ -733,11 +739,22 @@ export function createDemoDataset(worstCase = false): DemoDataset {
       tz: browserTimeZone(),
       on: true,
       notify: true,
-      next: now + 21600000,
+      schedule: { times: ['07:30'] },
+      upcoming: [0,1,2].map(day => {
+        const date = new Date(now);
+        date.setHours(7,30,0,0);
+        date.setDate(date.getDate() + day + Number(date.getTime() <= now));
+        return date.getTime();
+      }),
       last: { at: now - 64800000, status: 'quiet' },
     },
   ];
 
+  routines[0].next = routines[0].upcoming?.[0];
+  if (!worstCase) messages.c_3.unshift({
+    id:'msg_schedule', conversation:'c_3', role:'agent', agent:'a_1', at:now-2100000, status:'done',
+    blocks:[{kind:'card',card:{id:'routine_rt_1',type:'routine', title:routines[0].name, routine:'rt_1', state:'new'}}],
+  });
   const memories: MemoryItem[] = [
     {
       id: 1,

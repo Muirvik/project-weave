@@ -62,3 +62,14 @@ describe('the drawn agent figures', () => {
     expect(names).toEqual([Object.keys(bodies).sort()]);
   });
 });
+
+import { paint, darkEyes } from './format';
+import { avatarState } from '../components/AgentAvatar';
+it('keeps new silhouettes, legacy ids and readable faces', () => {
+  for (const shape of ['Cosmo','Bao','Flora','Ember','Kite','Luna']) expect(resolveLoopName({id:'a',shape})).toBe(shape);
+  expect(resolveLoopName({id:'a'})).toBe(Object.keys(bodies)[fnv1a('a') % 15]);
+  expect(darkEyes(paint('gold'))).toBe(true);
+  expect(darkEyes(paint('#ffffff'))).toBe(true);
+  expect(darkEyes(paint('grey'))).toBe(false);
+  expect(avatarState('working')).toBe('working');
+});

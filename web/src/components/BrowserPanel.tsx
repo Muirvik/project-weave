@@ -6,6 +6,7 @@ import { useWeave } from '../state/store';
 import { msg, t } from '../i18n';
 
 interface BrowserPanelProps {
+  tabs?: React.ReactNode;
   agentId: string;
   agentName: string;
   teachStart?: boolean;
@@ -78,7 +79,7 @@ export function keyInput(e: {
   return { kind: 'key', key: e.key === ' ' ? 'Space' : e.key, ...(modifiers.length ? { modifiers } : {}) };
 }
 
-export const BrowserPanel: React.FC<BrowserPanelProps> = ({ agentId, agentName, teachStart = false, onClose }) => {
+export const BrowserPanel: React.FC<BrowserPanelProps> = ({ tabs, agentId, agentName, teachStart = false, onClose }) => {
   const { browserStates, cmd, demoMode, wsStatus, pushToast, openMemory } = useWeave();
   const state = browserStates[agentId];
   const frame = useBrowserFrame(agentId);
@@ -284,6 +285,8 @@ export const BrowserPanel: React.FC<BrowserPanelProps> = ({ agentId, agentName, 
 
   return (
     <section className="browser-panel" aria-label={t('Live browser for {agentName}', { agentName })}>
+      {tabs}
+      <div className="browser-content" {...(tabs ? { id: 'agent-info-panel', role: 'tabpanel', 'aria-labelledby': 'agent-info-tab-computer' } : {})}>
       <div className="browser-head">
         <div className="browser-head-title">
           <Globe size={15} style={{ color: 'var(--accent)', flexShrink: 0 }} />
@@ -299,7 +302,7 @@ export const BrowserPanel: React.FC<BrowserPanelProps> = ({ agentId, agentName, 
           )}
         </div>
         <div className="browser-head-actions">
-          {recording ? (
+          {!agentId.startsWith('c_') && (recording ? (
             <button
               type="button"
               className="btn btn-sm btn-danger"
@@ -319,7 +322,7 @@ export const BrowserPanel: React.FC<BrowserPanelProps> = ({ agentId, agentName, 
               <GraduationCap size={13} aria-hidden="true" />
               <span>{t('Teach a task')}</span>
             </button>
-          )}
+          ))}
           <button
             type="button"
             className={`btn btn-sm ${person ? 'btn-primary' : ''}`}
@@ -486,6 +489,7 @@ export const BrowserPanel: React.FC<BrowserPanelProps> = ({ agentId, agentName, 
           </div>
         </div>
       )}
+      </div>
     </section>
   );
 };

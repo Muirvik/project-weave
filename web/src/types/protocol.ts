@@ -69,7 +69,10 @@ export interface AgentOption {
   options?: AgentOptionChoice[];
 }
 
+export interface AgentVoice { name: string; lang: string; rate: number }
+
 export interface Agent {
+  browser_voice?: AgentVoice;
   id: string;
   /** When it was made, in milliseconds. */
   at?: number;
@@ -137,6 +140,9 @@ export interface RoomInfo {
   instructions?: string;
   icon?: string;
   at_once?: number;
+  respond?: 'auto' | 'mentions' | 'all' | 'lead';
+  room_memory?: boolean;
+  room_browser?: boolean;
   members: string[];
   color?: string;
   default?: string;
@@ -504,6 +510,7 @@ export interface RoutineItem {
   on: boolean;
   notify?: boolean;
   catch_up?: boolean;
+  upcoming?: number[];
   next?: number;
   hook?: string;
   secret?: string;

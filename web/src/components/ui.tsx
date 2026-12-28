@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { useWeave } from '../state/store';
-import { THREAD_COLORS, errorText, threadColorCss } from '../lib/format';
+import { THREAD_COLORS, paint, errorText, threadColorCss } from '../lib/format';
 import { t } from '../i18n';
 
 const FOCUSABLE =
@@ -35,6 +35,16 @@ export const Dialog: React.FC<DialogProps> = ({ title, onClose, children, dirty,
       if (previous?.isConnected) previous.focus();
     };
   }, []);
+
+  // A button that turns itself off drops the focus on the page, out of reach of the handler below.
+  useEffect(() => {
+    const onLostKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || busy || document.activeElement !== document.body) return;
+      if (Array.from(document.querySelectorAll('.modal-card')).pop() === boxRef.current) onClose();
+    };
+    document.addEventListener('keydown', onLostKey);
+    return () => document.removeEventListener('keydown', onLostKey);
+  }, [busy, onClose]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
@@ -264,10 +274,10 @@ export const LoadNote: React.FC<{ load: LoadState; empty: boolean; what: string 
   return null;
 };
 
-export const ColorSwatches: React.FC<{ label: string; value: string; onChange: (color: string) => void }> = ({
+export const ColorSwatches: React.FC<{ label: string; avatar?: boolean; value: string; onChange: (color: string) => void }> = ({
   label,
   value,
-  onChange,
+  onChange, avatar,
 }) => {
   const id = useId();
   return (
@@ -276,18 +286,20 @@ export const ColorSwatches: React.FC<{ label: string; value: string; onChange: (
         {label}
       </span>
       <div className="color-swatches">
-        {THREAD_COLORS.map((c) => (
+        {THREAD_COLORS.map((c) => {
+          const name = avatar && c === 'plum' ? t('White') : t(c);
+          return (
           <button
             key={c}
             type="button"
             className={`color-dot-btn ${value === c ? 'selected' : ''}`}
-            style={{ background: threadColorCss(c) }}
-            aria-label={t(c)}
+            style={{ background: avatar ? paint(c) : threadColorCss(c) }}
+            aria-label={name}
             aria-pressed={value === c}
-            title={t(c)}
+            title={name}
             onClick={() => onChange(c)}
           />
-        ))}
+        )})}
       </div>
     </div>
   );

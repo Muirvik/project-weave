@@ -189,6 +189,7 @@
   background: var(--surface-bubble);
 }
 .msg-row.agent .msg-bubble { display: flex; flex-direction: column; gap: 10px; }
+.msg-row.agent .msg-bubble:has(> .action-card:only-child) { background: transparent; padding: 0; }
 .msg-row.person .msg-bubble { background: var(--mine, var(--ink)); color: var(--on-thread); }
 .msg-row.person .msg-bubble :is(.md-prose, a, strong, em, li, h1, h2, h3, h4, blockquote, .field-hint) { color: inherit; }
 .msg-row.person .msg-bubble :is(pre, table, .btn) { color: var(--ink); }
@@ -352,7 +353,7 @@
 .link-button:hover { text-decoration: underline; }
 
 /* Character choice */
-.shape-grid .shape-chip[aria-pressed] { width: 52px; height: 52px; padding: 0; justify-content: center; border-color: transparent; border-radius: var(--radius-lg); }
+.shape-grid .shape-chip:not(.is-text) { width: 52px; height: 52px; padding: 0; justify-content: center; border-color: transparent; border-radius: var(--radius-lg); }
 .shape-grid .shape-chip[aria-pressed='true'] { border-color: var(--ink); }
 
 @media (max-width: 1180px) {
@@ -386,3 +387,10 @@
   .detail-row { min-height: 44px; }
   .agent-look-name { font-size: 20px; }
 }
+
+.chat-row-dot { background: var(--thread-sky); }
+.chat-row-dot.needs-answer { background: var(--warn); }
+.chat-row .chat-row-sub.needs-answer { color: var(--warn); font-weight: 550; }
+.question-options { display: grid; gap: 4px; margin-top: 8px; }
+.question-options .btn { justify-content: flex-start; min-height: 44px; height: auto; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.question-options kbd, .key-list kbd { padding: 2px 6px; border: 1px solid var(--border-strong); border-radius: 6px; font: 12px var(--font-mono); background: var(--surface-raised); }

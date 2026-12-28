@@ -9,7 +9,6 @@ import {
   Eye,
   EyeOff,
   GraduationCap,
-  Monitor,
   Pencil,
   Pin,
   PinOff,
@@ -29,7 +28,7 @@ import { RoomIcon, useDeleteRoom } from './GroupChatModal';
 import { ChatModelPicker } from './ModelPicker';
 import { RoutineEditor } from './RoutineEditor';
 import { useAgentActions } from './useAgentActions';
-import { Dialog } from './ui';
+import { Dialog, TabPanel } from './ui';
 import { serverText, t } from '../i18n';
 
 interface Summary {
@@ -69,13 +68,14 @@ interface AgentDetailsProps {
   conversation: Conversation;
   onClose: () => void;
   onEdit: () => void;
-  onWatch: () => void;
+  tabs: React.ReactNode;
+  tab: string;
   onTeach: () => void;
 }
 
 /** Everything about one agent, beside its chat: who it is, what it does by itself and what it keeps. */
-export const AgentDetails: React.FC<AgentDetailsProps> = ({ agent, conversation, onClose, onEdit, onWatch, onTeach }) => {
-  const { conversations, routines, refreshRoutines, browserStates, cmd, act, pushToast, setActiveConversationId, openMemory, messagesByConv } = useWeave();
+export const AgentDetails: React.FC<AgentDetailsProps> = ({ agent, conversation, onClose, onEdit, tabs, tab, onTeach }) => {
+  const { conversations, routines, refreshRoutines, cmd, act, pushToast, setActiveConversationId, openMemory, messagesByConv } = useWeave();
   const actions = useAgentActions();
   const [name, setName] = useState(agent.name);
   const [title, setTitle] = useState(agent.for || '');
@@ -203,6 +203,35 @@ export const AgentDetails: React.FC<AgentDetailsProps> = ({ agent, conversation,
         />
       </div>
 
+      {tabs}
+      <TabPanel name="agent-info" value={tab}>
+      {tab === 'details' ? <>
+      <Section
+        title={t('Routines')}
+        action={
+          <button type="button" className="btn-icon" onClick={() => setRoutine('new')} aria-label={t('New routine')} title={t('New routine')}>
+            <Plus size={16} />
+          </button>
+        }
+      >
+        {own.length === 0 && <p className="field-hint">{t('Work it does by itself, at the times you choose.')}</p>}
+        {own.map((rt) => (
+          <div className="routine-line" key={rt.id}><button type="button" className="detail-row" onClick={() => setRoutine(rt.id)}>
+            <span className={`history-mark ${rt.last?.status === 'failed' ? 'bad' : rt.on ? 'on' : ''}`} aria-hidden="true" />
+            <span className="detail-row-text">
+              <span>{rt.name}</span>
+              <span className="field-hint">{rt.on ? serverText(rt.when) || t('Scheduled') : t('Paused')}</span>
+            </span>
+            {rt.on && rt.next ? <span className="field-hint tabular">{formatTime(rt.next)}</span> : null}
+          </button>
+          <label><input type="checkbox" role="switch" aria-label={rt.name} checked={rt.on}
+            onChange={async () => {
+              if (await act('routine.put', {id: rt.id, on: !rt.on}, t('Could not change the routine'))) await refreshRoutines().catch(() => undefined);
+            }} /></label>
+          </div>
+        ))}
+      </Section>
+
       <Section title={t('Instructions')}>
         <button type="button" className="detail-instructions" onClick={onEdit}>
           {agent.instructions?.trim() || t('None yet. Say what this agent is for and how it should work.')}
@@ -222,54 +251,34 @@ export const AgentDetails: React.FC<AgentDetailsProps> = ({ agent, conversation,
         </button>
       </Section>
 
-      <Section title={t('What it keeps')}>
-        <button type="button" className="detail-row" onClick={() => openMemory('memory')}>
-          <BookOpen size={15} aria-hidden="true" />
-          <span className="detail-row-text"><span>{t('{count} memories', { count: summary.memories || 0 })}</span></span>
-        </button>
-        <button type="button" className="detail-row" onClick={() => openMemory('skills')}>
-          <Settings size={15} aria-hidden="true" />
-          <span className="detail-row-text"><span>{t('{count} skills', { count: summary.skills || 0 })}</span></span>
-        </button>
-        {files.length > 0 && <div className="detail-files">{files.map((file, index) => <FileBlock key={file.file || index} block={{ kind: 'file', ...file }} plain />)}</div>}
-        {summary.bytes !== undefined && <p className="field-hint">{t('Files')}: {formatNumber(summary.files || 0)} · {formatBytes(summary.bytes)}</p>}
+      {summary.tokens_month ? <Section title={t('Usage')}>
         {summary.tokens_month ? (
           <p className="field-hint">
             {t('{today} tokens today, {month} this month', { today: formatNumber(summary.tokens_today || 0), month: formatNumber(summary.tokens_month) })}
           </p>
         ) : null}
-      </Section>
-
+      </Section> : null}
       <Section title={t('Do')}>
-        <button type="button" className="btn btn-sm detail-fresh" onClick={onWatch}>
-          <Monitor size={13} />
-          <span>{browserStates[agent.id]?.open ? t('Computer (live)') : t('Computer')}</span>
-        </button>
         <button type="button" className="btn btn-sm detail-fresh" onClick={onTeach}>
           <GraduationCap size={13} />
           <span>{t('Teach a task')}</span>
         </button>
       </Section>
 
-      <Section
-        title={t('Routines')}
-        action={
-          <button type="button" className="btn-icon" onClick={() => setRoutine('new')} aria-label={t('New routine')} title={t('New routine')}>
-            <Plus size={16} />
-          </button>
-        }
-      >
-        {own.length === 0 && <p className="field-hint">{t('Work it does by itself, at the times you choose.')}</p>}
-        {own.map((rt) => (
-          <button key={rt.id} type="button" className="detail-row" onClick={() => setRoutine(rt.id)}>
-            <span className={`history-mark ${rt.last?.status === 'failed' ? 'bad' : rt.on ? 'on' : ''}`} aria-hidden="true" />
-            <span className="detail-row-text">
-              <span>{rt.name}</span>
-              <span className="field-hint">{rt.on ? serverText(rt.when) || t('Scheduled') : t('Paused')}</span>
-            </span>
-            {rt.on && rt.next ? <span className="field-hint tabular">{formatTime(rt.next)}</span> : null}
-          </button>
-        ))}
+      </> : <>
+      <Section title={t('What it keeps')}>
+        <button type="button" className="detail-row" onClick={() => openMemory('memory')}>
+          <BookOpen size={15} aria-hidden="true" />
+          <span className="detail-row-text"><span>{summary.memories === 1 ? t('1 memory') : t('{count} memories', { count: summary.memories || 0 })}</span></span>
+        </button>
+        <button type="button" className="detail-row" onClick={() => openMemory('skills')}>
+          <Settings size={15} aria-hidden="true" />
+          <span className="detail-row-text"><span>{summary.skills === 1 ? t('1 skill') : t('{count} skills', { count: summary.skills || 0 })}</span></span>
+        </button>
+        <button type="button" className="detail-row" onClick={() => openMemory('apps')}>{t('Apps')}</button>
+        <button type="button" className="detail-row" onClick={onEdit}>{t('Voice and access')}</button>
+        {files.length > 0 && <div className="detail-files">{files.map((file, index) => <FileBlock key={file.file || index} block={{ kind: 'file', ...file }} plain />)}</div>}
+        {summary.bytes !== undefined && <p className="field-hint">{t('Files')}: {formatNumber(summary.files || 0)} · {formatBytes(summary.bytes)}</p>}
       </Section>
 
       <Section title={t('Threads')}>
@@ -329,6 +338,8 @@ export const AgentDetails: React.FC<AgentDetailsProps> = ({ agent, conversation,
       </div>
 
       {actions.node}
+      </>}
+      </TabPanel>
       {renaming && (
         <Dialog title={t('Rename thread')} onClose={() => setRenaming(null)} width={420}>
           <form className="modal-form" onSubmit={saveTitle}>

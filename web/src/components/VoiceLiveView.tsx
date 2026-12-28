@@ -3,6 +3,7 @@ import { MessageSquareText, Mic, MicOff, PhoneOff, Settings, VolumeX } from 'luc
 import type { Agent, Conversation, Message } from '../types/protocol';
 import { errorText } from '../lib/format';
 import {
+  browserUtterance,
   encodeWav24kMono,
   extractCompleteSentences,
   getSpeechRecognitionCtor,
@@ -45,6 +46,7 @@ export const VoiceLiveView: React.FC<VoiceLiveViewProps> = ({ agent, conversatio
   const {
     session,
     demoMode,
+    agents,
     voiceSettings,
     messagesByConv,
     runs,
@@ -90,7 +92,9 @@ export const VoiceLiveView: React.FC<VoiceLiveViewProps> = ({ agent, conversatio
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const audioUrlRef = useRef<string>('');
   const abortRef = useRef<AbortController | null>(null);
-  const speakQueueRef = useRef<string[]>([]);
+  const [speakerId, setSpeakerId] = useState(agent.id);
+  const speaker = agents.find(a => a.id === speakerId) || agent;
+  const speakQueueRef = useRef<{ text: string; sender?: string }[]>([]);
   const speakingActiveRef = useRef(false);
   // Each stop starts a new turn of playback, so a piece that was stopped can't touch what comes after it.
   const playTurnRef = useRef(0);
@@ -101,7 +105,7 @@ export const VoiceLiveView: React.FC<VoiceLiveViewProps> = ({ agent, conversatio
   const restartTimerRef = useRef<number | null>(null);
   const pauseTimerRef = useRef<number | null>(null);
   const pendingHeardRef = useRef('');
-  const spokenPrefixRef = useRef<{ msgId: string; len: number }>({ msgId: '', len: 0 });
+  const spokenPrefixRef = useRef(new Map<string, number>());
   const initialMsgCountRef = useRef<number>((messagesByConv[conversation.id] || []).length);
 
   // Elapsed timer m:ss
@@ -151,7 +155,7 @@ export const VoiceLiveView: React.FC<VoiceLiveViewProps> = ({ agent, conversatio
 
   // The person cuts the reply off: the rest of that same reply stays unspoken too.
   const interrupt = useCallback(() => {
-    spokenPrefixRef.current.len = Number.POSITIVE_INFINITY;
+    for (const id of spokenPrefixRef.current.keys()) spokenPrefixRef.current.set(id, Infinity);
     stopPlayback();
   }, [stopPlayback]);
 
@@ -234,8 +238,8 @@ export const VoiceLiveView: React.FC<VoiceLiveViewProps> = ({ agent, conversatio
       speakQueueRef.current = [];
       return;
     }
-    const next = speakQueueRef.current.shift();
-    if (!next) {
+    const item = speakQueueRef.current.shift();
+    if (!item) {
       speakingRef.current = false;
       if (closedRef.current) return;
       if (mutedRef.current) {
@@ -246,6 +250,9 @@ export const VoiceLiveView: React.FC<VoiceLiveViewProps> = ({ agent, conversatio
       }
       return;
     }
+    const next = item.text;
+    const sender = agents.find(a => a.id === item.sender) || agent;
+    setSpeakerId(sender.id);
     const turn = playTurnRef.current;
     speakingActiveRef.current = true;
     speakingRef.current = true;
@@ -298,12 +305,7 @@ export const VoiceLiveView: React.FC<VoiceLiveViewProps> = ({ agent, conversatio
         }
         await new Promise<void>((resolve) => {
           endPieceRef.current = resolve;
-          const utter = new SpeechSynthesisUtterance(next);
-          utter.lang = prefs.language === 'auto' ? 'nl-NL' : prefs.language;
-          utter.rate = prefs.speed;
-          const voices = window.speechSynthesis.getVoices() || [];
-          const picked = voices.find((v) => v.name === prefs.browserVoice) || voices.find((v) => v.lang.toLowerCase().startsWith(utter.lang.slice(0, 2).toLowerCase()));
-          if (picked) utter.voice = picked;
+          const utter = browserUtterance(next, sender.browser_voice, setCapabilityNote);
           utter.onend = () => resolve();
           utter.onerror = () => resolve();
           window.speechSynthesis.speak(utter);
@@ -319,13 +321,13 @@ export const VoiceLiveView: React.FC<VoiceLiveViewProps> = ({ agent, conversatio
         void pumpSpeechQueue();
       }
     }
-  }, [prefs.browserVoice, prefs.language, prefs.readAloud, prefs.speed, session, useServerHear, useServerSay, voiceSettings?.speech?.voice]);
+  }, [agents, agent, prefs.browserVoice, prefs.language, prefs.readAloud, prefs.speed, session, useServerHear, useServerSay, voiceSettings?.speech?.voice]);
 
   const enqueueSpeech = useCallback(
-    (sentence: string) => {
+    (sentence: string, sender?: string) => {
       const clean = speakableText(sentence);
       if (!clean) return;
-      speakQueueRef.current.push(clean);
+      speakQueueRef.current.push({ text: clean, sender });
       void pumpSpeechQueue();
     },
     [pumpSpeechQueue]
@@ -337,7 +339,7 @@ export const VoiceLiveView: React.FC<VoiceLiveViewProps> = ({ agent, conversatio
       if (frame.conversation && frame.conversation !== conversation.id) return;
       if (!frame.text) return;
       setAgentWords(frame.text);
-      for (const s of spokenPieces(speakableText(frame.text))) enqueueSpeech(s);
+      for (const s of spokenPieces(speakableText(frame.text))) enqueueSpeech(s, frame.agent);
     });
   }, [conversation.id, enqueueSpeech]);
 
@@ -348,43 +350,23 @@ export const VoiceLiveView: React.FC<VoiceLiveViewProps> = ({ agent, conversatio
   );
 
   const messages: Message[] = messagesByConv[conversation.id] || [];
-  const newestAgentMsg = useMemo(() => {
-    if (messages.length <= initialMsgCountRef.current) return null;
-    for (let i = messages.length - 1; i >= initialMsgCountRef.current; i--) {
-      if (messages[i].role === 'agent') return messages[i];
-    }
-    return null;
-  }, [messages]);
-
   useEffect(() => {
-    if (!newestAgentMsg) return;
-    const raw = newestAgentMsg.blocks
-      .filter((b) => b.kind === 'text' && b.text)
-      .map((b) => b.text || '')
-      .join('\n');
-    const clean = speakableText(raw);
-    if (clean) setAgentWords(clean);
-
-    if (spokenPrefixRef.current.msgId !== newestAgentMsg.id) {
-      spokenPrefixRef.current = { msgId: newestAgentMsg.id, len: 0 };
+    for (const msg of messages.slice(initialMsgCountRef.current)) {
+      if (msg.role !== 'agent') continue;
+      const clean = speakableText(msg.blocks.filter(b => b.kind === 'text').map(b => b.text).join('\n'));
+      const offset = spokenPrefixRef.current.get(msg.id) || 0;
+      if (offset >= clean.length) continue;
+      setAgentWords(clean);
+      const { ready, rest } = extractCompleteSentences(clean.slice(offset));
+      if (msg.status === 'streaming') {
+        spokenPrefixRef.current.set(msg.id, clean.length - rest.length);
+      } else if (msg.status === 'done' || !msg.status) {
+        spokenPrefixRef.current.set(msg.id, clean.length);
+        ready.push(...spokenPieces(rest));
+      } else continue;
+      for (const sentence of ready) enqueueSpeech(sentence, msg.agent);
     }
-    if (spokenPrefixRef.current.len > clean.length) return;
-    const unspoken = clean.slice(spokenPrefixRef.current.len);
-    if (!unspoken) return;
-
-    if (newestAgentMsg.status === 'streaming') {
-      const { ready, rest } = extractCompleteSentences(unspoken);
-      if (ready.length > 0) {
-        spokenPrefixRef.current.len = clean.length - rest.length;
-        for (const s of ready) enqueueSpeech(s);
-      }
-    } else if (newestAgentMsg.status === 'done' || !newestAgentMsg.status) {
-      spokenPrefixRef.current.len = clean.length;
-      const { ready, rest } = extractCompleteSentences(unspoken);
-      for (const s of ready) enqueueSpeech(s);
-      for (const s of spokenPieces(rest)) enqueueSpeech(s);
-    }
-  }, [newestAgentMsg, enqueueSpeech]);
+  }, [messages, enqueueSpeech]);
 
   useEffect(() => {
     if (muted) return;
@@ -637,10 +619,10 @@ export const VoiceLiveView: React.FC<VoiceLiveViewProps> = ({ agent, conversatio
   };
 
   return (
-    <section className="voice-live-stage" aria-label={t('Live voice with {name}', { name: agent.name })}>
+    <section className="voice-live-stage" aria-label={t('Live voice with {name}', { name: speaker.name })}>
       <header className="voice-live-head">
         <div className="voice-live-meta">
-          <strong>{agent.name}</strong>
+          <strong>{speaker.name}</strong>
           <span className={`badge ${status === 'error' ? 'badge-bad' : status === 'speaking' ? 'badge-ok' : ''}`}>
             {statusText}
           </span>
@@ -661,7 +643,7 @@ export const VoiceLiveView: React.FC<VoiceLiveViewProps> = ({ agent, conversatio
 
       <div className="voice-live-body">
         <div className="voice-live-character">
-          <AgentAvatar agent={agent} size={120} state={avatarState} />
+          <AgentAvatar agent={speaker} size={120} state={avatarState} />
         </div>
 
         {chromeNotice && (

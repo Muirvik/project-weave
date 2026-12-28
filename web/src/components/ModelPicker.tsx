@@ -322,7 +322,10 @@ const ModelPickerWindow: React.FC<ModelPickerWindowProps> = ({ picker, draft, on
 
   const choose = (program: PickerProgram, id?: string, value?: string) => {
     const next: Record<string, string> = program.name === draft.program ? { ...draft.own } : ownConfig(program);
-    if (id && value) next[id] = value;
+    if (id) {
+      if (value) next[id] = value;
+      else delete next[id];
+    }
     setViewed(program.name);
     onChoose({ program: program.name, own: next }, program, program.name === selected.name ? options : program.options || []);
   };
@@ -332,7 +335,8 @@ const ModelPickerWindow: React.FC<ModelPickerWindowProps> = ({ picker, draft, on
     return (
       <div className="mp-level">
         <label htmlFor={`mp-${option.id}`}>{label}</label>
-        <select id={`mp-${option.id}`} className="select" value={value} disabled={saving || preview.loading} onChange={(event) => choose(selected, option.id, event.target.value)}>
+        <select id={`mp-${option.id}`} className="select" value={value} disabled={saving || preview.loading} onChange={(event) => choose(selected, option.id, event.target.value || undefined)}>
+          <option value="">{t('Follow default')}</option>
           {!option.options?.some((choice) => choice.value === value) && <option value={value}>{value ? choiceLabel(option, value) : t('Default')}</option>}
           {option.options?.map((choice) => (
             <option key={choice.value} value={choice.value}>

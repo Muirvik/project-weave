@@ -547,6 +547,13 @@ pub fn room_changed(room: Json, args: Json, all: List<String>, color_ok: fn(Stri
     if let title = str_at(args.copy(), "title") { o.m.insert(String("title"), Json.Str(title.trim().copy())) }
     if let instructions = str_at(args.copy(), "instructions") { o.m.insert(String("instructions"), Json.Str(instructions)) }
     if let icon = str_at(args.copy(), "icon") { o.m.insert(String("icon"), Json.Str(icon.trim().copy())) }
+    if let mode = str_at(args.copy(), "respond") {
+        if mode != "auto" and mode != "all" and mode != "mentions" and mode != "lead" { return (Json.Null, String("Unknown reply mode.")) }
+        o.m.insert(String("respond"), Json.Str(mode))
+    }
+    for flag in ["room_memory", "room_browser"] {
+        if let Json.Bool(value) = at(args.copy(), flag) { o.m.insert(String(flag), Json.Bool(value)) }
+    }
     // How many answer one message at once.
     let n = at(args, "at_once")
     if n != Json.Null {

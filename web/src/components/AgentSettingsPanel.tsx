@@ -8,6 +8,7 @@ import { errorText, formatBytes, formatNumber, threadName, threadTitle } from '.
 import { useWeave } from '../state/store';
 import type { Agent, AgentOption, Conversation, PickerProgram, PickerResponse } from '../types/protocol';
 import { t } from '../i18n';
+import { AgentSpeech } from './AgentSpeech';
 import { AgentLook } from './AgentLook';
 import { ModelPickerLauncher, modelLabel, type Draft } from './ModelPicker';
 import { SetAction, SetGroup, SetRow, SetSelect, SetSwitch, SetText, type Choice } from './SettingRows';
@@ -193,7 +194,7 @@ export const AgentSettingsPanel: React.FC<{ agent: Agent; onClose?: () => void }
   return (
     <div className="set-stack">
       <div className="set-identity">
-        <AgentLook agent={agent} onShape={(shape) => void press(() => put({ shape }))} onColor={(color) => void press(() => put({ color }))} />
+        <AgentLook onSurprise={(shape, color) => void press(() => put({ shape, color }))} agent={agent} onShape={(shape) => void press(() => put({ shape }))} onColor={(color) => void press(() => put({ color }))} />
         <SetText label={t('Name')} value={agent.name} required maxLength={80} onSave={(name) => put({ name })} />
         <SetText label={t('Title')} value={agent.for || ''} maxLength={200} placeholder={t('What does this agent, in a line')} onSave={(value) => put({ for: value })} />
         <SetText label={t('Instructions')} value={agent.instructions || ''} multiline placeholder={t('Role, tone, limits and how it should work')} onSave={(instructions) => put({ instructions })} />
@@ -280,6 +281,8 @@ export const AgentSettingsPanel: React.FC<{ agent: Agent; onClose?: () => void }
         <SetSwitch icon={<Lock size={ICON} />} label={t('Secluded')} about={t('No shared memory, secrets or other agents')} checked={Boolean(agent.private)} onSave={(value) => put({ private: value })} />
         {isOwner && <SetAction icon={<KeyRound size={ICON} />} label={t('Agent access')} value={t('sudo and SSH')} onClick={() => leave(() => openSettings(agent.id, 'access'))} />}
       </SetGroup>
+
+      <AgentSpeech agent={agent} />
 
       <SetGroup title={t('Conversations')} id="conversations">
         {main && <SetAction icon={<MessageSquare size={ICON} />} label={t('Main chat')} onClick={() => leave(() => actions.openConversation(main.id))} />}

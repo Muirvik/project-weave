@@ -1,0 +1,48 @@
+module tests.protocol.agent_voice
+
+import std.json.{Json}
+import std.process.{exit}
+import shared.obj.{Obj, at, str_at}
+import shared.client.{Session}
+import tests.kit.{Instance, check}
+
+fn set_voice(i: Instance, id: String) ! Error {
+    var app = try Session.connect(i.base.copy(), i.token.copy(), 0)
+    let invalid = try app.cmd("invalid", "agent.update", Obj.new().s("agent", id.copy()).j("browser_voice", Obj.new().i("rate", 19).done()).done())
+    try check(at(invalid, "error") != Json.Null, "invalid voice rejected")
+    let voice = Obj.new().s("name", String("Example")).s("lang", String("nl-NL")).i("rate", 9).done()
+    let saved = try app.cmd("set", "agent.update", Obj.new().s("agent", id).j("browser_voice", voice.copy()).done())
+    try check(at(at(at(saved, "value"), "agent"), "browser_voice") == voice, "voice saved")
+    app.close()
+}
+
+fn verify(i: Instance, id: String) ! Error {
+    var app = try Session.connect(i.base.copy(), i.token.copy(), 0)
+    let read = try app.cmd("read", "agent.update", Obj.new().s("agent", id.copy()).s("for", String("Testing")).done())
+    try check(str_at(at(at(at(read, "value"), "agent"), "browser_voice"), "name") == some(String("Example")), "voice retained after restart")
+    let cleared = try app.cmd("clear", "agent.update", Obj.new().s("agent", id).j("browser_voice", Json.Null).done())
+    try check(at(cleared.copy(), "error") == Json.Null and at(at(at(cleared, "value"), "agent"), "browser_voice") == Json.Null, "voice inherits again")
+    app.close()
+}
+
+fn main() ! Error {
+    let old = try Instance.start()
+    var app = try Session.connect(old.base.copy(), old.token.copy(), 0)
+    let made = try app.cmd("create", "agent.create", Obj.new().s("name", String("Original")).s("acp_agent", String("fake")).s("instructions", String("Test")).done())
+    let id = str_at(at(at(made, "value"), "agent"), "id") ?? String()
+    app.close()
+    let now = try old.restart()
+    if let err(e) = set_voice(now.copy(), id.copy()) {
+        now.copy().stop()
+        eprintln("{e}")
+        exit(1)
+    }
+    let next = try now.restart()
+    if let err(e) = verify(next.copy(), id) {
+        next.copy().stop()
+        eprintln("{e}")
+        exit(1)
+    }
+    next.stop()
+    println("agent_voice: all good")
+}

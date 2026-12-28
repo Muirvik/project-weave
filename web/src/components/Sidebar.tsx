@@ -17,6 +17,7 @@ import {
   FolderOpen,
   FolderPlus,
   Hash,
+  Keyboard,
   KeyRound,
   LogOut,
   MessageSquare,
@@ -46,7 +47,7 @@ import { AgentAvatar, GroupAvatar } from './AgentAvatar';
 import { RoomIcon, useDeleteRoom } from './GroupChatModal';
 import { PopMenu, spotBelow, type MenuItem, type MenuSpot } from './PopMenu';
 import { RailTooltip } from './RailTooltip';
-import { useConfirm } from './ui';
+import { Dialog, useConfirm } from './ui';
 import { useAgentActions } from './useAgentActions';
 import { UsageDock } from './UsageDock';
 import { LanguageSwitch, serverText, t } from '../i18n';
@@ -61,8 +62,7 @@ interface SidebarProps {
   onEditRoom: (conversation: Conversation) => void;
 }
 
-/** How many chats get their last line fetched at the start. The rest load when opened. */
-const PREVIEWS = 24;
+import { needsAnswer } from '../lib/waiting';
 
 type Row = { id: string; name: string; at: number; pinned: boolean; group?: string; agent?: Agent; room?: Conversation };
 
@@ -129,6 +129,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [folderBusy, setFolderBusy] = useState(false);
   const { confirm, node: confirmNode } = useConfirm();
   const { deleteRoom, node: deleteRoomNode } = useDeleteRoom();
+  const [shortcuts, setShortcuts] = useState(false);
   const asideRef = useRef<HTMLElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const wantSearch = useRef(false);
@@ -145,6 +146,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // Cmd/Ctrl+B toggles the rail; Cmd/Ctrl+K always opens the search.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.repeat) return;
       if (document.querySelector('[aria-modal="true"], [role="alertdialog"]')) return;
       const target = e.target as HTMLElement | null;
       const typing = target instanceof HTMLElement && target.matches('input, textarea, select, [contenteditable="true"]');
@@ -168,6 +170,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
           searchRef.current?.focus();
           searchRef.current?.select();
         });
+      } else if (e.key === '/' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        setMenu(null);
+        setShortcuts(true);
       } else if (e.key === 'Escape') {
         if (open) onClose();
       }
@@ -212,13 +218,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   // The last line of each chat, so the list says something before it is opened.
   const asked = useRef(new Set<string>());
+  const fetching = useRef(0);
   useEffect(() => {
     if (demoMode || wsStatus !== 'connected') return;
-    const chats = [...agents.flatMap((a) => mainOf(conversations, a.id) || []), ...conversations.filter((c) => c.room && !c.archived)];
-    for (const chat of chats.slice(0, PREVIEWS)) {
+    const chats = conversations.filter(c => !c.archived && (c.room || agents.some(a => a.id === c.agent && !a.hidden)));
+    for (const chat of chats.filter(c => !messagesByConv[c.id] && !asked.current.has(c.id)).slice(0, Math.max(0, 6 - fetching.current))) {
       if (messagesByConv[chat.id] || asked.current.has(chat.id)) continue;
       asked.current.add(chat.id);
-      loadConversationMessages(chat.id).catch(() => undefined);
+      fetching.current++;
+      loadConversationMessages(chat.id).catch(() => undefined).finally(() => { fetching.current--; });
     }
   }, [agents, conversations, messagesByConv, demoMode, wsStatus, loadConversationMessages]);
 
@@ -229,7 +237,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     () => Object.values(approvals).filter((a) => !a.answered),
     [approvals]
   );
-  const waitingFor = (agent: string) => waiting.filter((a) => runs[a.run]?.agent === agent).length;
+
 
   const rows: Row[] = [
     ...agents
@@ -286,6 +294,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   );
 
   const pages = (): MenuItem[] => [
+    { id: 'shortcuts', label: t('Keyboard shortcuts'), icon: <Keyboard size={15} />, onSelect: () => setShortcuts(true) },
     page('settings', t('Settings'), <Settings size={15} />),
     page('apps', t('Apps'), <AppWindow size={15} />),
     page('brains', t('Brains & MCP'), <Cpu size={15} />),
@@ -472,7 +481,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const { agent, room } = row;
     const active = section === 'chat' && (room ? activeConversationId === room.id : Boolean(activeConv && !activeConv.room && activeConv.agent === row.id));
     const preview = previewOf(row);
-    const pending = agent ? waitingFor(agent.id) : 0;
+    const related = room ? [room] : conversations.filter(c => !c.room && c.agent === row.id && !c.archived);
+    const ask = needsAnswer(related, messagesByConv, waiting, runs);
+    const pending = waiting.filter(a => related.some(chat => chat.id === runs[a.run]?.conversation)).length;
+    const prompt = ask ? t('Waiting for you: {title}', { title: serverText(ask.title) || t('Action') }) : '';
     const main = agent ? mainOf(conversations, agent.id) : room;
     const thread = agent ? threadsOf(conversations, agent.id).find((c) => isUnread(c, messagesByConv[c.id])) : undefined;
     const mainUnread = Boolean(main && isUnread(main, messagesByConv[main.id]));
@@ -480,7 +492,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const state = agent ? agentThreadState(agent.id, runs, tools, approvals, conversations, messagesByConv) : 'idle';
     const items = () => (agent ? agentMenu(agent) : room ? roomMenu(room) : []);
     const members = room ? (room.room?.members || []).flatMap((id) => agents.find((a) => a.id === id) || []) : [];
-    const said = [row.name, pending ? t('{count} pending', { count: pending }) : '', unread ? t('Unread') : ''].filter(Boolean).join(', ');
+    const said = [row.name, prompt, pending ? t('{count} pending', { count: pending }) : '', unread ? t('Unread') : ''].filter(Boolean).join(', ');
 
     return (
       <div
@@ -499,7 +511,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           title={rail ? undefined : [row.name, room?.room?.title].filter(Boolean).join('\n')}
           data-tooltip={row.name}
           onClick={() => {
-            if (room) openConversation(room.id);
+            if (ask) openConversation(ask.id);
+            else if (room) openConversation(room.id);
             else if (!mainUnread && thread) openConversation(thread.id);
             else {
               void actions.openChat(row.id);
@@ -507,7 +520,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             }
           }}
         >
-          {agent ? <AgentAvatar agent={agent} size={38} state={state} /> : room?.room?.icon ? <RoomIcon icon={room.room.icon} color={room.room.color} size={38} /> : <GroupAvatar members={members} size={38} />}
+          {agent ? <AgentAvatar agent={agent} size={38} state={ask ? 'waiting' : state} /> : room?.room?.icon ? <RoomIcon icon={room.room.icon} color={room.room.color} size={38} /> : <GroupAvatar members={members} size={38} />}
           <span className="chat-row-text">
             <span className="chat-row-top">
               <span className="chat-row-name">{row.name}</span>
@@ -515,9 +528,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {agent?.muted ? <BellOff size={11} aria-hidden="true" /> : null}
               <span className="chat-row-time tabular">{row.at ? formatTime(row.at) : ''}</span>
             </span>
-            <span className={`chat-row-sub ${preview.bad ? 'bad' : ''}`}>{preview.text || (room ? room.room?.title || t('{count} agents', { count: members.length }) : t('Say hello'))}</span>
+            <span className={`chat-row-sub ${ask ? 'needs-answer' : preview.bad ? 'bad' : ''}`}>{prompt || preview.text || (room ? room.room?.title || t('{count} agents', { count: members.length }) : t('Say hello'))}</span>
           </span>
-          {pending > 0 ? <span className="chat-row-count tabular">{pending}</span> : unread ? <span className="chat-row-dot" /> : null}
+          {ask ? <span className="chat-row-dot needs-answer" /> : unread ? <span className="chat-row-dot" /> : null}
         </button>
         <button type="button" className="btn-icon row-menu-btn" aria-label={t('Options for {name}', { name: row.name })} {...menuButton(row.id, row.name, items)}>
           <MoreHorizontal size={15} />
@@ -755,6 +768,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         </div>
       </aside>
+      {shortcuts && <Dialog title={t('Keyboard shortcuts')} width={440} onClose={() => setShortcuts(false)}>
+        <dl className="shortcut-list">
+          {[[t('Search chats and messages'), 'K'], [t('Stop'), '.'], [t('Keyboard shortcuts'), '/'],
+            [t('Toggle sidebar'), 'B'], [t('Reuse your last text as a draft'), '↑'],
+            [t('Live voice in a direct chat'), 'Ctrl + Shift + Space']].map(([label, key]) =>
+            <div key={key}><dt>{label}</dt><dd><kbd>{key.length === 1 && key !== '↑' ? 'Ctrl / ⌘ + ' : ''}{key}</kbd></dd></div>)}
+        </dl>
+      </Dialog>}
       {actions.node}
       {deleteRoomNode}
       {confirmNode}

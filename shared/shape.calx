@@ -14,7 +14,7 @@ pub const POINTS: usize = 96
 pub const NAMES: [str; 8] = ["loop", "coil", "bow", "heart", "star", "knot", "snail", "yarn"]
 
 // Characters have separate contours and eyes. They are not single-stroke drawings.
-pub const LOOPS: [str; 15] = ["Biscuit", "Pip", "Juniper", "Moss", "Otto", "Casper", "Sprout", "Bun", "Finn", "Dot", "Scout", "Clover", "Rook", "Peach", "Tango"]
+pub const LOOPS: [str; 21] = ["Biscuit", "Pip", "Juniper", "Moss", "Otto", "Casper", "Sprout", "Bun", "Finn", "Dot", "Scout", "Clover", "Rook", "Peach", "Tango", "Luna", "Ember", "Kite", "Bao", "Flora", "Cosmo"]
 
 // What a drawing may have: enough points to be a stroke, and no more than a
 // long one gives.

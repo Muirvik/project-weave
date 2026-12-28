@@ -1,6 +1,6 @@
 import { normalizeBaseUrl } from './format';
 import { t } from '../i18n';
-import type { VoiceSettingsData, VoiceWire } from '../types/protocol';
+import type { AgentVoice, VoiceSettingsData, VoiceWire } from '../types/protocol';
 
 export const CHROME_VOICE_NOTICE_KEY = 'weave.voice.chromeNotice.v1';
 export const VOICE_BROWSER_PREF_KEY = 'weave.voice.browser.v1';
@@ -306,4 +306,26 @@ export function subscribeVoiceSay(fn: SayListener): () => void {
 
 export function publishVoiceSay(frame: SayFrame): void {
   for (const fn of sayListeners) fn(frame);
+}
+
+export function chooseSpeech(voices: SpeechSynthesisVoice[], prefs: BrowserVoicePrefs, custom?: AgentVoice) {
+  const name = custom?.name || (custom?.lang ? '' : prefs.browserVoice);
+  const lang = custom?.lang || (prefs.language === 'auto' ? 'nl-NL' : prefs.language);
+  const normalized = (s: string) => s.replaceAll('_', '-').toLowerCase();
+  const compatible = voices.filter(v => normalized(v.lang).split('-')[0] === normalized(lang).split('-')[0]);
+  const picked = (custom?.lang ? compatible : voices).find(v => name && v.name === name);
+  const voice = picked || compatible.find(v => normalized(v.lang) === normalized(lang)) || compatible.find(v => v.default) || compatible[0];
+  return { voice, lang: voice?.lang || lang, speed: custom?.rate ? custom.rate / 10 : prefs.speed, missing: !!name && !picked };
+}
+
+export function browserUtterance(text: string, custom: AgentVoice | undefined, notice: (message: string) => void) {
+  const choice = chooseSpeech(window.speechSynthesis.getVoices(), loadBrowserVoicePrefs(), custom);
+  const utter = new SpeechSynthesisUtterance(text);
+  utter.lang = choice.lang;
+  utter.rate = choice.speed;
+  if (choice.voice) utter.voice = choice.voice;
+  if (choice.missing) notice(choice.voice
+    ? t('Voice unavailable here. Using {name} instead.', { name: choice.voice.name })
+    : t('No matching voice here. The browser will try its default.'));
+  return utter;
 }

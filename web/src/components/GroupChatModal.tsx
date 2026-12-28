@@ -8,7 +8,7 @@ import { useWeave } from '../state/store';
 import type { Agent, Conversation } from '../types/protocol';
 import { AgentAvatar, GroupAvatar } from './AgentAvatar';
 import { PopMenu, spotBelow, type MenuItem, type MenuSpot } from './PopMenu';
-import { SetAction, SetGroup, SetRow, SetSelect, SetText } from './SettingRows';
+import { SetAction, SetGroup, SetRow, SetSelect, SetSwitch, SetText } from './SettingRows';
 import { ColorSwatches, Dialog, useConfirm } from './ui';
 import { msg, t } from '../i18n';
 
@@ -167,9 +167,49 @@ const NewChannel: React.FC<{ group?: string; onClose: () => void }> = ({ group, 
 
 type RoomAction = 'fresh' | 'compact' | 'clear';
 
+type ChannelNote = { id: string; text: string };
+
+function ChannelNotes({ conversation }: { conversation: string }) {
+  const { cmd } = useWeave();
+  const [notes, setNotes] = useState<ChannelNote[]>([]);
+  const [draft, setDraft] = useState({ id: '', text: '' });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(true);
+  React.useEffect(() => {
+    let current = true;
+    cmd<{ notes: ChannelNote[] }>('room.notes', { conversation })
+      .then(data => { if (current) setNotes(data.notes); })
+      .catch(e => { if (current) setError(errorText(e)); })
+      .finally(() => { if (current) setBusy(false); });
+    return () => { current = false; };
+  }, [cmd, conversation]);
+  async function save(change: ChannelNote | { id: string; remove: true }) {
+    setBusy(true);
+    setError('');
+    try {
+      const result = await cmd<{ notes: ChannelNote[] }>('room.notes', { conversation, ...change });
+      setNotes(result.notes);
+      if (draft.id === change.id) setDraft({ id: '', text: '' });
+    } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+  }
+  return <div className="channel-notes">
+    {notes.map(n => <div key={n.id}>
+      <span>{n.text}</span>
+      <button type="button" className="btn-icon" disabled={busy} onClick={() => setDraft(n)} aria-label={t('Edit')}><Pencil size={15}/></button>
+      <button type="button" className="btn-icon" disabled={busy} onClick={() => void save({ id: n.id, remove: true })} aria-label={t('Forget')}><Trash2 size={15}/></button>
+    </div>)}
+    <div><textarea className="input" aria-label={t('Channel note')} placeholder={t('Channel note')} value={draft.text} disabled={busy}
+      onChange={event => setDraft({ ...draft, text: event.target.value })} />
+      {draft.id && <button type="button" className="btn" onClick={() => setDraft({ id: '', text: '' })}>{t('Cancel')}</button>}
+      <button type="button" className="btn btn-primary" disabled={busy || !draft.text.trim()} onClick={() => void save(draft)}>{draft.id ? t('Save') : t('Add')}</button>
+    </div>
+    {error && <span role="alert">{error}</span>}
+  </div>;
+}
+
 /** The settings of one channel. Every change counts right away. */
 const ChannelSettings: React.FC<{ conversation: Conversation; onClose: () => void }> = ({ conversation, onClose }) => {
-  const { agents, cmd, pushToast } = useWeave();
+  const { agents, cmd, pushToast, demoMode } = useWeave();
   const room = conversation.room!;
   const membersId = useId();
   const [picking, setPicking] = useState(false);
@@ -293,22 +333,43 @@ const ChannelSettings: React.FC<{ conversation: Conversation; onClose: () => voi
           {error && <div className="alert-box alert-lines" role="alert">{error}</div>}
 
           <SetGroup title={t('Answers')} id="answers">
-            <SetSelect
+            <SetSelect icon={<Users size={17} />} label={t('Who replies?')} value={room.respond || 'auto'}
+              choices={[{ value: 'auto', label: t('Automatic') }, { value: 'all', label: t('All members') },
+                { value: 'mentions', label: t('Mentioned only') }, { value: 'lead', label: t('First responder assigns') }]}
+              onSave={respond => put({ respond })} />
+            {!room.room_browser && room.respond !== 'lead' && <SetSelect
               icon={<Layers size={17} />}
               label={t('Agents at once')}
               about={t('How many may answer at the same time')}
               value={String(room.at_once || 6)}
               choices={Array.from({ length: 12 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }))}
               onSave={(value) => put({ at_once: Number(value) })}
-            />
-            <SetSelect
+            />}
+            {(!room.respond || room.respond === 'auto' || room.respond === 'lead') && <SetSelect
               icon={<Crown size={17} />}
               label={t('First responder')}
-              about={t('Answers when nobody else fits better')}
+              about={room.respond === 'lead' ? t('Replies or hands off to a member') : t('Answers when nobody else fits better')}
               value={first}
-              choices={[{ value: '', label: t('Whoever answered last') }, ...members.map((a) => ({ value: a.id, label: a.name }))]}
+              choices={[{ value: '', label: room.respond === 'lead' ? t('First member') : t('Whoever answered last') }, ...members.map((a) => ({ value: a.id, label: a.name }))]}
               onSave={(value) => put({ default: value })}
-            />
+            />}
+          </SetGroup>
+
+          <SetGroup title={t('Shared in this channel')}>
+            <SetSwitch icon={<Globe size={17} />} label={t('Own browser')} checked={!!room.room_browser}
+              about={t('Members share sign-ins and take turns. Private, sandboxed and network-limited agents cannot use it.')}
+              onSave={room_browser => put({ room_browser })} />
+            {room.room_browser && !demoMode && <SetAction danger plain icon={<Trash2 size={17}/>} label={t('Clear sign-ins in this browser')} onClick={async () => {
+              if (!await confirm({ title: t('Clear sign-ins in this browser'), body: t('This closes the channel browser and permanently removes its local profile, including cookies and history.'), action: t('Clear') })) return;
+              try {
+                await cmd('room.reset_browser', { conversation: conversation.id, confirm: true });
+                pushToast(t('Browser data cleared'), room.name, 'ok');
+              } catch (e) { setError(errorText(e)); }
+            }} />}
+            <SetSwitch icon={<Brain size={17} />} label={t('Channel memory')} checked={!!room.room_memory}
+              about={t('Members can read and add notes here. Turning this off keeps existing notes.')}
+              onSave={room_memory => put({ room_memory })} />
+            {room.room_memory && <ChannelNotes conversation={conversation.id} key={conversation.id} />}
           </SetGroup>
 
           <section className="set-group" aria-labelledby={membersId}>
