@@ -2838,6 +2838,9 @@ const EMOJI_TOLD: str = "In the chat, write an emoji as itself or by its name be
 const TASK_RETRIED: str = "[loom: Your person asked you to try this task again. What happened the last time is above.]"
 // How much of what a webhook was sent goes to the agent.
 const HOOK_MOST: usize = 20000
+// What a post to a webhook may carry: over this it's turned away before its
+// signature is worked out, and only HOOK_MOST of it would be read anyway.
+const HOOK_BODY_MOST: usize = 4194304
 // How long the test an agent ran of a gate stays the one its new routine's card shows (LOO-455).
 const TESTED_FRESH_MS: i64 = 1800000
 // How long a code to add a device works: ten minutes.
@@ -15718,7 +15721,7 @@ impl Instance {
                 }
                 conversations.insert(source_id, conversation.copy())
                 let began = try i.store.begin()
-                let (got, missing) = match i.bring_messages(user.copy(), from.copy(), by.copy(), agent, conversation.copy(), at(c, "messages"), mut came) {
+                let (got, missing) = match i.bring_messages(user.copy(), from.copy(), by.copy(), agent, conversation.copy(), at(c, "messages"), importer.roots_of(b.copy()), mut came) {
                     ok(brought) => brought,
                     err(e) => {
                         i.store.rollback(began)
@@ -15730,7 +15733,7 @@ impl Instance {
                 newest.insert(conversation, got)
             }
         }
-        if missing_files > 0 { left.push("{missing_files} file{if missing_files == 1 { "" } else { "s" }} named in the chats {if missing_files == 1 { "isn't" } else { "aren't" }} on this computer any more, or {if missing_files == 1 { "is" } else { "are" }} over 25 MB, so {if missing_files == 1 { "it" } else { "they" }} didn't come.") }
+        if missing_files > 0 { left.push("{missing_files} file{if missing_files == 1 { "" } else { "s" }} named in the chats {if missing_files == 1 { "isn't" } else { "aren't" }} on this computer any more, {if missing_files == 1 { "is" } else { "are" }} outside {app}'s own folders, over 25 MB or may hold a secret, so {if missing_files == 1 { "it" } else { "they" }} didn't come.") }
         // Where each thread beside a chat goes: a branch of the chat, or a routine's own.
         if let Json.Array(list) = at(b.copy(), "conversations") {
             for c in list {
@@ -15924,7 +15927,7 @@ impl Instance {
     // An imported conversation's messages, `ms`, put in `conversation`, which the caller
     // keeps in one transaction: the messages made, and how many files they named
     // didn't come.
-    fn bring_messages(i: mut Instance, user: String, from: String, by: String, agent: String, conversation: String, ms: Json, came: mut Map<String, i64>) -> (List<Json>, i64) ! Error {
+    fn bring_messages(i: mut Instance, user: String, from: String, by: String, agent: String, conversation: String, ms: Json, roots: List<String>, came: mut Map<String, i64>) -> (List<Json>, i64) ! Error {
         var got = List<Json>()
         var missing_files: i64 = 0
         let Json.Array(list) = ms else return (got, missing_files)
@@ -15936,7 +15939,7 @@ impl Instance {
             if words.trim().len() > 0 { blocks.push(Obj.new().s("kind", String("text")).s("text", words).done()) }
             if let Json.Array(fs_list) = at(m.copy(), "files") {
                 for f in fs_list {
-                    match try i.import_file(user.copy(), f) {
+                    match try i.import_file(user.copy(), f, roots.copy()) {
                         some(block) => {
                             blocks.push(block)
                             tally(mut came, "files")
@@ -15986,10 +15989,10 @@ impl Instance {
     }
 
     // A file a message named, kept as the person's and given as a file block:
-    // none when it isn't on this computer any more, is over 25 MB, or looks like a secret.
-    fn import_file(i: mut Instance, user: String, f: Json) -> Json? ! Error {
-        let path = str_at(f.copy(), "path") ?? String()
-        if path.len() == 0 or importer.secret_file(path.copy()) or not fs.is_file(path.copy()) { return none }
+    // none when it isn't on this computer any more, isn't in one of the folders the
+    // import takes files from, is over 25 MB, or looks like a secret (importer.file_in).
+    fn import_file(i: mut Instance, user: String, f: Json, roots: List<String>) -> Json? ! Error {
+        let path = importer.file_in(str_at(f.copy(), "path") ?? String(), roots) else return none
         let size = match fs.metadata(path.copy()) {
             ok(m) => m.size,
             err(_) => return none,
@@ -18359,6 +18362,7 @@ impl Instance {
     // was sent goes to the agent after the routine's prompt.
     fn hook(i: mut Instance, req: Request) -> Response ! Error {
         if req.method != "POST" { return http_error(405, "bad_method", String("A webhook takes a POST.")) }
+        if req.body.len() > HOOK_BODY_MOST { return http_error(413, "too_large", String("A webhook takes 4 MB of body at most.")) }
         let (user, r) = try i.store.routine_by_hook(req.path[7..].copy()) else return http_error(404, "not_found", String("There's no webhook here."))
         let secret = str_at(r.copy(), "secret") ?? String()
         let signed = req.header(String("X-Hub-Signature-256")) ?? String()

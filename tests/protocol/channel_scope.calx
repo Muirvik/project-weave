@@ -32,7 +32,6 @@ fn say(app: mut Session, conversation: String, cid: str, text: String) -> (Json,
     return try next_turn(mut app, conversation)
 }
 
-
 fn run(i: Instance) ! Error {
     var app = try Session.connect(i.base.copy(), i.token.copy(), 0)
     var other = try Session.connect(i.base.copy(), try i.second_account("another"), 0)

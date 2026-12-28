@@ -43,6 +43,8 @@ const BUILT_IN_SKILLS: [str; 3] = ["openbot-data", "openbot-site-hosting", "open
 
 // What a secret's file looks like, for an attachment path that shouldn't be read.
 const SECRET_WORDS: [str; 7] = ["secret", "credential", "vault", "api-key", "oauth", "token", ".key"]
+const SECRET_ENDS: [str; 7] = [".bin", ".pem", ".p8", ".p12", ".pfx", ".kdbx", ".ppk"]
+const SECRET_DIRS: [str; 5] = ["agent-api-keys", "provider-state", ".ssh", ".gnupg", ".aws"]
 
 // The most of one file that comes along with a message.
 pub const FILE_MOST: u64 = 26214400
@@ -319,7 +321,7 @@ fn openbot(path: String) -> Json ! Error {
     }
     let agent_skills = if given { "{data}/.agents/skills" } else { "{home()}/.agents/skills" }
     for dir in listing(agent_skills.copy()) {
-        let md = read_text("{agent_skills}/{dir}/SKILL.md")
+        let md = note_text("{agent_skills}/{dir}/SKILL.md")
         if md.len() == 0 { continue }
         if let s = skill_of(md, dir.copy()) {
             if not built_in(str_at(s.copy(), "name") ?? String()) { skills.push(s) }
@@ -364,7 +366,7 @@ fn openbot(path: String) -> Json ! Error {
         try tdb.close()
     }
 
-    return Obj.new().s("from", String("openbot")).s("where", data.copy()).j("provider", provider(data, given)).j("agents", Json.Array(agents)).j("conversations", Json.Array(conversations)).j("memories", Json.Array(memories)).j("routines", Json.Array(routines)).j("skills", Json.Array(skills)).j("mcp", Json.Array(mcp)).j("tables", Json.Array(tables)).j("not", strs(left)).done()
+    return Obj.new().s("from", String("openbot")).s("where", data.copy()).j("roots", strs(openbot_roots(data.copy(), workspace.copy()))).j("provider", provider(data, given)).j("agents", Json.Array(agents)).j("conversations", Json.Array(conversations)).j("memories", Json.Array(memories)).j("routines", Json.Array(routines)).j("skills", Json.Array(skills)).j("mcp", Json.Array(mcp)).j("tables", Json.Array(tables)).j("not", strs(left)).done()
 }
 
 // An OpenBot agent (AgentSummary) as a bundle's: its instructions from its
@@ -385,7 +387,7 @@ fn openbot_agent(j: Json, id: String, model_column: String, workspace: String) -
     }
     for p in places {
         for f in ["AGENTS.md", "CLAUDE.md"] {
-            if instructions.len() == 0 { instructions = read_text("{p}/{f}") }
+            if instructions.len() == 0 { instructions = note_text("{p}/{f}") }
         }
     }
     if instructions.trim().len() == 0 { instructions = remit(j.copy()) }
@@ -673,7 +675,7 @@ fn grokbot(path: String) -> Json ! Error {
     }
     if at(settings, "mcpCustomInstructions") != Json.Null { left.push(String("Grok Bot's custom instructions for MCP servers didn't come: put them in an agent's instructions.")) }
 
-    return Obj.new().s("from", String("grokbot")).s("where", data).j("agents", Json.Array(agents)).j("conversations", Json.Array(conversations)).j("memories", Json.Array(List<Json>())).j("routines", Json.Array(List<Json>())).j("skills", Json.Array(List<Json>())).j("mcp", Json.Array(mcp)).j("tables", Json.Array(List<Json>())).j("not", strs(left)).done()
+    return Obj.new().s("from", String("grokbot")).s("where", data.copy()).j("roots", strs(if let r = root_in(data, String()) { [r] } else { List<String>() })).j("agents", Json.Array(agents)).j("conversations", Json.Array(conversations)).j("memories", Json.Array(List<Json>())).j("routines", Json.Array(List<Json>())).j("skills", Json.Array(List<Json>())).j("mcp", Json.Array(mcp)).j("tables", Json.Array(List<Json>())).j("not", strs(left)).done()
 }
 
 fn grok_mcp(name: String, s: Json) -> Json {
@@ -794,15 +796,81 @@ pub fn model_of(model: String) -> String {
     return model.trim().copy()
 }
 
+// The folders an OpenBot import takes a chat's files from: where OpenBot keeps
+// attachments in its `data`, the files staged there (server/stage.calx), and its
+// workspace. Nothing else, as the database is only another app's word for where a
+// file is.
+pub fn openbot_roots(data: String, workspace: String) -> List<String> {
+    var out = List<String>()
+    for sub in ["attachments", "attachment-drafts", "attachment-previews", "files"] {
+        if let r = root_in(data.copy(), String(sub)) { out.push(r) }
+    }
+    if workspace.len() == 0 { return out }
+    // Data and workspace in one folder: only the workspace's own folders of it.
+    if workspace == data {
+        for sub in ["Agents", "Bots", "Shared"] {
+            if let r = root_in(data.copy(), String(sub)) { out.push(r) }
+        }
+        return out
+    }
+    let inside = workspace.starts_with("{data}/")
+    if let r = if inside { root_in(data.copy(), workspace[data.len() + 1..].copy()) } else { root_in(workspace, String()) } { out.push(r) }
+    return out
+}
+
+// The folder `sub` of `base`, with `base`'s links followed but not `sub`'s own:
+// a link put there that leads out of `base` then holds nothing an import takes.
+fn root_in(base: String, sub: String) -> String? {
+    let real = real_of(base) else return none
+    return some(if sub.len() > 0 { "{real}/{sub}" } else { real })
+}
+
+// Where `path` really is, every link followed, or none when it isn't there.
+fn real_of(path: String) -> String? {
+    return match fs.real_path(path) {
+        ok(p) => some(p.replace("\\", "/").trim_suffix("/").copy()),
+        err(_) => none,
+    }
+}
+
+// The file a message names, by where it really is: only one inside one of
+// `roots`, not in a hidden file or folder there, and not one that looks like a
+// secret, by the name it was given or its own. None for any other.
+pub fn file_in(path: String, roots: List<String>) -> String? {
+    if path.len() == 0 or secret_file(path.copy()) { return none }
+    let real = real_of(path) else return none
+    if secret_file(real.copy()) or not fs.is_file(real.copy()) { return none }
+    for root in roots {
+        if root.len() == 0 or not real.starts_with("{root}/") { continue }
+        if not real[root.len()..].contains("/.") { return some(real) }
+    }
+    return none
+}
+
+// The folders a bundle's files may be in.
+pub fn roots_of(b: Json) -> List<String> {
+    var out = List<String>()
+    if let Json.Array(list) = at(b, "roots") {
+        for r in list { out.push(r.as_str() ?? String()) }
+    }
+    return out
+}
+
 // Whether a file looks like it holds a secret, and so isn't read.
 pub fn secret_file(path: String) -> bool {
     let p = path.to_lower_root().replace("\\", "/")
     let name = last_part(p.copy())
-    if name.ends_with(".bin") or name.ends_with(".pem") or name.ends_with(".p8") { return true }
+    for e in SECRET_ENDS {
+        if name.ends_with(e) { return true }
+    }
+    if name.starts_with(".env") or (name.starts_with("id_") and not name.contains(".")) { return true }
     for w in SECRET_WORDS {
         if name.contains(w) { return true }
     }
-    return p.contains("/agent-api-keys/") or p.contains("/provider-state/")
+    for d in SECRET_DIRS {
+        if p.contains("/{d}/") { return true }
+    }
+    return false
 }
 
 fn set(j: Json, key: str, value: Json) -> Json {
@@ -842,6 +910,13 @@ fn read_text(path: String) -> String {
         ok(some(t)) => t,
         _ => String(),
     }
+}
+
+// A markdown file's text, or "" when it isn't there or is a link to something
+// that isn't markdown, such as a key.
+fn note_text(path: String) -> String {
+    let real = real_of(path) else return String()
+    return if real.to_lower_root().ends_with(".md") { read_text(real) } else { String() }
 }
 
 // What's in a folder, or nothing when it isn't there.
@@ -955,6 +1030,12 @@ fn names_and_secrets() {
     assert(secret_file(String("C:/Users/x/AppData/Roaming/OpenBot/openbot-vault-v1.json")))
     assert(secret_file(String("/home/x/.grokbot/credentials.json")))
     assert(not secret_file(String("/home/x/OpenBot/Agents/main/report.pdf")))
+    for p in ["/home/x/app/.env", "/home/x/app/.env.local", "/home/x/.ssh/id_ed25519", "/home/x/.ssh/config", "/home/x/id_rsa", "C:\\Users\\x\\.aws\\config", "/home/x/passwords.kdbx"] {
+        assert(secret_file(String(p)))
+    }
+    for p in ["/home/x/OpenBot/Agents/main/id_card.png", "/home/x/OpenBot/Agents/main/environment.md"] {
+        assert(not secret_file(String(p)))
+    }
     assert(millis(String("2026-11-08T13:05:09.250Z")) == 1794143109250)
     let s = skill_of(String("---\nname: Weekly Report\ndescription: When asked for the week's report\n---\n\n# Steps\n"), String("x")) ?? Json.Null
     assert(str_at(s.copy(), "name") == some(String("weekly-report")) and str_at(s, "body") == some(String("# Steps")))

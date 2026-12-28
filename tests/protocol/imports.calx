@@ -9,6 +9,7 @@ module tests.protocol.imports
 // does the same from the command line.
 //
 //     calx tests/protocol/imports.calx
+import std.env
 import std.fs
 import std.json.{Json}
 import std.process.{exit}
@@ -20,7 +21,7 @@ import shared.client.{Session, json_of, reply_text}
 import tests.kit.{Instance, check, loom}
 
 // What the copies hold that must never come over.
-const SECRETS: [str; 8] = ["PROVIDER_TOKEN_SECRET", "VAULT_SECRET_VALUE", "API_KEY_SECRET", "MCP_ENV_SECRET", "MCP_HEADER_SECRET", "GROK_SECRET", "GROK_ENV_SECRET", "GROK_HEADER_SECRET"]
+const SECRETS: [str; 9] = ["OUTSIDE_FILE_SECRET", "PROVIDER_TOKEN_SECRET", "VAULT_SECRET_VALUE", "API_KEY_SECRET", "MCP_ENV_SECRET", "MCP_HEADER_SECRET", "GROK_SECRET", "GROK_ENV_SECRET", "GROK_HEADER_SECRET"]
 
 const OPENBOT_SCHEMA: str = #"
 CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY);
@@ -89,6 +90,23 @@ fn openbot_fixture(root: String) ! Error {
     _ = try db.execute(String("INSERT INTO projection_attachments VALUES ('at1', 'message', 'th_main:m2', 'report.txt', ?, '[]', '2026-01-02T03:04:09.000Z', 1)"), [sql_text("{root}/attachments/report.txt")])
     _ = try db.execute(String("INSERT INTO projection_attachments VALUES ('at2', 'message', 'th_main:m2', 'gone.png', ?, '[]', '2026-01-02T03:04:09.000Z', 1)"), [sql_text("{root}/attachments/gone.png")])
     _ = try db.execute(String("INSERT INTO projection_attachments VALUES ('at3', 'message', 'th_main:m1', 'key.txt', ?, '[]', '2026-01-02T03:04:05.000Z', 1)"), [sql_text("{root}/agent-api-keys/key.txt")])
+    // A database that names files outside OpenBot's folders, or by a link that leads there, gets none of them.
+    let out = "{root}-outside"
+    try fs.make_dir_all("{out}/.ssh")
+    try fs.make_dir_all("{ws}/Agents/main/.config")
+    for f in ["{out}/plain.txt", "{out}/.env", "{out}/.ssh/id_ed25519", "{ws}/Agents/main/.env", "{ws}/Agents/main/.config/app.txt", "{root}/settings.txt"] {
+        try fs.write_text(f.copy(), String("OUTSIDE_FILE_SECRET"))
+    }
+    var named: List<String> = ["{out}/plain.txt", "{out}/.env", "{out}/.ssh/id_ed25519", "{ws}/Agents/main/.env", "{ws}/Agents/main/.config/app.txt", "{root}/settings.txt", "{ws}/../../{out[parent_of(out.copy()).len() + 1..]}/plain.txt"]
+    if env.os() != "windows" {
+        try fs.make_link("{out}/plain.txt", "{root}/attachments/linked.txt")
+        try fs.make_link(out.copy(), "{ws}/Shared/linked")
+        named.push("{root}/attachments/linked.txt")
+        named.push("{ws}/Shared/linked/plain.txt")
+    }
+    for n in 0..named.len() {
+        _ = try db.execute(String("INSERT INTO projection_attachments VALUES (?, 'message', 'th_main:m1', 'outside.txt', ?, '[]', '2026-01-02T03:04:05.000Z', 1)"), [sql_text("out{n}"), sql_text(named[n].copy())])
+    }
     try db.close()
 
     let tables = try Database.open("{ws}/Shared/Data/agent-data.db")
@@ -210,6 +228,7 @@ fn run(inst: Instance) ! Error {
     let report = ms_list.at(1) ?? Json.Null
     try check(ms_list.len() == 2 and reply_text(hello.copy()) == "Hello there" and str_at(hello.copy(), "role") == some(String("person")) and str_at(hello.copy(), "from") == some(String("import:openbot")) and int_at(hello.copy(), "at") == some(ms("2026-01-02T03:04:05.000Z")), "the chat's messages come with their own times, a system note left out")
     try check(str_at(report.copy(), "agent") == some(main_id.copy()) and "{at(report.copy(), "blocks")}".contains("report.txt") and at(report.copy(), "pinned") != Json.Null, "a reply keeps the file it had, and its pin")
+    try check(at(hello.copy(), "blocks").len() == 1 and not "{hello}".contains("outside.txt"), "a file outside OpenBot's folders, hidden in them or behind a link out of them doesn't come")
     try check(str_at(side.copy(), "branch_of") == some(chat.copy()) and str_at(side, "branch_at") == some(str_at(hello, "id") ?? String()), "a thread beside the chat is a branch of it, from before it began")
 
     let notes = "{value(try app.cmd("q_5", "memory.list", Obj.new().s("agent", main_id.copy()).done()))}"
@@ -305,7 +324,7 @@ fn run(inst: Instance) ! Error {
     try check(str_at(at(said.copy(), "provider"), "endpoint") == some(String("https://proxy2.example.com")) and not "{said}".contains("PROVIDER_TOKEN_SECRET") and not staged_run.error_text().contains("PROVIDER_TOKEN_SECRET"), "with --carry-provider the user's Claude provider comes too, its token never said")
     let stage_dir = (str_at(at(said.copy(), "staged"), "path") ?? String()).copy()
     let files_map = try fs.read_text("{stage_dir}/loom-files.json") ?? String()
-    try check(stage_dir.ends_with("/imports/openbot") and fs.is_file("{stage_dir}/openbot.db") and files_map.contains("notes.txt") and files_map.contains("report.txt") and not files_map.contains("key.txt") and not fs.exists("{stage_dir}/openbot-vault-v1.json") and not fs.exists("{stage_dir}/agent-api-keys"), "the staged folder in the instance's imports/ has the snapshot and the chats' files, but no secret")
+    try check(stage_dir.ends_with("/imports/openbot") and fs.is_file("{stage_dir}/openbot.db") and files_map.contains("notes.txt") and files_map.contains("report.txt") and not files_map.contains("key.txt") and not files_map.contains("outside") and not files_map.contains("linked") and not files_map.contains(".env") and not files_map.contains("settings.txt") and not fs.exists("{stage_dir}/openbot-vault-v1.json") and not fs.exists("{stage_dir}/agent-api-keys"), "the staged folder in the instance's imports/ has the snapshot and the chats' files, but no secret")
     try check(not fs.exists("{stage_dir}/.claude/settings.json") and not fs.exists("{inst.data}/imports/pending.json") and not fs.exists("{inst.data}/imports/done.json"), "and keeps no token once it's imported, nor anything waiting")
     let main_chat = at(value(try app.cmd("q_26", "messages.list", Obj.new().s("conversation", chat.copy()).done())), "messages")
     try check("{main_chat}".contains("Written while it ran"), "the message written while OpenBot ran is in the chat")

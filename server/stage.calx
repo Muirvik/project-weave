@@ -11,8 +11,8 @@ module server.stage
 //   snapshot from SQLite's VACUUM INTO on a read-only connection, safe while
 //   OpenBot writes to them (a copy of the file would miss what's in its WAL);
 // - each agent's AGENTS.md or CLAUDE.md, the skills, the sidebar's pins;
-// - the files the chats name, except ones that look like secrets or are over
-//   25 MB, with a map from where they were (importer.STAGED_FILES);
+// - the files the chats name in OpenBot's own folders, except ones that look like
+//   secrets or are over 25 MB, with a map from where they were (importer.STAGED_FILES);
 // - the provider OpenBot's Claude uses, from Claude Code's settings.json, and
 //   nothing else of that file, readable only by its owner, for import.run's
 //   `carry_provider`. The instance removes it once the import has run.
@@ -152,6 +152,7 @@ pub fn stage_openbot(home: String, data: String, workspace: String, to: String) 
     var map = Obj.new()
     var files: i64 = 0
     var seen = List<String>()
+    let roots = importer.openbot_roots(data.copy(), workspace.copy())
     if let Json.Array(cs) = at(bundle.copy(), "conversations") {
         for c in cs {
             if let Json.Array(ms) = at(c, "messages") {
@@ -161,8 +162,8 @@ pub fn stage_openbot(home: String, data: String, workspace: String, to: String) 
                             let p = str_at(f.copy(), "path") ?? String()
                             if p.len() == 0 or seen.contains(p.copy()) { continue }
                             seen.push(p.copy())
-                            if importer.secret_file(p.copy()) or not fs.is_file(p.copy()) { continue }
-                            let size = match fs.metadata(p.copy()) {
+                            let real = importer.file_in(p.copy(), roots.copy()) else continue
+                            let size = match fs.metadata(real.copy()) {
                                 ok(meta) => meta.size,
                                 err(_) => continue,
                             }
@@ -170,7 +171,7 @@ pub fn stage_openbot(home: String, data: String, workspace: String, to: String) 
                             files += 1
                             let name = file_name(str_at(f, "name") ?? p.copy())
                             try fs.make_dir_all("{part}/files/{files}")
-                            try fs.copy(p.copy(), "{part}/files/{files}/{name}")
+                            try fs.copy(real, "{part}/files/{files}/{name}")
                             map.m.insert(p.copy(), Json.Str("{dest}/files/{files}/{name}"))
                         }
                     }
