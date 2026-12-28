@@ -135,7 +135,7 @@ export function useConfirm(): { confirm: (ask: ConfirmAsk) => Promise<boolean>; 
         <button type="button" className="btn" data-autofocus onClick={() => open.done(false)}>
           {t('Cancel')}
         </button>
-        <button type="button" className="btn btn-danger" onClick={() => open.done(true)}>
+        <button type="button" className="btn btn-danger-solid" onClick={() => open.done(true)}>
           {open.action}
         </button>
       </div>

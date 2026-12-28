@@ -131,6 +131,9 @@ interface WeaveContextValue {
   memoryTab: 'memory' | 'apps' | 'skills' | 'library' | 'proposals';
   setMemoryTab: (tab: 'memory' | 'apps' | 'skills' | 'library' | 'proposals') => void;
   openMemory: (tab: 'memory' | 'apps' | 'skills' | 'library' | 'proposals') => void;
+  brainsTab: 'brains' | 'mcp';
+  setBrainsTab: (tab: 'brains' | 'mcp') => void;
+  openBrains: (tab: 'brains' | 'mcp') => void;
   activeAppId: string | null;
   openApp: (id: string | null) => void;
   poolSwitches: Record<string, { from: string; to: string }>;
@@ -282,6 +285,7 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [teachFor, teach] = useState('');
   const [settingsTab, setSettingsTab] = useState<'general' | 'access' | 'voice' | 'shares' | 'import'>('general');
   const [memoryTab, setMemoryTab] = useState<'memory' | 'apps' | 'skills' | 'library' | 'proposals'>('memory');
+  const [brainsTab, setBrainsTab] = useState<'brains' | 'mcp'>('brains');
   const [activeAppId, setActiveAppId] = useState<string | null>(null);
   const [poolSwitches, setPoolSwitches] = useState<Record<string, { from: string; to: string }>>({});
   const [agents, setAgents] = useState<Agent[]>([]);
@@ -432,6 +436,11 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const openMemory = useCallback((tab: 'memory' | 'apps' | 'skills' | 'library' | 'proposals') => {
     setMemoryTab(tab);
     setSection('memory');
+  }, []);
+
+  const openBrains = useCallback((tab: 'brains' | 'mcp') => {
+    setBrainsTab(tab);
+    setSection('brains');
   }, []);
 
   const openApp = useCallback((id: string | null) => {
@@ -720,6 +729,7 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               schedule: (args.schedule as RoutineItem['schedule']) ?? existing?.schedule ?? { daily: ['08:00'] },
               gate: (args.gate as RoutineItem['gate']) ?? existing?.gate,
               upcoming: args.schedule ? undefined : existing?.upcoming,
+              hook: existing?.hook,
               last: existing?.last,
               next: existing?.next,
               tz: String(args.tz ?? existing?.tz ?? browserTimeZone()),
@@ -808,6 +818,7 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           });
           return { results } as T;
         }
+        if (name === 'routine.secret') return { id: args.id, secret: 'example-secret-not-real' } as T;
         if (name === 'routine.runs') return { runs: [] } as T;
         if (name === 'routine.next') return { next: [1, 2, 3].map((day) => Date.now() + day * 86_400_000) } as T;
         if (name === 'files.recent') return { files: [] } as T;
@@ -1264,7 +1275,7 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const refreshRoutines = useCallback(async () => {
     if (demoRef.current) return;
-    const res = await cmd<{ routines?: RoutineItem[] }>('routine.list');
+    const res = await cmd<{ routines?: RoutineItem[] }>('routine.list', { secrets: false });
     setRoutines(res?.routines || []);
   }, [cmd]);
 
@@ -1946,6 +1957,9 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       memoryTab,
       setMemoryTab,
       openMemory,
+      brainsTab,
+      setBrainsTab,
+      openBrains,
       activeAppId,
       openApp,
       poolSwitches,
@@ -2029,6 +2043,9 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       memoryTab,
       setMemoryTab,
       openMemory,
+      brainsTab,
+      setBrainsTab,
+      openBrains,
       activeAppId,
       openApp,
       poolSwitches,

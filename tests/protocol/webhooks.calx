@@ -13,6 +13,7 @@ import std.hash.{hmac_sha256}
 import std.http.{Header, get, post}
 import std.json.{Json}
 import std.process.{exit}
+import std.thread.{sleep}
 import shared.obj.{Obj, at, bool_at, int_at, str_at}
 import shared.client.{Session, json_of, reply_text}
 import tests.kit.{Instance, check}
@@ -109,6 +110,72 @@ fn run(i: Instance) ! Error {
     try app.send(Obj.new().s("t", String("send")).s("cid", String("m_1")).s("conversation", conversation.copy()).s("text", String(#"/mcp schedule {"name":"Deploys","prompt":"hi","webhook":true}"#)).done())
     let told = try reply_in(mut app, conversation.copy())
     try check(told.contains("Scheduled: Deploys, by webhook") and told.contains("POST /hooks/h_") and told.contains("Authorization: Bearer "), "an agent makes a routine with a webhook, and is given its address and secret")
+
+    // Its secret goes to the person's own devices when they ask, and nowhere else.
+    let listed = try app.cmd("q_6", "routine.list", Obj.new().done())
+    let hidden = try app.cmd("q_7", "routine.list", Obj.new().b("secrets", false).done())
+    try check("{listed}".contains(secret) and not "{hidden}".contains(secret) and "{hidden}".contains(path[7..]), "the list says a webhook's secret to the person's device, unless it asks not to")
+    let shown = at(try app.cmd("q_8", "routine.secret", Obj.new().s("id", id.copy()).done()), "value")
+    try check(str_at(shown.copy(), "secret") == some(secret.copy()) and str_at(shown, "hook") == some(path[7..].copy()), "the person can ask for one webhook's address and secret")
+    try app.send(Obj.new().s("t", String("send")).s("cid", String("m_2")).s("conversation", conversation.copy()).s("text", String("/mcp list_routines")).done())
+    let agent_sees = try reply_in(mut app, conversation.copy())
+    try check(agent_sees.contains("Build") and not agent_sees.contains(secret), "an agent that lists the routines isn't told a secret")
+    try app.send(Obj.new().s("t", String("send")).s("cid", String("m_3")).s("conversation", conversation.copy()).s("text", "/mcp run_command {Obj.new().s("name", String("routine.secret")).j("args", Obj.new().s("id", id.copy()).done()).done()}").done())
+    let refused = try reply_in(mut app, conversation.copy())
+    try check(refused.contains("person's to see") and not refused.contains(secret), "nor can it ask for one")
+    _ = try app.cmd("q_9", "routine.put", Obj.new().s("id", id.copy()).b("on", true).s("prompt", String("hi")).done())
+    let changed = "{try app.event("routine.updated")}"
+    try check(changed.contains(id) and not changed.contains(secret), "what changed is told without the secret")
+
+    // Nor is a plugin the person lets change routines.
+    let panel = Obj.new().s("plugin.toml", String("name = \"Hooks\"\nversion = \"1\"\n[panel]\nentry = \"index.html\"\n[permissions]\ncommands = [\"routine.put\", \"routine.rollback\"]\n")).s("index.html", String("<p>x</p>")).done()
+    let plugged = try app.cmd("q_9a", "plugin.put", Obj.new().s("id", String("hooks")).j("files", panel).done())
+    let by_panel = "{try app.cmd("q_9b", "plugin.cmd", Obj.new().s("plugin", String("hooks")).s("name", String("routine.put")).j("args", Obj.new().s("id", id.copy()).s("prompt", String("hi there")).done()).done())}"
+    let put_back = "{try app.cmd("q_9c", "plugin.cmd", Obj.new().s("plugin", String("hooks")).s("name", String("routine.rollback")).j("args", Obj.new().s("id", id.copy()).i("revision", 1).done()).done())}"
+    try check(bool_at(plugged, "ok") == some(true) and by_panel.contains("hi there") and not by_panel.contains(secret) and put_back.contains("The build broke.") and not put_back.contains(secret), "a plugin that changes a routine or goes back to a version isn't told the secret")
+    _ = try app.cmd("q_9d", "routine.put", Obj.new().s("id", id.copy()).b("on", true).s("prompt", String("hi")).done())
+
+    // GitHub sends a delivery again when it thinks it was lost.
+    var delivery = header("X-Hub-Signature-256", "sha256={bytes.hex(hmac_sha256(secret.to_bytes(), String(FAILED).to_bytes()))}")
+    delivery.extend(header("X-GitHub-Delivery", String("d-1")))
+    let (first, _) = try hook(i.base.copy(), path.copy(), delivery.copy(), String(FAILED))
+    let (again, seen) = try hook(i.base.copy(), path.copy(), delivery, String(FAILED))
+    try check(first == 202 and again == 200 and bool_at(seen, "duplicate") == some(true), "a GitHub delivery that comes twice runs once")
+    // Redeliver sends the same body, so the same signature, under a new name.
+    var anew = header("X-Hub-Signature-256", "sha256={bytes.hex(hmac_sha256(secret.to_bytes(), String(FAILED).to_bytes()))}")
+    anew.extend(header("X-GitHub-Delivery", String("d-2")))
+    var redelivered: u32 = 409
+    for _ in 0..50 {
+        let (s, _) = try hook(i.base.copy(), path.copy(), anew.copy(), String(FAILED))
+        redelivered = s
+        if s != 409 { break }
+        unsafe { sleep(100000000) }
+    }
+    try check(redelivered == 202, "and the same body under a new delivery runs again")
+
+    // Thirty posts a minute; wrong secrets don't use them up.
+    for _ in 0..35 { _ = try hook(i.base.copy(), path.copy(), header("Authorization", String("Bearer nope")), String("[]")) }
+    var ok_posts = 0
+    var limited = 0
+    for _ in 0..32 {
+        let (s, _) = try hook(i.base.copy(), path.copy(), header("Authorization", "Bearer {secret}"), String("[]"))
+        if s == 429 { limited += 1 }
+        // One that finds the routine still running is told so, and counts as a post too.
+        if s == 202 or s == 409 { ok_posts += 1 }
+    }
+    try check(ok_posts > 0 and ok_posts <= 30 and limited == 32 - ok_posts, "a webhook takes thirty posts a minute at most")
+
+    // A deleted agent's routines are paused and kept.
+    _ = try app.cmd("q_10", "agent.create", Obj.new().s("name", String("Other")).s("acp_agent", String("fake")).s("instructions", String("Test.")).done())
+    let main_id = str_at(r, "agent") ?? String()
+    _ = try app.cmd("q_11", "agent.delete", Obj.new().s("agent", main_id.copy()).done())
+    var left = String()
+    if let Json.Array(all) = at(at(try app.cmd("q_12", "routine.list", Obj.new().done()), "value"), "routines") {
+        for one in all {
+            if str_at(one.copy(), "id") == some(id.copy()) { left = "{bool_at(one.copy(), "on") == some(false)} {"{at(one, "missing")}".contains(main_id)}" }
+        }
+    }
+    try check(left == "true true", "deleting an agent pauses its routines, and they say who is missing")
     app.close()
 }
 

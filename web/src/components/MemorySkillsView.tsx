@@ -10,7 +10,7 @@ import { ProposalsPanel } from './ProposalsPanel';
 import { SkillLibrary } from './SkillLibrary';
 
 export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu }) => {
-  const { memories, skills, proposals, agents, refreshMemories, refreshSkills, cmd, act, pushToast, memoryTab: tab, setMemoryTab: setTab, setSection } = useWeave();
+  const { memories, skills, proposals, agents, refreshMemories, refreshSkills, cmd, act, pushToast, memoryTab: tab, setMemoryTab: setTab } = useWeave();
   const waitingProposals = useMemo(() => proposals.filter((p) => p.status === 'waiting').length, [proposals]);
 
   const [removed, setRemoved] = useState<MemoryItem[]>([]);
@@ -127,14 +127,13 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
           </button>
           <div className="topbar-title-wrap">
             <h1 className="topbar-title">{t('Memory & Skills')}</h1>
-            <span className="topbar-sub">{t('Persistent agent notes, site-scoped hints, and reusable Markdown skills')}</span>
+            <span className="topbar-sub">{t('What your agents remember, and what they can do')}</span>
           </div>
         </div>
       </header>
 
       <div className="page-scroll">
         <div className="page-inner">
-          <div className="market-tabs-row">
           <Tabs
             name="memory"
             label={t('Memory and skills')}
@@ -150,16 +149,12 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
               { id: 'library', label: t('Skill library') },
             ]}
           />
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSection('brains')}>
-            {t('ACP Registry & MCP')}
-          </button>
-          </div>
 
           <TabPanel name="memory" value={tab} className="tab-panel">
           {tab === 'memory' ? (
             <>
               <form className="panel-card" onSubmit={addMemory}>
-                <strong style={{ fontSize: 14 }}>{memId === null ? t('Add a note') : t('Change the note')}</strong>
+                <strong className="panel-title">{memId === null ? t('Add a note') : t('Change the note')}</strong>
                 <div className="grid-2">
                   <div className="field">
                     <label className="field-label" htmlFor="mem-agent">
@@ -240,7 +235,7 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
               )}
               <div aria-live="polite">
                 {removed.map(m => <div className="alert-box info" key={m.id}>
-                  <span>{t('Note forgotten')} · {m.text.slice(0,60)}</span>
+                  <span>{t('Note forgotten')}: {m.text.slice(0,60)}</span>
                   <button type="button" disabled={saving} className="btn" onClick={() => void restore(m)}>{t('Undo')}</button>
                 </div>)}
               </div>
@@ -251,15 +246,18 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
                         <article key={m.id}>
                           <div>
                             <div className="note-text">{m.text}</div>
-                            {m.essential && <span className="badge badge-accent" style={{ marginTop: 4, marginRight: 4 }}>{t('Essential')}</span>}
+                            {m.essential && <span className="badge badge-accent" style={{ marginTop: 6, marginRight: 10 }}>{t('Essential')}</span>}
                             {m.site && <span className="badge mono" style={{ marginTop: 4 }}>{m.site}</span>}
                           </div>
-                          <div className="field-hint" aria-label={t('Scope')}>{m.shared || !m.agent ? t('Shared') : ag?.name || m.agent}</div>
-                          <div className="field-hint" aria-label={t('Saved')}>
-                            {agents.find(a => a.id === m.by)?.name || (m.by?.startsWith('d_') ? t('Added by you') : t('Source unknown'))}
-                            {' · '}{new Date(m.at).toDateString() === new Date().toDateString() ? t('Today') : formatDateShort(m.at)}</div>
-                          <div>
-                            <div style={{ display: 'flex', gap: 4 }}>
+                          <div className="note-foot">
+                            <div className="field-hint">
+                              <div aria-label={t('Scope')}>{m.shared || !m.agent ? t('Shared') : ag?.name || m.agent}</div>
+                              <div aria-label={t('Saved')}>
+                                {agents.find(a => a.id === m.by)?.name || (m.by?.startsWith('d_') ? t('Added by you') : t('Source unknown'))}
+                                {', '}{new Date(m.at).toDateString() === new Date().toDateString() ? t('Today') : formatDateShort(m.at)}
+                              </div>
+                            </div>
+                            <div>
                             <button type="button" className="btn-icon" aria-label={t('Edit note')} onClick={() => editMemory(m)}>
                               <Pencil size={14} />
                             </button>
@@ -309,7 +307,7 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
                 </div>
               )}
               <form className="panel-card" onSubmit={addSkill}>
-                <strong style={{ fontSize: 14 }}>{t('Create or update skill')}</strong>
+                <strong className="panel-title">{t('Create or update skill')}</strong>
                 <div className="grid-2">
                   <div className="field">
                     <label className="field-label" htmlFor="sk-name">

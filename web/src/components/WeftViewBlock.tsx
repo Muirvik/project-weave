@@ -379,7 +379,7 @@ export const WeftViewBlock: React.FC<WeftViewBlockProps> = ({
           />
         ) : (
           <div className="panel-card" style={{ padding: '12px 14px', gap: 4 }}>
-            <strong style={{ fontSize: 13 }}>{view.title || t('Interactive view')}</strong>
+            <strong style={{ fontSize: 'var(--text-sm)' }}>{view.title || t('Interactive view')}</strong>
             <span className="field-hint">
               {tooNew
                 ? t('This view needs a newer version of Weave. Showing the picture when available.')

@@ -20,8 +20,7 @@ const MCP_STATUS: Record<string, { label: string; badge: string }> = {
 };
 
 export const BrainsMcpView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu }) => {
-  const { programs, mcpServers, isOwner, refreshBrains, refreshMcp, cmd, act, pushToast, demoMode } = useWeave();
-  const [tab, setTab] = useState<'brains' | 'mcp'>('brains');
+  const { programs, mcpServers, isOwner, refreshBrains, refreshMcp, cmd, act, pushToast, demoMode, brainsTab: tab, setBrainsTab: setTab } = useWeave();
   const [registry, setRegistry] = useState<RegistryAgent[]>([]);
   const [loadingReg, setLoadingReg] = useState(false);
   const [installingId, setInstallingId] = useState('');
@@ -158,7 +157,7 @@ export const BrainsMcpView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu
             value={tab}
             onChange={setTab}
             tabs={[
-              { id: 'brains', label: t('ACP Brains ({programs})', { programs: programs.length }) },
+              { id: 'brains', label: t('Brains ({programs})', { programs: programs.length }) },
               { id: 'mcp', label: t('MCP Servers ({mcpServers})', { mcpServers: mcpServers.length }) },
             ]}
           />
@@ -166,13 +165,13 @@ export const BrainsMcpView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu
           <TabPanel name="brains" value={tab} className="tab-panel">
           {tab === 'brains' ? (
             <>
-              <div className="panel-card">
+              <div className="page-section">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                  <strong style={{ fontSize: 14 }}>{t('Installed agent programs')}</strong>
+                  <h2 className="panel-title">{t('Installed agent programs')}</h2>
                   {isOwner && (
                     <button type="button" className="btn btn-sm" onClick={loadRegistry} disabled={loadingReg}>
                       <RefreshCw size={13} />
-                      <span>{loadingReg ? t('Loading registry...') : t('Browse ACP Registry')}</span>
+                      <span>{loadingReg ? t('Loading registry...') : t('Find a brain')}</span>
                     </button>
                   )}
                 </div>
@@ -181,15 +180,15 @@ export const BrainsMcpView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu
                 {programs.length === 0 ? (brainLoad.loading || brainLoad.error ? null : (
                   <div className="empty-state">
                     <Cpu size={22} style={{ color: 'var(--ink-3)' }} />
-                    <strong>{t('No ACP brains installed yet')}</strong>
+                    <strong>{t('No brains installed yet')}</strong>
                     <span className="field-hint">
-                      {t('The owner can install one from the ACP Registry.')}
+                      {t('The owner can install one here.')}
                     </span>
                   </div>
                 )) : (
                   <div className="grid-2">
                     {programs.map((p) => (
-                      <div key={p.name} className="panel-card" style={{ background: 'var(--surface-raised)' }}>
+                      <div key={p.name} className="panel-card">
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                           <div>
                             <strong>{p.title || p.name}</strong>
@@ -209,7 +208,7 @@ export const BrainsMcpView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu
                         )}
                         {isOwner && <BrainLogin program={p} />}
                         {isOwner && (
-                          <div style={{ display: 'flex', gap: 8 }}>
+                          <div style={{ display: 'flex', marginTop: 'auto', marginLeft: -11 }}>
                             <button
                               type="button"
                               className="btn btn-danger btn-sm"
@@ -236,11 +235,11 @@ export const BrainsMcpView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu
               </div>
 
               {registry.length > 0 && (
-                <div className="panel-card">
-                  <strong style={{ fontSize: 14 }}>{t('ACP Registry catalog')}</strong>
+                <div className="page-section">
+                  <h2 className="panel-title">{t('Brains you can add')}</h2>
                   <div className="grid-2">
                     {registry.map((r) => (
-                      <div key={r.id} className="panel-card" style={{ background: 'var(--surface-raised)' }}>
+                      <div key={r.id} className="panel-card">
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
                           <div>
                             <strong>{r.name}</strong>
@@ -275,7 +274,7 @@ export const BrainsMcpView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu
           ) : (
             <>
               <form className="panel-card" onSubmit={addMcp}>
-                <strong style={{ fontSize: 14 }}>{t('Connect MCP server')}</strong>
+                <h2 className="panel-title">{t('Connect MCP server')}</h2>
                 <div className="grid-3">
                   <div className="field">
                     <label className="field-label" htmlFor="mcp-name">
@@ -292,7 +291,7 @@ export const BrainsMcpView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu
                   </div>
                   <div className="field">
                     <label className="field-label" htmlFor="mcp-url">
-                      {t('HTTP URL (Streamable HTTP)')}
+                      {t('Address (HTTP)')}
                     </label>
                     <input
                       id="mcp-url"
@@ -304,7 +303,7 @@ export const BrainsMcpView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu
                   </div>
                   <div className="field">
                     <label className="field-label" htmlFor="mcp-cmd">
-                      {t('Or stdio command')}
+                      {t('Or a command on the server')}
                     </label>
                     <input
                       id="mcp-cmd"
@@ -368,7 +367,7 @@ export const BrainsMcpView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu
                         <td className="mono">
                           <strong>{s.name}</strong>
                         </td>
-                        <td className="mono" style={{ fontSize: 12 }}>
+                        <td className="mono" style={{ fontSize: 'var(--text-xs)' }}>
                           {s.url || [s.command, ...(s.args || [])].filter(Boolean).join(' ')}
                         </td>
                         <td>

@@ -138,7 +138,7 @@ export const AppsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu }) =
                   <AppWindow size={24} style={{ color: 'var(--ink-3)' }} aria-hidden="true" />
                   <div>
                     <strong>{t('No saved apps yet')}</strong>
-                    <p style={{ margin: '6px 0 0', fontSize: 13 }}>
+                    <p style={{ margin: '6px 0 0', fontSize: 'var(--text-sm)' }}>
                       {t('Save an interactive view from any chat to open it here anytime.')}
                     </p>
                   </div>

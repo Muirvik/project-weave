@@ -748,6 +748,18 @@ export function createDemoDataset(worstCase = false): DemoDataset {
       }),
       last: { at: now - 64800000, status: 'quiet' },
     },
+    {
+      id: 'rt_2',
+      name: t('Build failed'),
+      agent: 'a_1',
+      prompt: t('Read what was sent and say what broke.'),
+      when: 'by webhook',
+      tz: browserTimeZone(),
+      on: true,
+      notify: true,
+      hook: 'h_example',
+      webhook: true,
+    },
   ];
 
   routines[0].next = routines[0].upcoming?.[0];

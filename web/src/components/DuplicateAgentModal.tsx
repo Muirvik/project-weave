@@ -69,7 +69,7 @@ export const DuplicateAgentModal: React.FC<DuplicateAgentModalProps> = ({ agent,
       .catch(() => {
         if (!gone) setOwnMemories(memories.filter((m) => m.agent === agent.id && !m.shared));
       });
-    cmd<{ routines?: RoutineItem[] }>('routine.list')
+    cmd<{ routines?: RoutineItem[] }>('routine.list', { secrets: false })
       .then((res) => {
         if (!gone && Array.isArray(res?.routines)) {
           setOwnRoutines(res.routines.filter((r) => r.agent === agent.id));

@@ -290,7 +290,7 @@ export const BrowserPanel: React.FC<BrowserPanelProps> = ({ tabs, agentId, agent
       <div className="browser-head">
         <div className="browser-head-title">
           <Globe size={15} style={{ color: 'var(--accent)', flexShrink: 0 }} />
-          <strong style={{ fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <strong style={{ fontSize: 'var(--text-md)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {t('{agentName} Browser', { agentName })}
           </strong>
           {person ? (
@@ -431,7 +431,7 @@ export const BrowserPanel: React.FC<BrowserPanelProps> = ({ tabs, agentId, agent
             <Globe size={24} style={{ color: 'var(--ink-3)' }} />
             <div>
               <strong>{demoMode ? t('Live browser requires a connected server') : t('Browser is idle')}</strong>
-              <p style={{ margin: '6px 0 0', fontSize: 12.5 }}>
+              <p style={{ margin: '6px 0 0', fontSize: 'var(--text-sm)' }}>
                 {demoMode
                   ? t('Connect Weave to a running server to watch the screen and take over logins or CAPTCHAs.')
                   : t('The screen appears here as soon as the agent opens a page.')}

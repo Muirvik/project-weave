@@ -11,7 +11,7 @@ export function RoutineCard({ id, title, fresh }: { id: string; title: string; f
   const { confirm, node } = useConfirm();
   const rt = routines.find(r => r.id === id);
   useEffect(() => { if (!rt) void refreshRoutines().catch(() => undefined); }, [id, !!rt, refreshRoutines]);
-  if (!rt) return <div className="action-card">{title} · {t('Routine unavailable')}</div>;
+  if (!rt) return <div className="action-card">{title}: {t('Routine unavailable')}</div>;
   const change = async (undo: boolean) => {
     if (undo && !await confirm({title:t('Delete {name}?', {name:rt.name}),body:t('The routine stops running and its settings are removed.'), action:t('Delete routine')})) return;
     setBusy(true);
@@ -21,7 +21,7 @@ export function RoutineCard({ id, title, fresh }: { id: string; title: string; f
   };
   return <section className="action-card scheduled-card">
     <strong>{rt.name}</strong>
-    <div>{serverText(rt.when) || t('Scheduled')}{!rt.on && ' · ' + t('Paused')}</div>
+    <div>{serverText(rt.when) || t('Scheduled')}{!rt.on && ` (${t('Paused')})`}</div>
     {rt.on && !!rt.upcoming?.length && <div className="field-hint">
       {t('Next runs')}<ol>{rt.upcoming.slice(0,3).map(at => <li key={at}>{new Date(at).toLocaleString(locale(), {
         weekday:'short', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'
@@ -32,7 +32,7 @@ export function RoutineCard({ id, title, fresh }: { id: string; title: string; f
       <button className="btn" disabled={busy} onClick={() => void change(false)}>{rt.on ? t('Pause routine') : t('Resume routine')}</button>
       {fresh && <button className="btn" disabled={busy} onClick={() => void change(true)}>{t('Undo')}</button>}
     </div>
-    {editing && <Dialog title={rt.name} onClose={() => setEditing(false)}><RoutineEditor routine={rt} onClose={() => setEditing(false)} /></Dialog>}
+    {editing && <Dialog title={rt.name} onClose={() => setEditing(false)}><RoutineEditor inDialog routine={rt} onClose={() => setEditing(false)} /></Dialog>}
     {node}
   </section>;
 }

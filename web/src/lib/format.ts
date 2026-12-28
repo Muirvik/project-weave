@@ -172,3 +172,8 @@ export function darkEyes(color: string) {
   const [r,g,b] = [1,3,5].map(i => parseInt(color.slice(i,i+2),16));
   return .299*r + .587*g + .114*b > 160;
 }
+
+/** With a capital first letter, for text that stands on its own. */
+export function sentence(text: string): string {
+  return text ? text[0].toUpperCase() + text.slice(1) : '';
+}

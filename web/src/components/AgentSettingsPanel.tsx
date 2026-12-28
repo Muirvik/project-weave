@@ -31,7 +31,7 @@ const ICON = 17;
 export const AgentSettingsPanel: React.FC<{ agent: Agent; onClose?: () => void }> = ({ agent, onClose }) => {
   const {
     defaults, programs, conversations, routines, skills, mcpServers, isOwner, sandboxesAvailable, cmd, pushToast,
-    refreshRoutines, refreshSkills, refreshMcp, setSection, openMemory, openSettings, teach,
+    refreshRoutines, refreshSkills, refreshMcp, setSection, openBrains, openMemory, openSettings, teach,
   } = useWeave();
   const actions = useAgentActions();
   const [summary, setSummary] = useState<Summary>({});
@@ -257,13 +257,13 @@ export const AgentSettingsPanel: React.FC<{ agent: Agent; onClose?: () => void }
           </div>
         )}
         <SetRow icon={<Files size={ICON} />} label={t('Files')}>
-          <span className="set-value tabular">{formatNumber(summary.files || 0)} · {formatBytes(summary.bytes || 0)}</span>
+          <span className="set-value tabular">{formatNumber(summary.files || 0)} ({formatBytes(summary.bytes || 0)})</span>
         </SetRow>
         <SetAction icon={<Plug size={ICON} />} label={t('Connected apps')} value={formatNumber(mcpServers.filter(has).length)} open={open === 'apps'} onClick={() => toggle('apps')} />
         {open === 'apps' && (
           <div className="set-nested">
             {mcpServers.map((server) => <SetSwitch key={server.name} label={server.name} checked={has(server)} onSave={(on) => setApp(server, on)} />)}
-            <SetAction label={t('Connect apps')} onClick={() => leave(() => setSection('brains'))} />
+            <SetAction label={t('Connect apps')} onClick={() => leave(() => openBrains('mcp'))} />
           </div>
         )}
       </SetGroup>

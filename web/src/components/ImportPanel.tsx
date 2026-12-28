@@ -73,7 +73,7 @@ export const ImportPanel: React.FC = () => {
   if (!isOwner) {
     return (
       <div className="panel-card">
-        <strong style={{ fontSize: 14 }}>{t('Owner access required')}</strong>
+        <strong style={{ fontSize: 'var(--text-md)' }}>{t('Owner access required')}</strong>
         <p className="field-hint" style={{ margin: 0 }}>
           {t('Only the server owner can import data from OpenBot or Grok Bot.')}
         </p>
@@ -217,7 +217,7 @@ export const ImportPanel: React.FC = () => {
                 </p>
               ) : (
                 <>
-                  {src.text && <p style={{ margin: 0, fontSize: 13.5 }}>{serverText(src.text)}</p>}
+                  {src.text && <p style={{ margin: 0, fontSize: 'var(--text-md)' }}>{serverText(src.text)}</p>}
                   {entries.length > 0 && (
                     <div className="import-counts">
                       {entries.map((e) => (
@@ -252,7 +252,7 @@ export const ImportPanel: React.FC = () => {
                     <CheckCircle2 size={15} style={{ color: 'var(--ok)' }} aria-hidden="true" />
                     <strong>{t('Server import report')}</strong>
                   </div>
-                  {report.text && <p style={{ margin: 0, fontSize: 13 }}>{serverText(report.text)}</p>}
+                  {report.text && <p style={{ margin: 0, fontSize: 'var(--text-sm)' }}>{serverText(report.text)}</p>}
                   {countEntries(report.came).length > 0 && (
                     <div className="import-counts">
                       <span className="field-hint">{t('Imported now:')}</span>
@@ -285,7 +285,7 @@ export const ImportPanel: React.FC = () => {
                   )}
                   {report.not && report.not.length > 0 && (
                     <div className="import-notes">
-                      <strong style={{ fontSize: 12.5 }}>{t('Skipped or adjusted')}</strong>
+                      <strong style={{ fontSize: 'var(--text-sm)' }}>{t('Skipped or adjusted')}</strong>
                       <ul>
                         {report.not.map((line, i) => (
                           <li key={i}>{serverText(line)}</li>

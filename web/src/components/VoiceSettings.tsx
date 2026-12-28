@@ -152,24 +152,26 @@ export const VoiceSettings: React.FC = () => {
     }
   };
 
+  const notSaved = (err: unknown) => pushToast(t('Could not save voice setting'), errorText(err), 'bad');
+
   const changeLanguage = async (bcp: string) => {
     updatePrefs({ language: bcp });
     if (prefs.dictationMode === 'server' && serverDict?.engine) {
-      await cmd('voice.put', { dictation: { language: serverLanguage(bcp) } }).catch(() => undefined);
+      await cmd('voice.put', { dictation: { language: serverLanguage(bcp) } }).catch(notSaved);
     }
   };
 
   const changeSpeed = async (speed: number) => {
     updatePrefs({ speed });
     if (prefs.speechMode === 'server' && serverSpeech?.engine) {
-      await cmd('voice.put', { speech: { speed } }).catch(() => undefined);
+      await cmd('voice.put', { speech: { speed } }).catch(notSaved);
     }
   };
 
   const changeReadAloud = async (readAloud: BrowserVoicePrefs['readAloud']) => {
     updatePrefs({ readAloud });
     if (serverSpeech?.engine) {
-      await cmd('voice.put', { speech: { read_aloud: readAloud } }).catch(() => undefined);
+      await cmd('voice.put', { speech: { read_aloud: readAloud } }).catch(notSaved);
     }
   };
 
@@ -180,7 +182,7 @@ export const VoiceSettings: React.FC = () => {
     if (patch.captions !== undefined) livePayload.captions = patch.captions;
     if (patch.pauseMs !== undefined) livePayload.pause = patch.pauseMs / 1000;
     if (Object.keys(livePayload).length) {
-      await cmd('voice.put', { live: livePayload }).catch(() => undefined);
+      await cmd('voice.put', { live: livePayload }).catch(notSaved);
     }
   };
 

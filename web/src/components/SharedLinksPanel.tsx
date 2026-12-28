@@ -93,7 +93,7 @@ export const SharedLinksPanel: React.FC = () => {
                   </div>
                   <div className="field-hint">
                     {t('Created {when}', { when: formatTime(s.created_at) })}
-                    {' · '}
+                    {', '}
                     {s.expires_at === 0
                       ? t('Until I stop')
                       : t('Expires {when}', { when: formatTime(s.expires_at) })}

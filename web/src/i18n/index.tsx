@@ -139,7 +139,12 @@ export function serverText(text: string | undefined | null): string {
     if (!found) continue;
     out = to.replace(PLACEHOLDER, (all, name: string) => {
       const at = names.indexOf(name);
-      return at < 0 ? all : found[at + 1];
+      if (at < 0) return all;
+      // When a routine runs is a text of its own.
+      if (name === 'when') return serverText(found[at + 1]);
+      // A state is one of the words the app already knows.
+      if (name === 'status' || name === 'state') return t(found[at + 1].replace(/_/g, ' '));
+      return found[at + 1];
     });
     break;
   }

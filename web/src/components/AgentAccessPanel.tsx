@@ -180,7 +180,7 @@ export const AgentAccessPanel: React.FC = () => {
             <span className="field-label">{t('Public key')}</span>
             <span className="field-hint">{t('Put this line in ~/.ssh/authorized_keys on each server, for the user the agents log in as.')}</span>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <code className="mono" style={{ overflowWrap: 'anywhere', minWidth: 0, fontSize: 12 }}>
+              <code className="mono" style={{ overflowWrap: 'anywhere', minWidth: 0, fontSize: 'var(--text-xs)' }}>
                 {access.key}
               </code>
               <button

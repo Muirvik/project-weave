@@ -60,7 +60,7 @@ export function modelLabel(program: PickerProgram | undefined, own: OptionValues
     ? choiceLabel(model, optionValue(model, own, inherited))
     : own.model || inherited.model || program.default_label || program.title || program.name;
   const effortName = choiceLabel(effort, optionValue(effort, own, inherited));
-  return [modelName || program.title || program.name, effortName].filter(Boolean).join(' · ');
+  return [modelName || program.title || program.name, effortName].filter(Boolean).join(', ');
 }
 
 /** Only what differs from the inherited choice is this chat's own, so a later default still reaches it. */
@@ -279,7 +279,7 @@ interface ModelPickerWindowProps {
 
 /** The one model window: brains on the left, the models of one on the right, how hard it thinks below. */
 const ModelPickerWindow: React.FC<ModelPickerWindowProps> = ({ picker, draft, only = false, saving = false, error = '', onChoose, onLeave, foot }) => {
-  const { programs, setSection } = useWeave();
+  const { programs, openBrains } = useWeave();
   const [search, setSearch] = useState('');
   // Looking at a brain does not choose it. A model does.
   const [viewed, setViewed] = useState(draft.program);
@@ -298,7 +298,7 @@ const ModelPickerWindow: React.FC<ModelPickerWindowProps> = ({ picker, draft, on
   const preview = useModelPreview(selected?.name || '', wanted, selected?.options, Boolean(selected) && picker.preview !== false && !ready && !signedOut);
   const options = preview.options.length ? preview.options : selected?.options || [];
 
-  if (!selected) return <div className="mp-list"><p className="field-hint">{t('No ACP brains installed yet')}</p></div>;
+  if (!selected) return <div className="mp-list"><p className="field-hint">{t('No brains installed yet')}</p></div>;
 
   const title = selected.title || selected.name;
   const version = programs.find((program) => program.name === selected.name)?.version;
@@ -387,7 +387,7 @@ const ModelPickerWindow: React.FC<ModelPickerWindowProps> = ({ picker, draft, on
               title={t('Add a brain')}
               onClick={() => {
                 onLeave();
-                setSection('brains');
+                openBrains('brains');
               }}
             >
               <Plus size={18} />
@@ -421,7 +421,7 @@ const ModelPickerWindow: React.FC<ModelPickerWindowProps> = ({ picker, draft, on
                 title={title}
                 onSignIn={() => {
                   onLeave();
-                  setSection('brains');
+                  openBrains('brains');
                 }}
               />
             ) : (

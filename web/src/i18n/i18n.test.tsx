@@ -78,6 +78,7 @@ describe('the language switch', () => {
     setLang('nl');
     expect(errorText(null)).toBe('Er ging iets mis. Probeer het opnieuw.');
     expect(serverText('Something nobody translated')).toBe('Something nobody translated');
+    expect(serverText("It didn't finish (failed): no data")).toBe('Niet afgerond (mislukt): no data');
     expect(t('Not sent. {reason}', { reason: '{reason}' })).toBe('Niet verstuurd. {reason}');
   });
 });

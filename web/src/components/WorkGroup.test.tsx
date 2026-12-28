@@ -14,6 +14,9 @@ describe('steps of an answer', () => {
 
   it('shows a fault, but not a refusal by the person', () => {
     expect(stepError(item, call({ status: 'failed', output: 'No such file' }))).toBe('No such file');
+    expect(stepError(item, call({ status: 'failed', output: [{ kind: 'text', text: 'The script failed' }] }))).toBe('The script failed');
+    expect(stepError(item, call({ status: 'failed', output: [{ kind: 'text', text: '' }] }))).not.toBe('');
+    expect(stepError(item, call({ status: 'failed', output: { code: 2 } }))).toBe('{"code":2}');
     expect(stepError(item, call({ status: 'denied' }))).toBe('');
   });
 });

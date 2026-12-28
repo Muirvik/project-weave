@@ -512,8 +512,11 @@ export interface RoutineItem {
   catch_up?: boolean;
   upcoming?: number[];
   next?: number;
+  /** Its webhook's address is /hooks/<hook>. The secret comes from routine.secret. */
   hook?: string;
-  secret?: string;
+  webhook?: boolean;
+  /** Agents it needs that were deleted. */
+  missing?: string[];
   script_only?: boolean;
   gate?: Record<string, unknown> | null;
   gate_may?: Record<string, unknown> | null;

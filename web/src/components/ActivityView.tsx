@@ -69,7 +69,7 @@ export const ActivityView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu 
           </button>
           <div className="topbar-title-wrap">
             <h1 className="topbar-title">{t('Activity Log')}</h1>
-            <span className="topbar-sub">{t('Auditable record of agent tool runs, approvals, secrets, and browser actions')}</span>
+            <span className="topbar-sub">{t('What your agents did, and what you allowed')}</span>
           </div>
         </div>
         <div style={{ display: 'flex', gap: 6 }}>
@@ -122,7 +122,7 @@ export const ActivityView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu 
                         {formatTime(entry.at)}
                       </td>
                       <td>
-                        <span className="badge mono">{word(entry.kind)}</span>
+                        {word(entry.kind)}
                       </td>
                       <td>{ag?.name || entry.agent || t('Instance')}</td>
                       <td>

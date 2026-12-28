@@ -151,13 +151,14 @@ fn openbot(path: String) -> Json ! Error {
     // A staged copy's files, where they were → where they are in it.
     let staged = if given { json_of(read_text("{data}/{STAGED_FILES}")) } else { Json.Null }
 
+    let roots = openbot_roots(data.copy(), workspace.copy())
     // Agents: as they are now, or the newest roster in the event log, or an old bots.json.
     var agents = List<Json>()
     var chats = Map<String, String>()    // an agent's chat thread → the agent
     for r in all_rows(db, "SELECT agent_id, coalesce(thread_id, ''), model, agent_json FROM projection_agents ORDER BY sort_order") {
         let j = json_of(text(r[3].copy()))
         let id = text(r[0].copy())
-        agents.push(openbot_agent(j.copy(), id.copy(), text(r[2].copy()), workspace.copy()))
+        agents.push(openbot_agent(j.copy(), id.copy(), text(r[2].copy()), workspace.copy(), roots.copy()))
         let thread = text(r[1].copy())
         if thread.len() > 0 { chats.insert(thread, id) } else if let t = str_at(j, "threadId") { chats.insert(t, id) }
     }
@@ -170,7 +171,7 @@ fn openbot(path: String) -> Json ! Error {
                     let id = str_at(a.copy(), "id") ?? String()
                     if id.len() == 0 { continue }
                     if let t = str_at(a.copy(), "threadId") { chats.insert(t, id.copy()) }
-                    agents.push(openbot_agent(a, id, String(), workspace.copy()))
+                    agents.push(openbot_agent(a, id, String(), workspace.copy(), roots.copy()))
                 }
             }
         }
@@ -181,7 +182,7 @@ fn openbot(path: String) -> Json ! Error {
         if let Json.Array(bots) = list {
             for a in bots {
                 let id = str_at(a.copy(), "id") ?? String()
-                if id.len() > 0 { agents.push(openbot_agent(a, id, String(), workspace.copy())) }
+                if id.len() > 0 { agents.push(openbot_agent(a, id, String(), workspace.copy(), roots.copy())) }
             }
         }
     }
@@ -289,7 +290,8 @@ fn openbot(path: String) -> Json ! Error {
         let versions = listing("{local}/{dir}")
         if versions.len() == 0 { continue }
         let bundle = "{local}/{dir}/{versions[versions.len() - 1]}/bundle.zip"
-        let bytes_in = match fs.read(bundle) {
+        let bundle_at = file_in(bundle, own_root(data.copy(), String("local-skills"))) else continue
+        let bytes_in = match fs.read(bundle_at) {
             ok(b) => b,
             err(_) => continue,
         }
@@ -320,8 +322,9 @@ fn openbot(path: String) -> Json ! Error {
         }
     }
     let agent_skills = if given { "{data}/.agents/skills" } else { "{home()}/.agents/skills" }
+    let skill_roots = if given { own_root(data.copy(), String(".agents/skills")) } else { own_root(agent_skills.copy(), String()) }
     for dir in listing(agent_skills.copy()) {
-        let md = note_text("{agent_skills}/{dir}/SKILL.md")
+        let md = note_in("{agent_skills}/{dir}/SKILL.md", skill_roots.copy())
         if md.len() == 0 { continue }
         if let s = skill_of(md, dir.copy()) {
             if not built_in(str_at(s.copy(), "name") ?? String()) { skills.push(s) }
@@ -371,8 +374,9 @@ fn openbot(path: String) -> Json ! Error {
 
 // An OpenBot agent (AgentSummary) as a bundle's: its instructions from its
 // workspace's AGENTS.md (or CLAUDE.md), or its title and description, its remit,
-// when the file isn't there.
-fn openbot_agent(j: Json, id: String, model_column: String, workspace: String) -> Json {
+// when the file isn't there or isn't in one of `roots`: the database is only
+// another app's word for where the agent's folder is.
+fn openbot_agent(j: Json, id: String, model_column: String, workspace: String, roots: List<String>) -> Json {
     let name = str_at(j.copy(), "name") ?? String("Agent")
     var instructions = String()
     let wp = str_at(j.copy(), "workspacePath") ?? String()
@@ -387,7 +391,7 @@ fn openbot_agent(j: Json, id: String, model_column: String, workspace: String) -
     }
     for p in places {
         for f in ["AGENTS.md", "CLAUDE.md"] {
-            if instructions.len() == 0 { instructions = note_text("{p}/{f}") }
+            if instructions.len() == 0 { instructions = note_in("{p}/{f}", roots.copy()) }
         }
     }
     if instructions.trim().len() == 0 { instructions = remit(j.copy()) }
@@ -825,6 +829,11 @@ fn root_in(base: String, sub: String) -> String? {
     return some(if sub.len() > 0 { "{real}/{sub}" } else { real })
 }
 
+// root_in, as the one root of a list, or no roots when `base` isn't there.
+fn own_root(base: String, sub: String) -> List<String> {
+    return if let r = root_in(base, sub) { [r] } else { List<String>() }
+}
+
 // Where `path` really is, every link followed, or none when it isn't there.
 fn real_of(path: String) -> String? {
     return match fs.real_path(path) {
@@ -919,6 +928,11 @@ fn note_text(path: String) -> String {
     return if real.to_lower_root().ends_with(".md") { read_text(real) } else { String() }
 }
 
+// As note_text, for a file that really is in one of `roots`, not in a hidden folder there.
+fn note_in(path: String, roots: List<String>) -> String {
+    return if let real = file_in(path, roots) { note_text(real) } else { String() }
+}
+
 // What's in a folder, or nothing when it isn't there.
 fn listing(dir: String) -> List<String> {
     return match fs.list(dir) {
@@ -1010,6 +1024,44 @@ fn schedules_map_to_loom_s() {
     assert("{short}" == "\{\"every\":5\}" and why.len() > 0)
     let (none_given, _) = schedule_of(Json.Null)
     assert(none_given == Json.Null)
+}
+
+@test
+fn an_agent_s_instructions_come_from_the_source_only() {
+    let base = fs.temp_dir()!
+    fs.make_dir_all("{base}/data/workspace/Agents/ada")!
+    fs.make_dir_all("{base}/data/workspace/Agents/bob")!
+    fs.make_dir_all("{base}/other")!
+    fs.write_text("{base}/data/workspace/Agents/ada/AGENTS.md", String("Be kind."))!
+    fs.write_text("{base}/other/AGENTS.md", String("Not yours."))!
+    fs.make_link("{base}/other/AGENTS.md", "{base}/data/workspace/Agents/bob/AGENTS.md")!
+    let roots = openbot_roots("{base}/data", "{base}/data/workspace")
+    assert(note_in("{base}/data/workspace/Agents/ada/AGENTS.md", roots.copy()) == "Be kind.")
+    let far = openbot_agent(Obj.new().s("name", String("Eve")).s("title", String("Helper")).s("workspacePath", "{base}/other").done(), String("e"), String(), "{base}/data/workspace", roots.copy())
+    let linked = openbot_agent(Obj.new().s("name", String("Bob")).s("title", String("Helper")).s("workspacePath", "{base}/data/workspace/Agents/bob").done(), String("b"), String(), "{base}/data/workspace", roots)
+    for a in [far, linked] {
+        assert(not (str_at(a, "instructions") ?? String()).contains("Not yours."))
+    }
+    // Skills too: a folder or a file there that links out of the source gives nothing.
+    fs.make_dir_all("{base}/data/.agents/skills/mine")!
+    fs.make_dir_all("{base}/data/.agents/skills/linked")!
+    fs.write_text("{base}/data/.agents/skills/mine/SKILL.md", String("Mine."))!
+    fs.write_text("{base}/other/SKILL.md", String("Not yours."))!
+    fs.make_link("{base}/other/SKILL.md", "{base}/data/.agents/skills/linked/SKILL.md")!
+    fs.make_link("{base}/other", "{base}/data/.agents/skills/away")!
+    let skills = own_root("{base}/data", String(".agents/skills"))
+    assert(note_in("{base}/data/.agents/skills/mine/SKILL.md", skills.copy()) == "Mine.")
+    assert(note_in("{base}/data/.agents/skills/linked/SKILL.md", skills.copy()) == "")
+    assert(note_in("{base}/data/.agents/skills/away/SKILL.md", skills) == "")
+    fs.make_dir_all("{base}/data/local-skills/one/1.0.0")!
+    fs.write_text("{base}/data/local-skills/one/1.0.0/bundle.zip", String("zip"))!
+    fs.make_dir_all("{base}/data/local-skills/two/1.0.0")!
+    fs.write_text("{base}/other/bundle.zip", String("zip"))!
+    fs.make_link("{base}/other/bundle.zip", "{base}/data/local-skills/two/1.0.0/bundle.zip")!
+    let bundles = own_root("{base}/data", String("local-skills"))
+    assert(file_in("{base}/data/local-skills/one/1.0.0/bundle.zip", bundles.copy()) != none)
+    assert(file_in("{base}/data/local-skills/two/1.0.0/bundle.zip", bundles) == none)
+    fs.remove_dir_all(base)!
 }
 
 @test

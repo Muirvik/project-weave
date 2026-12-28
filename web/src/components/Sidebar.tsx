@@ -89,6 +89,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     setSection,
     openSettings,
     openMemory,
+    openBrains,
     programs,
     agents,
     groups,
@@ -276,6 +277,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const goSection = (next: NavSection | 'marketplace') => {
     if (next === 'marketplace') openMemory('library');
+    else if (next === 'memory') openMemory('memory');
+    else if (next === 'brains') openBrains('brains');
     else if (next === 'settings') openSettings('');
     else setSection(next);
     onClose();
@@ -294,7 +297,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   );
 
   const pages = (): MenuItem[] => [
-    { id: 'shortcuts', label: t('Keyboard shortcuts'), icon: <Keyboard size={15} />, onSelect: () => setShortcuts(true) },
     page('settings', t('Settings'), <Settings size={15} />),
     page('apps', t('Apps'), <AppWindow size={15} />),
     page('brains', t('Brains & MCP'), <Cpu size={15} />),
@@ -304,6 +306,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     page('secrets', t('Secrets Vault'), <KeyRound size={15} />),
     page('activity', t('Activity Log'), <Activity size={15} />),
     page('people', canManagePeople ? t('People & Devices') : t('Devices'), <Users size={15} />, linkAsks.length),
+    { id: 'shortcuts', label: t('Keyboard shortcuts'), icon: <Keyboard size={15} />, onSelect: () => setShortcuts(true) },
   ];
 
   const newItems = (): MenuItem[] => [
@@ -762,7 +765,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span className="user-avatar" aria-hidden="true">{userName.slice(0, 1).toUpperCase()}</span>
             <span className={`status-dot ${wsStatus}`} aria-hidden="true" />
           </button>
-          <button type="button" className="connect-apps" onClick={() => goSection('brains')} aria-label={t('Connect apps')} data-tooltip={t('Connect apps')}>
+          <button type="button" className="connect-apps" onClick={() => { openBrains('mcp'); onClose(); }} aria-label={t('Connect apps')} data-tooltip={t('Connect apps')}>
             <Plug size={15} aria-hidden="true" />
             <span>{t('Connect apps')}</span>
           </button>

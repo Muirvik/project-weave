@@ -13,7 +13,7 @@ module server.routines
 //   first: one time, every day or Monday to Friday.
 import std.json.{Json, parse}
 import std.time.{TimeZone, Timestamp}
-import shared.obj.{Obj, at, int_at, merge, str_at}
+import shared.obj.{Obj, at, bool_at, int_at, merge, str_at, without}
 import server.gates
 import server.vault
 
@@ -380,6 +380,7 @@ pub const UPCOMING: usize = 3
 
 // Routine `r` as routine.list and routine.updated give it, with `upcoming`:
 // when it runs the next three times, or none while it's off.
+// Its webhook's secret stays out: this goes to every device and into the kept events.
 pub fn shown(r: Json, minute_ms: i64) -> Json {
     var times = List<Json>()
     if let s = schedule_of(r.copy()) {
@@ -387,7 +388,30 @@ pub fn shown(r: Json, minute_ms: i64) -> Json {
             times.push(Json.Int(t))
         }
     }
-    return merge(r, Obj.new().j("upcoming", Json.Array(times)).done())
+    return merge(without(r.copy(), "secret"), Obj.new().j("upcoming", Json.Array(times)).b("webhook", str_at(r, "hook") != none).done())
+}
+
+// The agents routine `r` needs, by id: its own, and its flow's steps'.
+pub fn agents_of(r: Json) -> List<String> {
+    var out = List<String>()
+    if let a = str_at(r.copy(), "agent") {
+        if a.len() > 0 { out.push(a) }
+    }
+    if let Json.Array(steps) = at(r, "flow") {
+        for s in steps {
+            let a = str_at(s.copy(), "agent") ?? String()
+            if a.len() > 0 and not out.contains(a.copy()) { out.push(a) }
+        }
+    }
+    return out
+}
+
+@test
+fn a_webhook_s_secret_is_never_shown() {
+    let r = parse(String(#"{"id":"rt_1","agent":"a_1","hook":"h_1","secret":"s","flow":[{"name":"x","agent":"a_2"},{"name":"y","agent":"a_1"}]}"#))!
+    let s = shown(r.copy(), 60000)
+    assert(at(s.copy(), "secret") == Json.Null and str_at(s.copy(), "hook") == some(String("h_1")) and bool_at(s, "webhook") == some(true))
+    assert(agents_of(r) == [String("a_1"), String("a_2")])
 }
 
 // Only the first outstanding deadline counts. after_run advances past all older slots.

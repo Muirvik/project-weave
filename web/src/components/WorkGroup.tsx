@@ -40,6 +40,16 @@ export function stepLabel(item: { block: MessageBlock }, tools: Record<string, T
   return serverText(line) || call.name || t('Tool finished');
 }
 
+/** The words in a step's output. Engines send a list of text parts; the list itself says nothing to a person. */
+function outputText(output: unknown): string {
+  if (typeof output === 'string') return output;
+  if (Array.isArray(output)) {
+    const parts = output.map((part) => (part && typeof part === 'object' && typeof part.text === 'string' ? part.text : null));
+    if (parts.every((part) => part !== null)) return parts.join('\n').trim();
+  }
+  return JSON.stringify(output);
+}
+
 export function stepError(item: { block: MessageBlock }, tools: Record<string, ToolCallState>): string {
   const call = item.block.call ? tools[item.block.call] : undefined;
   // A refused call is the person's own choice, not a fault.
@@ -47,7 +57,7 @@ export function stepError(item: { block: MessageBlock }, tools: Record<string, T
   // Some engines give an empty list or object for a step that failed without a word.
   const { output } = call;
   const empty = !output || (typeof output === 'object' && Object.keys(output).length === 0);
-  return call.error || (empty ? t('Failed') : typeof output === 'string' ? output : JSON.stringify(output));
+  return call.error || (empty ? '' : outputText(output)) || t('Failed');
 }
 
 const shorten = (text: string): string => {
@@ -131,7 +141,7 @@ export const WorkGroup: React.FC<{ message: Message; items: { index: number; blo
           <div>
             <strong>{stepLabel(item, tools)}:</strong> <span>{shorten(stepError(item, tools))}</span>
           </div>
-          <button type="button" className="btn btn-sm btn-danger" onClick={() => inspect(item.index)}>{t('Inspect')}</button>
+          <button type="button" className="btn btn-sm" onClick={() => inspect(item.index)}>{t('Inspect')}</button>
         </div>
       ))}
     </>

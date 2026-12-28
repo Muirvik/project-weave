@@ -256,7 +256,7 @@ const ApprovalCard: React.FC<{ req: ApprovalRequest }> = ({ req }) => {
   const yes = req.secret ? t('Allow for this agent') : serverText(req.yes) || t('Allow');
 
   return (
-    <div className={`action-card ${req.risky ? 'risky' : ''}`}>
+    <div className="action-card">
       <div className="action-card-head">
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
           <ShieldAlert size={16} style={{ color: req.risky ? 'var(--bad)' : 'var(--warn)' }} />
@@ -302,7 +302,7 @@ const ApprovalCard: React.FC<{ req: ApprovalRequest }> = ({ req }) => {
             {t('Always allow')}
           </button>
         )}
-        <button type="button" className="btn btn-danger btn-sm" disabled={busy} onClick={() => answer(false)}>
+        <button type="button" className="btn btn-sm" disabled={busy} onClick={() => answer(false)}>
           {serverText(req.no) || t('Deny')}
         </button>
       </div>
@@ -482,7 +482,7 @@ const InteractiveCardBlock: React.FC<{
         <span className="action-card-title">{title}</span>
         {state && <span className="badge">{word(state)}</span>}
       </div>
-      {typeof card.why === 'string' && <p style={{ margin: 0, fontSize: 13 }}>{serverText(card.why)}</p>}
+      {typeof card.why === 'string' && <p style={{ margin: 0, fontSize: 'var(--text-sm)' }}>{serverText(card.why)}</p>}
     </div>
   );
 };
@@ -895,9 +895,9 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
     if (block.kind === 'plan' && block.entries) {
       return (
         <div key={idx} className="panel-card" style={{ padding: '10px 12px', gap: 6 }}>
-          <strong style={{ fontSize: 12.5 }}>{t('Plan')}</strong>
+          <strong style={{ fontSize: 'var(--text-sm)' }}>{t('Plan')}</strong>
           {block.entries.map((entry, eIdx) => (
-            <div key={eIdx} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+            <div key={eIdx} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--text-sm)' }}>
               <span
                 className={`badge ${
                   entry.status === 'completed'
@@ -1012,7 +1012,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onE
           <div className="page-inner">
             <div className="empty-chat-stage">
               <AgentAvatar agent={{ id: 'weave', shape: 'Biscuit', color: 'periwinkle' }} size={96} />
-              <h2 className="page-title" style={{ fontSize: 20 }}>
+              <h2 className="page-title" style={{ fontSize: 'var(--text-xl)' }}>
                 {loaded ? t('Pick an agent or create one to begin') : t('Loading your chats...')}
               </h2>
               {loaded && <>

@@ -111,7 +111,7 @@ export const PeopleDevicesView: React.FC<{ onOpenMenu: () => void }> = ({ onOpen
                     {tx('Add {name} ({kind}) with verification code {code}?', {
                       name: <strong>{ask.name}</strong>,
                       kind: word(ask.kind),
-                      code: <span className="mono badge badge-accent">{ask.check}</span>,
+                      code: <span className="mono">{ask.check}</span>,
                     })}
                   </div>
                   <div style={{ display: 'flex', gap: 8 }}>
@@ -124,7 +124,7 @@ export const PeopleDevicesView: React.FC<{ onOpenMenu: () => void }> = ({ onOpen
                     </button>
                     <button
                       type="button"
-                      className="btn btn-danger btn-sm"
+                      className="btn btn-sm"
                       onClick={() => answerLink(ask.id, false)}
                     >
                       {t('Refuse')}
@@ -136,10 +136,10 @@ export const PeopleDevicesView: React.FC<{ onOpenMenu: () => void }> = ({ onOpen
           )}
 
           {canManagePeople && (
-            <div className="panel-card">
+            <div className="page-section">
               <div className="page-header">
                 <div>
-                  <strong style={{ fontSize: 15 }}>{t('Accounts & Invites')}</strong>
+                  <h2 className="panel-title">{t('Accounts & Invites')}</h2>
                   <p className="field-hint" style={{ margin: '2px 0 0' }}>
                     {t('Invited members get their own private chats, agents, secrets vault, and routines.')}
                   </p>
@@ -167,7 +167,7 @@ export const PeopleDevicesView: React.FC<{ onOpenMenu: () => void }> = ({ onOpen
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                     <div style={{ minWidth: 0 }}>
                       <strong>{t('One-time invite link (shown once):')}</strong>
-                      <div className="mono" style={{ fontSize: 12, marginTop: 4, overflowWrap: 'break-word' }}>
+                      <div className="mono" style={{ fontSize: 'var(--text-xs)', marginTop: 4, overflowWrap: 'break-word' }}>
                         {inviteUrl}
                       </div>
                       {session?.baseUrl && session.baseUrl !== window.location.origin && (
@@ -207,7 +207,7 @@ export const PeopleDevicesView: React.FC<{ onOpenMenu: () => void }> = ({ onOpen
                           )}
                         </td>
                         <td>
-                          <span className={`badge ${u.role === 'owner' ? 'badge-accent' : ''}`}>{word(u.role)}</span>
+                          {word(u.role)}
                         </td>
                         <td className="tabular">{formatDateShort(u.at)}</td>
                         <td>
@@ -252,7 +252,7 @@ export const PeopleDevicesView: React.FC<{ onOpenMenu: () => void }> = ({ onOpen
                           padding: '6px 10px',
                           borderRadius: 'var(--radius-md)',
                           border: '1px solid var(--border)',
-                          fontSize: 12.5,
+                          fontSize: 'var(--text-sm)',
                         }}
                       >
                         <span className="tabular">
@@ -281,10 +281,10 @@ export const PeopleDevicesView: React.FC<{ onOpenMenu: () => void }> = ({ onOpen
             </div>
           )}
 
-          <div className="panel-card">
+          <div className="page-section">
             <div className="page-header">
               <div>
-                <strong style={{ fontSize: 15 }}>{t('Signed-in devices')}</strong>
+                <h2 className="panel-title">{t('Signed-in devices')}</h2>
                 <p className="field-hint" style={{ margin: '2px 0 0' }}>
                   {t('Generate a one-time code to add another browser, desktop app, or phone without typing your password.')}
                 </p>
@@ -298,7 +298,7 @@ export const PeopleDevicesView: React.FC<{ onOpenMenu: () => void }> = ({ onOpen
             {deviceCode && (
               <div className="alert-box ok">
                 {t('One-time device code (valid 10 minutes):')}{' '}
-                <strong className="mono" style={{ fontSize: 15 }}>
+                <strong className="mono" style={{ fontSize: 'var(--text-read)' }}>
                   {deviceCode}
                 </strong>
               </div>
@@ -328,7 +328,7 @@ export const PeopleDevicesView: React.FC<{ onOpenMenu: () => void }> = ({ onOpen
                           {d.id === welcome?.device && <span className="badge">{t('This browser')}</span>}
                         </span>
                       </td>
-                      <td className="mono">{word(d.kind)}</td>
+                      <td>{word(d.kind)}</td>
                       <td>
                         <span className={`badge ${d.online ? 'badge-ok' : ''}`}>
                           {d.online ? t('Online') : t('Offline')}

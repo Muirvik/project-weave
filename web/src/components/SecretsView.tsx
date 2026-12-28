@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { CreditCard, Eye, EyeOff, FileText, Key, Lock, Menu, Plus, ShieldCheck, Trash2 } from 'lucide-react';
+import { CreditCard, Eye, EyeOff, FileText, Key, Lock, Menu, Plus, Trash2 } from 'lucide-react';
 import { errorText, formatDateShort } from '../lib/format';
 import { useWeave } from '../state/store';
 import type { SecretItem } from '../types/protocol';
@@ -153,7 +153,7 @@ export const SecretsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu }
           <div className="topbar-title-wrap">
             <h1 className="topbar-title">{t('Secrets Vault')}</h1>
             <span className="topbar-sub">
-              {t('Sealed with XChaCha20-Poly1305. Agents use entries by name without seeing raw values.')}
+              {t('Agents use a secret by its name. They never see the value.')}
             </span>
           </div>
         </div>
@@ -182,10 +182,6 @@ export const SecretsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu }
                 </button>
               ))}
             </div>
-            <span className="badge badge-ok">
-              <ShieldCheck size={13} />
-              <span>{t('Supports TOTP seeds (otpauth://totp/...)')}</span>
-            </span>
           </div>
 
           <LoadNote load={load} empty={secrets.length === 0} what={msg('secrets')} />
@@ -218,7 +214,7 @@ export const SecretsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu }
                   >
                     {kindIcon(item.kind)}
                     <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-                      <span className="nav-item-label mono" style={{ fontSize: 13 }}>
+                      <span className="nav-item-label mono" style={{ fontSize: 'var(--text-sm)' }}>
                         {item.name}
                       </span>
                       {item.username && (
@@ -239,10 +235,8 @@ export const SecretsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu }
                       <h2 className="modal-title mono" style={{ overflowWrap: 'break-word' }}>
                         {selected.name}
                       </h2>
-                      <span className="field-hint">
-                        {t('Kind: {kind}', { kind: word(selected.kind) })}
-                        {selected.used ? t(' | Last used {used}', { used: formatDateShort(selected.used) }) : ''}
-                      </span>
+                      <div className="field-hint">{word(selected.kind)}</div>
+                      {selected.used ? <div className="field-hint">{t('Last used {used}', { used: formatDateShort(selected.used) })}</div> : null}
                     </div>
                     <button
                       type="button"
@@ -257,7 +251,7 @@ export const SecretsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu }
                   {selected.username && (
                     <div className="field">
                       <span className="field-label">{t('Username')}</span>
-                      <div className="mono" style={{ fontSize: 13, overflowWrap: 'break-word' }}>
+                      <div className="mono" style={{ fontSize: 'var(--text-sm)', overflowWrap: 'break-word' }}>
                         {selected.username}
                       </div>
                     </div>
@@ -287,7 +281,7 @@ export const SecretsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu }
                   {selected.note && (
                     <div className="field">
                       <span className="field-label">{t('Note')}</span>
-                      <div style={{ fontSize: 13, color: 'var(--ink-2)' }}>{selected.note}</div>
+                      <div style={{ fontSize: 'var(--text-sm)', color: 'var(--ink-2)' }}>{selected.note}</div>
                     </div>
                   )}
 
@@ -323,7 +317,7 @@ export const SecretsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu }
                               padding: '6px 10px',
                               borderRadius: 'var(--radius-md)',
                               border: '1px solid var(--border)',
-                              fontSize: 12.5,
+                              fontSize: 'var(--text-sm)',
                             }}
                           >
                             <span>

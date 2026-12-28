@@ -278,7 +278,7 @@ export const AgentDetails: React.FC<AgentDetailsProps> = ({ agent, conversation,
         <button type="button" className="detail-row" onClick={() => openMemory('apps')}>{t('Apps')}</button>
         <button type="button" className="detail-row" onClick={onEdit}>{t('Voice and access')}</button>
         {files.length > 0 && <div className="detail-files">{files.map((file, index) => <FileBlock key={file.file || index} block={{ kind: 'file', ...file }} plain />)}</div>}
-        {summary.bytes !== undefined && <p className="field-hint">{t('Files')}: {formatNumber(summary.files || 0)} · {formatBytes(summary.bytes)}</p>}
+        {summary.bytes !== undefined && <p className="field-hint">{t('Files')}: {formatNumber(summary.files || 0)} ({formatBytes(summary.bytes)})</p>}
       </Section>
 
       <Section title={t('Threads')}>

@@ -4,10 +4,9 @@ import { brainSignedOut } from '../lib/pool';
 import { useWeave } from '../state/store';
 import type { AcpProgram } from '../types/protocol';
 import { ModelPickerLauncher, SignInFirst, choiceLabel, type Draft } from './ModelPicker';
-import { ProgramIcon } from './ProgramIcon';
 
 const BrainDefaultRow: React.FC<{ program: AcpProgram }> = ({ program }) => {
-  const { defaults, cmd, refreshDefaults, setSection } = useWeave();
+  const { defaults, cmd, refreshDefaults, openBrains } = useWeave();
   const title = program.title || program.name;
   const saved = defaults.config?.[program.name] || {};
   const set = Object.values(saved).filter((value): value is string => Boolean(value) && value !== 'default');
@@ -25,10 +24,9 @@ const BrainDefaultRow: React.FC<{ program: AcpProgram }> = ({ program }) => {
   return (
     <div className="set-row" data-brain-default={program.name}>
       {brainSignedOut(program) ? (
-        <SignInFirst title={title} onSignIn={() => setSection('brains')} />
+        <SignInFirst title={title} onSignIn={() => openBrains('brains')} />
       ) : (
         <>
-          <span className="set-icon" aria-hidden="true"><ProgramIcon program={program.name} size={18} /></span>
           <span className="set-text">{title}</span>
           <span className="set-control">
             <ModelPickerLauncher
@@ -36,7 +34,7 @@ const BrainDefaultRow: React.FC<{ program: AcpProgram }> = ({ program }) => {
               program={program.name}
               values={saved}
               name={title}
-              label={set.length ? set.map((value) => choiceLabel(undefined, value)).join(' · ') : t('Its own default')}
+              label={set.length ? set.map((value) => choiceLabel(undefined, value)).join(', ') : t('Its own default')}
               onCommit={put}
             />
           </span>

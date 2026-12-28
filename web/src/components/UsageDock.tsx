@@ -66,6 +66,8 @@ const UsageRing: React.FC<{
   const unknown = !signedOut && providerUnknown(usage, now);
   const outerLeft = outer ? remainingPercent(outer, now) : null;
   const innerLeft = inner ? remainingPercent(inner, now) : null;
+  // The window that runs out first is the one that counts.
+  const least = Math.min(outerLeft ?? 100, innerLeft ?? 100);
   const color = providerColor(program.name);
   const label = signedOut
     ? t('Signed out')
@@ -73,12 +75,12 @@ const UsageRing: React.FC<{
       ? t('Unknown')
       : outerLeft === null
         ? t('Unknown')
-        : t('{pct}% left', { pct: outerLeft });
+        : t('{pct}% left', { pct: least });
 
   return (
       <button
         type="button"
-        className="usage-ring-btn"
+        className={`usage-ring-btn ${outerLeft !== null && !signedOut && !unknown ? 'is-known' : ''}`}
         data-usage-ring={program.name}
         aria-label={`${program.title || program.name}: ${label}`}
         aria-expanded={open}
@@ -113,6 +115,14 @@ const UsageRing: React.FC<{
           />
         )}
         {signedOut && <span className="usage-ring-dot out" aria-hidden="true" />}
+        {outerLeft !== null && !signedOut && !unknown && (
+          <span className="usage-ring-text tabular" aria-hidden="true">
+            <strong>{program.title || program.name}</strong>
+            <span className={least <= 25 ? 'low' : ''}>
+              {t('{pct}% left', { pct: least })}
+            </span>
+          </span>
+        )}
       </button>
   );
 };
@@ -291,7 +301,7 @@ export const UsageDock: React.FC<{ programs: AcpProgram[]; onManage: () => void 
         </button>
       </div>
       <div className="usage-rings-list">
-        {shown.map((program) => (
+        {[...shown].sort((a, b) => Number(providerUnknown(a.usage || a.accountPool, now)) - Number(providerUnknown(b.usage || b.accountPool, now))).map((program) => (
           <UsageRing
             key={program.name}
             program={program}

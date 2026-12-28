@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Play, Plus, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Copy, Eye, Play, Plus, Trash2, X } from 'lucide-react';
 import type { RoutineItem } from '../types/protocol';
-import { browserTimeZone, errorText, formatTime } from '../lib/format';
+import { copyText } from '../lib/clipboard';
+import { browserTimeZone, errorText, formatTime, sentence } from '../lib/format';
 import { DAYS, NEW_PLAN, planOk, readPlan, writePlan, type Plan, type PlanKind } from '../lib/schedule';
 import { useWeave } from '../state/store';
 import { useConfirm } from './ui';
@@ -38,14 +39,65 @@ interface RoutineEditorProps {
   /** The agent a new routine belongs to. Without it the form asks. */
   agent?: string;
   onClose: () => void;
+  /** In a dialog, which has a title and a close button of its own. */
+  inDialog?: boolean;
 }
 
+/** Where its webhook is posted to, and the secret, which is asked for only when the person wants it. */
+const WebhookField: React.FC<{ routine: RoutineItem }> = ({ routine }) => {
+  const { cmd, pushToast } = useWeave();
+  const [secret, setSecret] = useState('');
+  const [error, setError] = useState('');
+  const address = `${window.location.origin}/hooks/${routine.hook}`;
+  const copy = async (text: string) => {
+    const copied = await copyText(text);
+    pushToast(copied ? t('Copied') : t('Copy failed'), undefined, copied ? 'ok' : 'bad');
+  };
+  const show = async () => {
+    setError('');
+    try {
+      const res = await cmd<{ secret?: string }>('routine.secret', { id: routine.id });
+      setSecret(res?.secret || '');
+    } catch (err) {
+      setError(errorText(err, t('Could not show the secret.')));
+    }
+  };
+  return (
+    <div className="field">
+      <label className="field-label" htmlFor="rt-hook">{t('Webhook address')}</label>
+      <div className="copy-row">
+        <input id="rt-hook" className="input mono" readOnly value={address} onFocus={(e) => e.target.select()} />
+        <button type="button" className="btn-icon" aria-label={t('Copy address')} title={t('Copy address')} onClick={() => void copy(address)}>
+          <Copy size={15} />
+        </button>
+      </div>
+      {secret ? (
+        <div className="copy-row">
+          <input className="input mono" readOnly aria-label={t('Webhook secret')} value={secret} onFocus={(e) => e.target.select()} />
+          <button type="button" className="btn-icon" aria-label={t('Copy secret')} title={t('Copy secret')} onClick={() => void copy(secret)}>
+            <Copy size={15} />
+          </button>
+        </div>
+      ) : (
+        <div>
+          <button type="button" className="btn btn-sm" onClick={() => void show()}>
+            <Eye size={13} />
+            <span>{t('Show secret')}</span>
+          </button>
+        </div>
+      )}
+      {error && <div className="field-error" role="alert">{error}</div>}
+      <span className="field-hint">{t('Post to this address with the secret as a bearer token, or use it as the secret of a GitHub webhook. At most 30 times a minute.')}</span>
+    </div>
+  );
+};
+
 /** One form for a routine: on or off, what to do, when, a test and what happened before. */
-export const RoutineEditor: React.FC<RoutineEditorProps> = ({ routine, agent, onClose }) => {
+export const RoutineEditor: React.FC<RoutineEditorProps> = ({ routine, agent, onClose, inDialog }) => {
   const { agents, cmd, act, pushToast, refreshRoutines, runs } = useWeave();
   const { confirm, node } = useConfirm();
   const [name, setName] = useState(routine?.name || '');
-  const [agentId, setAgentId] = useState(routine?.agent || agent || agents[0]?.id || '');
+  const [agentId, setAgentId] = useState(routine ? (agents.some((a) => a.id === routine.agent) ? routine.agent : '') : agent || agents[0]?.id || '');
   const [prompt, setPrompt] = useState(routine?.prompt || '');
   const [plan, setPlan] = useState<Plan>(() => (routine ? readPlan(routine.schedule) : NEW_PLAN));
   const [tz, setTz] = useState(routine?.tz || browserTimeZone());
@@ -56,6 +108,8 @@ export const RoutineEditor: React.FC<RoutineEditorProps> = ({ routine, agent, on
   const [error, setError] = useState('');
   const [next, setNext] = useState<number[]>([]);
   const [history, setHistory] = useState<RunItem[]>([]);
+  const [historyError, setHistoryError] = useState(false);
+  const [stepAgents, setStepAgents] = useState<Record<number, string>>({});
   const testing = Boolean(routine && Object.values(runs).some((run) => run.routine === routine.id));
 
   const schedule = useMemo(() => (planOk(plan) ? writePlan(plan) : undefined), [plan]);
@@ -85,14 +139,25 @@ export const RoutineEditor: React.FC<RoutineEditorProps> = ({ routine, agent, on
     if (!routine) return;
     let gone = false;
     cmd<{ runs?: RunItem[] }>('routine.runs', { id: routine.id, limit: 10 })
-      .then((res) => !gone && setHistory(res?.runs || []))
-      .catch(() => !gone && setHistory([]));
+      .then((res) => {
+        if (gone) return;
+        setHistory(res?.runs || []);
+        setHistoryError(false);
+      })
+      .catch(() => !gone && setHistoryError(true));
     return () => {
       gone = true;
     };
   }, [routine?.id, routine?.last?.at, routine?.last?.status, testing, cmd]);
 
-  const ready = Boolean(name.trim() && !prompt.includes('[URL]') && prompt.trim() && agentId && planOk(plan));
+  // Its agent, or one of its steps', was deleted: it can't run until that is put right.
+  const agentGone = Boolean(routine && !agents.some((a) => a.id === routine.agent));
+  const blocked = agentGone || Boolean(routine?.missing?.length);
+
+  const steps = routine?.flow || [];
+  const goneSteps = steps.map((step, index) => ({ step, index })).filter(({ step }) => !agents.some((a) => a.id === step.agent));
+
+  const ready = Boolean(goneSteps.every(({ index }) => stepAgents[index]) && name.trim() && !prompt.includes('[URL]') && prompt.trim() && agentId && planOk(plan));
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -106,6 +171,7 @@ export const RoutineEditor: React.FC<RoutineEditorProps> = ({ routine, agent, on
         prompt: prompt.trim(),
         ...(schedule && (touched || !routine) ? { schedule } : {}),
         tz,
+        ...(goneSteps.length > 0 ? { flow: steps.map((step, index) => ({ ...step, agent: stepAgents[index] || step.agent })) } : {}),
         ...(gate.trim() === firstGate ? {} : { gate: gate.trim() ? { command: gate.trim(), timeout: 60 } : null }),
       });
       await refreshRoutines().catch(() => undefined);
@@ -144,18 +210,24 @@ export const RoutineEditor: React.FC<RoutineEditorProps> = ({ routine, agent, on
 
   return (
     <form className="routine-editor" onSubmit={save}>
-      <div className="routine-head">
-        <button type="button" className="btn-icon" onClick={onClose} aria-label={t('Back')} title={t('Back')}>
-          <ArrowLeft size={17} />
-        </button>
-        <strong>{routine ? t('Routine') : t('New routine')}</strong>
-        {routine && (
-          <label className="routine-active">
-            <span>{routine.on ? t('Active') : t('Paused')}</span>
-            <input type="checkbox" role="switch" aria-label={t('Active')} checked={routine.on} onChange={() => void toggle()} />
-          </label>
-        )}
-      </div>
+      {(!inDialog || routine) && (
+        <div className="routine-head">
+          {!inDialog && (
+            <>
+              <button type="button" className="btn-icon" onClick={onClose} aria-label={t('Back')} title={t('Back')}>
+                <ArrowLeft size={17} />
+              </button>
+              <strong>{routine ? t('Routine') : t('New routine')}</strong>
+            </>
+          )}
+          {routine && (
+            <label className="routine-active">
+              <span>{routine.on && !blocked ? t('Active') : t('Paused')}</span>
+              <input type="checkbox" role="switch" aria-label={t('Active')} checked={routine.on && !blocked} disabled={blocked} onChange={() => void toggle()} />
+            </label>
+          )}
+        </div>
+      )}
 
       {!routine && <div className="templates" role="group" aria-label={t('Templates')}>
         {[
@@ -171,15 +243,28 @@ export const RoutineEditor: React.FC<RoutineEditorProps> = ({ routine, agent, on
         <input id="rt-name" className="input" required value={name} onChange={(e) => setName(e.target.value)} placeholder={t('Morning check')} />
       </div>
 
-      {!agent && (
+      {(!agent || agentGone) && (
         <div className="field">
           <label className="field-label" htmlFor="rt-agent">{t('Agent')}</label>
           <select id="rt-agent" className="select" value={agentId} onChange={(e) => setAgentId(e.target.value)}>
             {agents.length === 0 && <option value="">{t('Create an agent first.')}</option>}
+            {agents.length > 0 && !agentId && <option value="" disabled>{t('Pick an agent')}</option>}
             {agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
+          {agentGone && <span className="field-hint">{t('Its agent was deleted. Pick another, save, and turn the routine on again.')}</span>}
         </div>
       )}
+
+      {goneSteps.map(({ step, index }) => (
+        <div className="field" key={index}>
+          <label className="field-label" htmlFor={`rt-step-${index}`}>{t('Agent for step {name}', { name: String(step.name || index + 1) })}</label>
+          <select id={`rt-step-${index}`} className="select" value={stepAgents[index] || ''} onChange={(e) => setStepAgents((before) => ({ ...before, [index]: e.target.value }))}>
+            <option value="" disabled>{t('Pick an agent')}</option>
+            {agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+          <span className="field-hint">{t('Its agent was deleted. Pick another, save, and turn the routine on again.')}</span>
+        </div>
+      ))}
 
       <div className="field">
         <label className="field-label" htmlFor="rt-prompt">{t('Instruction')}</label>
@@ -197,7 +282,7 @@ export const RoutineEditor: React.FC<RoutineEditorProps> = ({ routine, agent, on
       <div className="field">
         <label className="field-label" htmlFor="rt-kind">{t('When to run')}</label>
         <select id="rt-kind" className="select" value={plan.kind} onChange={(e) => edit({ kind: e.target.value as PlanKind })}>
-          {plan.kind === 'other' && <option value="other">{serverText(routine?.when) || t('Only by hand or a signal')}</option>}
+          {plan.kind === 'other' && <option value="other">{serverText(routine?.when) || t('Only by hand, by webhook or on an event')}</option>}
           {KINDS.map((kind) => <option key={kind.value} value={kind.value}>{t(kind.label)}</option>)}
         </select>
       </div>
@@ -260,6 +345,8 @@ export const RoutineEditor: React.FC<RoutineEditorProps> = ({ routine, agent, on
 
       {next.length > 0 && <p className="field-hint">{t('Next: {time}', { time: next.slice(0, 3).map((at) => formatTime(at)).join(', ') })}</p>}
 
+      {routine?.hook && <WebhookField routine={routine} />}
+
       <details className="more-options">
         <summary>{t('More options')}</summary>
         <div className="more-options-body">
@@ -284,7 +371,7 @@ export const RoutineEditor: React.FC<RoutineEditorProps> = ({ routine, agent, on
         </button>
         {routine && (
           <>
-            <button type="button" className="btn" onClick={() => void test()} disabled={testing}>
+            <button type="button" className="btn" onClick={() => void test()} disabled={testing || blocked}>
               <Play size={14} />
               <span>{testing ? t('Running...') : t('Test run')}</span>
             </button>
@@ -298,12 +385,13 @@ export const RoutineEditor: React.FC<RoutineEditorProps> = ({ routine, agent, on
       {routine && (
         <section className="routine-history">
           <h3>{t('Run history')}</h3>
-          {history.length === 0 && <p className="field-hint">{t('It has not run yet.')}</p>}
+          {historyError && <p className="field-error" role="alert">{t('Could not load the run history.')}</p>}
+          {!historyError && history.length === 0 && <p className="field-hint">{t('It has not run yet.')}</p>}
           {history.map((run, index) => (
             <div key={run.run || index} className="history-row">
               <span className={`history-mark ${run.status === 'failed' ? 'bad' : ''}`} aria-hidden="true" />
               <span className="history-text">
-                <span>{word(run.status)}</span>
+                <span>{sentence(word(run.status))}</span>
                 {(run.error || run.said) && <span className="field-hint">{serverText(run.error) || run.said}</span>}
               </span>
               <span className="field-hint tabular">{formatTime(run.at)}</span>

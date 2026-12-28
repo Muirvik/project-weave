@@ -719,7 +719,7 @@ export const VoiceLiveView: React.FC<VoiceLiveViewProps> = ({ agent, conversatio
           <span>{muted ? t('Unmute microphone') : t('Mute')}</span>
         </button>
 
-        <button type="button" className="btn btn-danger" onClick={handleEnd}>
+        <button type="button" className="btn btn-danger-solid" onClick={handleEnd}>
           <PhoneOff size={16} aria-hidden="true" />
           <span>{t('End')}</span>
         </button>
