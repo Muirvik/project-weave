@@ -1,13 +1,22 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import {
   Activity,
-  Bot,
+  AppWindow,
+  Bell,
+  BellOff,
   BookOpen,
+  Bot,
+  ChevronDown,
+  ChevronRight,
   Clock,
+  Copy,
   Cpu,
+  Eye,
+  EyeOff,
   Folder,
   FolderOpen,
+  FolderPlus,
+  Hash,
   KeyRound,
   LogOut,
   MessageSquare,
@@ -16,49 +25,46 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Pin,
+  PinOff,
+  Plug,
   Plus,
   Search,
   Settings,
   ShoppingBag,
   Sun,
+  Trash2,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
-import { errorText, formatTime, threadColorCss, threadName } from '../lib/format';
+import type { Agent, Conversation } from '../types/protocol';
+import { cutSnippet, isUnread, lastSaid, mainOf, threadsOf, type Found } from '../lib/chats';
+import { errorText, formatTime, threadName } from '../lib/format';
 import { useWeave, type NavSection } from '../state/store';
 import { agentThreadState } from './ThreadLine';
-import { AgentAvatar } from './AgentAvatar';
+import { AgentAvatar, GroupAvatar } from './AgentAvatar';
+import { RoomIcon, useDeleteRoom } from './GroupChatModal';
+import { PopMenu, spotBelow, type MenuItem, type MenuSpot } from './PopMenu';
 import { RailTooltip } from './RailTooltip';
+import { useConfirm } from './ui';
+import { useAgentActions } from './useAgentActions';
 import { UsageDock } from './UsageDock';
-import { WeaveLogo } from './WeaveLogo';
 import { LanguageSwitch, serverText, t } from '../i18n';
 
 interface SidebarProps {
   open: boolean;
   onOpen: () => void;
   onClose: () => void;
-  onOpenNewAgent: () => void;
-  onOpenNewRoom: () => void;
+  onOpenNewAgent: (group?: string) => void;
+  onOpenNewRoom: (group?: string) => void;
+  onEditAgent: (agent: Agent) => void;
+  onEditRoom: (conversation: Conversation) => void;
 }
 
-/** How many threads show under an agent before "more". */
-const THREADS = 6;
+/** How many chats get their last line fetched at the start. The rest load when opened. */
+const PREVIEWS = 24;
 
-/** Strips Markdown markers so a sidebar preview reads like plain text. */
-function plainPreview(raw: string): string {
-  const cleaned = raw
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/^#{1,6}\s+/gm, '')
-    .replace(/^\s*>\s?/gm, '')
-    .replace(/^\s*[-*+]\s+/gm, '')
-    .replace(/^\s*\|.*$/gm, ' ')
-    .replace(/[`*_~]+/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return cleaned.length > 100 ? `${cleaned.slice(0, 100)}...` : cleaned;
-}
+type Row = { id: string; name: string; at: number; pinned: boolean; group?: string; agent?: Agent; room?: Conversation };
 
 export const Sidebar: React.FC<SidebarProps> = ({
   open,
@@ -66,11 +72,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onClose,
   onOpenNewAgent,
   onOpenNewRoom,
+  onEditAgent,
+  onEditRoom,
 }) => {
   const {
     theme,
     toggleTheme,
     wsStatus,
+    loaded,
     welcome,
     isOwner,
     canManagePeople,
@@ -85,19 +94,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
     groups,
     conversations,
     messagesByConv,
+    loadConversationMessages,
     activeConversationId,
-    setActiveConversationId,
     runs,
     tools,
     approvals,
+    proposals,
     linkAsks,
     signOut,
     cmd,
     act,
     pushToast,
   } = useWeave();
+  const actions = useAgentActions();
 
   const [query, setQuery] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [found, setFound] = useState<Found[]>([]);
+  const [showHidden, setShowHidden] = useState(false);
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem('weave.sidebar.collapsed.v1') === '1';
@@ -107,11 +121,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
   });
   // On a phone the sidebar is a drawer, and that always shows everything.
   const rail = collapsed && !open;
-  const [moreAt, setMoreAt] = useState<{ left: number; top: number } | null>(null);
-  const moreOpen = moreAt !== null;
+  // The one menu that is open: that of a chat, or one of the buttons around the list.
+  const [menu, setMenu] = useState<{ of: string; label: string; at: MenuSpot; items: MenuItem[] } | null>(null);
+  const [creatingFolder, setCreatingFolder] = useState(false);
+  const [editingFolder, setEditingFolder] = useState('');
+  const [folderName, setFolderName] = useState('');
+  const [folderBusy, setFolderBusy] = useState(false);
+  const { confirm, node: confirmNode } = useConfirm();
+  const { deleteRoom, node: deleteRoomNode } = useDeleteRoom();
   const asideRef = useRef<HTMLElement | null>(null);
-  const moreRef = useRef<HTMLButtonElement | null>(null);
-  const [allThreads, setAllThreads] = useState(false);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const wantSearch = useRef(false);
 
@@ -124,7 +142,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     document.querySelector('.app-shell')?.classList.toggle('sidebar-collapsed', collapsed);
   }, [collapsed]);
 
-  // Cmd/Ctrl+B toggles the rail; Cmd/Ctrl+K always reveals the agent filter.
+  // Cmd/Ctrl+B toggles the rail; Cmd/Ctrl+K always opens the search.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector('[aria-modal="true"], [role="alertdialog"]')) return;
@@ -142,6 +160,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         e.preventDefault();
         wantSearch.current = true;
         setCollapsed(false);
+        setSearching(true);
         onOpen();
         searchRef.current?.focus();
         searchRef.current?.select();
@@ -157,115 +176,93 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onOpen, onClose]);
   useEffect(() => {
-    if (!moreOpen) return;
-    document.querySelector<HTMLElement>('#morePopover [role="menuitem"]')?.focus();
-    const close = () => setMoreAt(null);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        close();
-        moreRef.current?.focus();
-      }
-      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-      const items = [...document.querySelectorAll<HTMLElement>('#morePopover [role="menuitem"]')];
-      const at = items.indexOf(document.activeElement as HTMLElement);
-      if (!items.length) return;
-      e.preventDefault();
-      items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
-    };
-    const onPointer = (e: PointerEvent) => {
-      const target = e.target as Element | null;
-      if (!target?.closest('#morePopover') && !moreRef.current?.contains(target)) close();
-    };
-    document.addEventListener('keydown', onKey);
-    document.addEventListener('pointerdown', onPointer);
-    window.addEventListener('resize', close);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.removeEventListener('pointerdown', onPointer);
-      window.removeEventListener('resize', close);
-    };
-  }, [moreOpen]);
-  useEffect(() => {
     if (open && wantSearch.current) searchRef.current?.focus();
     wantSearch.current = false;
   }, [open]);
 
-  const pendingApprovalsByAgent = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const a of Object.values(approvals)) {
-      if (a.answered) continue;
-      const run = runs[a.run];
-      if (run?.agent) counts[run.agent] = (counts[run.agent] || 0) + 1;
-    }
-    return counts;
-  }, [approvals, runs]);
+  const q = query.trim().toLowerCase();
 
-  const pendingApprovalsCount = useMemo(
-    () => Object.values(approvals).filter((a) => !a.answered).length,
+  // What was said, beside the names: the server looks through every chat.
+  useEffect(() => {
+    if (q.length < 2) {
+      setFound([]);
+      return;
+    }
+    let gone = false;
+    const timer = window.setTimeout(() => {
+      cmd<{ results?: { message: { id: string; conversation: string; at: number }; snippet: string }[] }>('messages.search', { query: q, limit: 50 })
+        .then((res) => {
+          if (gone) return;
+          setFound(
+            (res?.results || [])
+              .map(({ message, snippet }) => ({ message: message.id, conversation: message.conversation, at: message.at, ...cutSnippet(snippet) }))
+              .sort((a, b) => b.at - a.at)
+              .slice(0, 12)
+          );
+        })
+        .catch(() => {
+          if (!gone) setFound([]);
+        });
+    }, 250);
+    return () => {
+      gone = true;
+      window.clearTimeout(timer);
+    };
+  }, [q, cmd]);
+
+  // The last line of each chat, so the list says something before it is opened.
+  const asked = useRef(new Set<string>());
+  useEffect(() => {
+    if (demoMode || wsStatus !== 'connected') return;
+    const chats = [...agents.flatMap((a) => mainOf(conversations, a.id) || []), ...conversations.filter((c) => c.room && !c.archived)];
+    for (const chat of chats.slice(0, PREVIEWS)) {
+      if (messagesByConv[chat.id] || asked.current.has(chat.id)) continue;
+      asked.current.add(chat.id);
+      loadConversationMessages(chat.id).catch(() => undefined);
+    }
+  }, [agents, conversations, messagesByConv, demoMode, wsStatus, loadConversationMessages]);
+
+  const nameOf = (id: string) => agents.find((a) => a.id === id)?.name || '';
+  const newestOf = (c?: Conversation) => (c ? Math.max(lastSaid(messagesByConv[c.id]).at, c.at || 0) : 0);
+
+  const waiting = useMemo(
+    () => Object.values(approvals).filter((a) => !a.answered),
     [approvals]
   );
+  const waitingFor = (agent: string) => waiting.filter((a) => runs[a.run]?.agent === agent).length;
 
-  const rooms = useMemo(
-    () => conversations.filter((c) => Boolean(c.room) && !c.archived),
-    [conversations]
-  );
-
-  const visibleAgents = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return agents
+  const rows: Row[] = [
+    ...agents
       .filter((a) => !a.hidden)
-      .filter((a) => !q || a.name.toLowerCase().includes(q) || (a.acp_agent || '').toLowerCase().includes(q))
-      .sort((a, b) => {
-        if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
-        return (a.order ?? 9999) - (b.order ?? 9999);
-      });
-  }, [agents, query]);
+      .map((agent) => ({
+        id: agent.id,
+        name: agent.name,
+        at: Math.max(newestOf(mainOf(conversations, agent.id)), ...threadsOf(conversations, agent.id).map((c) => c.at || 0)),
+        pinned: Boolean(agent.pinned),
+        group: agent.group,
+        agent,
+      })),
+    ...conversations
+      .filter((c) => c.room && !c.archived)
+      .map((room) => ({
+        id: room.id,
+        name: room.room?.name || room.title || t('Channel'),
+        at: newestOf(room),
+        pinned: false,
+        group: room.room?.group,
+        room,
+      })),
+  ]
+    .filter((row) => !q || row.name.toLowerCase().includes(q))
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.at - a.at || a.name.localeCompare(b.name));
+  const folders = groups;
+  const loose = rows.filter((row) => !row.group || !groups.some((folder) => folder.id === row.group));
+  const hidden = agents.filter((a) => a.hidden);
 
-  const openAgentChat = async (agentId: string) => {
-    setSection('chat');
-    const existing =
-      conversations.find((c) => c.agent === agentId && c.main && !c.room) ||
-      conversations.find((c) => c.agent === agentId && !c.room);
-    if (existing) {
-      setActiveConversationId(existing.id);
-    } else {
-      try {
-        const res = await cmd<{ conversation?: string | { id: string } }>('conversation.create', {
-          agent: agentId,
-        });
-        const newId =
-          typeof res?.conversation === 'string'
-            ? res.conversation
-            : res?.conversation?.id;
-        if (newId) setActiveConversationId(newId);
-      } catch (err) {
-        pushToast(t('Could not open the chat'), errorText(err), 'bad');
-      }
-    }
-    onClose();
-  };
+  const activeConv = conversations.find((c) => c.id === activeConversationId);
 
-  const openNewThreadFor = async (agentId: string) => {
-    setSection('chat');
-    try {
-      const res = await cmd<{ conversation?: string | { id: string } }>('conversation.create', {
-        agent: agentId,
-        beside: true,
-      });
-      const newId =
-        typeof res?.conversation === 'string'
-          ? res.conversation
-          : res?.conversation?.id;
-      if (newId) setActiveConversationId(newId);
-    } catch (err) {
-      pushToast(t('New chat failed'), errorText(err), 'bad');
-    }
-    onClose();
-  };
-
-  const openRoom = (convId: string) => {
-    setSection('chat');
-    setActiveConversationId(convId);
+  const openConversation = (id: string) => {
+    actions.openConversation(id);
     onClose();
   };
 
@@ -273,131 +270,259 @@ export const Sidebar: React.FC<SidebarProps> = ({
     if (next === 'marketplace') openMemory('library');
     else if (next === 'settings') openSettings('');
     else setSection(next);
-    setMoreAt(null);
     onClose();
   };
 
-  const pinnedAgents = visibleAgents.filter((a) => Boolean(a.pinned) && !a.group);
-  const ungroupedAgents = visibleAgents.filter((a) => !a.pinned && !a.group);
+  const page = (id: NavSection | 'marketplace', label: string, icon: React.ReactNode, badge?: number): MenuItem => ({
+    id,
+    label,
+    icon,
+    badge,
+    onSelect: () => goSection(id),
+  });
+  const waitingProposals = useMemo(
+    () => proposals.filter((p) => p.status === 'waiting').length,
+    [proposals]
+  );
 
-  const activeConv = conversations.find((c) => c.id === activeConversationId);
-
-  const navItems: { id: NavSection | 'marketplace'; label: string; icon: React.ReactNode; badge?: number; hideInRail?: boolean }[] = [
-    { id: 'marketplace', label: t('Marketplace'), icon: <ShoppingBag size={14} /> },
-    { id: 'brains', label: t('Brains & MCP'), icon: <Cpu size={14} /> },
-    { id: 'routines', label: t('Routines'), icon: <Clock size={14} /> },
-    { id: 'memory', label: t('Memory & Skills'), icon: <BookOpen size={14} /> },
-    { id: 'activity', label: t('Activity Log'), icon: <Activity size={14} /> },
-    { id: 'secrets', label: t('Secrets Vault'), icon: <KeyRound size={14} />, hideInRail: true },
-    { id: 'people', label: canManagePeople ? t('People & Devices') : t('Devices'), icon: <Users size={14} />, badge: linkAsks.length, hideInRail: true },
-    { id: 'settings', label: t('Settings'), icon: <Settings size={14} />, hideInRail: true },
+  const pages = (): MenuItem[] => [
+    page('settings', t('Settings'), <Settings size={15} />),
+    page('apps', t('Apps'), <AppWindow size={15} />),
+    page('brains', t('Brains & MCP'), <Cpu size={15} />),
+    page('routines', t('Routines'), <Clock size={15} />),
+    page('memory', t('Memory & Skills'), <BookOpen size={15} />, waitingProposals),
+    page('marketplace', t('Marketplace'), <ShoppingBag size={15} />),
+    page('secrets', t('Secrets Vault'), <KeyRound size={15} />),
+    page('activity', t('Activity Log'), <Activity size={15} />),
+    page('people', canManagePeople ? t('People & Devices') : t('Devices'), <Users size={15} />, linkAsks.length),
   ];
 
-  const agentPreview = (agentId: string, state: ReturnType<typeof agentThreadState>) => {
-    if (state === 'waiting') return { text: t('Waiting for approval'), bad: false, time: '' };
-    if (state === 'tool') {
-      const activeRun = Object.values(runs).find((r) => r.agent === agentId && !r.routine && !r.quiet);
-      const running = activeRun
-        ? Object.values(tools).find((tc) => tc.run === activeRun.run && tc.status === 'running')
-        : undefined;
-      return { text: serverText(running?.doing || running?.title) || t('Running tool'), bad: false, time: '' };
-    }
-    if (state === 'writing') return { text: t('Writing...'), bad: false, time: '' };
-    if (state === 'thinking') return { text: t('Thinking...'), bad: false, time: '' };
+  const newItems = (): MenuItem[] => [
+    { id: 'agent', label: t('New agent'), icon: <Bot size={15} />, onSelect: () => onOpenNewAgent() },
+    { id: 'room', label: t('New channel'), icon: <Hash size={15} />, onSelect: () => onOpenNewRoom() },
+    { id: 'folder', label: t('New folder'), icon: <FolderPlus size={15} />, onSelect: () => { setCollapsed(false); setEditingFolder(''); setFolderName(''); setCreatingFolder(true); } },
+  ];
 
-    const main =
-      conversations.find((c) => c.agent === agentId && c.main && !c.room) ||
-      conversations.find((c) => c.agent === agentId && !c.room);
-    const list = main ? messagesByConv[main.id] || [] : [];
-    for (let i = list.length - 1; i >= 0; i -= 1) {
-      const m = list[i];
-      if (m.deleted || m.role === 'loom' || m.answer) continue;
-      if (m.status === 'failed') {
-        return { text: serverText(m.error) || t('Failed'), bad: true, time: formatTime(m.at) };
-      }
-      const line = plainPreview(m.blocks.find((b) => b.kind === 'text' && b.text)?.text || '');
-      if (line) return { text: line, bad: false, time: formatTime(m.at) };
+  const saveFolder = async () => {
+    const name = folderName.trim();
+    if (!name || folderBusy) return;
+    setFolderBusy(true);
+    try {
+      if (editingFolder) await cmd('group.update', { group: editingFolder, name });
+      else await cmd('group.create', { name });
+      setCreatingFolder(false);
+      setEditingFolder('');
+      setFolderName('');
+    } catch (err) {
+      pushToast(t('Could not change the folder'), errorText(err), 'bad');
+    } finally {
+      setFolderBusy(false);
     }
-    return { text: '', bad: false, time: '' };
   };
 
-  const renderAgentRow = (agent: typeof agents[number]) => {
-    const isActive = section === 'chat' && activeConv && !activeConv.room && activeConv.agent === agent.id;
-    const state = agentThreadState(agent.id, runs, tools, approvals, conversations, messagesByConv);
-    const preview = agentPreview(agent.id, state);
-    const pending = pendingApprovalsByAgent[agent.id] || 0;
+  const folderMenu = (folder: (typeof groups)[number]): MenuItem[] => [
+    { id: 'rename', label: t('Rename folder'), icon: <FolderOpen size={14} />, onSelect: () => { setEditingFolder(folder.id); setFolderName(folder.name); setCreatingFolder(true); } },
+    { id: 'agent', label: t('New agent here'), icon: <Bot size={14} />, onSelect: () => onOpenNewAgent(folder.id) },
+    { id: 'room', label: t('New channel here'), icon: <Hash size={14} />, onSelect: () => onOpenNewRoom(folder.id) },
+    {
+      id: 'delete', label: t('Delete folder'), icon: <Trash2 size={14} />, danger: true,
+      onSelect: async () => {
+        const yes = await confirm({ title: t('Delete folder?'), body: t('The agents and channels stay, but lose this folder.'), action: t('Delete folder') });
+        if (yes) await act('group.delete', { group: folder.id }, t('Could not delete the folder'));
+      },
+    },
+  ];
 
-    // The threads of the agent that is open: the newest, and the one that is read now.
-    const threads = isActive
-      ? conversations
-          .filter((c) => c.agent === agent.id && !c.room && !c.side && !c.main && !c.archived)
-          .sort((a, b) => (b.at || 0) - (a.at || 0))
-      : [];
-    const shown = threads.filter((c, n) => allThreads || n < THREADS || c.id === activeConversationId);
+  const moveItems = (id: string, room: boolean): MenuItem[] => [
+    ...groups.map((folder) => ({
+      id: `move-${folder.id}`,
+      label: t('Move to folder: {name}', { name: folder.name }),
+      icon: <Folder size={14} />,
+      onSelect: () => void act(room ? 'room.update' : 'agent.group', room ? { conversation: id, group: folder.id } : { agent: id, group: folder.id }, t('Could not move')),
+    })),
+    ...(groups.length ? [{ id: 'move-none', label: t('No folder'), icon: <FolderOpen size={14} />, onSelect: () => void act(room ? 'room.update' : 'agent.group', room ? { conversation: id, group: '' } : { agent: id, group: '' }, t('Could not move')) }] : []),
+  ];
+
+  // What waits for a yes or a no comes first, each a step away.
+  const bellItems = (): MenuItem[] => [
+    ...waiting.flatMap((ask) => {
+      const run = runs[ask.run];
+      if (!run) return [];
+      return [{
+        id: ask.call,
+        label: t('{name} waits for approval', { name: nameOf(run.agent) }),
+        icon: <Bell size={15} />,
+        onSelect: () => openConversation(run.conversation),
+      }];
+    }),
+    ...(waitingProposals > 0
+      ? [{
+          id: 'proposals',
+          label: t('{count} waiting proposals', { count: waitingProposals }),
+          icon: <BookOpen size={15} />,
+          badge: waitingProposals,
+          onSelect: () => {
+            openMemory('proposals');
+            onClose();
+          },
+        }]
+      : []),
+    ...(linkAsks.length ? [page('people', t('A device wants to connect'), <Users size={15} />, linkAsks.length)] : []),
+    page('activity', t('Activity Log'), <Activity size={15} />),
+  ];
+  const bellCount = waiting.length + linkAsks.length + waitingProposals;
+
+  const agentMenu = (agent: Agent): MenuItem[] => [
+    { id: 'settings', label: t('Agent settings'), icon: <Settings size={14} />, onSelect: () => onEditAgent(agent) },
+    { id: 'thread', label: t('New thread'), icon: <Plus size={14} />, onSelect: () => { void actions.newThread(agent.id); onClose(); } },
+    {
+      id: 'pin',
+      label: agent.pinned ? t('Unpin') : t('Pin to top'),
+      icon: agent.pinned ? <PinOff size={14} /> : <Pin size={14} />,
+      onSelect: () => void actions.pin(agent),
+    },
+    {
+      id: 'mute',
+      label: agent.muted ? t('Unmute') : t('Mute notifications'),
+      icon: agent.muted ? <Bell size={14} /> : <BellOff size={14} />,
+      onSelect: () => void actions.mute(agent),
+    },
+    { id: 'copy', label: t('Duplicate'), icon: <Copy size={14} />, onSelect: () => void actions.duplicate(agent) },
+    {
+      id: 'hide',
+      label: agent.hidden ? t('Show in sidebar') : t('Hide from sidebar'),
+      icon: agent.hidden ? <Eye size={14} /> : <EyeOff size={14} />,
+      onSelect: () => void actions.hide(agent),
+    },
+    ...moveItems(agent.id, false),
+    { id: 'delete', label: t('Delete agent'), icon: <Trash2 size={14} />, danger: true, onSelect: () => void actions.remove(agent) },
+  ];
+
+  const roomMenu = (conversation: Conversation): MenuItem[] => [
+    { id: 'settings', label: t('Channel settings'), icon: <Settings size={14} />, onSelect: () => onEditRoom(conversation) },
+    ...moveItems(conversation.id, true),
+    { id: 'delete', label: t('Delete channel'), icon: <Trash2 size={14} />, danger: true, onSelect: () => void deleteRoom(conversation) },
+  ];
+
+  const folderInput = () => (
+    <div className="folder-create">
+      <FolderPlus size={14} aria-hidden="true" />
+      <input
+        className="input"
+        aria-label={editingFolder ? t('Rename folder') : t('New folder')}
+        placeholder={t('Folder name')}
+        value={folderName}
+        maxLength={60}
+        autoFocus
+        disabled={folderBusy}
+        onChange={(event) => setFolderName(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            void saveFolder();
+          } else if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            setCreatingFolder(false);
+            setEditingFolder('');
+            setFolderName('');
+          }
+        }}
+      />
+    </div>
+  );
+
+  /** Opens a menu from its button; a second press closes it again. */
+  const menuButton = (of: string, label: string, items: () => MenuItem[], above = false) => ({
+    'aria-haspopup': 'menu' as const,
+    'aria-expanded': menu?.of === of,
+    onPointerDown: (e: React.PointerEvent) => {
+      // The menu closes on any press, and this button is what opened it.
+      if (menu?.of === of) e.stopPropagation();
+    },
+    onClick: (e: React.MouseEvent<HTMLElement>) => {
+      const box = e.currentTarget.getBoundingClientRect();
+      const list = items();
+      const at = rail
+        ? { left: box.right + 10, top: box.top }
+        : above
+          ? { left: box.left, top: box.top - 8 - list.length * 36 - 60 }
+          : spotBelow(e.currentTarget);
+      setMenu(menu?.of === of ? null : { of, label, at, items: list });
+    },
+  });
+
+  /** What an agent is doing now, or else the last thing said. */
+  const previewOf = (row: Row) => {
+    if (row.room) return lastSaid(messagesByConv[row.room.id], nameOf);
+    const state = agentThreadState(row.id, runs, tools, approvals, conversations, messagesByConv);
+    const now = (text: string) => ({ text, bad: false, at: row.at });
+    if (state === 'waiting') return now(t('Waiting for approval'));
+    if (state === 'tool') {
+      const run = Object.values(runs).find((r) => r.agent === row.id && !r.routine && !r.quiet);
+      const running = run ? Object.values(tools).find((tc) => tc.run === run.run && tc.status === 'running') : undefined;
+      return now(serverText(running?.doing || running?.title) || t('Running tool'));
+    }
+    if (state === 'writing') return now(t('Writing...'));
+    if (state === 'thinking') return now(t('Thinking...'));
+    return lastSaid(messagesByConv[mainOf(conversations, row.id)?.id || '']);
+  };
+
+  const renderRow = (row: Row) => {
+    const { agent, room } = row;
+    const active = section === 'chat' && (room ? activeConversationId === room.id : Boolean(activeConv && !activeConv.room && activeConv.agent === row.id));
+    const preview = previewOf(row);
+    const pending = agent ? waitingFor(agent.id) : 0;
+    const main = agent ? mainOf(conversations, agent.id) : room;
+    const thread = agent ? threadsOf(conversations, agent.id).find((c) => isUnread(c, messagesByConv[c.id])) : undefined;
+    const mainUnread = Boolean(main && isUnread(main, messagesByConv[main.id]));
+    const unread = !active && (mainUnread || Boolean(thread));
+    const state = agent ? agentThreadState(agent.id, runs, tools, approvals, conversations, messagesByConv) : 'idle';
+    const items = () => (agent ? agentMenu(agent) : room ? roomMenu(room) : []);
+    const members = room ? (room.room?.members || []).flatMap((id) => agents.find((a) => a.id === id) || []) : [];
+    const said = [row.name, pending ? t('{count} pending', { count: pending }) : '', unread ? t('Unread') : ''].filter(Boolean).join(', ');
 
     return (
-      <React.Fragment key={agent.id}>
+      <div
+        key={row.id}
+        className={`row-with-menu ${menu?.of === row.id ? 'menu-open' : ''}`}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          setMenu({ of: row.id, label: row.name, at: { left: e.clientX, top: e.clientY }, items: items() });
+        }}
+      >
         <button
           type="button"
-          className={`agent-row ${isActive ? 'active' : ''}`}
-          aria-current={isActive ? 'page' : undefined}
-          onClick={() => openAgentChat(agent.id)}
-          aria-label={rail ? (pending > 0 ? `${agent.name}: ${t('{count} pending', { count: pending })}` : agent.name) : undefined}
-          title={rail ? undefined : agent.name}
-          data-tooltip={agent.name}
+          className={`chat-row ${active ? 'active' : ''} ${unread ? 'unread' : ''}`}
+          aria-current={active ? 'page' : undefined}
+          aria-label={said}
+          title={rail ? undefined : [row.name, room?.room?.title].filter(Boolean).join('\n')}
+          data-tooltip={row.name}
+          onClick={() => {
+            if (room) openConversation(room.id);
+            else if (!mainUnread && thread) openConversation(thread.id);
+            else {
+              void actions.openChat(row.id);
+              onClose();
+            }
+          }}
         >
-          <AgentAvatar agent={agent} size={rail ? 28 : 24} state={state} />
-          <span className="agent-row-name">{agent.name}</span>
-          <span className="agent-row-meta tabular">
-            {pending > 0 ? (
-              <span
-                className="agent-pending-pill"
-                style={{ '--c': threadColorCss(agent.color) } as React.CSSProperties}
-              >
-                {pending}
-              </span>
-            ) : (
-              <>
-                {agent.pinned ? <Pin size={11} aria-hidden="true" /> : null}
-                {preview.time ? <span>{preview.time}</span> : null}
-              </>
-            )}
-          </span>
-          {preview.text && (
-            <span className={`agent-row-sub ${preview.bad ? 'bad' : ''}`} aria-hidden="true">
-              {preview.text}
+          {agent ? <AgentAvatar agent={agent} size={38} state={state} /> : room?.room?.icon ? <RoomIcon icon={room.room.icon} color={room.room.color} size={38} /> : <GroupAvatar members={members} size={38} />}
+          <span className="chat-row-text">
+            <span className="chat-row-top">
+              <span className="chat-row-name">{row.name}</span>
+              {agent?.pinned ? <Pin size={11} aria-hidden="true" /> : null}
+              {agent?.muted ? <BellOff size={11} aria-hidden="true" /> : null}
+              <span className="chat-row-time tabular">{row.at ? formatTime(row.at) : ''}</span>
             </span>
-          )}
+            <span className={`chat-row-sub ${preview.bad ? 'bad' : ''}`}>{preview.text || (room ? room.room?.title || t('{count} agents', { count: members.length }) : t('Say hello'))}</span>
+          </span>
+          {pending > 0 ? <span className="chat-row-count tabular">{pending}</span> : unread ? <span className="chat-row-dot" /> : null}
         </button>
-
-        {isActive && (
-          <div className="nav-threads" role="group" aria-label={t('Threads of {name}', { name: agent.name })}>
-            {shown.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                className={`nav-item ${c.id === activeConversationId ? 'active' : ''}`}
-                aria-current={c.id === activeConversationId ? 'page' : undefined}
-                onClick={() => openRoom(c.id)}
-                title={threadName(c)}
-              >
-                <span className="nav-item-label">{threadName(c)}</span>
-              </button>
-            ))}
-            {threads.length > THREADS && (
-              <button type="button" className="nav-item" aria-expanded={allThreads} onClick={() => setAllThreads((s) => !s)}>
-                <span className="nav-item-label">
-                  {allThreads ? t('Show fewer') : t('{count} more', { count: threads.length - shown.length })}
-                </span>
-              </button>
-            )}
-            <button type="button" className="nav-item" onClick={() => openNewThreadFor(agent.id)}>
-              <Plus size={12} aria-hidden="true" />
-              <span className="nav-item-label">{t('New thread')}</span>
-            </button>
-          </div>
-        )}
-      </React.Fragment>
+        <button type="button" className="btn-icon row-menu-btn" aria-label={t('Options for {name}', { name: row.name })} {...menuButton(row.id, row.name, items)}>
+          <MoreHorizontal size={15} />
+        </button>
+      </div>
     );
   };
 
@@ -412,276 +537,227 @@ export const Sidebar: React.FC<SidebarProps> = ({
           : wsStatus === 'connecting'
             ? t('Connecting...')
             : t('Reconnecting...');
+  const userName = welcome?.username || t('Signed in');
+  const role = !loaded ? connectionLabel : isOwner ? t('Owner') : canManagePeople ? t('Admin') : t('Member');
 
-  const renderNavItem = (item: typeof navItems[number]) => (
-    <button
-      key={item.id}
-      type="button"
-      className={`nav-item ${section === item.id ? 'active' : ''} ${item.hideInRail ? 'hide-in-rail' : ''}`}
-      aria-current={section === item.id ? 'page' : undefined}
-      aria-label={item.badge ? `${item.label} (${item.badge})` : item.label}
-      data-tooltip={item.label}
-      onClick={() => goSection(item.id)}
-    >
-      {item.icon}
-      <span className="nav-item-label">{item.label}</span>
-      {item.badge ? <span className="badge badge-accent tabular">{item.badge}</span> : null}
-    </button>
-  );
-
-  const themeButton = (
-    <button
-      type="button"
-      className="btn-icon"
-      onClick={toggleTheme}
-      aria-label={theme === 'dark' ? t('Switch to light theme') : t('Switch to dark theme')}
-      title={theme === 'dark' ? t('Light theme') : t('Dark theme')}
-    >
-      {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
-    </button>
-  );
-  const signOutButton = (
-    <button type="button" className="btn-icon" onClick={signOut} aria-label={t('Sign out')} title={t('Sign out')}>
-      <LogOut size={14} />
-    </button>
-  );
+  const closeSearch = () => {
+    setSearching(false);
+    setQuery('');
+  };
 
   return (
     <>
       <div className={`drawer-scrim ${open ? 'open' : ''}`} onClick={onClose} aria-hidden="true" />
       <aside ref={asideRef} className={`sidebar ${open ? 'open' : ''} ${collapsed ? 'sidebar-collapsed' : ''}`} aria-label={t('Workspace navigation')}>
-        <div className="sidebar-top">
-          <div className="brand-lockup">
-            <WeaveLogo size={24} />
-            <span className="brand-name">Weave</span>
-          </div>
-          <div className="sidebar-top-actions">
-            <button
-              type="button"
-              className="btn-icon desktop-collapse-btn"
-              aria-expanded={!collapsed}
-              aria-label={collapsed ? t('Expand sidebar') : t('Collapse sidebar')}
-              title={rail ? undefined : t('Collapse sidebar')}
-              data-tooltip={collapsed ? t('Expand sidebar') : t('Collapse sidebar')}
-              onClick={() => setCollapsed((value) => !value)}
-            >
-              {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
-            </button>
-            {pendingApprovalsCount > 0 && (
-              <span className="badge badge-warn tabular sidebar-expanded-only" title={t('{count} pending', { count: pendingApprovalsCount })}>
-                {t('{count} pending', { count: pendingApprovalsCount })}
-              </span>
-            )}
-            <button
-              type="button"
-              className="btn-icon"
-              onClick={onOpenNewAgent}
-              aria-label={t('New agent')}
-              title={rail ? undefined : t('New agent')}
-              data-tooltip={t('New agent')}
-            >
-              <Plus size={16} />
-            </button>
-            <button
-              type="button"
-              className="btn-icon mobile-menu-btn"
-              onClick={onClose}
-              aria-label={t('Close navigation')}
-            >
-              <X size={16} />
-            </button>
-          </div>
+        <div className="sidebar-tools">
+          <button
+            type="button"
+            className="btn-icon desktop-collapse-btn"
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? t('Expand sidebar') : t('Collapse sidebar')}
+            title={rail ? undefined : t('Collapse sidebar')}
+            data-tooltip={collapsed ? t('Expand sidebar') : t('Collapse sidebar')}
+            onClick={() => setCollapsed((value) => !value)}
+          >
+            {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+          </button>
+          <button type="button" className="btn-icon mobile-menu-btn" onClick={onClose} aria-label={t('Close navigation')}>
+            <X size={18} />
+          </button>
+          <span className="sidebar-tools-gap" />
+          <button
+            type="button"
+            className="btn-icon"
+            aria-label={t('Search')}
+            title={rail ? undefined : t('Search')}
+            data-tooltip={t('Search')}
+            aria-keyshortcuts="Meta+K Control+K"
+            aria-expanded={searching}
+            onClick={() => {
+              if (searching && !rail) {
+                closeSearch();
+                return;
+              }
+              setCollapsed(false);
+              setSearching(true);
+              window.requestAnimationFrame(() => searchRef.current?.focus());
+            }}
+          >
+            <Search size={18} />
+          </button>
+          <button
+            type="button"
+            className="btn-icon"
+            aria-label={bellCount ? `${t('Notifications')} (${bellCount})` : t('Notifications')}
+            title={rail ? undefined : t('Notifications')}
+            data-tooltip={t('Notifications')}
+            {...menuButton('bell', t('Notifications'), bellItems)}
+          >
+            <Bell size={18} />
+            {bellCount > 0 && <span className="tool-dot tabular" aria-hidden="true">{bellCount}</span>}
+          </button>
+          <button
+            type="button"
+            className="btn-icon"
+            aria-label={t('New')}
+            title={rail ? undefined : t('New')}
+            data-tooltip={t('New')}
+            {...menuButton('new', t('New'), newItems)}
+          >
+            <Plus size={20} />
+          </button>
         </div>
 
-        <div className="sidebar-search">
-          <div className="search-wrap">
-            <Search size={13} aria-hidden="true" />
-            <input
-              ref={searchRef}
-              id="agentFilterInput"
-              type="search"
-              aria-keyshortcuts="Meta+K Control+K"
-              className="search-input"
-              placeholder={t('Filter agents...')}
-              aria-label={t('Filter agents')}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            {!query && <kbd className="search-kbd" aria-hidden="true">⌘K</kbd>}
+        {searching && !rail && (
+          <div className="sidebar-search">
+            <div className="search-wrap">
+              <Search size={14} aria-hidden="true" />
+              <input
+                ref={searchRef}
+                type="search"
+                className="search-input"
+                placeholder={t('Search chats and messages')}
+                aria-label={t('Search chats and messages')}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.stopPropagation();
+                    closeSearch();
+                  }
+                }}
+              />
+            </div>
           </div>
-        </div>
-
-        <div className="nav-list sidebar-shortcut">{navItems.filter((item) => item.id === 'marketplace').map(renderNavItem)}</div>
+        )}
 
         <div className="sidebar-scroll">
-          <div>
-            <div className="sidebar-section-head">
-              <span>{t('Agents')}</span>
-              <span className="tabular">{visibleAgents.length}</span>
-            </div>
-            <div className="nav-list">
-              {pinnedAgents.map(renderAgentRow)}
-              {ungroupedAgents.map(renderAgentRow)}
-
-              {groups.map((folder) => {
-                const folderAgents = visibleAgents.filter((a) => a.group === folder.id);
-                if (query.trim() && folderAgents.length === 0) return null;
-                return (
-                  <div key={folder.id} style={{ marginTop: 4 }}>
-                    <button
-                      type="button"
-                      className="nav-item"
-                      aria-label={folder.name}
-                      data-tooltip={folder.name}
-                      aria-expanded={!folder.collapsed}
-                      onClick={() =>
-                        act(
-                          'group.update',
-                          { group: folder.id, collapsed: !folder.collapsed },
-                          t('Could not change the folder')
-                        )
-                      }
-                      style={{ fontSize: 12, color: 'var(--ink-3)', minHeight: 26 }}
-                    >
-                      {folder.collapsed ? <Folder size={13} /> : <FolderOpen size={13} />}
-                      <span className="nav-item-label">{folder.name}</span>
-                      <span className="nav-count">{folderAgents.length}</span>
-                    </button>
-                    {!folder.collapsed && (
-                      <div className="folder-agents">
-                        {folderAgents.map(renderAgentRow)}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-
-              {visibleAgents.length === 0 && (
-                <button type="button" className="nav-item" aria-label={t('Create your first agent')} data-tooltip={t('Create your first agent')} onClick={onOpenNewAgent}>
-                  <Bot size={14} />
-                  <span className="nav-item-label">{t('Create your first agent')}</span>
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div>
-            <div className="sidebar-section-head">
-              <span>{t('Group Chats')}</span>
-              <button
-                type="button"
-                className="btn-icon"
-                style={{ width: 22, height: 22 }}
-                onClick={onOpenNewRoom}
-                aria-label={t('New group chat')}
-                title={t('New group chat')}
-              >
-                <Plus size={13} />
-              </button>
-            </div>
-            <div className="nav-list">
-              {rooms.map((r) => {
-                const active = section === 'chat' && activeConversationId === r.id;
-                return (
+          <nav className="chat-list" aria-label={t('Chats')}>
+            {creatingFolder && !editingFolder && !rail && folderInput()}
+            {loose.map(renderRow)}
+            {folders.map((folder) => {
+              const inside = rows.filter((row) => row.group === folder.id);
+              if (q && !inside.length) return null;
+              const renaming = creatingFolder && editingFolder === folder.id && !rail;
+              return (
+                <div key={folder.id} className="row-with-menu chat-folder">
+                  {renaming ? folderInput() : (<>
                   <button
-                    key={r.id}
                     type="button"
-                    className={`nav-item ${active ? 'active' : ''}`}
-                    aria-current={active ? 'page' : undefined}
-                    onClick={() => openRoom(r.id)}
-                    aria-label={r.room?.name || r.title || t('Group chat')}
-                    title={rail ? undefined : r.room?.name || r.title}
-                    data-tooltip={r.room?.name || r.title || t('Group chat')}
+                    className="chat-folder-head"
+                    aria-label={folder.name}
+                    data-tooltip={folder.name}
+                    aria-expanded={!folder.collapsed}
+                    onClick={() => act('group.update', { group: folder.id, collapsed: !folder.collapsed }, t('Could not change the folder'))}
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      setMenu({ of: `folder-${folder.id}`, label: folder.name, at: { left: event.clientX, top: event.clientY }, items: folderMenu(folder) });
+                    }}
                   >
-                    <MessageSquare
-                      size={14}
-                      style={{ color: threadColorCss(r.room?.color), flexShrink: 0 }}
-                    />
-                    <span className="nav-item-label">{r.room?.name || r.title || t('Group chat')}</span>
+                    {folder.collapsed ? <Folder size={14} /> : <FolderOpen size={14} />}
+                    <span>{folder.name}</span>
+                    <span className="tabular">{inside.length}</span>
+                  </button>
+                  <button type="button" className="btn-icon row-menu-btn" aria-label={t('Options for {name}', { name: folder.name })} {...menuButton(`folder-${folder.id}`, folder.name, () => folderMenu(folder))}>
+                    <MoreHorizontal size={15} />
+                  </button>
+                  </>)}
+                  {(!folder.collapsed || q) && inside.map(renderRow)}
+                </div>
+              );
+            })}
+            {loaded && agents.length === 0 && (
+              <button type="button" className="btn btn-primary first-agent" onClick={() => onOpenNewAgent()}>
+                <Plus size={15} />
+                <span className="sidebar-expanded-only">{t('Create your first agent')}</span>
+              </button>
+            )}
+          </nav>
+
+          {q && !rail && (
+            <div className="found-list">
+              {found.length > 0 && <div className="sidebar-section-head"><span>{t('Messages')}</span></div>}
+              {found.map((one) => {
+                const c = conversations.find((conv) => conv.id === one.conversation);
+                const where = c?.room?.name || nameOf(c?.agent || '');
+                return (
+                  <button key={one.message} type="button" className="found-row" onClick={() => openConversation(one.conversation)}>
+                    <span className="chat-row-top">
+                      <span className="chat-row-name">{where}{c && !c.room && !c.main ? `, ${threadName(c)}` : ''}</span>
+                      <span className="chat-row-time tabular">{formatTime(one.at)}</span>
+                    </span>
+                    <span className="found-text">{one.before}<mark>{one.hit}</mark>{one.after}</span>
                   </button>
                 );
               })}
-              {rooms.length === 0 && (
-                <span className="sidebar-expanded-only" style={{ padding: '4px 8px', fontSize: 12, color: 'var(--ink-3)' }}>
-                  {t('No group chats yet')}
-                </span>
-              )}
+              {rows.length === 0 && found.length === 0 && <p className="field-hint found-none">{t('Nothing found.')}</p>}
             </div>
-          </div>
+          )}
 
-          <div className="rail-divider" aria-hidden="true" />
-
-          <div>
-            <div className="sidebar-section-head">
-              <span>{t('Workspace')}</span>
-            </div>
-            <div className="nav-list">
-              {navItems.filter((item) => item.id !== 'marketplace').map(renderNavItem)}
-              <button
-                type="button"
-                ref={moreRef}
-                className="nav-item sidebar-collapsed-only"
-                aria-haspopup="menu"
-                aria-expanded={moreOpen}
-                aria-label={t('More')}
-                data-tooltip={t('More')}
-                onClick={(e) => {
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  setMoreAt((at) => (at ? null : { left: rect.right + 10, top: Math.max(12, Math.min(rect.top, window.innerHeight - 230)) }));
-                }}
-              >
-                <MoreHorizontal size={16} />
-                <span className="nav-item-label">{t('More')}</span>
+          {!q && !rail && hidden.length > 0 && (
+            <div className="hidden-list">
+              <button type="button" className="chat-folder-head" aria-expanded={showHidden} onClick={() => setShowHidden((on) => !on)}>
+                {showHidden ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                <span>{t('Hidden')}</span>
+                <span className="tabular">{hidden.length}</span>
               </button>
+              {showHidden && hidden.map((agent) => (
+                <div key={agent.id} className="hidden-row">
+                  <AgentAvatar agent={agent} size={26} />
+                  <button type="button" className="hidden-name" onClick={() => { void actions.openChat(agent.id); onClose(); }}>{agent.name}</button>
+                  <button type="button" className="btn btn-sm" onClick={() => void actions.hide(agent)}>{t('Show in sidebar')}</button>
+                </div>
+              ))}
             </div>
-          </div>
+          )}
         </div>
 
-        {moreAt && rail && createPortal(
-          <div id="morePopover" className="floating-popover more-popover open" role="menu" aria-label={t('More')} style={moreAt}>
-            {navItems.filter((item) => item.hideInRail).map((item) => (
-              <button key={item.id} type="button" role="menuitem" className="nav-item" onClick={() => goSection(item.id)}>
-                {item.icon}
-                <span className="nav-item-label">{item.label}</span>
-                {item.badge ? <span className="badge badge-accent tabular">{item.badge}</span> : null}
-              </button>
-            ))}
-            <button type="button" role="menuitem" className="nav-item" onClick={() => { setMoreAt(null); onOpenNewRoom(); }}>
-              <MessageSquare size={14} />
-              <span className="nav-item-label">{t('New group chat')}</span>
-            </button>
-            <div className="more-popover-actions">
-              <LanguageSwitch />
-              {themeButton}
-              {signOutButton}
-            </div>
-          </div>,
-          document.body
+        {menu && (
+          <PopMenu key={menu.of} id="rowMenu" label={menu.label} at={menu.at} items={menu.items} onClose={() => setMenu(null)}>
+            {menu.of === 'user' && (
+              <div className="more-popover-actions">
+                <LanguageSwitch />
+                <button
+                  type="button"
+                  className="btn-icon"
+                  onClick={toggleTheme}
+                  aria-label={theme === 'dark' ? t('Switch to light theme') : t('Switch to dark theme')}
+                  title={theme === 'dark' ? t('Light theme') : t('Dark theme')}
+                >
+                  {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+                </button>
+                <button type="button" className="btn-icon" onClick={signOut} aria-label={t('Sign out')} title={t('Sign out')}>
+                  <LogOut size={15} />
+                </button>
+              </div>
+            )}
+          </PopMenu>
         )}
-        <RailTooltip container={asideRef} active={rail && !moreOpen} />
+        <RailTooltip container={asideRef} active={rail && !menu} />
 
         <UsageDock programs={programs} onManage={() => goSection('brains')} />
 
         <div className="sidebar-footer">
-          <div className="user-chip" title={`${welcome?.username || t('Signed in')} (${isOwner ? t('Owner') : canManagePeople ? t('Admin') : t('Member')}) - ${connectionLabel}`}>
-            <div className="user-avatar" aria-hidden="true">
-              {(welcome?.username || 'U').slice(0, 1).toUpperCase()}
-            </div>
-            <div className="user-meta">
-              <span className="user-name">{welcome?.username || t('Signed in')}</span>
-              <span className="user-status">
-                <span className={`status-dot ${wsStatus}`} aria-hidden="true" />
-                <span className="user-status-text">{connectionLabel}</span>
-              </span>
-            </div>
-          </div>
-          <div className="sidebar-footer-actions">
-            <LanguageSwitch />
-            {themeButton}
-            {signOutButton}
-          </div>
+          <button
+            type="button"
+            className="user-button"
+            aria-label={t('Menu of {name}', { name: userName })}
+            title={rail ? undefined : `${userName} (${role}), ${connectionLabel}`}
+            data-tooltip={userName}
+            {...menuButton('user', userName, pages, true)}
+          >
+            <span className="user-avatar" aria-hidden="true">{userName.slice(0, 1).toUpperCase()}</span>
+            <span className={`status-dot ${wsStatus}`} aria-hidden="true" />
+          </button>
+          <button type="button" className="connect-apps" onClick={() => goSection('brains')} aria-label={t('Connect apps')} data-tooltip={t('Connect apps')}>
+            <Plug size={15} aria-hidden="true" />
+            <span>{t('Connect apps')}</span>
+          </button>
         </div>
       </aside>
+      {actions.node}
+      {deleteRoomNode}
+      {confirmNode}
     </>
   );
 };

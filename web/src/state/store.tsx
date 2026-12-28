@@ -18,17 +18,32 @@ import type {
   Message,
   ProgramUsage,
   MovedNotice,
+  ProposalItem,
+  PublicShare,
   RoutineItem,
+  SavedApp,
   SecretItem,
   SkillItem,
   ToolCallState,
   UploadedFile,
   UserItem,
+  VoiceSettingsData,
+  VoiceWire,
   WelcomeFrame,
 } from '../types/protocol';
-import { fetchServerInfo, logoutDevice, uploadFile } from '../lib/api';
+import { fetchAuthBlobUrl, fetchServerInfo, logoutDevice, uploadFile } from '../lib/api';
+import { publishVoiceSay, voiceFromServer } from '../lib/voice';
+import {
+  clearWatchedViews,
+  getWatchedViews,
+  getWeft,
+  publishWeftFrame,
+  publishWeftInvalid,
+  subscribeWatchedViews,
+} from '../lib/weft';
 import { createDemoDataset, demoBrainConfig, demoOptions, demoPickerFor, type DemoMove } from '../lib/demo';
 import { clearDrafts, draftPrint, getDraft, patchDraft } from '../lib/drafts';
+import { freeName, kindOfFile, putTokens, remember, sentText, tokenOf } from '../lib/inlineFiles';
 import { browserTimeZone, errorText, randomId } from '../lib/format';
 import { takeReturn } from '../lib/mcpSignIn';
 import { clearFrame, clearFrames, setFrame } from '../lib/frames';
@@ -44,9 +59,9 @@ import {
   snapshotChat,
   type ChatState,
 } from './chat';
-import { serverText, t, useLang, type Lang } from '../i18n';
+import { locale, serverText, t, useLang, type Lang } from '../i18n';
 
-export type NavSection = 'chat' | 'secrets' | 'routines' | 'memory' | 'brains' | 'people' | 'activity' | 'settings';
+export type NavSection = 'chat' | 'apps' | 'secrets' | 'routines' | 'memory' | 'brains' | 'people' | 'activity' | 'settings';
 
 export interface ToastNotice {
   id: string;
@@ -76,6 +91,7 @@ export interface SendOptions {
   reply?: { message: string; quote?: string };
   answer?: Record<string, unknown>;
   form?: Record<string, unknown>;
+  live?: boolean;
 }
 
 interface WeaveContextValue {
@@ -92,6 +108,8 @@ interface WeaveContextValue {
   setSession: (s: SessionCreds) => void;
   signOut: () => Promise<void>;
   wsStatus: WsConnectionStatus;
+  /** True once the server has said everything it knows, so "nothing here" can be believed. */
+  loaded: boolean;
   wsDetail: string;
   moved: MovedState | null;
   welcome: WelcomeFrame | null;
@@ -104,10 +122,17 @@ interface WeaveContextValue {
   setSection: (s: NavSection) => void;
   /** Whose settings the settings page shows. Empty is every agent. */
   settingsAgent: string;
-  openSettings: (agent: string) => void;
-  memoryTab: 'memory' | 'apps' | 'skills' | 'library';
-  setMemoryTab: (tab: 'memory' | 'apps' | 'skills' | 'library') => void;
-  openMemory: (tab: 'memory' | 'apps' | 'skills' | 'library') => void;
+  /** The agent whose chat should open on the computer, ready to be shown a task. */
+  teachFor: string;
+  teach: (agent: string) => void;
+  settingsTab: 'general' | 'access' | 'voice' | 'shares' | 'import';
+  setSettingsTab: (tab: 'general' | 'access' | 'voice' | 'shares' | 'import') => void;
+  openSettings: (agent: string, tab?: 'general' | 'access' | 'voice' | 'shares' | 'import') => void;
+  memoryTab: 'memory' | 'apps' | 'skills' | 'library' | 'proposals';
+  setMemoryTab: (tab: 'memory' | 'apps' | 'skills' | 'library' | 'proposals') => void;
+  openMemory: (tab: 'memory' | 'apps' | 'skills' | 'library' | 'proposals') => void;
+  activeAppId: string | null;
+  openApp: (id: string | null) => void;
   poolSwitches: Record<string, { from: string; to: string }>;
 
   agents: Agent[];
@@ -125,9 +150,11 @@ interface WeaveContextValue {
   linkAsks: LinkAsk[];
 
   secrets: SecretItem[];
+  apps: SavedApp[];
   routines: RoutineItem[];
   memories: MemoryItem[];
   skills: SkillItem[];
+  proposals: ProposalItem[];
   programs: AcpProgram[];
   mcpServers: McpServerItem[];
   users: UserItem[];
@@ -135,6 +162,7 @@ interface WeaveContextValue {
   devices: DeviceItem[];
   activity: ActivityEntry[];
   activityMore: boolean;
+  voiceSettings: VoiceSettingsData | null;
 
   toasts: ToastNotice[];
   pushToast: (title: string, body?: string, tone?: 'info' | 'ok' | 'bad') => void;
@@ -145,7 +173,7 @@ interface WeaveContextValue {
   act: (name: string, args: Record<string, unknown>, failed: string) => Promise<boolean>;
   sendMessage: (conversationId: string, text: string, opts?: SendOptions) => Promise<void>;
   sendDraft: (conversationId: string) => Promise<boolean>;
-  uploadToDraft: (conversationId: string, files: File[]) => Promise<void>;
+  uploadToDraft: (conversationId: string, files: File[], at?: number) => Promise<void>;
   cancelRun: (runId: string) => Promise<void>;
   approveCall: (
     callId: string,
@@ -155,15 +183,18 @@ interface WeaveContextValue {
   loadConversationMessages: (conversationId: string, beforeId?: string) => Promise<boolean>;
 
   refreshDefaults: () => Promise<void>;
+  refreshApps: () => Promise<void>;
   refreshSecrets: () => Promise<void>;
   refreshRoutines: () => Promise<void>;
   refreshMemories: () => Promise<void>;
   refreshSkills: () => Promise<void>;
+  refreshProposals: () => Promise<void>;
   refreshBrains: () => Promise<void>;
   refreshMcp: () => Promise<void>;
   refreshPeople: () => Promise<void>;
   refreshDevices: () => Promise<void>;
   refreshActivity: (before?: string) => Promise<void>;
+  refreshVoice: () => Promise<void>;
 }
 
 export const SESSION_KEY = 'weave.session.v1';
@@ -191,6 +222,8 @@ const SLOW_COMMANDS: Record<string, number> = {
   'mcp.signed_in': 3 * 60_000,
   'activity.export': 2 * 60_000,
   'browser.watch': 90_000,
+  'import.scan': 2 * 60_000,
+  'import.run': 5 * 60_000,
 };
 
 const WeaveContext = createContext<WeaveContextValue | null>(null);
@@ -246,7 +279,10 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const [section, setSection] = useState<NavSection>('chat');
   const [settingsAgent, setSettingsAgent] = useState('');
-  const [memoryTab, setMemoryTab] = useState<'memory' | 'apps' | 'skills' | 'library'>('memory');
+  const [teachFor, teach] = useState('');
+  const [settingsTab, setSettingsTab] = useState<'general' | 'access' | 'voice' | 'shares' | 'import'>('general');
+  const [memoryTab, setMemoryTab] = useState<'memory' | 'apps' | 'skills' | 'library' | 'proposals'>('memory');
+  const [activeAppId, setActiveAppId] = useState<string | null>(null);
   const [poolSwitches, setPoolSwitches] = useState<Record<string, { from: string; to: string }>>({});
   const [agents, setAgents] = useState<Agent[]>([]);
   const [defaults, setDefaults] = useState<Defaults>(FIRST_DEFAULTS);
@@ -258,9 +294,22 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [linkAsks, setLinkAsks] = useState<LinkAsk[]>([]);
 
   const [secrets, setSecrets] = useState<SecretItem[]>([]);
+  const [apps, setApps] = useState<SavedApp[]>([]);
+  const demoSharesRef = useRef<PublicShare[]>([
+    {
+      id: 'sh_demo_1',
+      file: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      name: 'server-report.html',
+      mime: 'text/html',
+      created_at: Date.now() - 3600000,
+      expires_at: Date.now() + 6 * 86400000,
+      revoked_at: 0,
+    },
+  ]);
   const [routines, setRoutines] = useState<RoutineItem[]>([]);
   const [memories, setMemories] = useState<MemoryItem[]>([]);
   const [skills, setSkills] = useState<SkillItem[]>([]);
+  const [proposals, setProposals] = useState<ProposalItem[]>([]);
   const [programs, setPrograms] = useState<AcpProgram[]>([]);
   const [mcpServers, setMcpServers] = useState<McpServerItem[]>([]);
   const [users, setUsers] = useState<UserItem[]>([]);
@@ -268,6 +317,7 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [devices, setDevices] = useState<DeviceItem[]>([]);
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
   const [activityMore, setActivityMore] = useState(false);
+  const [voiceSettings, setVoiceSettings] = useState<VoiceSettingsData | null>(null);
   const [toasts, setToasts] = useState<ToastNotice[]>([]);
 
   const socketRef = useRef<WeaveSocket | null>(null);
@@ -275,6 +325,7 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const chatRef = useRef<ChatState>(EMPTY_CHAT);
   /** False while old events are replayed, so they don't pop up as news. */
   const syncedRef = useRef(false);
+  const [loaded, setLoaded] = useState(false);
   /** Goes up with every reset, so late answers never land in another account. */
   const epochRef = useRef(0);
 
@@ -284,6 +335,16 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   sessionRef.current = session;
   const agentsRef = useRef(agents);
   agentsRef.current = agents;
+  const appsRef = useRef(apps);
+  appsRef.current = apps;
+  const proposalsRef = useRef(proposals);
+  proposalsRef.current = proposals;
+  const memoriesRef = useRef(memories);
+  memoriesRef.current = memories;
+  const routinesRef = useRef(routines);
+  routinesRef.current = routines;
+  const voiceSettingsRef = useRef(voiceSettings);
+  voiceSettingsRef.current = voiceSettings;
   const conversationsRef = useRef(conversations);
   conversationsRef.current = conversations;
   const frontRef = useRef(activeConversationId || '');
@@ -303,7 +364,9 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     commitChat(EMPTY_CHAT);
     clearDrafts();
     clearFrames();
+    clearWatchedViews();
     setWsStatus('disconnected');
+    setLoaded(false);
     setWsDetail('');
     setMoved(null);
     setWelcome(null);
@@ -312,7 +375,9 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setSandboxesAvailable(false);
     setSection('chat');
     setSettingsAgent('');
+    setSettingsTab('general');
     setMemoryTab('memory');
+    setActiveAppId(null);
     setPoolSwitches({});
     setAgents([]);
     setDefaults(FIRST_DEFAULTS);
@@ -322,9 +387,11 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setBrowserStates({});
     setLinkAsks([]);
     setSecrets([]);
+    setApps([]);
     setRoutines([]);
     setMemories([]);
     setSkills([]);
+    setProposals([]);
     setPrograms([]);
     setMcpServers([]);
     setUsers([]);
@@ -332,11 +399,13 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setDevices([]);
     setActivity([]);
     setActivityMore(false);
+    setVoiceSettings(null);
     setToasts([]);
   }, [commitChat]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
+    document.documentElement.setAttribute('data-loom-theme', theme);
     writeStorage(THEME_KEY, theme);
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', theme === 'dark' ? '#0B0B0C' : '#FFFFFF');
@@ -347,14 +416,24 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     socketRef.current?.sendRaw({ t: 'device', active: !document.hidden, front: activeConversationId || '' });
   }, [activeConversationId, wsStatus]);
 
-  const openSettings = useCallback((agent: string) => {
+  useEffect(() => {
+    if (wsStatus === 'connected') socketRef.current?.sendRaw({ t: 'device', locale: locale() });
+  }, [lang, wsStatus]);
+
+  const openSettings = useCallback((agent: string, tab: 'general' | 'access' | 'voice' | 'shares' | 'import' = 'general') => {
     setSettingsAgent(agent);
+    setSettingsTab(tab);
     setSection('settings');
   }, []);
 
-  const openMemory = useCallback((tab: 'memory' | 'apps' | 'skills' | 'library') => {
+  const openMemory = useCallback((tab: 'memory' | 'apps' | 'skills' | 'library' | 'proposals') => {
     setMemoryTab(tab);
     setSection('memory');
+  }, []);
+
+  const openApp = useCallback((id: string | null) => {
+    setActiveAppId(id);
+    if (id) setSection('apps');
   }, []);
 
   const toggleTheme = useCallback(() => {
@@ -399,15 +478,23 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setDefaults({ ...FIRST_DEFAULTS, config: demoBrainConfig });
       commitChat({ ...EMPTY_CHAT, messagesByConv: d.messages, runs: d.runs, tools: d.tools, approvals: d.approvals });
       setSecrets(d.secrets);
+      setApps(d.apps);
       setRoutines(d.routines);
       setMemories(d.memories);
       setSkills(d.skills);
+      setProposals(d.proposals);
       setPrograms(d.programs);
       setMcpServers(d.mcpServers);
       setUsers(d.users);
       setInvites(d.invites);
       setDevices(d.devices);
       setActivity(d.activity);
+      setVoiceSettings({
+        dictation: { engine: '', language: 'nl' },
+        speech: { engine: '', voice: '', speed: 1, read_aloud: 'live' },
+        live: { barge_in: true, pause: 0.8, captions: true },
+        keys: [],
+      });
       setActiveConversationId((cur) =>
         cur && d.conversations.some((c) => c.id === cur) ? cur : d.conversations[0]?.id || null
       );
@@ -626,6 +713,10 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               agent: String(args.agent ?? existing?.agent ?? agentsRef.current[0]?.id ?? 'a_1'),
               prompt: String(args.prompt ?? existing?.prompt ?? ''),
               when: existing?.when || t('Scheduled (preview)'),
+              schedule: (args.schedule as RoutineItem['schedule']) ?? existing?.schedule ?? { daily: ['08:00'] },
+              gate: (args.gate as RoutineItem['gate']) ?? existing?.gate,
+              last: existing?.last,
+              next: existing?.next,
               tz: String(args.tz ?? existing?.tz ?? browserTimeZone()),
               on: typeof args.on === 'boolean' ? args.on : existing?.on ?? true,
               notify: typeof args.notify === 'boolean' ? args.notify : true,
@@ -665,14 +756,75 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           );
           return {} as T;
         }
+        if (name === 'room.update') {
+          const { conversation, ...patch } = args;
+          setConversations((prev) =>
+            prev.map((c) =>
+              c.id === conversation && c.room ? { ...c, title: String(patch.name ?? c.title), room: { ...c.room, ...patch } } : c
+            )
+          );
+          return {} as T;
+        }
+        if (name === 'conversation.delete') {
+          setConversations((prev) => prev.filter((c) => c.id !== args.conversation));
+          setActiveConversationId((cur) => (cur === args.conversation ? null : cur));
+          return {} as T;
+        }
+        if (name === 'agent.pin') {
+          setAgents((prev) => prev.map((a) => (a.id === args.agent ? { ...a, pinned: args.pinned ? Date.now() : undefined } : a)));
+          return {} as T;
+        }
+        if (name === 'agent.mute' || name === 'agent.hide') {
+          const key = name === 'agent.mute' ? 'muted' : 'hidden';
+          setAgents((prev) => prev.map((a) => (a.id === args.agent ? { ...a, [key]: args[key] ? Date.now() : undefined } : a)));
+          return {} as T;
+        }
+        if (name === 'conversation.read') {
+          setConversations((prev) => prev.map((c) => (c.id === args.conversation ? { ...c, read: Number(args.at) } : c)));
+          return {} as T;
+        }
+        if (name === 'messages.search') {
+          const query = String(args.query || '').toLowerCase();
+          const results = Object.values(chatRef.current.messagesByConv).flat().flatMap((message) => {
+            const text = message.blocks.map((b) => b.text || '').join(' ');
+            const at = query ? text.toLowerCase().indexOf(query) : -1;
+            if (at < 0) return [];
+            const end = at + query.length;
+            return [{ message, snippet: `${text.slice(Math.max(0, at - 40), at)}\u0002${text.slice(at, end)}\u0003${text.slice(end, end + 60)}` }];
+          });
+          return { results } as T;
+        }
+        if (name === 'routine.runs') return { runs: [] } as T;
+        if (name === 'routine.next') return { next: [1, 2, 3].map((day) => Date.now() + day * 86_400_000) } as T;
+        if (name === 'files.recent') return { files: [] } as T;
+        if (name === 'agent.summary') return { memories: 3, skills: 2, files: 0, tokens_today: 18_400, tokens_month: 212_000 } as T;
+        if (name === 'message.react') {
+          for (const [conv, list] of Object.entries(chatRef.current.messagesByConv)) {
+            const found = list.find((m) => m.id === args.message);
+            if (!found) continue;
+            const rest = (found.reactions || []).filter((r) => r.by !== 'you' || r.emoji !== args.emoji);
+            commitChat(
+              putMessage(chatRef.current, conv, {
+                ...found,
+                reactions: args.on === false ? rest : [...rest, { emoji: String(args.emoji), by: 'you', at: Date.now() }],
+              })
+            );
+          }
+          return {} as T;
+        }
+        if (name === 'agent.delete') {
+          setAgents((prev) => prev.filter((a) => a.id !== args.agent));
+          setConversations((prev) => prev.filter((c) => c.room || c.agent !== args.agent));
+          return {} as T;
+        }
         if (name === 'room.create' || name === 'conversation.create') {
           const conv: Conversation = {
             id: randomId('c'),
             agent: name === 'conversation.create' ? String(args.agent || '') : '',
-            title: typeof args.title === 'string' ? args.title : String(args.name || 'New conversation'),
+            title: String((name === 'room.create' ? args.name : args.title) || 'New conversation'),
             at: Date.now(),
             ...(name === 'room.create'
-              ? { room: { name: String(args.name), members: args.members as string[], default: args.default as string } }
+              ? { room: { name: String(args.name), title: typeof args.title === 'string' ? args.title : undefined, instructions: typeof args.instructions === 'string' ? args.instructions : undefined, icon: typeof args.icon === 'string' ? args.icon : undefined, at_once: Number(args.at_once || 6), members: args.members as string[], color: args.color as string, default: args.default as string, group: typeof args.group === 'string' ? args.group : undefined } }
               : {}),
           };
           setConversations((prev) => [conv, ...prev]);
@@ -726,7 +878,309 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           setPrograms((prev) => prev.filter((m) => m.name !== args.name));
           return {} as T;
         }
-        if (name === 'group.update' || name === 'conversation.fresh' || name === 'routine.run') return {} as T;
+        if (name === 'conversation.clear') {
+          const id = String(args.conversation || '');
+          const runs = Object.fromEntries(Object.entries(chatRef.current.runs).filter(([, run]) => run.conversation !== id));
+          commitChat({
+            ...chatRef.current,
+            messagesByConv: { ...chatRef.current.messagesByConv, [id]: [] },
+            moreByConv: Object.fromEntries(Object.entries(chatRef.current.moreByConv).filter(([key]) => key !== id)),
+            runs,
+            tools: Object.fromEntries(Object.entries(chatRef.current.tools).filter(([, call]) => chatRef.current.runs[call.run]?.conversation !== id)),
+            approvals: Object.fromEntries(Object.entries(chatRef.current.approvals).filter(([, approval]) => chatRef.current.runs[approval.run]?.conversation !== id)),
+          });
+          return {} as T;
+        }
+        if (name === 'group.create') {
+          const group = { id: randomId('g'), name: String(args.name || t('New folder')), collapsed: false, at: Date.now() };
+          setGroups((prev) => [...prev, group]);
+          return { group } as T;
+        }
+        if (name === 'group.delete') {
+          const id = String(args.group || '');
+          setGroups((prev) => prev.filter((folder) => folder.id !== id));
+          setAgents((prev) => prev.map((agent) => agent.group === id ? { ...agent, group: undefined } : agent));
+          setConversations((prev) => prev.map((conversation) => conversation.room?.group === id ? { ...conversation, room: { ...conversation.room, group: undefined } } : conversation));
+          return {} as T;
+        }
+        if (name === 'group.update' || name === 'conversation.fresh' || name === 'conversation.compact' || name === 'routine.run') return {} as T;
+        if (name === 'view.watch') return { watching: Array.isArray(args.views) ? args.views.length : 0 } as T;
+        if (name === 'view.keep' || name === 'view.event' || name === 'view.action' || name === 'view.allow') {
+          if (name === 'view.event' && args.handler === 'inc') {
+            for (const [conv, list] of Object.entries(chatRef.current.messagesByConv)) {
+              const found = list.find((m) => m.id === args.message);
+              if (!found) continue;
+              const blocks = found.blocks.map((b) => {
+                if (b.kind !== 'view' || !b.view || b.view.id !== args.view) return b;
+                const count = Number((b.view.state as { count?: number } | undefined)?.count || 0) + 1;
+                const tree = JSON.parse(JSON.stringify(b.view.tree || {}));
+                const walk = (node: Record<string, unknown>) => {
+                  if (node.id === 'counter_val') node.runs = [{ text: String(count) }];
+                  if (Array.isArray(node.c)) node.c.forEach((child) => child && typeof child === 'object' && walk(child as Record<string, unknown>));
+                };
+                walk(tree);
+                return { ...b, view: { ...b.view, rev: (b.view.rev || 1) + 1, state: { ...(b.view.state || {}), count }, tree } };
+              });
+              commitChat(putMessage(chatRef.current, conv, { ...found, blocks }));
+            }
+          }
+          return { ok: true, allowed: Boolean(args.allow) } as T;
+        }
+        if (name === 'view.filter') {
+          for (const list of Object.values(chatRef.current.messagesByConv)) {
+            const found = list.find((m) => m.id === args.message);
+            const block = found?.blocks.find((b) => b.kind === 'view' && b.view?.id === args.view);
+            if (block?.view?.tree) return { tree: block.view.tree } as T;
+          }
+          return {} as T;
+        }
+        if (name === 'app.list') return { apps: appsRef.current } as T;
+        if (name === 'app.open') {
+          const found = appsRef.current.find((a) => a.id === args.app || a.name === args.app);
+          if (!found || !found.view) throw new WeaveError('not_found', t('App not found.'));
+          return { app: found, view: found.view } as T;
+        }
+        if (name === 'app.close') return {} as T;
+        if (name === 'app.save') {
+          const id = randomId('app');
+          const appName = String(args.name || t('Saved app'));
+          let savedView: SavedApp['view'];
+          for (const [conv, list] of Object.entries(chatRef.current.messagesByConv)) {
+            const found = list.find((m) => m.id === args.message);
+            if (!found) continue;
+            const blocks = found.blocks.map((b) => {
+              if (b.kind !== 'view' || !b.view || b.view.id !== args.view) return b;
+              savedView = { ...b.view, app: { id, name: appName } };
+              return { ...b, view: savedView };
+            });
+            commitChat(putMessage(chatRef.current, conv, { ...found, blocks }));
+          }
+          const created: SavedApp = { id, name: appName, title: savedView?.title || appName, agent: agentsRef.current[0]?.id, at: Date.now(), logic: savedView?.logic, view: savedView };
+          setApps((prev) => [...prev, created]);
+          return { app: created } as T;
+        }
+        if (name === 'app.remove') {
+          setApps((prev) => prev.filter((a) => a.id !== args.app && a.name !== args.app));
+          return { removed: true } as T;
+        }
+        if (name.startsWith('live.')) return {} as T;
+        if (name === 'proposal.list') return { proposals: proposalsRef.current } as T;
+        if (name === 'proposal.keep' || name === 'proposal.drop' || name === 'proposal.undo') {
+          const id = String(args.id || '');
+          const nextStatus: ProposalItem['status'] =
+            name === 'proposal.keep' ? 'kept' : name === 'proposal.drop' ? 'dropped' : 'undone';
+          const current = proposalsRef.current.find((p) => p.id === id);
+          const updated: ProposalItem | undefined = current
+            ? {
+                ...current,
+                status: nextStatus,
+                decided: Date.now(),
+                by: 'd_1',
+                ...(current.kind === 'skill' && args.skill
+                  ? { skill: { ...current.skill, ...(args.skill as ProposalItem['skill']) } as ProposalItem['skill'] }
+                  : {}),
+                ...(current.kind === 'note' && args.note
+                  ? { note: { ...current.note, ...(args.note as ProposalItem['note']) } as ProposalItem['note'] }
+                  : {}),
+                ...(current.kind === 'fix' && args.fix
+                  ? { fix: { ...current.fix, ...(args.fix as ProposalItem['fix']) } as ProposalItem['fix'] }
+                  : {}),
+              }
+            : undefined;
+          if (updated) {
+            setProposals((prev) => prev.map((p) => (p.id === id ? updated : p)));
+            let nextChat = chatRef.current;
+            for (const [convId, list] of Object.entries(nextChat.messagesByConv)) {
+              for (const msg of list) {
+                if (!msg.learned?.some((x) => x.id === id)) continue;
+                nextChat = putMessage(nextChat, convId, {
+                  ...msg,
+                  learned: msg.learned.map((x) => (x.id === id ? updated : x)),
+                });
+              }
+            }
+            commitChat(nextChat);
+          }
+          return { proposal: updated } as T;
+        }
+        if (name === 'proposal.later') {
+          const ids = new Set(Array.isArray(args.ids) ? (args.ids as string[]) : []);
+          const changed: ProposalItem[] = [];
+          setProposals((prev) =>
+            prev.map((p) => {
+              if (!ids.has(p.id) || p.status !== 'waiting') return p;
+              const next = { ...p, later: true };
+              changed.push(next);
+              return next;
+            })
+          );
+          for (const [convId, list] of Object.entries(chatRef.current.messagesByConv)) {
+            for (const msg of list) {
+              if (!msg.learned?.some((x) => ids.has(x.id))) continue;
+              commitChat(
+                putMessage(chatRef.current, convId, {
+                  ...msg,
+                  learned: msg.learned.map((x) => (ids.has(x.id) ? { ...x, later: true } : x)),
+                })
+              );
+            }
+          }
+          return { proposals: changed } as T;
+        }
+        if (name === 'proposal.ask') return { task: { id: randomId('t') } } as T;
+        if (name === 'browser.record') {
+          const ag = String(args.agent || agentsRef.current[0]?.id || 'a_1');
+          const on = Boolean(args.on);
+          setBrowserStates((prev) => ({
+            ...prev,
+            [ag]: { agent: ag, open: true, person: true, recording: on, steps: on ? (prev[ag]?.steps || 0) + 1 : 0 },
+          }));
+          return {} as T;
+        }
+        if (name === 'import.scan') {
+          const obPath = typeof args.openbot === 'string' && args.openbot.trim() ? args.openbot.trim() : '/sample/openbot-demo';
+          const gbPath = typeof args.grokbot === 'string' && args.grokbot.trim() ? args.grokbot.trim() : '';
+          return {
+            sources: [
+              {
+                from: 'openbot',
+                name: 'OpenBot',
+                found: true,
+                where: obPath,
+                counts: { agents: 2, conversations: 3, messages: 18, memories: 4, routines: 1, skills: 2 },
+                text: '2 agents, 18 messages, 4 memories, 1 routine, 2 skills',
+                provider: {
+                  program: 'claude',
+                  endpoint: 'https://api.example.invalid/anthropic',
+                  token: true,
+                  text: "OpenBot's Claude uses https://api.example.invalid/anthropic with a token.",
+                },
+              },
+              {
+                from: 'grokbot',
+                name: 'Grok Bot',
+                found: Boolean(gbPath),
+                ...(gbPath
+                  ? {
+                      where: gbPath,
+                      counts: { agents: 1, conversations: 1, messages: 5 },
+                      text: '1 agent, 5 messages',
+                    }
+                  : { why: 'No Grok Bot folder found at the default path in this preview.' }),
+              },
+            ],
+          } as T;
+        }
+        if (name === 'memory.list') {
+          const ag = typeof args.agent === 'string' ? args.agent : '';
+          const list = ag ? memoriesRef.current.filter((m) => m.shared || !m.agent || m.agent === ag) : memoriesRef.current;
+          return { memories: list } as T;
+        }
+        if (name === 'routine.list') {
+          return { routines: routinesRef.current } as T;
+        }
+        if (name === 'agent.copy_chats') {
+          const from = String(args.from || '');
+          const to = String(args.to || '');
+          const own = conversationsRef.current.filter((c) => c.agent === from && !c.room && !c.side && !c.routine);
+          let copiedMsgs = 0;
+          const addedConvs: Conversation[] = [];
+          let nextChat = chatRef.current;
+          let main: string | undefined;
+          for (const c of own) {
+            const newCid = randomId('c');
+            addedConvs.push({ ...c, id: newCid, agent: to });
+            if (c.main) main = newCid;
+            for (const m of nextChat.messagesByConv[c.id] || []) {
+              if (m.deleted) continue;
+              nextChat = putMessage(nextChat, newCid, {
+                ...m,
+                id: randomId('msg'),
+                conversation: newCid,
+                ...(m.role === 'agent' ? { agent: to } : {}),
+              });
+              copiedMsgs += 1;
+            }
+          }
+          if (addedConvs.length) {
+            setConversations((prev) => [...addedConvs, ...prev]);
+            commitChat(nextChat);
+          }
+          return { conversations: addedConvs.length, messages: copiedMsgs, main } as T;
+        }
+        if (name === 'voice.get') return { voice: voiceSettingsRef.current } as T;
+        if (name === 'voice.put') {
+          setVoiceSettings((prev) => ({
+            ...(prev || {}),
+            ...(args.dictation ? { dictation: { ...(prev?.dictation || {}), ...(args.dictation as Record<string, unknown>) } } : {}),
+            ...(args.speech ? { speech: { ...(prev?.speech || {}), ...(args.speech as Record<string, unknown>) } } : {}),
+            ...(args.live ? { live: { ...(prev?.live || {}), ...(args.live as Record<string, unknown>) } } : {}),
+          }));
+          return { voice: voiceSettingsRef.current } as T;
+        }
+        if (name === 'voice.key') {
+          const svc = String(args.service || '');
+          const key = String(args.key || '').trim();
+          setVoiceSettings((prev) => {
+            const curKeys = new Set(prev?.keys || []);
+            if (key) curKeys.add(svc);
+            else curKeys.delete(svc);
+            return { ...(prev || {}), keys: [...curKeys] };
+          });
+          return { voice: voiceSettingsRef.current } as T;
+        }
+        if (name === 'share.list') {
+          return { shares: [...demoSharesRef.current] } as T;
+        }
+        if (name === 'share.create') {
+          const days = typeof args.days === 'number' ? args.days : 7;
+          const now = Date.now();
+          const token = `demo${randomId('tok').replace(/[^a-z0-9]/gi, '')}0123456789abcdef0123456789abcdef`.slice(0, 48);
+          const share: PublicShare = {
+            id: randomId('sh'),
+            file: String(args.file || ''),
+            name: String(args.name || 'file'),
+            mime: String(args.name || '').endsWith('.html') ? 'text/html' : 'application/octet-stream',
+            created_at: now,
+            expires_at: days === 0 ? 0 : now + days * 86400000,
+            revoked_at: 0,
+          };
+          demoSharesRef.current = [share, ...demoSharesRef.current];
+          return { share, token, path: `/s/${token}` } as T;
+        }
+        if (name === 'share.revoke') {
+          const id = String(args.id || '');
+          const now = Date.now();
+          let updated: PublicShare | null = null;
+          demoSharesRef.current = demoSharesRef.current.map((s) => {
+            if (s.id !== id) return s;
+            updated = { ...s, revoked_at: s.revoked_at || now };
+            return updated;
+          });
+          if (!updated) throw new WeaveError('not_found', 'There is no such shared link.');
+          return { share: updated } as T;
+        }
+        if (name === 'import.run') {
+          const from = String(args.from || 'openbot');
+          const carried = Boolean(args.carry_provider);
+          return {
+            from,
+            where: String(args.path || `/sample/${from}-demo`),
+            text: from === 'openbot' ? '2 agents, 18 messages, 4 memories, 1 routine, 2 skills' : '1 agent, 5 messages',
+            came: from === 'openbot' ? { agents: 2, conversations: 3, messages: 18, memories: 4, routines: 1, skills: 2 } : { agents: 1, conversations: 1, messages: 5 },
+            already: { skills: 1 },
+            not: ['Secrets and MCP environment variables were left behind on purpose.'],
+            ...(carried
+              ? {
+                  provider: {
+                    carried: true,
+                    program: 'claude-acp',
+                    endpoint: 'https://api.example.invalid/anthropic',
+                  },
+                }
+              : {}),
+          } as T;
+        }
         throw new WeaveError('preview', t('This needs a real server. The preview only shows sample data.'));
       }
       if (!socketRef.current) throw new WeaveError('offline', t('Not connected to the server.'));
@@ -748,10 +1202,40 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [cmd, pushToast]
   );
 
+  // Keep server-side view timers and live data active only for views currently visible on screen.
+  useEffect(() => {
+    if (demoMode || wsStatus !== 'connected') return;
+    let timer: number | undefined;
+    let lastSent = '';
+    const flush = () => {
+      const views = getWatchedViews();
+      const sig = views.map((v) => `${v.message}:${v.view}`).sort().join('|');
+      if (sig === lastSent) return;
+      lastSent = sig;
+      cmd('view.watch', { views }).catch(() => undefined);
+    };
+    const schedule = () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+      timer = window.setTimeout(flush, 50);
+    };
+    flush();
+    const unsub = subscribeWatchedViews(schedule);
+    return () => {
+      unsub();
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [demoMode, wsStatus, cmd]);
+
   const refreshDefaults = useCallback(async () => {
     if (demoRef.current) return;
     const res = await cmd<{ defaults?: Defaults }>('defaults.get');
     if (res?.defaults) setDefaults({ ...FIRST_DEFAULTS, ...res.defaults });
+  }, [cmd]);
+
+  const refreshApps = useCallback(async () => {
+    if (demoRef.current) return;
+    const res = await cmd<{ apps?: SavedApp[] }>('app.list', { views: true });
+    setApps(res?.apps || []);
   }, [cmd]);
 
   const refreshSecrets = useCallback(async () => {
@@ -776,6 +1260,12 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (demoRef.current) return;
     const res = await cmd<{ skills?: SkillItem[] }>('skill.list', { bodies: true });
     setSkills(res?.skills || []);
+  }, [cmd]);
+
+  const refreshProposals = useCallback(async () => {
+    if (demoRef.current) return;
+    const res = await cmd<{ proposals?: ProposalItem[] }>('proposal.list', { status: 'all' });
+    setProposals(res?.proposals || []);
   }, [cmd]);
 
   const refreshBrains = useCallback(async () => {
@@ -835,6 +1325,12 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     },
     [cmd]
   );
+
+  const refreshVoice = useCallback(async () => {
+    if (demoRef.current) return;
+    const res = await cmd<{ voice?: VoiceWire }>('voice.get');
+    if (res?.voice) setVoiceSettings(voiceFromServer(res.voice));
+  }, [cmd]);
 
   const loadConversationMessages = useCallback(
     async (conversationId: string, beforeId?: string): Promise<boolean> => {
@@ -900,11 +1396,14 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       if (type === 'synced') {
         syncedRef.current = true;
+        setLoaded(true);
         if (Array.isArray(frame.groups)) setGroups(frame.groups as GroupFolder[]);
         const quiet = (what: string) => (err: unknown) => console.warn(`Weave: ${what} could not be read.`, err);
         refreshBrains().catch(quiet('the brains'));
         refreshPeople().catch(quiet('the people here'));
         refreshDefaults().catch(quiet('the settings'));
+        refreshProposals().catch(quiet('the proposals'));
+        refreshVoice().catch(quiet('voice settings'));
         const back = takeReturn();
         if (back) {
           cmd('mcp.signed_in', { query: back.query })
@@ -928,6 +1427,10 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         } else if (kind === 'agent.deleted') {
           const id = String(frame.agent || '');
           setAgents((prev) => prev.filter((a) => a.id !== id));
+          // Its chats go with it, the open one too. Groups it was in stay.
+          const gone = new Set(conversationsRef.current.filter((c) => !c.room && c.agent === id).map((c) => c.id));
+          setConversations((prev) => prev.filter((c) => c.room || c.agent !== id));
+          setActiveConversationId((cur) => (cur && gone.has(cur) ? null : cur));
           clearFrame(id);
         } else if (kind === 'defaults.updated') {
           if (frame.defaults) setDefaults({ ...FIRST_DEFAULTS, ...(frame.defaults as Defaults) });
@@ -994,9 +1497,102 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           }
         } else if (kind === 'link.answered') {
           setLinkAsks((prev) => prev.filter((x) => x.id !== frame.ask));
+        } else if (kind === 'app.removed') {
+          const id = String(frame.app || '');
+          setApps((prev) => prev.filter((a) => a.id !== id));
+        } else if (kind === 'app.changed') {
+          const id = String(frame.app || '');
+          setApps((prev) =>
+            prev.map((a) => {
+              if (a.id !== id) return a;
+              if (frame.view && typeof frame.view === 'object') {
+                return { ...a, view: frame.view as SavedApp['view'] };
+              }
+              return a.view
+                ? {
+                    ...a,
+                    view: {
+                      ...a.view,
+                      ...(frame.rev !== undefined ? { rev: Number(frame.rev) } : {}),
+                      ...(frame.tree ? { tree: frame.tree as Record<string, unknown> } : {}),
+                    },
+                  }
+                : a;
+            })
+          );
+        } else if (kind === 'proposal.created' || kind === 'proposal.updated') {
+          const p = frame.proposal as ProposalItem | undefined;
+          if (p?.id) {
+            setProposals((prev) => (prev.some((x) => x.id === p.id) ? prev.map((x) => (x.id === p.id ? p : x)) : [p, ...prev]));
+            if (kind === 'proposal.created' && p.status === 'waiting' && news) {
+              pushToast(t('New proposal'), p.skill?.name || p.fix?.name || p.note?.text || t('Review under Proposals'), 'info');
+            }
+          }
+        } else if (kind === 'voice.updated') {
+          if (frame.voice && typeof frame.voice === 'object') {
+            setVoiceSettings(voiceFromServer(frame.voice as VoiceWire));
+          }
         } else if (kind === 'notify' && news) {
           pushToast(serverText(String(frame.title || 'Weave')), serverText(String(frame.body || '')), 'info');
         }
+        return;
+      }
+
+      if (type === 'view.frame') {
+        publishWeftFrame(frame as unknown as Parameters<typeof publishWeftFrame>[0]);
+        return;
+      }
+
+      if (type === 'view.invalid') {
+        publishWeftInvalid(frame as unknown as Parameters<typeof publishWeftInvalid>[0]);
+        return;
+      }
+
+      if (type === 'view.open') {
+        const url = safeHttpUrl(typeof frame.url === 'string' ? frame.url : '');
+        if (url) window.open(url, '_blank', 'noopener,noreferrer');
+        else pushToast(t('Blocked unsafe link'), t('Only http and https links can be opened.'), 'bad');
+        return;
+      }
+
+      if (type === 'view.copy') {
+        const api = getWeft();
+        const cur = sessionRef.current;
+        const doCopy = async () => {
+          if (typeof frame.file === 'string' && cur && !demoRef.current && api) {
+            const blobUrl = await fetchAuthBlobUrl(cur.baseUrl, cur.token, frame.file);
+            try {
+              const ok = await api.copy(frame, () => blobUrl);
+              pushToast(ok ? t('Copied') : t('Could not copy'), undefined, ok ? 'ok' : 'bad');
+            } finally {
+              URL.revokeObjectURL(blobUrl);
+            }
+            return;
+          }
+          if (api) {
+            const ok = await api.copy(frame);
+            pushToast(ok ? t('Copied') : t('Could not copy'), undefined, ok ? 'ok' : 'bad');
+          } else if (typeof frame.text === 'string' && navigator.clipboard) {
+            await navigator.clipboard.writeText(frame.text);
+            pushToast(t('Copied'), undefined, 'ok');
+          }
+        };
+        doCopy().catch(() => pushToast(t('Could not copy'), undefined, 'bad'));
+        return;
+      }
+
+      if (type === 'view.sound') {
+        getWeft()?.sound(frame);
+        return;
+      }
+
+      if (type === 'say' && typeof frame.text === 'string') {
+        publishVoiceSay({
+          conversation: typeof frame.conversation === 'string' ? frame.conversation : undefined,
+          agent: typeof frame.agent === 'string' ? frame.agent : undefined,
+          run: typeof frame.run === 'string' ? frame.run : undefined,
+          text: frame.text,
+        });
         return;
       }
 
@@ -1028,7 +1624,7 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         pushToast(t('The server refused something'), serverText(String(frame.message || frame.code || '')) || t('Request failed'), 'bad');
       }
     },
-    [amendSession, commitChat, dropSession, pushToast, refreshBrains, refreshDefaults, refreshPeople]
+    [amendSession, commitChat, dropSession, pushToast, refreshBrains, refreshDefaults, refreshPeople, refreshProposals, refreshVoice]
   );
 
   const handleBinaryFrame = useCallback((head: WsFrame, bytes: Uint8Array) => {
@@ -1161,6 +1757,7 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         ...(opts?.reply ? { reply: opts.reply } : {}),
         ...(opts?.answer ? { answer: opts.answer } : {}),
         ...(opts?.form ? { form: opts.form } : {}),
+        ...(opts?.live ? { live: true } : {}),
       });
     },
     [commitChat]
@@ -1170,7 +1767,7 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const sendDraft = useCallback(
     async (conversationId: string): Promise<boolean> => {
       const draft = getDraft(conversationId);
-      const text = draft.text.trim();
+      const text = sentText(draft.text, draft.files).trim();
       if (draft.uploading > 0 || (!text && draft.files.length === 0)) return false;
       const epoch = epochRef.current;
       const print = draftPrint(draft);
@@ -1178,12 +1775,13 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       patchDraft(conversationId, { text: '', files: [], reply: null, error: '', retry: undefined });
       try {
         await sendMessage(conversationId, text, { cid, files: draft.files, reply: draft.reply || undefined });
+        for (const f of draft.files) if (f.preview) window.setTimeout(() => URL.revokeObjectURL(f.preview || ''), 60_000);
         return true;
       } catch (err) {
         if (epoch !== epochRef.current) return false;
         patchDraft(conversationId, (now) => ({
           text: now.text.trim() ? `${draft.text}\n\n${now.text}` : draft.text,
-          files: [...draft.files, ...now.files.filter((f) => !draft.files.some((x) => x.file === f.file))],
+          files: [...draft.files, ...now.files.filter((f) => !draft.files.some((x) => (x.token ?? x.file) === (f.token ?? f.file)))],
           reply: now.reply || draft.reply,
           error: t('Not sent. {reason}', { reason: errorText(err) }),
           retry: { cid, print },
@@ -1195,11 +1793,26 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   /** Uploads into the chat that was open when it began, whatever chat is open once it ends. */
-  const uploadToDraft = useCallback(async (conversationId: string, files: File[]) => {
+  const uploadToDraft = useCallback(async (conversationId: string, files: File[], at?: number) => {
     const epoch = epochRef.current;
     const cur = sessionRef.current;
-    patchDraft(conversationId, (d) => ({ uploading: d.uploading + files.length, error: '' }));
-    for (const file of files) {
+    // Each file has its place in the words at once, and is uploaded after that.
+    const waiting: { file: File; token: string }[] = [];
+    patchDraft(conversationId, (d) => {
+      const all = [...d.files];
+      for (const given of files) {
+        const name = freeName(given.name || 'file', given.size, all);
+        const mime = given.type || 'application/octet-stream';
+        const file = name === given.name ? given : new File([given], name, { type: given.type });
+        const preview = kindOfFile(mime) === 'image' && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(given) : undefined;
+        const token = tokenOf(name, given.size);
+        all.push({ file: '', name, mime, size: given.size, token, preview });
+        waiting.push({ file, token });
+      }
+      const { text } = putTokens(d.text, at ?? d.text.length, waiting.map((w) => w.token));
+      return { text, files: all, uploading: d.uploading + files.length, error: '' };
+    });
+    for (const { file, token } of waiting) {
       let done: UploadedFile | null = null;
       let failed = '';
       try {
@@ -1216,7 +1829,15 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (epoch !== epochRef.current) return;
       patchDraft(conversationId, (d) => ({
         uploading: Math.max(0, d.uploading - 1),
-        files: done ? [...d.files, done] : d.files,
+        text: done ? d.text : d.text.replace(`${token} `, '').replace(token, ''),
+        files: done
+          ? d.files.map((f) => {
+              if (f.token !== token) return f;
+              const ready = { ...f, ...done };
+              remember(ready);
+              return ready;
+            })
+          : d.files.filter((f) => f.token !== token),
         error: failed ? [d.error, failed].filter(Boolean).join(' ') : d.error,
       }));
     }
@@ -1282,6 +1903,7 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setSession,
       signOut,
       wsStatus,
+      loaded: demoMode || loaded,
       wsDetail,
       moved,
       welcome,
@@ -1291,10 +1913,16 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       section,
       setSection,
       settingsAgent,
+      teachFor,
+      teach,
+      settingsTab,
+      setSettingsTab,
       openSettings,
       memoryTab,
       setMemoryTab,
       openMemory,
+      activeAppId,
+      openApp,
       poolSwitches,
       agents,
       defaults,
@@ -1310,9 +1938,11 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       browserStates,
       linkAsks,
       secrets,
+      apps,
       routines,
       memories,
       skills,
+      proposals,
       programs,
       mcpServers,
       users,
@@ -1320,6 +1950,7 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       devices,
       activity,
       activityMore,
+      voiceSettings,
       toasts,
       pushToast,
       dismissToast,
@@ -1332,15 +1963,18 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       approveCall,
       loadConversationMessages,
       refreshDefaults,
+      refreshApps,
       refreshSecrets,
       refreshRoutines,
       refreshMemories,
       refreshSkills,
+      refreshProposals,
       refreshBrains,
       refreshMcp,
       refreshPeople,
       refreshDevices,
       refreshActivity,
+      refreshVoice,
     }),
     [
       lang,
@@ -1354,6 +1988,7 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setSession,
       signOut,
       wsStatus,
+      loaded,
       wsDetail,
       moved,
       welcome,
@@ -1362,10 +1997,15 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       sandboxesAvailable,
       section,
       settingsAgent,
+      teachFor,
+      teach,
+      settingsTab,
       openSettings,
       memoryTab,
       setMemoryTab,
       openMemory,
+      activeAppId,
+      openApp,
       poolSwitches,
       agents,
       defaults,
@@ -1376,9 +2016,11 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       browserStates,
       linkAsks,
       secrets,
+      apps,
       routines,
       memories,
       skills,
+      proposals,
       programs,
       mcpServers,
       users,
@@ -1386,6 +2028,7 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       devices,
       activity,
       activityMore,
+      voiceSettings,
       toasts,
       pushToast,
       dismissToast,
@@ -1398,15 +2041,18 @@ export const WeaveProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       approveCall,
       loadConversationMessages,
       refreshDefaults,
+      refreshApps,
       refreshSecrets,
       refreshRoutines,
       refreshMemories,
       refreshSkills,
+      refreshProposals,
       refreshBrains,
       refreshMcp,
       refreshPeople,
       refreshDevices,
       refreshActivity,
+      refreshVoice,
     ]
   );
 

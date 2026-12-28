@@ -17,3 +17,10 @@ trademark terms.
 Files from third-party projects keep their own licenses, listed beside them,
 including the third-party licenses in `desktop/vendor/` and `shared/` and the
 licenses listed in `TRADEMARKS.md`.
+
+The solid agent characters in `web/src/assets/bodies.json` and the layout of
+group avatars are adapted from Rakazo (https://github.com/elie222/rakazo),
+Copyright 2026 Rakazo contributors, used under the Apache License, Version 2.0
+(see `web/public/licenses/rakazo-apache-2.0.txt`). Changed in Weave: the shapes are stored as
+fixed paths, and three of them are Weave's own. Rakazo's name and logo are not
+used, and Weave is not affiliated with or endorsed by Rakazo.

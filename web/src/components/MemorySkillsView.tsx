@@ -6,10 +6,12 @@ import type { MemoryItem } from '../types/protocol';
 import { LoadNote, TabPanel, Tabs, useConfirm, useLoad } from './ui';
 import { msg, t } from '../i18n';
 import { MemoryApps } from './MemoryApps';
+import { ProposalsPanel } from './ProposalsPanel';
 import { SkillLibrary } from './SkillLibrary';
 
 export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu }) => {
-  const { memories, skills, agents, refreshMemories, refreshSkills, cmd, act, pushToast, memoryTab: tab, setMemoryTab: setTab, setSection } = useWeave();
+  const { memories, skills, proposals, agents, refreshMemories, refreshSkills, cmd, act, pushToast, memoryTab: tab, setMemoryTab: setTab, setSection } = useWeave();
+  const waitingProposals = useMemo(() => proposals.filter((p) => p.status === 'waiting').length, [proposals]);
 
   const [memText, setMemText] = useState('');
   const [memAgent, setMemAgent] = useState('');
@@ -130,6 +132,7 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
               { id: 'memory', label: t('Memories ({memories})', { memories: memories.length }) },
               { id: 'apps', label: t('Memory apps') },
               { id: 'skills', label: t('Skills ({skills})', { skills: skills.length }) },
+              { id: 'proposals', label: t('Proposals ({count})', { count: waitingProposals }) },
               { id: 'library', label: t('Skill library') },
             ]}
           />
@@ -286,10 +289,20 @@ export const MemorySkillsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenM
             </>
           ) : tab === 'apps' ? (
             <MemoryApps />
+          ) : tab === 'proposals' ? (
+            <ProposalsPanel />
           ) : tab === 'library' ? (
             <SkillLibrary onAdded={skillLoad.reload} />
           ) : (
             <>
+              {waitingProposals > 0 && (
+                <div className="alert-box info" role="status">
+                  <span>{t('{count} proposals are waiting for your review.', { count: waitingProposals })}</span>
+                  <button type="button" className="btn btn-sm" onClick={() => setTab('proposals')}>
+                    {t('Open proposals')}
+                  </button>
+                </div>
+              )}
               <form className="panel-card" onSubmit={addSkill}>
                 <strong style={{ fontSize: 14 }}>{t('Create or update skill')}</strong>
                 <div className="grid-2">

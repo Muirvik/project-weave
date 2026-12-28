@@ -1,0 +1,84 @@
+module tests.protocol.agent_access
+
+// What agents may do here (docs/accounts.md), as the owner's app sets it: everything is
+// off at first, only the owner reads or changes it, a server that isn't one is refused
+// before ssh ever reads it, SSH makes a key whose private half no answer has, and
+// turning SSH off takes the key from the disk but keeps it for when it's on again.
+// ssh's folder is one of the test's own. That sudo works, or can't, where the setting
+// says so needs the image: tests/box/ tries that.
+//
+//     calx tests/protocol/agent_access.calx
+import std.env
+import std.fs
+import std.json.{Json}
+import std.process.{exit}
+import shared.obj.{Obj, at, bool_at, str_at}
+import shared.client.{Session}
+import tests.kit.{Instance, calx, check, loom}
+
+fn code(r: Json) -> String {
+    return str_at(at(r, "error"), "code") ?? String()
+}
+
+fn access(r: Json) -> Json { return at(at(r, "value"), "access") }
+
+fn server(name: str, host: str) -> Json {
+    return Json.Array([Obj.new().s("name", String(name)).s("host", String(host)).s("user", String("max")).i("port", 2222).done()])
+}
+
+fn run(inst: Instance, home: String) ! Error {
+    var owner = try Session.connect(inst.base.copy(), inst.token.copy(), 0)
+    let first = access(try owner.cmd("q_1", "access.get", Obj.new().done()))
+    try check(bool_at(first.copy(), "sudo") == some(false) and bool_at(first.copy(), "ssh") == some(false), "at first agents have neither sudo nor SSH")
+    try check(not fs.exists("{home}/.ssh"), "and nothing is written for ssh")
+
+    let bad = try owner.cmd("q_2", "access.put", Obj.new().b("ssh", true).j("servers", server("nas", "-oProxyCommand=id")).done())
+    try check(code(bad) == "bad_request", "an address that's really an option of ssh is refused")
+    let early = try owner.cmd("q_3", "access.check", Obj.new().s("name", String("nas")).done())
+    try check(code(early) == "not_found", "a server that isn't saved can't be tried")
+
+    let on = try owner.cmd("q_4", "access.put", Obj.new().b("ssh", true).j("servers", server("nas", "127.0.0.1")).done())
+    let key = str_at(access(on.copy()), "key") ?? String()
+    try check(key.starts_with("ssh-ed25519 "), "turning SSH on gives a public key to put on the servers")
+    try check(not "{on}".contains("PRIVATE"), "and never the private one")
+    let private = (try fs.read_text("{home}/.ssh/weave_ed25519")) ?? String()
+    try check(private.contains("PRIVATE KEY"), "which is in ssh's folder for the agents")
+    let conf = (try fs.read_text("{home}/.ssh/weave.conf")) ?? String()
+    try check(conf.contains("Host nas") and conf.contains("Port 2222"), "with the server under its name")
+
+    let tried = try owner.cmd("q_5", "access.check", Obj.new().s("name", String("nas")).done())
+    try check(bool_at(at(tried.copy(), "value"), "ok") == some(false) and (str_at(at(tried, "value"), "error") ?? String()).len() > 0, "trying a server that isn't there says why it failed")
+
+    let off = try owner.cmd("q_6", "access.put", Obj.new().b("ssh", false).done())
+    try check(bool_at(access(off), "ssh") == some(false) and not fs.exists("{home}/.ssh/weave_ed25519"), "turning SSH off takes the key from the disk")
+    let again = try owner.cmd("q_7", "access.put", Obj.new().b("ssh", true).b("sudo", true).done())
+    try check(str_at(access(again.copy()), "key") == some(key), "and on again it's the same key")
+    try check(bool_at(access(again), "sudo") == some(true), "sudo is one setting for every agent")
+
+    let ann_token = try inst.second_account("ann")
+    var ann = try Session.connect(inst.base.copy(), ann_token, 0)
+    try check(code(try ann.cmd("q_1", "access.get", Obj.new().done())) == "not_allowed", "a member can't read it")
+    try check(code(try ann.cmd("q_2", "access.put", Obj.new().b("sudo", true).done())) == "not_allowed", "or change it")
+    try check(code(try ann.cmd("q_3", "access.check", Obj.new().s("name", String("nas")).done())) == "not_allowed", "or try a server")
+    ann.close()
+    owner.close()
+}
+
+fn main() ! Error {
+    let data = try fs.temp_dir()
+    let home = try fs.temp_dir()
+    let agent = try fs.absolute(String("tests/fake_agent/main.calx"))
+    let added = try loom(data.copy(), [String("acp"), String("add"), String("fake"), calx(), agent]).output()
+    if not added.status.success() { fail "loom acp add failed: {added.error_text()}" }
+    let inst = try Instance.launch(data.copy(), loom(data, [String("serve"), String("--port"), String("0"), String("--allow-root")]).env(String("HOME"), home.copy()).env(String("XDG_CACHE_HOME"), "{env.variable(String("HOME")) ?? String()}/.cache"))
+    let failure: String? = match run(inst.copy(), home) {
+        ok => none,
+        err(e) => some("{e}"),
+    }
+    inst.stop()
+    if let f = failure {
+        eprintln("\n{f}")
+        exit(1)
+    }
+    println("\nagent_access: all good")
+}

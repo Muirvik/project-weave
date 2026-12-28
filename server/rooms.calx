@@ -8,7 +8,7 @@ module server.rooms
 // the agent that answers is told of what was said. The instance does the rest,
 // with the store and the agent programs.
 import std.json.{Json, parse}
-import shared.obj.{Obj, at, str_at}
+import shared.obj.{Obj, at, str_at, merge}
 
 // The most corrections a chat keeps, the newest.
 pub const CORRECTIONS_MOST: usize = 20
@@ -16,8 +16,13 @@ pub const CORRECTIONS_MOST: usize = 20
 pub const CORRECTION_TEXT_MOST: usize = 300
 // How long a "what I'm for" line may be, in characters.
 pub const FOR_MOST: usize = 200
-// How long a group chat's name may be, in characters.
+// How long a group chat's name and title may be, in characters.
 pub const NAME_MOST: usize = 80
+pub const TITLE_MOST: usize = 120
+// How long the instructions every member gets may be, in bytes.
+pub const INSTRUCTIONS_MOST: usize = 8000
+// The fixed Lucide icon names a group chat may use.
+pub const ROOM_ICONS: [str; 24] = ["hash", "users", "briefcase", "code", "globe", "mail", "calendar", "gift", "palette", "brain", "book", "sparkles", "star", "zap", "shield", "store", "workflow", "credit-card", "search", "megaphone", "bar-chart-3", "life-buoy", "folder", "message-circle"]
 // The chat's newest messages the router reads, and how much of each.
 pub const RECENT_MOST: usize = 8
 const RECENT_TEXT_MOST: usize = 400
@@ -251,6 +256,14 @@ pub fn route_prompt(room_name: String, members: List<Member>, last: String, rece
     return "[loom: route] You pick which agents answer a message in a group chat, where a person talks with several of their agents. First, is the message for the whole group? It is when it speaks to them all (\"all of you\", \"each of you\", \"everyone\", or the same in another language, such as \"dere\" or \"alle\"), or each of them should answer it for itself: a status check or a check-in (\"report status\", \"status?\", \"anything broken?\", \"how's it going?\"), \"what did you do today?\", \"anything new?\", or any question about each one's own work. Then everyone answers, however the chat went before: who answered last, the recent messages and the examples never make such a message one agent's. Otherwise pick the members it's for: usually one, or several when it's meant for more than one of them or is a task that splits naturally between them. Keep a follow-up to what the agent that answered last (\"last\") said with that agent until the subject clearly changes. The examples are messages the person sent to another agent than the one picked: follow them for messages like them. If you're unsure, pick your best guess. Always pick someone: never ask the person, and never answer the message yourself. This pick stands alone: earlier ones in this conversation don't count. Answer with only JSON: \{\"everyone\": true, \"why\": \"a few words\"\} for the whole group, or else \{\"agents\": [\{\"agent\": \"NAME\", \"why\": \"a few words\"\}]\}, one entry for each agent picked. Each why is at most five words, such as \"status check\", \"money question\" or \"checks its own tools\".\n\n{given}"
 }
 
+// The same router prompt with the channel's own instructions as a named part.
+pub fn route_prompt_with_instructions(room_name: String, instructions: String, members: List<Member>, last: String, recent: List<(String, String)>, examples: List<(String, String)>, message: String) -> String {
+    let base = route_prompt(room_name, members, last, recent, examples, message)
+    if instructions.len() == 0 { return base }
+    let first = base.find("\n") ?? base.len()
+    return "{base[..first]} Channel instructions: {instructions}{base[first..]}"
+}
+
 // Each pick in what the router answered, a member and its why (cut to a few
 // words), each member once, in its order: every member for `{"everyone":
 // true}`, from `{"agents": [...]}`, or from a single `{"agent", "why"}`. None
@@ -449,9 +462,34 @@ pub fn routed(by: str, why: String, from: String, from_name: String) -> Json {
     return o.done()
 }
 
+// Whether `icon` is empty or one of the fixed Lucide names.
+pub fn icon_ok(icon: String) -> bool {
+    if icon.len() == 0 { return true }
+    for allowed in ROOM_ICONS {
+        if icon == allowed { return true }
+    }
+    return false
+}
+
+// The new settings' limits, shared by making and changing a room.
+fn fields_error(args: Json) -> String {
+    if let title = str_at(args.copy(), "title") {
+        if chars(title.trim().copy()) > TITLE_MOST { return "A group chat's title is {TITLE_MOST} characters at most." }
+    }
+    if let instructions = str_at(args.copy(), "instructions") {
+        if instructions.len() > INSTRUCTIONS_MOST { return "Group chat instructions are {INSTRUCTIONS_MOST} bytes at most." }
+    }
+    if let icon = str_at(args.copy(), "icon") {
+        if not icon_ok(icon.trim().copy()) { return "{icon} isn't one of the group chat icons." }
+    }
+    return String()
+}
+
 // A room as `room.create` takes it, checked: the name, members (two or more,
 // of `all`), colour and default. Gives the room, or why it can't be.
 pub fn room_made(args: Json, all: List<String>, color_ok: fn(String) -> bool) -> (Json, String) {
+    let fields = fields_error(args.copy())
+    if fields.len() > 0 { return (Json.Null, fields) }
     let name = (str_at(args.copy(), "name") ?? String()).trim().copy()
     if name.len() == 0 { return (Json.Null, String("A group chat needs a name.")) }
     if chars(name) > NAME_MOST { return (Json.Null, "A group chat's name is {NAME_MOST} characters at most.") }
@@ -464,12 +502,22 @@ pub fn room_made(args: Json, all: List<String>, color_ok: fn(String) -> bool) ->
     if color.len() > 0 and not color_ok(color.copy()) { return (Json.Null, "{color} isn't one of the thread colours, or #rrggbb.") }
     let default = str_at(args, "default") ?? String()
     if default.len() > 0 and not members.contains(default.copy()) { return (Json.Null, String("The default agent is one of the members.")) }
-    return (Obj.new().s("name", name).j("members", ids_json(members)).s("color", color).s("default", default).j("corrections", Json.Array(List<Json>())).done(), String())
+    let title = (str_at(args.copy(), "title") ?? String()).trim().copy()
+    let instructions = str_at(args.copy(), "instructions") ?? String()
+    let icon = (str_at(args, "icon") ?? String()).trim().copy()
+    let at_once = at(args, "at_once")
+    if at_once != Json.Null {
+        let v = if let Json.Int(k) = at_once { k } else { 0 }
+        if v < 1 or v > AT_ONCE_MOST { return (Json.Null, "at_once is 1 to {AT_ONCE_MOST}.") }
+    }
+    return (Obj.new().s("name", name).s("title", title).s("instructions", instructions).s("icon", icon).i("at_once", if at_once == Json.Null { 6 } else { at_once.as_i64() ?? 6 }).j("members", ids_json(members)).s("color", color).s("default", default).j("corrections", Json.Array(List<Json>())).done(), String())
 }
 
 // `room` with what room.update's `args` change, checked as `made` checks a new
 // one.
 pub fn room_changed(room: Json, args: Json, all: List<String>, color_ok: fn(String) -> bool) -> (Json, String) {
+    let fields = fields_error(args.copy())
+    if fields.len() > 0 { return (Json.Null, fields) }
     var o = Obj.new()
     if let Json.Object(m) = room.copy() { o.m = m }
     if let name = str_at(args.copy(), "name") {
@@ -496,6 +544,9 @@ pub fn room_changed(room: Json, args: Json, all: List<String>, color_ok: fn(Stri
         if default.len() > 0 and not members.contains(default.copy()) { return (Json.Null, String("The default agent is one of the members.")) }
         o.m.insert(String("default"), Json.Str(default))
     }
+    if let title = str_at(args.copy(), "title") { o.m.insert(String("title"), Json.Str(title.trim().copy())) }
+    if let instructions = str_at(args.copy(), "instructions") { o.m.insert(String("instructions"), Json.Str(instructions)) }
+    if let icon = str_at(args.copy(), "icon") { o.m.insert(String("icon"), Json.Str(icon.trim().copy())) }
     // How many answer one message at once.
     let n = at(args, "at_once")
     if n != Json.Null {
@@ -719,6 +770,34 @@ fn a_room_is_checked_as_it_s_made_and_changed() {
     assert(gone.starts_with("not_found:"))
     let (c, w) = room_changed(r, Obj.new().s("name", String("Bills")).j("members", ids_json([String("a_1"), String("a_7")])).done(), all.copy(), yes)
     assert(w.len() == 0 and str_at(c.copy(), "name") == some(String("Bills")))
+}
+
+@test
+fn room_settings_are_checked_and_empty_clears_them() {
+    let all: List<String> = [String("a_1"), String("a_5")]
+    var title = String()
+    for _ in 0..TITLE_MOST { title.push_str("x") }
+    var instructions = String()
+    for _ in 0..INSTRUCTIONS_MOST { instructions.push_str("i") }
+    let made_args = Obj.new().s("name", String("Money")).s("title", title.copy()).s("instructions", instructions.copy()).s("icon", String("briefcase")).j("members", ids_json(all.copy())).done()
+    let (made, why) = room_made(made_args, all.copy(), yes)
+    assert(why.len() == 0 and chars(str_at(made.copy(), "title") ?? String()) == TITLE_MOST and str_at(made, "icon") == some(String("briefcase")))
+    let (too_long, title_why) = room_made(merge(made_args.copy(), Obj.new().s("title", "{title}x").done()), all.copy(), yes)
+    assert(too_long == Json.Null and title_why.len() > 0)
+    let (_, instruction_why) = room_made(merge(made_args.copy(), Obj.new().s("instructions", "{instructions}i").done()), all.copy(), yes)
+    assert(instruction_why.len() > 0)
+    let (_, icon_why) = room_made(merge(made_args.copy(), Obj.new().s("icon", String("not-an-icon")).done()), all.copy(), yes)
+    assert(icon_why.len() > 0)
+    let (_, update_title_why) = room_changed(made.copy(), Obj.new().s("title", "{title}x").done(), all.copy(), yes)
+    assert(update_title_why.len() > 0)
+    let (_, update_instruction_why) = room_changed(made.copy(), Obj.new().s("instructions", "{instructions}i").done(), all.copy(), yes)
+    assert(update_instruction_why.len() > 0)
+    let (_, update_icon_why) = room_changed(made.copy(), Obj.new().s("icon", String("not-an-icon")).done(), all.copy(), yes)
+    assert(update_icon_why.len() > 0)
+    let (cleared, clear_why) = room_changed(made, Obj.new().s("title", String("")).s("instructions", String("")).s("icon", String("")).done(), all, yes)
+    assert(clear_why.len() == 0 and str_at(cleared.copy(), "title") == some(String("")) and str_at(cleared, "instructions") == some(String("")) and str_at(cleared, "icon") == some(String("")))
+    for icon in ROOM_ICONS { assert(icon_ok(String(icon))) }
+    assert(icon_ok(String("")) and not icon_ok(String("somewhere-else")))
 }
 
 // How many characters `s` has.

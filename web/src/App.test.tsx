@@ -111,6 +111,68 @@ describe('sending', () => {
   });
 });
 
+describe('files in the words', () => {
+  const upload = () =>
+    vi.stubGlobal('fetch', async (url: string) => {
+      const name = decodeURIComponent(String(url).split('name=')[1] || '');
+      return new Response(JSON.stringify({ file: `sha-${name}`, name, mime: 'text/plain', size: 3 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+  const given = (name: string) => new File(['abc'], name, { type: 'text/plain' });
+
+  it('puts a pasted file at the caret and sends its place with the words', async () => {
+    upload();
+    const s = await open();
+    fireEvent.change(box(), { target: { value: 'read this please' } });
+    box().setSelectionRange(5, 5);
+    await act(async () => {
+      fireEvent.paste(box(), { clipboardData: { files: [given('my notes.txt')], getData: () => '' } });
+    });
+    await waitFor(() => expect(getDraft('c_1').uploading).toBe(0));
+    expect(box().value.startsWith('read \u2063')).toBe(true);
+    expect(box().value.endsWith('\u2064 this please')).toBe(true);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })));
+    const sent = s.of('send')[0];
+    expect(JSON.stringify(sent)).toContain('read \u2063my notes.txt\u2064 this please');
+    expect(JSON.stringify(sent)).toContain('sha-my notes.txt');
+    expect(box().value).toBe('');
+  });
+
+  it('drops the file when its chip is deleted', async () => {
+    upload();
+    await open();
+    await act(async () => {
+      fireEvent.drop(box(), { dataTransfer: { types: ['Files'], files: [given('a.txt'), given('a.txt')] } });
+    });
+    await waitFor(() => expect(getDraft('c_1').uploading).toBe(0));
+    expect(getDraft('c_1').files.map((f) => f.name)).toEqual(['a.txt', 'a-2.txt']);
+    const text = box().value;
+    fireEvent.change(box(), { target: { value: text.slice(0, text.lastIndexOf('\u2064')) } });
+    expect(getDraft('c_1').files.map((f) => f.name)).toEqual(['a.txt']);
+  });
+
+  it('shows a file inside a sent message, once', async () => {
+    await open([
+      {
+        id: 'm_1',
+        conversation: 'c_1',
+        role: 'person',
+        at: 1,
+        blocks: [
+          { kind: 'text', text: 'see \u2063plan_a_b.pdf\u2064 first' },
+          { kind: 'file', file: 'sha', name: 'plan_a_b.pdf', mime: 'application/pdf', size: 2048 },
+          { kind: 'file', file: 'sha2', name: 'loose.zip', mime: 'application/zip', size: 5 },
+        ],
+      },
+    ]);
+    const chat = within(screen.getByRole('region', { name: 'Messages' }));
+    expect(chat.getByRole('button', { name: 'Open plan_a_b.pdf' }).textContent).toContain('plan_a_b.pdf');
+    expect(chat.queryByRole('button', { name: /Download plan_a_b/ })).toBeNull();
+    expect(chat.getByTitle('Download loose.zip')).toBeTruthy();
+    fireEvent.click(chat.getByRole('button', { name: 'Open plan_a_b.pdf' }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+});
+
 describe('leaving', () => {
   it('leaves nothing behind when the sign-in expires', async () => {
     const revoke = vi.fn();
@@ -206,7 +268,8 @@ describe('turns', () => {
 describe('secrets on screen', () => {
   it('hides a shown value when the tab is hidden', async () => {
     const s = await open();
-    fireEvent.click(screen.getByRole('button', { name: /Secrets Vault/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Menu of/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Secrets Vault/ }));
     await act(async () => s.answerAll({ 'secret.list': { secrets: [{ name: 'KEY_A', kind: 'key', sites: [], uses: [] }] } }));
     await waitFor(() => screen.getByRole('button', { name: /Reveal|Show/ }));
     await act(async () => fireEvent.click(screen.getByRole('button', { name: /Reveal|Show/ })));
@@ -233,7 +296,8 @@ describe('signing a brain in', () => {
   const login = { state: 'signed_out', api_key: true, profiles: [] };
   async function brains(extra: Record<string, unknown> = {}) {
     const s = await open();
-    fireEvent.click(screen.getByRole('button', { name: /Brains & MCP/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Menu of/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Brains & MCP/ }));
     await act(async () => s.answerAll({ 'acp.list': { owner: true, programs: [{ name: 'claude-acp', title: 'Claude', login: { ...login, ...extra } }] } }));
     return s;
   }
@@ -290,6 +354,34 @@ describe('signing a brain in', () => {
       name: 'acp.api_key',
       args: { name: 'claude-acp', key: 'k-qwen', provider: 'openai', baseUrl: 'https://openrouter.ai/api/v1', model: 'qwen3-coder-plus' },
     });
+  });
+
+  it('adds Qwen Token Plan with its address, and checks the key right after', async () => {
+    const s = await brains({
+      kind: 'opencode',
+      providers: [
+        { id: 'openrouter', name: 'OpenRouter', kept: true, refused: true },
+        { id: 'qwen-token-plan', name: 'Qwen Token Plan' },
+      ],
+      planUrl: 'https://token-plan.example/v1',
+    });
+    expect(screen.getByRole('alert').textContent).toBe('OpenRouter did not accept the key. Paste a new one.');
+    expect(screen.getAllByText('Key refused').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Use an API key' }));
+    expect(screen.queryByLabelText('Base URL')).toBeNull();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Provider' }), { target: { value: 'qwen-token-plan' } });
+    expect(screen.getByLabelText('Base URL')).toHaveProperty('value', 'https://token-plan.example/v1');
+    fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'k-plan' } });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save key' })));
+    expect(last(s)).toMatchObject({ name: 'acp.api_key', args: { key: 'k-plan', provider: 'qwen-token-plan', baseUrl: 'https://token-plan.example/v1' } });
+    await act(async () => s.answerAll());
+    expect(last(s)).toMatchObject({ name: 'acp.check', args: { name: 'claude-acp' } });
+  });
+
+  it('says a signed-in account that gets no answer does not answer', async () => {
+    await brains({ kind: 'gemini', state: 'signed_in', account: 'max@example.com', failing: true });
+    expect(screen.getAllByText('Does not answer').length).toBeGreaterThan(0);
+    expect(screen.getByRole('alert').textContent).toContain('Antigravity');
   });
 
   it('saves a key for the chosen provider and does not keep it on screen', async () => {
@@ -359,7 +451,7 @@ describe('keyboard', () => {
   it('goes to the agent filter on Ctrl+K', async () => {
     await open();
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
-    expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Filter agents' }));
+    expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Search chats and messages' }));
   });
 
   it('finds an active @mention query in group chats', () => {

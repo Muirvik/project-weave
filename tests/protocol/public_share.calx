@@ -1,0 +1,138 @@
+module tests.protocol.public_share
+
+// Public page/file sharing (share.create, share.list, share.revoke, GET /s/<token>):
+// uniform 404 for unknown/revoked/expired, agent refused via run_command,
+// HTML & SVG isolated sandbox CSP without allow-same-origin, allowlist vs attachment,
+// security headers, no cookies and no identity leakage.
+//
+//     calx tests/protocol/public_share.calx
+import std.http.{Header, get, post}
+import std.json.{Json, parse}
+import std.process.{exit}
+import std.thread.{sleep}
+import shared.client.{Session, base_of, reply_text}
+import shared.obj.{Obj, at, int_at, str_at}
+import tests.kit.{Instance, check}
+
+fn say(app: mut Session, conversation: String, cid: str, text: String) -> Json ! Error {
+    try app.send(Obj.new().s("t", String("send")).s("cid", String(cid)).s("conversation", conversation.copy()).s("text", text).done())
+    loop {
+        let created = try app.until("event", "message.created")
+        let m = at(created, "message")
+        if str_at(m.copy(), "role") == some(String("agent")) and str_at(m.copy(), "conversation") == some(conversation.copy()) { return m }
+    }
+}
+
+fn upload(base: String, token: String, name: str, ct: str, body: List<u8>) -> String ! Error {
+    var req = post("{base}/files?name={name}", [Header { name: String("Authorization"), value: "Bearer {token}" }, Header { name: String("Content-Type"), value: String(ct) }], body, 15000, 1048576)
+    let r = try req.wait()
+    if r.status != 200 { fail "upload {name} returned {r.status}" }
+    let j = try parse(String.from_utf8(r.body) ?? String())
+    let sha = str_at(j, "file") else { fail "upload returned no file sha" }
+    return sha
+}
+
+fn fetch_public(url: String) -> (u32, List<Header>, List<u8>) ! Error {
+    // Deliberately send NO Authorization header and a fake Cookie to confirm cookies are ignored and never set.
+    var req = get(url, [Header { name: String("Cookie"), value: String("session=should-be-ignored") }], 15000, 1048576)
+    let r = try req.wait()
+    return (r.status, r.headers, r.body)
+}
+
+fn hdr(headers: List<Header>, name: str) -> String {
+    let want = String(name).to_lower_root()
+    for h in headers {
+        if h.name.to_lower_root() == want { return h.value.copy() }
+    }
+    return String()
+}
+
+fn run(i: Instance) ! Error {
+    let base = base_of(i.base.copy())
+    var app = try Session.connect(i.base.copy(), i.token.copy(), 0)
+
+    // Create an agent to test both identity non-leakage and agent refusal.
+    let made = try app.cmd("q_a", "agent.create", Obj.new().s("name", String("SecretAgentName")).s("acp_agent", String("fake")).s("instructions", String("Help.")).done())
+    let aid = str_at(at(at(made, "value"), "agent"), "id") else { fail "no agent id" }
+    let conv_res = try app.cmd("q_c", "conversation.create", Obj.new().s("agent", aid.copy()).s("title", String("PrivateConversationTitle")).done())
+    let cid = str_at(at(conv_res, "value"), "conversation") else { fail "no conversation id" }
+
+    // Upload HTML, SVG, and a ZIP/binary file.
+    let html_sha = try upload(base.copy(), i.token.copy(), "report.html", "text/html", String("<!doctype html><html><body><h1>Public Report</h1></body></html>").to_bytes())
+    let svg_sha = try upload(base.copy(), i.token.copy(), "chart.svg", "image/svg+xml", String("<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>").to_bytes())
+    let bin_sha = try upload(base.copy(), i.token.copy(), "bundle.zip", "application/zip", [80u8, 75u8, 3u8, 4u8, 0u8, 1u8, 2u8, 3u8].to_list())
+
+    // 1. Agent trying to call share.create via run_command MUST be refused (Access.Never).
+    let refused_msg = try say(mut app, cid, "m_1", "/mcp run_command {Obj.new().s("name", String("share.create")).j("args", Obj.new().s("file", html_sha.copy()).done()).done()}")
+    let refused_text = reply_text(refused_msg)
+    try check(refused_text.contains("run_command failed") and refused_text.contains("Public share links"), "agent calling share.create via run_command is refused")
+
+    // 2. Person creates a share for HTML.
+    let created = at(try app.cmd("q_s1", "share.create", Obj.new().s("file", html_sha.copy()).i("days", 7).done()), "value")
+    let html_token = str_at(created.copy(), "token") ?? String()
+    let html_path = str_at(created.copy(), "path") ?? String()
+    let html_id = str_at(at(created, "share"), "id") ?? String()
+    try check(html_token.len() >= 32 and html_path == "/s/{html_token}" and html_id.len() > 0, "share.create returns >=128-bit token and /s/<token> path")
+
+    // 3. share.list lists the share and NEVER exposes the raw token or hash.
+    let listed = at(try app.cmd("q_sl", "share.list", Obj.new().done()), "value")
+    let listed_str = "{listed}"
+    try check(listed_str.contains(html_id.copy()) and not listed_str.contains(html_token.copy()), "share.list returns metadata without leaking raw token")
+
+    // 4. GET /s/<token> for HTML works without login and sends strict isolated sandbox CSP + security headers.
+    let (s_html, h_html, b_html) = try fetch_public("{base}{html_path}")
+    let html_body = String.from_utf8(b_html) ?? String()
+    let html_csp = hdr(h_html.copy(), "content-security-policy")
+    let html_cookie = hdr(h_html.copy(), "set-cookie")
+    try check(s_html == 200 and html_body.contains("Public Report"), "GET /s/<token> serves HTML without login")
+    try check(html_csp.contains("sandbox allow-scripts") and not html_csp.contains("allow-same-origin") and html_csp.contains("connect-src 'none'") and html_csp.contains("form-action 'none'") and html_csp.contains("frame-src 'none'") and html_csp.contains("frame-ancestors 'none'"), "HTML share has isolated sandbox CSP without allow-same-origin")
+    try check(hdr(h_html.copy(), "x-content-type-options") == "nosniff" and hdr(h_html.copy(), "x-robots-tag") == "noindex, nofollow" and hdr(h_html.copy(), "referrer-policy") == "no-referrer" and hdr(h_html.copy(), "cache-control") == "no-store" and html_cookie.len() == 0, "HTML share sets nosniff, noindex, no-referrer, no-store and no Set-Cookie")
+    try check(not html_body.contains("SecretAgentName") and not html_body.contains("PrivateConversationTitle") and not html_body.contains("admin"), "HTML share leaks no user, agent or conversation names")
+
+    // 5. SVG is treated identically to HTML (strict sandbox CSP without allow-same-origin).
+    let svg_created = at(try app.cmd("q_s2", "share.create", Obj.new().s("file", svg_sha.copy()).i("days", 1).done()), "value")
+    let svg_path = str_at(svg_created, "path") ?? String()
+    let (s_svg, h_svg, _) = try fetch_public("{base}{svg_path}")
+    let svg_csp = hdr(h_svg.copy(), "content-security-policy")
+    try check(s_svg == 200 and svg_csp == html_csp and hdr(h_svg, "x-content-type-options") == "nosniff", "SVG share gets the exact same isolated sandbox CSP as HTML")
+
+    // 6. Non-allowlisted file type (ZIP) is served strictly as Content-Disposition: attachment.
+    let bin_created = at(try app.cmd("q_s3", "share.create", Obj.new().s("file", bin_sha.copy()).i("days", 0).done()), "value")
+    let bin_path = str_at(bin_created, "path") ?? String()
+    let (s_bin, h_bin, _) = try fetch_public("{base}{bin_path}")
+    let bin_disp = hdr(h_bin.copy(), "content-disposition")
+    try check(s_bin == 200 and bin_disp.starts_with("attachment;") and hdr(h_bin, "content-type") == "application/octet-stream", "non-allowlisted file type is forced as download attachment")
+
+    // 7. Unknown, revoked, and expired tokens MUST return the exact same 404 response.
+    let (s_unk, h_unk, b_unk) = try fetch_public("{base}/s/000000000000000000000000000000000000000000000000")
+
+    let rev = at(try app.cmd("q_rev", "share.revoke", Obj.new().s("id", html_id).done()), "value")
+    try check((int_at(at(rev, "share"), "revoked_at") ?? 0) > 0, "share.revoke marks link revoked")
+    let (s_rev, h_rev, b_rev) = try fetch_public("{base}{html_path}")
+
+    let exp_created = at(try app.cmd("q_exp", "share.create", Obj.new().s("file", html_sha).i("seconds", 1).done()), "value")
+    let exp_path = str_at(exp_created, "path") ?? String()
+    unsafe { sleep(1150000000) }
+    let (s_exp, h_exp, b_exp) = try fetch_public("{base}{exp_path}")
+
+    let body_unk = String.from_utf8(b_unk) ?? String()
+    let body_rev = String.from_utf8(b_rev) ?? String()
+    let body_exp = String.from_utf8(b_exp) ?? String()
+    try check(s_unk == 404 and s_rev == 404 and s_exp == 404 and body_unk == body_rev and body_unk == body_exp and hdr(h_unk, "x-robots-tag") == "noindex, nofollow" and hdr(h_rev, "x-robots-tag") == "noindex, nofollow" and hdr(h_exp, "x-robots-tag") == "noindex, nofollow", "unknown, revoked and expired links all return identical 404")
+
+    app.close()
+}
+
+fn main() ! Error {
+    let inst = try Instance.start()
+    let failure: String? = match run(inst.copy()) {
+        ok => none,
+        err(e) => some("{e}"),
+    }
+    inst.stop()
+    if let f = failure {
+        eprintln("\n{f}")
+        exit(1)
+    }
+    println("\npublic_share: all good")
+}

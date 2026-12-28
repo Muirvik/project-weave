@@ -3,6 +3,7 @@ import { Check, Copy } from 'lucide-react';
 import { copyText } from '../lib/clipboard';
 import { safeHttpUrl } from '../lib/url';
 import { msg, t, useLang } from '../i18n';
+import { InlineFile } from './InlineFile';
 
 interface CodeBlockProps {
   lang: string;
@@ -35,7 +36,7 @@ const CodeBlock: React.FC<CodeBlockProps> = ({ lang, code }) => {
 };
 
 const INLINE =
-  /`[^`]+`|\*\*[^*]+\*\*|\*[^*\s](?:[^*]*[^*\s])?\*|(!?)\[([^[\]]*)\]\(([^()\s]*(?:\([^()\s]*\)[^()\s]*)*)(?:\s+"[^"]*")?\)/g;
+  /\u2063[^\u2063\u2064\n]*\u2064|`[^`]+`|\*\*[^*]+\*\*|\*[^*\s](?:[^*]*[^*\s])?\*|(!?)\[([^[\]]*)\]\(([^()\s]*(?:\([^()\s]*\)[^()\s]*)*)(?:\s+"[^"]*")?\)/g;
 
 function renderInline(text: string): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
@@ -47,7 +48,9 @@ function renderInline(text: string): React.ReactNode[] {
     if (match.index > last) nodes.push(text.slice(last, match.index));
     last = match.index + token.length;
 
-    if (token.startsWith('`')) {
+    if (token.startsWith('\u2063')) {
+      nodes.push(<InlineFile key={key++} name={token.slice(1, -1)} />);
+    } else if (token.startsWith('`')) {
       nodes.push(<code key={key++}>{token.slice(1, -1)}</code>);
     } else if (token.startsWith('**')) {
       nodes.push(<strong key={key++}>{renderInline(token.slice(2, -2))}</strong>);

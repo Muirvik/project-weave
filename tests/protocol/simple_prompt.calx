@@ -1,7 +1,7 @@
 module tests.protocol.simple_prompt
 
 // A simple question or greeting is answered directly, without making the agent
-// search its tools or files. The instruction is kept once per ACP session.
+// search its tools or files: said right before each such message, never with work.
 import std.fs
 import std.json.{Json, parse}
 import std.process.{exit}
@@ -24,22 +24,26 @@ fn run(i: Instance) ! Error {
     let chat = str_at(at(created, "value"), "conversation") ?? String()
     try say(mut app, chat.copy(), "m_1", "hey who are you")
     try say(mut app, chat.copy(), "m_2", "thanks")
+    try say(mut app, chat.copy(), "m_3", "Fix the login page and write a test for it")
     let text = match fs.read_text(record.copy()) {
         ok(some(t)) => t,
         _ => String(),
     }
-    try check(text.contains("For a simple question or greeting, answer directly."), "the simple-answer instruction reaches the agent")
+    try check(text.contains("Answer it straight away in a few sentences."), "the simple-answer instruction reaches the agent")
     var simple_notes = 0
+    var names = 0
     for line in text.split("\n") {
         if line.trim().len() == 0 { continue }
         let entry = match parse(line.copy()) { ok(j) => j, err(_) => continue }
         if let Json.Array(notes) = at(entry.copy(), "notes") {
             for note in notes {
-                if (note.as_str() ?? String()).contains("For a simple question or greeting") { simple_notes += 1 }
+                if (note.as_str() ?? String()).contains("The next message is a short, simple one.") { simple_notes += 1 }
+                if (note.as_str() ?? String()).contains("Your name here is Main.") { names += 1 }
             }
         }
     }
-    try check(simple_notes == 1, "it is sent once in one session")
+    try check(simple_notes == 2, "it goes with each simple message and not with work")
+    try check(names == 1, "an agent is told its own name, once a session")
     app.close()
 }
 

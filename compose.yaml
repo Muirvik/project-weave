@@ -1,8 +1,53 @@
 services:
-  weave:
+  # Makes the agents' sandboxes. Docker's socket is root on the host, so Weave itself
+  # never gets it: this small program does (server/box/sandbox-broker.mjs), with no
+  # network, and it makes nothing but sandboxes of this image, without the host's
+  # folders, devices or network.
+  weave-sandboxes:
+    image: ${WEAVE_IMAGE:-weave-weave:latest}
     build:
       context: .
       dockerfile: Dockerfile
+    entrypoint: ["node", "/usr/local/lib/weave/sandbox-broker.mjs"]
+    command: []
+    init: true
+    user: "0:0"
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges"]
+    mem_limit: 256m
+    pids_limit: 128
+    environment:
+      WEAVE_BOX_PROJECT: ${COMPOSE_PROJECT_NAME:-weave}
+      WEAVE_BOX_NETWORK: ${COMPOSE_PROJECT_NAME:-weave}-boxes
+      WEAVE_BOX_VOLUME: ${COMPOSE_PROJECT_NAME:-weave}_weave-data
+      WEAVE_SANDBOX_IMAGE: ${WEAVE_IMAGE:-weave-weave:latest}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - weave-sandbox-run:/run/weave
+    healthcheck:
+      test: ["CMD", "docker", "-H", "unix:///run/weave/docker.sock", "version"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  weave:
+    image: ${WEAVE_IMAGE:-weave-weave:latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["serve", "--data", "/data", "--host", "0.0.0.0", "--port", "8790", "--sandboxes", "docker", "--sandbox-image", "${WEAVE_IMAGE:-weave-weave:latest}"]
+    depends_on:
+      weave-sandboxes:
+        condition: service_healthy
     init: true
     stop_grace_period: 30s
     env_file:
@@ -10,14 +55,22 @@ services:
         required: false
     environment:
       WEAVE_TRUSTED_PROXIES: "172.30.245.3/32"
-      WEAVE_SANDBOX_IMAGE: ${WEAVE_SANDBOX_IMAGE:-weave:latest}
+      WEAVE_SANDBOX_IMAGE: ${WEAVE_IMAGE:-weave-weave:latest}
+      # Sandboxes are asked for here, and reach Weave's tools at this address.
+      DOCKER_HOST: unix:///run/weave/docker.sock
+      WEAVE_GATE_HOST: 172.30.246.2
+      # Agent computers, a desktop each, would need more of Docker than the broker gives.
+      LOOM_COMPUTERS: "0"
     volumes:
       - weave-data:/data
       # The brains keep their sign-ins and sessions in the home folder.
       - weave-home:/home/node
+      - weave-sandbox-run:/run/weave
     networks:
       weave-net:
         ipv4_address: 172.30.245.2
+      weave-boxes:
+        ipv4_address: 172.30.246.2
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8790/api/info').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 15s
@@ -62,14 +115,14 @@ services:
         max-file: "3"
 
     # Optional overrides can be placed in ./weave.env: LOOM_SHOP, LOOM_TILES,
-    # LOOM_URL, WEAVE_SANDBOX_IMAGE, WEAVE_UPDATE_URL and WEAVE_UPDATE_KEY.
-    # Sandboxes are off by default. To enable Docker sandboxes, pass --sandboxes
-    # docker to the server and mount /var/run/docker.sock into weave. The socket
-    # grants control over the Docker host, so leave it out unless required.
+    # LOOM_URL, WEAVE_UPDATE_URL and WEAVE_UPDATE_KEY.
+    # To run without sandboxes, take the weave-sandboxes service out, and from weave its
+    # depends_on, command, DOCKER_HOST, WEAVE_GATE_HOST and the weave-boxes network.
 
 volumes:
   weave-data:
   weave-home:
+  weave-sandbox-run:
 
 networks:
   weave-net:
@@ -77,3 +130,10 @@ networks:
     ipam:
       config:
         - subnet: 172.30.245.0/24
+  # Only the sandboxes, and Weave's door to them.
+  weave-boxes:
+    name: ${COMPOSE_PROJECT_NAME:-weave}-boxes
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.246.0/24

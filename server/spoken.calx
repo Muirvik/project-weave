@@ -34,6 +34,35 @@ pub fn plain(text: String) -> bool {
     return true
 }
 
+// The most words a quick turn has.
+const QUICK_MOST: usize = 14
+
+// Words of work in Dutch, as WORK's are in English, and those that ask to look into something.
+const WERK: str = "analyseer bekijk bereken bouw check controleer deploy doorzoek fix fixen genereer herschrijf herstel hernoem installeer kijk lees los maak maken onderzoek ontwerp open optimaliseer pas plan push regel repareer ruim schrijf start stop stuur test uitzoeken update verander verbeter vergelijk verplaats verstuur vertaal vervang verwijder voeg wijzig wis zet zoek"
+const LOOK: str = "check compare debug explain read run search think why waarom hoezo bug error fout kapot"
+
+// `word` in lowercase, without its punctuation.
+fn bare(word: String) -> String {
+    var out = word.to_lower_root().copy()
+    for mark in [".", ",", ";", ":", "!", "?", "(", ")", "\"", "'"] { out = out.replace(mark, "").copy() }
+    return out
+}
+
+/// Whether a typed message is quick: a greeting, thanks or a short question that
+/// asks for no work, names no file or link and wants nothing looked into. Any
+/// doubt makes it an ordinary turn.
+pub fn quick(text: String) -> bool {
+    let words = text.split_whitespace()
+    if words.len() == 0 or words.len() > QUICK_MOST { return false }
+    if text.contains("/") or text.contains("`") or text.contains("\\") { return false }
+    if not plain(text.copy()) { return false }
+    for w in words {
+        let word = bare(w)
+        if " {WORK} {WERK} {LOOK} ".contains(" {word} ") { return false }
+    }
+    return true
+}
+
 // The sentences of `text`, at `.`, `!`, `?` and line ends.
 fn sentences(text: String) -> List<String> {
     var out = List<String>()
@@ -113,6 +142,16 @@ fn plain_talk_is_told_from_work() {
     assert(not plain(String("Let's refactor the store")))
     let long = "So I was thinking about the plan for next week and the things we said yesterday and whether it would be worth it to go over all of them again when we have some time to sit down and talk it through properly"
     assert(not plain(String(long)))
+}
+
+@test
+fn a_quick_turn_is_short_and_asks_for_no_work() {
+    for said in ["wie zijn jullie?", "hey who are you", "thanks", "Goedemorgen!", "@Weave-Genie hoe gaat het?", "What's your name?"] {
+        assert(quick(String(said)))
+    }
+    for said in ["", "Maak een website", "Kun je dit fixen?", "waarom werkt de server niet?", "Can you please fix the login bug?", "wat staat er in /home/weave?", "Zoek het even op", "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen"] {
+        assert(not quick(String(said)))
+    }
 }
 
 @test

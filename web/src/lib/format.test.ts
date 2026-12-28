@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { setLang } from '../i18n';
-import { applyDeltaText, threadTitle, utf8ByteLength } from './format';
+import { applyDeltaText, shownTaskSteps, threadTitle, utf8ByteLength } from './format';
 
 describe('applyDeltaText', () => {
   it('appends at the end', () => {
@@ -16,6 +16,14 @@ describe('applyDeltaText', () => {
   });
   it('reports a gap instead of gluing over it', () => {
     expect(applyDeltaText('Hel', 9, 'x')).toBeNull();
+  });
+});
+
+describe('shownTaskSteps', () => {
+  it('finds the steps of a shown task, and leaves what a person wrote alone', () => {
+    expect(shownTaskSteps('Your person taught you a task: write it up.\n\nWhat they did:\n\n1. On the page Shop')).toBe('1. On the page Shop');
+    expect(shownTaskSteps('What they did:\n\nnothing')).toBeNull();
+    expect(shownTaskSteps(undefined)).toBeNull();
   });
 });
 

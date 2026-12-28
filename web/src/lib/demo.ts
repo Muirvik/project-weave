@@ -13,15 +13,19 @@ import type {
   MemoryItem,
   Message,
   PickerResponse,
+  ProposalItem,
   RoutineItem,
+  SavedApp,
   SecretItem,
   SkillItem,
   ToolCallState,
   ProgramUsage,
   UsageWindow,
   UserItem,
+  WeftView,
 } from '../types/protocol';
 import { t } from '../i18n';
+import { PLAN_ADDRESS } from './pool';
 
 export interface DemoDataset {
   agents: Agent[];
@@ -32,9 +36,11 @@ export interface DemoDataset {
   tools: Record<string, ToolCallState>;
   approvals: Record<string, ApprovalRequest>;
   secrets: SecretItem[];
+  apps: SavedApp[];
   routines: RoutineItem[];
   memories: MemoryItem[];
   skills: SkillItem[];
+  proposals: ProposalItem[];
   programs: AcpProgram[];
   mcpServers: McpServerItem[];
   users: UserItem[];
@@ -48,6 +54,7 @@ export const demoBrainConfig = {
   'claude-acp': { model: 'claude-sonnet-4-6', effort: 'high', mode: 'default' },
   'codex-acp': { model: 'gpt-5.3-codex', effort: 'medium', mode: 'default' },
   'qwen-code': { model: 'qwen3-coder', mode: 'default' },
+  'qwen-token-plan': { model: 'qwen3.8-max', mode: 'default' },
   opencode: { model: 'local', effort: 'medium', mode: 'build' },
 };
 
@@ -96,6 +103,16 @@ export function demoOptions(program: string, model = '') {
       modeOption(['default', 'accept-edits', 'plan']),
     ];
   }
+  if (program === 'qwen-token-plan') {
+    return [modelOption([
+      { value: 'qwen4-max', name: 'Qwen4 Max' },
+      { value: 'qwen3.8-max', name: 'Qwen3.8 Max' },
+      { value: 'qwen3.8-flash', name: 'Qwen3.8 Flash' },
+      { value: 'qwen3.7-plus', name: 'Qwen3.7 Plus' },
+      { value: 'glm-5.4', name: 'GLM 5.4' },
+      { value: 'deepseek-v4-pro', name: 'DeepSeek V4 Pro' },
+    ], model || 'qwen3.8-max')];
+  }
   if (program === 'qwen-code') {
     return [modelOption([{ value: 'qwen3-coder', name: 'Qwen3 Coder' }], model || 'qwen3-coder')];
   }
@@ -126,6 +143,7 @@ export const demoPicker: PickerResponse = {
     { name: 'claude-acp', title: 'Claude Agent', options: demoOptions('claude-acp'), defaults: demoBrainConfig['claude-acp'], config: {} },
     { name: 'codex-acp', title: 'Codex', options: demoOptions('codex-acp'), defaults: demoBrainConfig['codex-acp'], config: {} },
     { name: 'qwen-code', title: 'Qwen Code', options: demoOptions('qwen-code'), defaults: demoBrainConfig['qwen-code'], config: {} },
+    { name: 'qwen-token-plan', title: 'Qwen Token Plan', options: demoOptions('qwen-token-plan'), defaults: demoBrainConfig['qwen-token-plan'], config: {} },
     { name: 'opencode', title: 'OpenCode', options: demoOptions('opencode'), defaults: demoBrainConfig.opencode, config: {} },
   ],
 };
@@ -172,6 +190,7 @@ function demoUsage(now: number): Record<string, AccountPool> {
   expired.usage.windows[0].resets = now - 1000;
   expired.usage.windows[1].resets = now - 1000;
   const unknown = demoAccount('/tmp/weave-demo/qwen', 'key@example.com', 'unknown', undefined, undefined, now);
+  const plan = demoAccount('/tmp/weave-demo/plan', 'API key', 'unknown', undefined, undefined, now);
   const signedOut = demoAccount('', 'Not signed in', 'signed_out', undefined, undefined, now);
   return {
     'codex-acp': { program: 'codex-acp', enabled: true, supported: true, current: '/tmp/weave-demo/codex-private', accounts: codexAccounts, unknown: false },
@@ -179,6 +198,7 @@ function demoUsage(now: number): Record<string, AccountPool> {
     'antigravity-acp': { program: 'antigravity-acp', enabled: false, supported: false, current: '/tmp/weave-demo/anti', accounts: [expired], unknown: true },
     'copilot': { program: 'copilot', enabled: false, supported: false, current: '/tmp/weave-demo/copilot', accounts: [demoAccount('/tmp/weave-demo/copilot', 'copilot@example.com', 'ready', 32, undefined, now)], unknown: false },
     'qwen-code': { program: 'qwen-code', enabled: false, supported: false, current: '/tmp/weave-demo/qwen', accounts: [unknown], unknown: true },
+    'qwen-token-plan': { program: 'qwen-token-plan', enabled: false, supported: false, current: '/tmp/weave-demo/plan', accounts: [plan], unknown: true },
     opencode: { program: 'opencode', enabled: false, supported: false, current: '', accounts: [signedOut], unknown: true },
   };
 }
@@ -191,6 +211,7 @@ function demoPrograms(now: number): AcpProgram[] {
     { name: 'codex-acp', title: 'Codex', source: 'codex-acp', version: '2.18.0', latest: '2.18.0', settings: [], login: { state: 'signed_in', account: 'prive@example.com', profile: '/tmp/weave-demo/codex-private', profiles: [{ dir: '/tmp/weave-demo/codex-work', account: 'werk@example.com' }, { dir: '/tmp/weave-demo/codex-private', account: 'prive@example.com' }, { dir: '/tmp/weave-demo/codex-lab', account: 'lab@example.com' }] }, accountPool: pools['codex-acp'], usage: pools['codex-acp'] },
     { name: 'copilot', title: 'GitHub Copilot', source: 'copilot', version: '1.0.129', latest: '1.0.129', settings: [], login: { state: 'signed_in', account: 'copilot@example.com' }, accountPool: pools.copilot, usage: pools.copilot },
     { name: 'qwen-code', title: 'Qwen Code', source: 'qwen-code', version: '0.32.0', latest: '0.32.0', settings: [], login: { state: 'api_key', api_key: true, account: 'key@example.com' }, accountPool: pools['qwen-code'], usage: pools['qwen-code'] },
+    { name: 'qwen-token-plan', title: 'Qwen Token Plan', source: 'qwen-code', version: '0.32.0', latest: '0.32.0', settings: [], login: { state: 'api_key', api_key: true, kind: 'qwen-plan', profile: '/tmp/weave-demo/plan', planUrl: PLAN_ADDRESS, providers: [{ id: 'qwen-token-plan', name: 'Qwen Token Plan', connected: true, kept: true }] }, accountPool: pools['qwen-token-plan'], usage: pools['qwen-token-plan'] },
     { name: 'opencode', title: 'OpenCode', source: 'opencode', version: '2.6.7', latest: '2.6.7', settings: ['OPENAI_BASE_URL'], login: { state: 'signed_out' }, accountPool: pools.opencode, usage: pools.opencode, share: { tokens: 500000, per: 'day', left: 482000 } },
   ];
 }
@@ -290,6 +311,7 @@ export function createDemoDataset(worstCase = false): DemoDataset {
 
   const groups: GroupFolder[] = [
     { id: 'g_1', name: worstCase ? 'Operations, Infrastructure & Long-Running Background Services' : t('Projects'), collapsed: false, at: now - 86400000 },
+    { id: 'g_empty', name: t('Empty folder'), collapsed: false, at: now - 1000 },
   ];
 
   const conversations: Conversation[] = [
@@ -336,6 +358,122 @@ export function createDemoDataset(worstCase = false): DemoDataset {
     },
   ];
 
+  const sampleView: WeftView = {
+    id: 'v_demo_checks',
+    v: 2,
+    title: t('Server quick actions'),
+    rev: 1,
+    logic: true,
+    state: { count: 1 },
+    tree: {
+      id: 'root',
+      t: 'box',
+      s: { dir: 'col', gap: [10, 10] },
+      c: [
+        {
+          id: 'row1',
+          t: 'box',
+          s: { dir: 'row', align: 'center', justify: 'between', gap: [8, 8] },
+          c: [
+            { id: 'lbl', t: 'text', runs: [{ text: t('Checks run today'), bold: true }] },
+            { id: 'counter_val', t: 'text', runs: [{ text: '1', bold: true }], s: { fg: '@accent' } },
+          ],
+        },
+        {
+          id: 'row2',
+          t: 'box',
+          s: { dir: 'row', wrap: true, gap: [8, 8] },
+          c: [
+            {
+              id: 'btn_inc',
+              t: 'box',
+              press: { handler: 'inc' },
+              s: { p: [6, 12, 6, 12], r: [8, 8, 8, 8], bg: '@raised-2', bw: [1, 1, 1, 1], bc: '@line-strong' },
+              c: [{ id: 'btn_inc_t', t: 'text', runs: [{ text: t('Run check again') }] }],
+            },
+            {
+              id: 'btn_copy',
+              t: 'box',
+              press: { action: 'copy', value: 'Weave server: 13.4 GiB free RAM' },
+              s: { p: [6, 12, 6, 12], r: [8, 8, 8, 8], bg: '@raised-2', bw: [1, 1, 1, 1], bc: '@line-strong' },
+              c: [{ id: 'btn_copy_t', t: 'text', runs: [{ text: t('Copy summary') }] }],
+            },
+          ],
+        },
+      ],
+    },
+  };
+
+  const apps: SavedApp[] = [
+    {
+      id: 'app_1',
+      name: t('Server monitor'),
+      title: t('Server quick actions'),
+      agent: 'a_1',
+      at: now - 3600000,
+      logic: true,
+      view: { ...sampleView, id: 'v_app_monitor', app: { id: 'app_1', name: t('Server monitor') } },
+    },
+  ];
+
+  const proposals: ProposalItem[] = [
+    {
+      id: 'prop_1',
+      agent: 'a_1',
+      kind: 'skill',
+      status: 'waiting',
+      why: t('Written from your browser recording.'),
+      at: now - 150000,
+      recording: 'rec_1',
+      steps: [
+        { kind: 'page', title: 'Server Dashboard', url: 'https://status.example.com' },
+        { kind: 'type', into: 'Password', secret: true },
+        { kind: 'click', on: 'button "Check backups"' },
+      ],
+      skill: {
+        name: 'check-backups-portal',
+        description: t('Checks the nightly backup status in the dashboard.'),
+        body: t('# Check backups\n\n1. Open the status dashboard.\n2. Open the Backups section.\n3. Report any failed run.'),
+      },
+    },
+    {
+      id: 'prop_2',
+      agent: 'a_1',
+      kind: 'fix',
+      status: 'waiting',
+      why: t('The old command flag changed after an update.'),
+      at: now - 140000,
+      message: 'msg_2',
+      fix: {
+        name: 'server-check',
+        description: t('Checks memory, disk space and services without changing anything.'),
+        body: t('# Server check\n\n1. Read memory and disk use.\n2. Check systemd timers.\n3. Report only what is wrong.'),
+        failed: { step: 'Look at each service', why: 'Timed out on legacy unit check' },
+        lines: [
+          { op: ' ', text: '1. Read memory and disk use.' },
+          { op: '-', text: '2. Look at each service.' },
+          { op: '+', text: '2. Check systemd timers.' },
+          { op: ' ', text: '3. Report only what is wrong.' },
+        ],
+      },
+    },
+    {
+      id: 'prop_3',
+      agent: 'a_1',
+      kind: 'note',
+      status: 'kept',
+      by: 'auto',
+      why: t('Mentioned in your server check conversation.'),
+      at: now - 180000,
+      message: 'msg_2',
+      note: {
+        text: t('Always verify backup space before updating containers.'),
+        shared: true,
+        memory: 99,
+      },
+    },
+  ];
+
   const messages: Record<string, Message[]> = {
     c_1: [
       {
@@ -372,10 +510,22 @@ export function createDemoDataset(worstCase = false): DemoDataset {
             kind: 'text',
             text: t('### Server check\n\nThe server is healthy with **13.4 GiB free RAM** and **351 GiB free disk space**.\n\n| Service | Host | Status | Memory |\n| --- | --- | --- | --- |\n| Weave Server | 127.0.0.1:8790 | Healthy | 42 MiB |\n| Local model | 127.0.0.1:8080 | Reachable | 6.1 GiB |\n| Backup | server-01 | Healthy | 18 MiB |\n\n```bash\ncurl -s http://127.0.0.1:8790/api/info | jq .\n```'),
           },
+          {
+            kind: 'view',
+            view: sampleView,
+          },
+          {
+            kind: 'file',
+            file: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+            name: 'server-report.html',
+            mime: 'text/html',
+            size: 14280,
+          },
         ],
         sources: [
           { url: 'https://example.com/server-checklist', title: t('Server checklist'), site: 'example.com' },
         ],
+        learned: [proposals[1], proposals[2]],
       },
       {
         id: 'msg_7',
@@ -650,9 +800,11 @@ export function createDemoDataset(worstCase = false): DemoDataset {
     tools,
     approvals,
     secrets,
+    apps,
     routines,
     memories,
     skills,
+    proposals,
     programs,
     mcpServers,
     users,

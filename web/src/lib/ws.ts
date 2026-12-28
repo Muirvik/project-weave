@@ -1,7 +1,7 @@
 import type { MovedNotice } from '../types/protocol';
 import { browserTimeZone, normalizeBaseUrl, randomId } from './format';
 import { readMoved } from './moved';
-import { t } from '../i18n';
+import { locale, t } from '../i18n';
 
 export type WsConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'unauthorized' | 'moved';
 
@@ -177,10 +177,13 @@ export class WeaveSocket {
         t: 'hello',
         token: this.token,
         versions: [1, 2],
+        weft: 2,
+        view_frames: true,
         after: this.cb.getAfterSeq(),
         device: {
           tz: browserTimeZone(),
-          locale: navigator.language || 'en-US',
+          // The language chosen here, which agents answer in when the person's words don't say.
+          locale: locale(),
           app: 'weave-web-0.1.0',
           active: !document.hidden,
           front: this.cb.getFrontConversation(),

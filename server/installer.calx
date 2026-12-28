@@ -117,6 +117,35 @@ fn package_name(spec: String) -> String {
     return spec.copy()
 }
 
+// The registry with the Token Plan's own brain in it: Qwen Code's entry again,
+// under an id of its own, so it's installed, updated and removed by itself. One kept
+// from before is made again, so it follows Qwen Code to its newest version. As it
+// was when Qwen Code isn't there.
+pub fn with_plan(registry: Json) -> Json {
+    let code = entry_of(registry.copy(), "qwen-code")
+    if code == Json.Null { return registry.copy() }
+    let Json.Array(there) = at(registry.copy(), "agents") else return registry.copy()
+    var agents = List<Json>()
+    for a in there {
+        if str_at(a.copy(), "id") != some(String("qwen-token-plan")) { agents.push(a.copy()) }
+    }
+    agents.push(merge(code, Obj.new().s("id", String("qwen-token-plan")).s("name", String("Qwen Token Plan")).s("description", String("The Qwen Token Plan, on Qwen Code")).done()))
+    return merge(registry, Obj.new().j("agents", Json.Array(agents)).done())
+}
+
+@test
+fn the_plan_is_a_brain_of_its_own() {
+    let code = Obj.new().s("id", String("qwen-code")).s("name", String("Qwen Code")).s("version", String("1.2.3")).done()
+    let there = with_plan(Obj.new().j("agents", Json.Array([code])).done())
+    let plan = entry_of(there.copy(), "qwen-token-plan")
+    assert(str_at(plan.copy(), "name") == some(String("Qwen Token Plan")) and str_at(plan, "version") == some(String("1.2.3")))
+    assert(str_at(entry_of(there.copy(), "qwen-code"), "name") == some(String("Qwen Code")))
+    assert("{with_plan(there.copy())}" == "{there}")
+    assert(with_plan(Json.Null) == Json.Null)
+    let without = Obj.new().j("agents", Json.Array([])).done()
+    assert(with_plan(without.copy()) == without)
+}
+
 // The registry's entry with this id, or null.
 pub fn entry_of(registry: Json, id: String) -> Json {
     if let Json.Array(agents) = at(registry, "agents") {

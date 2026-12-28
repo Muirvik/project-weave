@@ -123,7 +123,7 @@ pub enum In {
     Do(Op)
     Watch(Watching)    // who watches it now
     Screen(i64, i64)    // the page's size now, the person having set another
-    Input(Json)    // the person's click, wheel, key or text, while they've taken over
+    Input(Json)    // the person's click, wheel, key, text or address, while they've taken over
     Record(bool)    // start or stop keeping what the person does, as steps
     Wake    // the person opened it: the browser starts, on the page it last had, if it isn't open
     Stop
@@ -803,7 +803,7 @@ impl Worker {
         }
     }
 
-    // The person's click, wheel, key or text, while they've taken over.
+    // The person's click, wheel, key, text or address, while they've taken over.
     fn input(w: mut Worker, e: Json) ! Error {
         if w.page == none { return }
         // Kept before it's done: what a click lands on is what's under it now.
@@ -825,8 +825,30 @@ impl Worker {
             try w.press_key(str_at(e.copy(), "key") ?? String(), key_bits(at(e, "modifiers")))
         } else if kind == "text" {
             _ = try w.call("Input.insertText", Obj.new().s("text", str_at(e, "text") ?? String()).done())
+        } else if kind == "open" or kind == "back" {
+            if kind == "open" { try w.person_open((str_at(e, "url") ?? String()).trim().copy()) } else { _ = try w.go_back() }
+            w.settle()
+            // The page they went to is a step at once, not only with the next click.
+            if w.recording { try w.note_page() }
         }
         w.refs.clear()
+    }
+
+    // Goes to the address the person typed, web pages only: never a file of the
+    // computer the browser runs on, whoever's browser it is.
+    fn person_open(w: mut Worker, url: String) ! Error {
+        if let why = refused(url.copy(), true) { fail "{why}" }
+        _ = try w.call("Page.navigate", Obj.new().s("url", url).done())
+    }
+
+    // Goes to the page before this one, or gives false when there's none.
+    fn go_back(w: mut Worker) -> bool ! Error {
+        let h = try w.call("Page.getNavigationHistory", Obj.new().done())
+        let k = int_at(h.copy(), "currentIndex") ?? 0
+        if k <= 0 { return false }
+        let entry = at(h, "entries").at(usize.wrap(k - 1)) ?? Json.Null
+        _ = try w.call("Page.navigateToHistoryEntry", Obj.new().i("entryId", int_at(entry, "id") ?? 0).done())
+        return true
     }
 
     // Starts or stops recording what the person does (docs/acp.md, "Teach a
@@ -859,7 +881,8 @@ impl Worker {
         let k = int_at(h.copy(), "currentIndex") ?? 0
         let entry = at(h, "entries").at(usize.wrap(k)) ?? Json.Null
         let url = str_at(entry.copy(), "url") ?? String()
-        if url == w.last_url or url.len() == 0 { return }
+        // The empty page a browser starts on isn't part of any task.
+        if url == w.last_url or url.len() == 0 or url == "about:blank" { return }
         w.last_url = url.copy()
         let step = Obj.new().s("kind", String("page")).s("title", w.hide(short(str_at(entry, "title") ?? String(), 200))).s("url", w.hide(short(url, STEP_TEXT_MOST))).done()
         w.push_step(step)
@@ -1525,11 +1548,7 @@ impl Worker {
             return text(String("Scrolled."))
         }
         if name == "back" {
-            let h = try w.call("Page.getNavigationHistory", Obj.new().done())
-            let k = int_at(h.copy(), "currentIndex") ?? 0
-            if k <= 0 { return error(String("There's no page to go back to.")) }
-            let entry = at(h, "entries").at(usize.wrap(k - 1)) ?? Json.Null
-            _ = try w.call("Page.navigateToHistoryEntry", Obj.new().i("entryId", int_at(entry, "id") ?? 0).done())
+            if not (try w.go_back()) { return error(String("There's no page to go back to.")) }
             w.settle()
             return text(try w.outline())
         }

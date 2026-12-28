@@ -28,6 +28,7 @@ import std.thread.{Task}
 import std.time.{Timestamp}
 import std.url.{Url}
 import shared.obj.{Obj, at, int_at, merge, str_at}
+import server.provider_keys
 
 // How long a program has to start and answer `initialize` (npx may fetch it
 // first), and the person has to finish signing in.
@@ -61,6 +62,7 @@ pub fn kind_of(name: String, command: String, args: List<String>, source: String
     var said = "{name} {source} {last_part(command)}"
     for a in args { said.push_str(" {last_part(a)}") }
     let s = said.to_lower_root()
+    if name == provider_keys.PLAN or source == provider_keys.PLAN or s.contains(provider_keys.PLAN) { return "qwen-plan" }
     if s.contains("codex") { return "codex" }
     if s.contains("claude") { return "claude" }
     if s.contains("opencode") { return "opencode" }
@@ -96,6 +98,7 @@ pub fn key_variable(kind: str) -> str {
     if kind == "copilot" { return "COPILOT_GITHUB_TOKEN" }
     if kind == "cursor" { return "CURSOR_API_KEY" }
     if kind == "qwen" { return "OPENAI_API_KEY" }
+    if kind == "qwen-plan" { return provider_keys.PLAN_KEY }
     return ""
 }
 
@@ -110,9 +113,11 @@ pub struct Provider {
 // The providers `kind`'s program takes keys for, each in a variable of its own:
 // OpenCode's best known. Every other kind takes one key (key_variable).
 pub fn providers_of(kind: str) -> List<Provider> {
+    if kind == "qwen-plan" {
+        return [Provider { id: provider_keys.PLAN, name: provider_keys.PLAN_NAME, variable: provider_keys.PLAN_KEY }].to_list()
+    }
     if kind == "qwen" {
-        // Qwen Code 0.32 accepts OpenAI-compatible providers through these
-        // variables. The base URL and model are saved beside the key.
+        // Qwen Code 0.32 accepts an OpenAI-compatible key of its own.
         return [Provider { id: "openai", name: "OpenAI-compatibel", variable: "OPENAI_API_KEY" }].to_list()
     }
     if kind != "opencode" { return List<Provider>() }
@@ -136,15 +141,17 @@ pub fn opencode_signed(home: String, data_home: String) -> List<String> {
 // instance's environment, `has` says which variables are, or the program signed
 // in to it itself, in `signed`) and `kept` (its key is a setting Weave keeps,
 // which Remove takes away); `state` signed_in once one is connected, and
-// `account`, the connected ones' names.
-pub fn providers_login(kind: str, has: List<String>, settings: List<String>, signed: List<String>, verified: bool = false) -> Json {
+// `account`, the connected ones' names. A key its provider didn't take, one of the variables
+// in `bad`, isn't connected: `refused`.
+pub fn providers_login(kind: str, has: List<String>, settings: List<String>, signed: List<String>, verified: bool = false, bad: List<String> = []) -> Json {
     var listed = List<Json>()
     var names = List<String>()
     for p in providers_of(kind) {
         let kept = settings.contains(String(p.variable))
-        let connected = (kind != "qwen" or verified) and (kept or has.contains(String(p.variable)) or signed.contains(String(p.id)))
+        let refused = kept and bad.contains(String(p.variable))
+        let connected = not refused and ((kind != "qwen" and kind != "qwen-plan") or verified) and (kept or has.contains(String(p.variable)) or signed.contains(String(p.id)))
         if connected { names.push(String(p.name)) }
-        listed.push(Obj.new().s("id", String(p.id)).s("name", String(p.name)).b("connected", connected).b("kept", kept).done())
+        listed.push(Obj.new().s("id", String(p.id)).s("name", String(p.name)).b("connected", connected).b("kept", kept).b("refused", refused).done())
     }
     let state = if names.len() > 0 { "signed_in" } else { "signed_out" }
     return Obj.new().s("state", String(state)).s("account", names.join(", ")).j("providers", Json.Array(listed)).j("profiles", Json.Array(List<Json>())).b("picked", false).done()
@@ -158,14 +165,14 @@ fn signed_providers(kind: str, home: String, data_home: String) -> List<String> 
     return opencode_signed(home, data_home)
 }
 
-pub fn providers_now(kind: str, settings: Json, verified: bool) -> Json {
+pub fn providers_now(kind: str, settings: Json, verified: bool, bad: List<String>) -> Json {
     var kept = List<String>()
     var has = List<String>()
     for p in providers_of(kind) {
         if at(settings.copy(), p.variable) != Json.Null { kept.push(String(p.variable)) }
         if (variable(String(p.variable)) ?? String()).len() > 0 { has.push(String(p.variable)) }
     }
-    return providers_login(kind, has, kept, signed_providers(kind, home_dir(), variable(String("XDG_DATA_HOME")) ?? String()), verified)
+    return providers_login(kind, has, kept, signed_providers(kind, home_dir(), variable(String("XDG_DATA_HOME")) ?? String()), verified, bad)
 }
 
 // This address is shown to the owner again. Credentials belong in the key field.
@@ -322,16 +329,63 @@ pub fn gemini_login(dir: String) -> (bool, String) {
     return (true, str_at(read_json("{dir}/google_accounts.json"), "active") ?? String())
 }
 
+// --- A login for the owner's own isolated agents (docs/accounts.md, "Sandboxes") ---
+//
+// A sandbox never sees a login's folder. What it gets is the access token alone, which
+// works for some hours: the token that renews it stays here, so nothing in a sandbox
+// can keep the account, or sign it out here by renewing it there.
+
+// Claude Code's access token in folder `dir`, and when it stops working, or none for a
+// login without one (an API key, or macOS's keychain).
+pub fn claude_token(dir: String) -> (String, i64)? {
+    let oauth = at(read_json("{dir}/.credentials.json"), "claudeAiOauth")
+    let token = str_at(oauth.copy(), "accessToken") ?? String()
+    if token.len() == 0 { return none }
+    return some((token, int_at(oauth, "expiresAt") ?? 0))
+}
+
+// Codex's `auth.json` in folder `dir` without its refresh token, and when the access
+// token stops working (0 for an API key, which doesn't), or none where it isn't signed in.
+pub fn codex_token(dir: String) -> (String, i64)? {
+    let auth = read_json("{dir}/auth.json")
+    let tokens = at(auth.copy(), "tokens")
+    if tokens == Json.Null {
+        if (str_at(auth.copy(), "OPENAI_API_KEY") ?? String()).len() == 0 { return none }
+        return some(("{auth}", 0))
+    }
+    let access = str_at(tokens.copy(), "access_token") ?? String()
+    if access.len() == 0 { return none }
+    let kept = merge(tokens, Obj.new().s("refresh_token", String()).done())
+    return some(("{merge(auth, Obj.new().j("tokens", kept).done())}", (int_at(claims_in(access), "exp") ?? 0) * 1000))
+}
+
+// A JSON Web Token's claims, unchecked, or null.
+fn claims_in(token: String) -> Json {
+    let parts = token.split(".")
+    if parts.len() < 2 { return Json.Null }
+    let data = bytes.from_base64_url(parts[1].copy()) else return Json.Null
+    return match parse(decode_lossy(data.copy(), 0, data.len())) {
+        ok(j) => j,
+        err(_) => Json.Null,
+    }
+}
+
 // The email in a JSON Web Token's claims, or "".
 pub fn email_in(token: String) -> String {
-    let parts = token.split(".")
-    if parts.len() < 2 { return String() }
-    let data = bytes.from_base64_url(parts[1].copy()) else return String()
-    let claims = match parse(decode_lossy(data.copy(), 0, data.len())) {
-        ok(j) => j,
-        err(_) => return String(),
-    }
-    return str_at(claims, "email") ?? String()
+    return str_at(claims_in(token), "email") ?? String()
+}
+
+@test
+fn a_sandbox_gets_a_login_it_cant_renew() {
+    let dir = fs.temp_dir()!
+    assert(claude_token(dir.copy()) == none and codex_token(dir.copy()) == none)
+    fs.write_text("{dir}/.credentials.json", #"{"claudeAiOauth":{"accessToken":"at-1","refreshToken":"rt-secret","expiresAt":1766880000000}}"#)!
+    assert(claude_token(dir.copy()) == some((String("at-1"), 1766880000000)))
+    let claims = bytes.base64_url(String(#"{"exp":1799000000}"#).to_bytes())
+    fs.write_text("{dir}/auth.json", "{Obj.new().s("auth_mode", String("chatgpt")).j("tokens", Obj.new().s("access_token", "h.{claims}.s").s("refresh_token", String("rt-secret")).s("account_id", String("acc")).done()).done()}")!
+    let (text, until) = codex_token(dir.copy()) ?? (String(), i64(0))
+    assert(until == 1799000000000 and text.contains("acc") and text.contains(claims) and not text.contains("rt-secret"))
+    fs.remove_dir_all(dir)!
 }
 
 // The profile a program runs on: the one picked (`chosen`, its folder) while it's
@@ -407,6 +461,7 @@ pub enum In {
 
 // What it tells the loop.
 pub struct Said {
+    pub id: i64    // the job it comes from: a stopped one may still speak after a newer started
     pub program: String
     pub model: String
     pub options: Json
@@ -415,10 +470,13 @@ pub struct Said {
     pub checking: bool    // signed in: checking it answers
     pub done: bool
     pub error: String    // with `done`, why it didn't work, or ""
+    pub refused: List<String>    // with `done`, the variables whose key its provider didn't take
+    pub models: List<String>    // the models Qwen's Token Plan has, where its key was asked
 }
 
 // A sign-in, or a check alone.
 pub struct Job {
+    pub id: i64
     pub program: String
     pub model: String
     pub command: String
@@ -428,6 +486,7 @@ pub struct Job {
     pub away: bool    // the person's browser isn't on this computer: a sign-in with a code to enter goes first
     pub check_only: bool
     pub test_answer: bool    // ask for a real answer before calling a Qwen key valid
+    pub keys: List<String>    // the variables to ask the providers about, whether they take the key
 }
 
 struct Worker {
@@ -440,6 +499,7 @@ struct Worker {
     message: String
     stopped: bool
     last: String    // the end of what the program said, for a failure
+    found: provider_keys.Found
 }
 
 // Starts a sign-in, or a check, on a thread of its own. Gives the end that sends
@@ -447,7 +507,7 @@ struct Worker {
 pub fn start(job: own Job, said: own Sender<Said>, wake: LoopWaker) -> Sender<In> {
     let inbox = Receiver<In>()
     let to = inbox.sender()
-    _ = unsafe { Thread.spawn(Worker { job: job, options: Json.Null, said: said, inbox: inbox, wake: wake, url: String(), message: String(), stopped: false, last: String() }) }
+    _ = unsafe { Thread.spawn(Worker { job: job, options: Json.Null, said: said, inbox: inbox, wake: wake, url: String(), message: String(), stopped: false, last: String(), found: provider_keys.Found { refused: List<String>(), names: List<String>(), models: List<String>(), reached: false } }) }
     return to
 }
 
@@ -470,20 +530,34 @@ impl Task for Worker {
             }
             w.tell(true, false, String())
         }
+        // A key its provider refuses is said so, whatever the program makes of it.
+        if w.job.keys.len() > 0 {
+            w.found = provider_keys.look(w.job.env.copy(), w.job.keys.copy())
+            if w.found.refused.len() > 0 {
+                drop_dir(dir)
+                let line = provider_keys.refused_line(w.found.names.copy())
+                w.tell(false, true, line)
+                return
+            }
+        }
         let error = match w.check(dir.copy()) {
             ok => String(),
             // Provider diagnostics can quote the submitted credential.
-            err(e) => if w.stopped { String("stopped") } else if w.job.test_answer { String("Qwen did not answer. Check the key, base URL and model.") } else { plain_error("{e}") },
+            err(e) => if w.stopped { String("stopped") } else if w.job.test_answer and not w.job.program.starts_with("lent/") { if w.found.reached { String("The provider takes this key, but Qwen Code did not answer. Check the model.") } else { String("Qwen did not answer. Check the key, base URL and model.") } } else { plain_error("{e}") },
         }
         drop_dir(dir)
         w.tell(false, true, error)
     }
 }
 
+pub const GEMINI_CLOSED: str = "Google no longer lets personal accounts use Gemini CLI. Use Antigravity with the same account, or add a Gemini API key."
+
 // The person's words for a program's failure to start a session: a missing login
 // says so plainly.
 pub fn plain_error(message: String) -> String {
     let m = message.to_lower_root()
+    // Google stopped signing personal accounts in to Gemini CLI.
+    if m.contains("no longer supported for gemini code assist") or m.contains("gemini api key is missing") { return String(GEMINI_CLOSED) }
     let phrases: List<str> = ["authentication required", "auth_required", "not authenticated", "unauthenticated", "not logged in", "please log in", "please run /login", "invalid api key", "unauthorized", "sign in to"]
     for p in phrases {
         if m.contains(p) { return String("It isn't signed in.") }
@@ -497,7 +571,7 @@ fn now_ms() -> i64 {
 
 impl Worker {
     fn tell(mut self, checking: bool, done: bool, error: String) {
-        self.said.send(Said { program: self.job.program.copy(), model: self.job.model.copy(), options: self.options.copy(), url: self.url.copy(), message: self.message.copy(), checking: checking, done: done, error: error.copy() })
+        self.said.send(Said { id: self.job.id, program: self.job.program.copy(), model: self.job.model.copy(), options: self.options.copy(), url: self.url.copy(), message: self.message.copy(), checking: checking, done: done, error: error.copy(), refused: self.found.refused.copy(), models: self.found.models.copy() })
         self.wake.wake()
     }
 
@@ -1055,6 +1129,14 @@ fn a_program_of_many_providers_says_which_are_connected() {
     assert(key_variable("qwen") == "OPENAI_API_KEY")
     let qwen = providers_of("qwen")
     assert(qwen.len() == 1 and qwen[0].id == "openai" and qwen[0].variable == "OPENAI_API_KEY")
+    let plan = providers_of("qwen-plan")
+    assert(plan.len() == 1 and plan[0].id == provider_keys.PLAN and plan[0].variable == provider_keys.PLAN_KEY)
+    assert(kind_of(String("qwen-token-plan"), String("npx"), [String("-y"), String("@qwen-code/qwen-code@0.32.0")].to_list(), String("qwen-code")) == "qwen-plan")
+    assert(variable_of("qwen-plan") == "" and not has_folders("qwen-plan") and key_variable("qwen-plan") == provider_keys.PLAN_KEY)
+    // A key its provider refused is kept, and not connected.
+    let bad = providers_login("opencode", List<String>(), [String("OPENROUTER_API_KEY")].to_list(), List<String>(), false, [String("OPENROUTER_API_KEY")].to_list())
+    assert(str_at(bad.copy(), "state") == some(String("signed_out")) and "{bad}".contains(#""kept":true,"refused":true"#), "{bad}")
+    assert(plain_error(String("This client is no longer supported for Gemini Code Assist for individuals.")) == GEMINI_CLOSED)
 }
 
 @test

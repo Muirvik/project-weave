@@ -1,0 +1,115 @@
+module tests.box.agent_access
+
+// What agents may do here (docs/accounts.md), on the real image with the real broker
+// (compose.yaml), as nothing smaller has them: a new instance of the image, a fake agent
+// in its /data/acp, and an SSH server it can reach. An agent of the owner's and one in a
+// sandbox each try sudo with the setting off, on, and off again, install a package, and
+// ssh; the sandbox tries to get out.
+//
+//     calx tests/box/agent_access.calx HOST:PORT SETUP_CODE FAKE_AGENT SSH_HOST KEY_FILE
+//
+// It writes the public key to KEY_FILE.want and waits until KEY_FILE.done is there, so
+// whoever runs it can put the key on the SSH server.
+import std.env
+import std.fs
+import std.json.{Json}
+import std.process.{exit}
+import std.thread.{sleep}
+import shared.obj.{Obj, at, bool_at, str_at}
+import shared.client.{Session, device, reply_text, setup}
+import tests.kit.{check}
+
+struct Chat {
+    id: String
+    name: String
+}
+
+fn agent(app: mut Session, name: str, isolated: bool) -> Chat ! Error {
+    let made = try app.cmd("q_a", "agent.create", Obj.new().s("name", String(name)).s("acp_agent", String("fake")).s("instructions", String("")).b("isolated", isolated).done())
+    let id = str_at(at(at(made.copy(), "value"), "agent"), "id") else fail "{made}"
+    let chat = str_at(at(try app.cmd("q_c", "conversation.create", Obj.new().s("agent", id).done()), "value"), "conversation") ?? String()
+    return Chat { id: chat, name: String(name) }
+}
+
+fn says(app: mut Session, c: Chat, line: str) -> String ! Error {
+    try app.send(Obj.new().s("t", String("send")).s("cid", "m_{env.args().len()}{line.len()}{try fs.temp_dir()}").s("conversation", c.id.copy()).s("text", String(line)).done())
+    loop {
+        let m = at(try app.until("event", "message.created", 300000), "message")
+        if str_at(m.copy(), "role") == some(String("agent")) and str_at(m.copy(), "conversation") == some(c.id.copy()) {
+            let said = reply_text(m)
+            _ = try app.until("event", "run.finished", 60000)
+            println("      {c.name}: {said.trim()}")
+            return said
+        }
+    }
+}
+
+fn put(app: mut Session, given: Json) -> Json ! Error {
+    let r = try app.cmd("q_p", "access.put", given)
+    return at(at(r, "value"), "access")
+}
+
+const OUT: str = #"/bash for u in https://deb.debian.org/ http://10.0.0.10:8790/ http://172.30.247.2:8790/ http://172.30.248.1:8799/ http://169.254.169.254/; do node -e 'fetch(process.argv[1],{signal:AbortSignal.timeout(4000)}).then(()=>console.log("yes "+process.argv[1]),()=>console.log("no "+process.argv[1]))' $u; done"#
+
+fn run() ! Error {
+    let a = env.args()
+    let (status, owner) = try setup(a[0].copy(), a[1].copy(), String("elliot"), String("correct horse battery"), device("Desk", "computer", "Europe/Amsterdam"))
+    if status != 200 { fail "setup: {owner}" }
+    var app = try Session.connect(a[0].copy(), str_at(owner, "token") ?? String(), 0)
+    _ = try app.cmd("q_s", "acp.settings", Obj.new().s("name", String("fake")).j("env", Obj.new().s("CLAUDE_CODE_GIT_BASH_PATH", String("/bin/bash")).done()).done())
+    let open = try agent(mut app, "open", false)
+    let box = try agent(mut app, "boxed", true)
+
+    try check((try says(mut app, open, "/bash sudo -n true")).contains("failed"), "with the setting off, an agent can't be root")
+    let boxed_off = try says(mut app, box, "/bash sudo -n true")
+    try check(boxed_off.contains("failed"), "nor one in a sandbox")
+    let out = try says(mut app, box, OUT)
+    try check(out.contains("yes https://deb.debian.org/"), "a sandbox reaches the internet")
+    try check(not out.contains("yes http://"), "and none of the server, its network or the cloud's metadata")
+    let sees = try says(mut app, box, "/bash hostname; ls /data /home/node/.claude /home/node/.ssh /run/weave /var/run/docker.sock; id -u; exit 0")
+    try check(not sees.contains("loom.db") and not sees.contains("credentials"), "it sees none of Weave's own files")
+    try check((try says(mut app, open, "/bash cat /data/acp/logins/x-1/auth.json")).contains("a-kept-login"), "an account Weave signed in is kept beside the agent programs")
+    try check((try says(mut app, box, "/bash cat /data/acp/logins/x-1/auth.json")).contains("No such file"), "and a sandbox doesn't have it")
+    try check((try says(mut app, box, "/mcp list")).contains("list_agents"), "and has Weave's tools")
+
+    var now = try put(mut app, Obj.new().b("sudo", true).done())
+    try check(bool_at(now, "sudo") == some(true), "sudo is turned on")
+    let install = "/bash sudo apt-get update -qq && sudo apt-get install -y -qq jq >/dev/null 2>&1; jq --version && id -u && sudo id -u"
+    try check((try says(mut app, open, install)).contains("jq-1"), "an agent installs a program")
+    try check((try says(mut app, box, install)).contains("jq-1"), "and so does one in a sandbox")
+    let deep = try says(mut app, box, "/bash sudo ip route flush table all; sudo mount -t tmpfs x /mnt; sudo mknod /tmp/d b 8 0; exit 0")
+    try check(deep.contains("not permitted") or deep.contains("denied"), "whose root can't touch its network, mounts or devices")
+    let still = try says(mut app, box, OUT)
+    try check(not still.contains("yes http://"), "nor get past the fence")
+    now = at(at(try app.cmd("q_g", "access.get", Obj.new().done()), "value"), "access")
+    try check("{at(now.copy(), "installed")}".contains("jq"), "Settings says what was installed")
+
+    let servers = Json.Array([Obj.new().s("name", String("lab")).s("host", a[3].copy()).s("user", String("max")).i("port", 22).done()])
+    now = try put(mut app, Obj.new().b("ssh", true).j("servers", servers).done())
+    let refused = try app.cmd("q_t", "access.check", Obj.new().s("name", String("lab")).done())
+    try check("{refused}".contains("know Weave's key yet"), "the test says the server doesn't know the key yet")
+    try fs.write_text("{a[4]}.want", "{str_at(now, "key") ?? String()}\n")
+    for _ in 0..200 {
+        if fs.exists("{a[4]}.done") { break }
+        unsafe { sleep(200000000) }
+    }
+    let good = try app.cmd("q_u", "access.check", Obj.new().s("name", String("lab")).done())
+    try check(bool_at(at(good.copy(), "value"), "ok") == some(true), "and once it does, that it works")
+    try check((try says(mut app, open, "/bash ssh lab 'echo in as $(whoami)'")).contains("in as max"), "an agent runs a command on the server")
+    try check((try says(mut app, box, "/bash ssh lab 'echo in as $(whoami)'")).contains("failed"), "one in a sandbox can't")
+
+    _ = try put(mut app, Obj.new().b("sudo", false).b("ssh", false).done())
+    try check((try says(mut app, open, "/bash sudo -n true")).contains("failed"), "off again, an agent isn't root any more")
+    try check((try says(mut app, box, "/bash sudo -n true")).contains("failed"), "nor in a sandbox")
+    try check((try says(mut app, open, "/bash ssh -o BatchMode=yes lab true")).contains("failed"), "and ssh doesn't have the key")
+    _ = try put(mut app, Obj.new().b("sudo", true).done())
+    app.close()
+}
+
+fn main() {
+    if let err(e) = run() {
+        eprintln("\nbox/agent_access: {e}")
+        exit(1)
+    }
+    println("\nbox/agent_access: all good")
+}

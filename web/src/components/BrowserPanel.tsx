@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Eye, EyeOff, Globe, Hand, Keyboard, Play, Square, X } from 'lucide-react';
+import { ArrowLeft, Circle, Eye, EyeOff, Globe, GraduationCap, Hand, Keyboard, Play, Square, X } from 'lucide-react';
 import { errorText } from '../lib/format';
 import { useBrowserFrame } from '../lib/frames';
 import { useWeave } from '../state/store';
@@ -8,6 +8,7 @@ import { msg, t } from '../i18n';
 interface BrowserPanelProps {
   agentId: string;
   agentName: string;
+  teachStart?: boolean;
   onClose: () => void;
 }
 
@@ -40,6 +41,20 @@ const KEY_BUTTONS: { key: string; label: string; name?: string }[] = [
 
 const WHEEL_EVERY_MS = 80;
 
+/** The address someone meant by what they typed, or null when it isn't one. */
+export function webAddress(typed: string): string | null {
+  const text = typed.trim();
+  if (!text || /\s/.test(text)) return null;
+  const full = /^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`;
+  try {
+    const url = new URL(full);
+    const web = url.protocol === 'http:' || url.protocol === 'https:';
+    return web && (url.hostname.includes('.') || url.hostname === 'localhost') ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
 /** What one key press sends, or null when it stays in this page. */
 export function keyInput(e: {
   key: string;
@@ -63,17 +78,27 @@ export function keyInput(e: {
   return { kind: 'key', key: e.key === ' ' ? 'Space' : e.key, ...(modifiers.length ? { modifiers } : {}) };
 }
 
-export const BrowserPanel: React.FC<BrowserPanelProps> = ({ agentId, agentName, onClose }) => {
-  const { browserStates, cmd, demoMode, wsStatus } = useWeave();
+export const BrowserPanel: React.FC<BrowserPanelProps> = ({ agentId, agentName, teachStart = false, onClose }) => {
+  const { browserStates, cmd, demoMode, wsStatus, pushToast, openMemory } = useWeave();
   const state = browserStates[agentId];
   const frame = useBrowserFrame(agentId);
   const person = Boolean(state?.person);
+  const recording = Boolean(state?.recording);
+  const steps = state?.steps || 0;
 
   const imgRef = useRef<HTMLImageElement | null>(null);
   const [textInput, setTextInput] = useState('');
+  const [address, setAddress] = useState('');
   const [hidden, setHidden] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [teachBanner, setTeachBanner] = useState(teachStart);
+  const [justFinished, setJustFinished] = useState(false);
+  const autoStartedRef = useRef(false);
+
+  useEffect(() => {
+    if (teachStart) setTeachBanner(true);
+  }, [teachStart]);
 
   const personRef = useRef(person);
   useEffect(() => {
@@ -122,6 +147,54 @@ export const BrowserPanel: React.FC<BrowserPanelProps> = ({ agentId, agentName, 
     await run(person ? 'browser.give' : 'browser.take');
     setBusy(false);
   };
+
+  const startTeaching = useCallback(async () => {
+    setTeachBanner(true);
+    setJustFinished(false);
+    if (demoMode) {
+      await cmd('browser.record', { agent: agentId, on: true }).catch(() => undefined);
+      return;
+    }
+    setBusy(true);
+    try {
+      if (!person) {
+        const took = await run('browser.take');
+        if (!took) return;
+      }
+      await run('browser.record', { on: true });
+    } finally {
+      setBusy(false);
+    }
+  }, [agentId, cmd, demoMode, person, run]);
+
+  const stopTeaching = useCallback(async () => {
+    if (demoMode) {
+      await cmd('browser.record', { agent: agentId, on: false }).catch(() => undefined);
+      setJustFinished(true);
+      pushToast(t('Recording stopped'), t('The agent is turning your steps into a skill proposal.'), 'ok');
+      return;
+    }
+    setBusy(true);
+    try {
+      const ok = await run('browser.record', { on: false });
+      // Only the page it began on: nothing was shown, and the server writes nothing up.
+      if (ok && steps < 2) {
+        pushToast(t('Nothing recorded'), t('Do something in the browser first, then stop the recording.'), 'info');
+      } else if (ok) {
+        setJustFinished(true);
+        pushToast(t('Recording stopped'), t('The agent is turning your steps into a skill proposal.'), 'ok');
+      }
+    } finally {
+      setBusy(false);
+    }
+  }, [agentId, cmd, demoMode, pushToast, run, steps]);
+
+  useEffect(() => {
+    if (!teachStart || autoStartedRef.current || recording) return;
+    if (!demoMode && !state?.open) return;
+    autoStartedRef.current = true;
+    void startTeaching();
+  }, [teachStart, recording, demoMode, state?.open, startTeaching]);
 
   const point = useCallback(
     (clientX: number, clientY: number) => {
@@ -179,6 +252,27 @@ export const BrowserPanel: React.FC<BrowserPanelProps> = ({ agentId, agentName, 
     void run('browser.input', input);
   };
 
+  // Going somewhere is using the browser, so it takes over first, as teaching does.
+  const goTo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const url = webAddress(address);
+    if (!url) {
+      setError(t('Type the address of a website, such as example.com.'));
+      return;
+    }
+    setBusy(true);
+    try {
+      if (!person && !(await run('browser.take'))) return;
+      if (await run('browser.input', { kind: 'open', url })) {
+        // Emptied, not kept: the page moves on with every click, and an old address would be wrong.
+        setAddress('');
+        imgRef.current?.focus();
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const sendTypedText = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!textInput || !person) return;
@@ -191,7 +285,7 @@ export const BrowserPanel: React.FC<BrowserPanelProps> = ({ agentId, agentName, 
   return (
     <section className="browser-panel" aria-label={t('Live browser for {agentName}', { agentName })}>
       <div className="browser-head">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+        <div className="browser-head-title">
           <Globe size={15} style={{ color: 'var(--accent)', flexShrink: 0 }} />
           <strong style={{ fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {t('{agentName} Browser', { agentName })}
@@ -204,7 +298,28 @@ export const BrowserPanel: React.FC<BrowserPanelProps> = ({ agentId, agentName, 
             <span className="badge">{t('Idle')}</span>
           )}
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div className="browser-head-actions">
+          {recording ? (
+            <button
+              type="button"
+              className="btn btn-sm btn-danger"
+              disabled={busy}
+              onClick={() => void stopTeaching()}
+            >
+              <Square size={12} aria-hidden="true" />
+              <span>{t('Stop recording ({steps})', { steps: state?.steps || 0 })}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={busy || (!demoMode && !state?.open)}
+              onClick={() => void startTeaching()}
+            >
+              <GraduationCap size={13} aria-hidden="true" />
+              <span>{t('Teach a task')}</span>
+            </button>
+          )}
           <button
             type="button"
             className={`btn btn-sm ${person ? 'btn-primary' : ''}`}
@@ -220,6 +335,37 @@ export const BrowserPanel: React.FC<BrowserPanelProps> = ({ agentId, agentName, 
         </div>
       </div>
 
+      {(teachBanner || recording || justFinished) && (
+        <div className={`teach-bar ${recording ? 'recording' : ''}`} role="status">
+          <div className="teach-bar-copy">
+            <strong>
+              {recording ? (
+                <>
+                  <Circle size={10} fill="currentColor" aria-hidden="true" style={{ color: 'var(--bad)', marginRight: 6 }} />
+                  {state?.steps === 1
+                    ? t('Recording task: 1 step')
+                    : t('Recording task: {steps} steps', { steps: state?.steps || 0 })}
+                </>
+              ) : justFinished ? (
+                t('Task recorded')
+              ) : (
+                t('Teach a task')
+              )}
+            </strong>
+            <span className="field-hint">
+              {justFinished
+                ? t('The agent is writing a skill from your steps. Review and approve it under Proposals.')
+                : t('Do the task once in the browser and stop when done. Passwords and one-time codes are never saved.')}
+            </span>
+          </div>
+          {justFinished && (
+            <button type="button" className="btn btn-sm" onClick={() => openMemory('proposals')}>
+              {t('Open proposals')}
+            </button>
+          )}
+        </div>
+      )}
+
       {state?.asked && (
         <div className="alert-box info" style={{ margin: '10px 12px 0' }}>
           <strong>{t('Agent needs your help:')}</strong> {state.asked}
@@ -229,6 +375,37 @@ export const BrowserPanel: React.FC<BrowserPanelProps> = ({ agentId, agentName, 
         <div className="alert-box" role="alert" style={{ margin: '10px 12px 0' }}>
           {error}
         </div>
+      )}
+
+      {!demoMode && state?.open && (
+        <form className="browser-address" onSubmit={goTo} autoComplete="off">
+          <button
+            type="button"
+            className="btn-icon"
+            disabled={busy || !person}
+            onClick={() => void run('browser.input', { kind: 'back' })}
+            aria-label={t('Previous page')}
+            title={t('Previous page')}
+          >
+            <ArrowLeft size={15} />
+          </button>
+          <input
+            type="text"
+            inputMode="url"
+            className="input"
+            aria-label={t('Website address')}
+            autoComplete="off"
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            placeholder={t('Go to a website, such as example.com')}
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+          />
+          <button type="submit" className="btn btn-sm" disabled={busy || !address.trim()}>
+            {t('Open')}
+          </button>
+        </form>
       )}
 
       <div className="browser-stage">
@@ -306,14 +483,6 @@ export const BrowserPanel: React.FC<BrowserPanelProps> = ({ agentId, agentName, 
                 {t(k.label)}
               </button>
             ))}
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => run('browser.record', { on: !state?.recording })}
-            >
-              <Square size={12} />
-              <span>{state?.recording ? t('Stop recording ({steps})', { steps: state.steps || 0 }) : t('Record skill')}</span>
-            </button>
           </div>
         </div>
       )}

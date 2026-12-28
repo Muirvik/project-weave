@@ -66,8 +66,22 @@ COPY --from=docker.io/library/docker:27.5.1-cli /usr/local/libexec/docker/cli-pl
 # The image is updated by pulling it, which the updater does when the instance asks, so
 # neither the instance's program nor Calx updates itself here.
 ENV LOOM_SERVICE=docker \
-    PATH=/opt/calx/bin:$PATH \
+    PATH=/opt/calx/bin:/home/node/.local/bin:$PATH \
+    WEAVE_PACKAGES=/data/packages/weave \
     CALX_NO_UPDATE_CHECK=1
+# What agents may do beyond their folders, once the owner turns it on in Settings
+# (docs/accounts.md, "What agents may do here"): sudo to install programs, whose list is
+# kept so they come back in a new container, and ssh. And the broker that makes the
+# sandboxes, which runs in a container of its own (compose.yaml).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends sudo openssh-client \
+    && rm -rf /var/lib/apt/lists/*
+COPY server/box/ /usr/local/lib/weave/
+RUN cd /usr/local/lib/weave \
+    && install -m 0440 sudoers /etc/sudoers.d/weave && visudo -cq \
+    && install -m 0755 ssh-with-password /usr/local/bin/ssh-with-password \
+    && install -m 0644 apt.conf /etc/apt/apt.conf.d/90weave \
+    && dpkg-query -W -f '${Package}\n' | LC_ALL=C sort -u > packages-image
 # The image's own unprivileged user, whose rights its agents get.
 USER node
 VOLUME /data

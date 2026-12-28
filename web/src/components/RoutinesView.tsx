@@ -1,65 +1,26 @@
 import React, { useState } from 'react';
 import { Clock, Menu, Play, Plus, Trash2 } from 'lucide-react';
-import { browserTimeZone, errorText, formatTime } from '../lib/format';
+import { formatTime } from '../lib/format';
 import { useWeave } from '../state/store';
+import { RoutineEditor } from './RoutineEditor';
 import { Dialog, LoadNote, useConfirm, useLoad } from './ui';
 import { msg, serverText, t } from '../i18n';
 import { word } from '../i18n/words';
 
 export const RoutinesView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu }) => {
-  const { routines, agents, refreshRoutines, cmd, act, pushToast } = useWeave();
-  const [showAdd, setShowAdd] = useState(false);
+  const { routines, agents, refreshRoutines, act, pushToast } = useWeave();
+  // 'new', or the id of the one that is open.
+  const [editing, setEditing] = useState('');
+  const editingRoutine = routines.find((rt) => rt.id === editing);
 
-  const [name, setName] = useState('');
-  const [agentId, setAgentId] = useState(agents[0]?.id || '');
-  const [timeOfDay, setTimeOfDay] = useState('08:00');
-  const [tz, setTz] = useState(browserTimeZone);
-  const [prompt, setPrompt] = useState('');
-  const [gateCmd, setGateCmd] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [formError, setFormError] = useState('');
   const [busyId, setBusyId] = useState('');
   const load = useLoad(refreshRoutines);
   const { confirm, node } = useConfirm();
-  const dirty = Boolean(name.trim() || prompt.trim() || gateCmd.trim());
 
   const change = async (id: string, command: string, args: Record<string, unknown>, failed: string) => {
     setBusyId(id);
     if (await act(command, args, failed)) load.reload();
     setBusyId('');
-  };
-
-  const closeAdd = () => {
-    setShowAdd(false);
-    setFormError('');
-  };
-
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    setFormError('');
-    try {
-      await cmd('routine.put', {
-        name: name.trim(),
-        agent: agentId || agents[0]?.id,
-        prompt: prompt.trim(),
-        schedule: { times: [timeOfDay] },
-        tz,
-        on: true,
-        notify: true,
-        gate: gateCmd.trim() ? { command: gateCmd.trim(), timeout: 60 } : undefined,
-      });
-      load.reload();
-      closeAdd();
-      setName('');
-      setPrompt('');
-      setGateCmd('');
-      pushToast(t('Routine created'), name.trim(), 'ok');
-    } catch (err) {
-      setFormError(errorText(err, t('Could not save the routine.')));
-    } finally {
-      setSaving(false);
-    }
   };
 
   return (
@@ -74,7 +35,7 @@ export const RoutinesView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu 
             <span className="topbar-sub">{t('Jobs your agents run on a schedule, with an optional check first')}</span>
           </div>
         </div>
-        <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowAdd(true)}>
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => setEditing('new')}>
           <Plus size={14} />
           <span>{t('New routine')}</span>
         </button>
@@ -90,7 +51,7 @@ export const RoutinesView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu 
               <span className="field-hint">
                 {t('Add a schedule and optional pre-check gate script so agents wake only when something needs attention.')}
               </span>
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowAdd(true)}>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => setEditing('new')}>
                 <Plus size={14} />
                 <span>{t('Create routine')}</span>
               </button>
@@ -114,7 +75,7 @@ export const RoutinesView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu 
                     return (
                       <tr key={rt.id}>
                         <td>
-                          <strong>{rt.name}</strong>
+                          <button type="button" className="link-button" onClick={() => setEditing(rt.id)}>{rt.name}</button>
                           {rt.prompt && (
                             <div className="field-hint" style={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                               {rt.prompt}
@@ -190,111 +151,9 @@ export const RoutinesView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu 
         </div>
       </div>
 
-      {showAdd && (
-        <Dialog title={t('New routine')} onClose={closeAdd} dirty={dirty} busy={saving}>
-            <form onSubmit={handleCreate} className="modal-form">
-              <div className="field">
-                <label className="field-label" htmlFor="rt-name">
-                  {t('Name')}
-                </label>
-                <input
-                  id="rt-name"
-                  className="input"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder={t('Morning check')}
-                />
-              </div>
-              <div className="grid-2">
-                <div className="field">
-                  <label className="field-label" htmlFor="rt-agent">
-                    {t('Agent')}
-                  </label>
-                  <select
-                    id="rt-agent"
-                    className="select"
-                    disabled={agents.length === 0}
-                    value={agentId || agents[0]?.id || ''}
-                    onChange={(e) => setAgentId(e.target.value)}
-                  >
-                    {agents.length === 0 && <option value="">{t('Create an agent first.')}</option>}
-                    {agents.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="field">
-                  <label className="field-label" htmlFor="rt-time">
-                    {t('Daily time (24h)')}
-                  </label>
-                  <input
-                    id="rt-time"
-                    className="input mono"
-                    type="time"
-                    required
-                    value={timeOfDay}
-                    onChange={(e) => setTimeOfDay(e.target.value)}
-                  />
-                </div>
-              </div>
-              <div className="field">
-                <label className="field-label" htmlFor="rt-tz">
-                  {t('Time zone (IANA)')}
-                </label>
-                <input
-                  id="rt-tz"
-                  className="input mono"
-                  required
-                  value={tz}
-                  onChange={(e) => setTz(e.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label className="field-label" htmlFor="rt-prompt">
-                  {t('Prompt')}
-                </label>
-                <textarea
-                  id="rt-prompt"
-                  className="textarea"
-                  required
-                  value={prompt}
-                  onChange={(e) => setPrompt(e.target.value)}
-                  placeholder={t('Check the news on my topics and tell me what changed.')}
-                />
-              </div>
-              <div className="field">
-                <label className="field-label" htmlFor="rt-gate">
-                  {t('Check first (optional shell command; the agent wakes only when it prints something)')}
-                </label>
-                <input
-                  id="rt-gate"
-                  className="input mono"
-                  value={gateCmd}
-                  onChange={(e) => setGateCmd(e.target.value)}
-                  placeholder="find /data/inbox -newer /data/.last-check"
-                />
-              </div>
-              {formError && (
-                <div className="alert-box" role="alert">
-                  {formError}
-                </div>
-              )}
-              <div className="modal-foot">
-                <button type="button" className="btn" onClick={closeAdd} disabled={saving}>
-                  {t('Cancel')}
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={saving || !name.trim() || !prompt.trim() || !(agentId || agents[0]?.id)}
-                >
-                  {saving ? t('Saving...') : t('Create routine')}
-                </button>
-              </div>
-            </form>
+      {(editing === 'new' || editingRoutine) && (
+        <Dialog title={editingRoutine ? editingRoutine.name : t('New routine')} onClose={() => setEditing('')}>
+          <RoutineEditor key={editing} routine={editingRoutine} onClose={() => setEditing('')} />
         </Dialog>
       )}
       {node}

@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { X } from 'lucide-react';
-import type { Agent } from './types/protocol';
+import type { Agent, Conversation } from './types/protocol';
 import { useWeave } from './state/store';
 import { ActivityView } from './components/ActivityView';
 import { AgentModal } from './components/AgentModal';
+import { AppsView } from './components/AppsView';
 import { AuthScreen } from './components/AuthScreen';
 import { BrainsMcpView } from './components/BrainsMcpView';
 import { ChatView } from './components/ChatView';
@@ -34,11 +35,11 @@ export const App: React.FC = () => {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const openDrawer = useCallback(() => setDrawerOpen(true), []);
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
-  const [agentModal, setAgentModal] = useState<{ open: boolean; agent?: Agent | null }>({
+  const [agentModal, setAgentModal] = useState<{ open: boolean; agent?: Agent | null; group?: string }>({
     open: false,
     agent: null,
   });
-  const [roomModalOpen, setRoomModalOpen] = useState(false);
+  const [roomModal, setRoomModal] = useState<{ open: boolean; conversation?: Conversation | null; group?: string }>({ open: false });
 
   // A short drop heals by itself, so the banner waits before it says anything.
   const [late, setLate] = useState(false);
@@ -62,13 +63,21 @@ export const App: React.FC = () => {
         open={drawerOpen}
         onOpen={openDrawer}
         onClose={closeDrawer}
-        onOpenNewAgent={() => {
+        onOpenNewAgent={(group) => {
           setDrawerOpen(false);
-          setAgentModal({ open: true, agent: null });
+          setAgentModal({ open: true, agent: null, group });
         }}
-        onOpenNewRoom={() => {
+        onOpenNewRoom={(group) => {
           setDrawerOpen(false);
-          setRoomModalOpen(true);
+          setRoomModal({ open: true, group });
+        }}
+        onEditAgent={(agent) => {
+          setDrawerOpen(false);
+          setAgentModal({ open: true, agent });
+        }}
+        onEditRoom={(conversation) => {
+          setDrawerOpen(false);
+          setRoomModal({ open: true, conversation });
         }}
       />
 
@@ -116,9 +125,11 @@ export const App: React.FC = () => {
           <ChatView
             onOpenMenu={() => setDrawerOpen(true)}
             onEditAgent={(agent) => setAgentModal({ open: true, agent })}
+            onEditRoom={(conversation) => setRoomModal({ open: true, conversation })}
             onCreateAgent={() => setAgentModal({ open: true, agent: null })}
           />
         )}
+        {section === 'apps' && <AppsView onOpenMenu={() => setDrawerOpen(true)} />}
         {section === 'secrets' && <SecretsView onOpenMenu={() => setDrawerOpen(true)} />}
         {section === 'routines' && <RoutinesView onOpenMenu={() => setDrawerOpen(true)} />}
         {section === 'memory' && <MemorySkillsView onOpenMenu={() => setDrawerOpen(true)} />}
@@ -131,11 +142,12 @@ export const App: React.FC = () => {
       {agentModal.open && (
         <AgentModal
           agent={agentModal.agent}
+          group={agentModal.group}
           onClose={() => setAgentModal({ open: false, agent: null })}
         />
       )}
 
-      {roomModalOpen && <GroupChatModal onClose={() => setRoomModalOpen(false)} />}
+      {roomModal.open && <GroupChatModal conversation={roomModal.conversation} group={roomModal.group} onClose={() => setRoomModal({ open: false })} />}
 
       {toasts.length > 0 && (
         <div className="toast-stack">

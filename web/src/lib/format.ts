@@ -31,7 +31,16 @@ export function threadTitle(title?: string): string {
   if (title === 'New conversation') return t('New conversation');
   if (title === 'Branch') return t('Branch');
   if (title.startsWith('Branch: ')) return t('Branch: {title}', { title: title.slice('Branch: '.length) });
+  if (title === 'Write up the task you were shown') return serverText(title) || title;
   return title;
+}
+
+/** The steps in the message that has an agent write up a task it was shown, or null for any other message. The server writes that message, not the person. */
+export function shownTaskSteps(text?: string): string | null {
+  if (!text?.startsWith('Your person taught you a task: ')) return null;
+  const mark = '\n\nWhat they did:\n\n';
+  const at = text.indexOf(mark);
+  return at < 0 ? null : text.slice(at + mark.length).trim();
 }
 
 /** What a chat with one agent is called: its main chat has no subject of its own. */
@@ -59,6 +68,17 @@ export function formatTime(ms?: number): string {
     hour: '2-digit',
     minute: '2-digit',
   }).format(d);
+}
+
+/** The time written between two moments in a chat: the day too, once it is not today. */
+export function formatMoment(ms: number): string {
+  const d = new Date(ms);
+  const time = new Intl.DateTimeFormat(locale(), { hour: '2-digit', minute: '2-digit' }).format(d);
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  if (ms >= start.getTime()) return time;
+  if (ms >= start.getTime() - 86_400_000) return `${t('Yesterday')} ${time}`;
+  return `${new Intl.DateTimeFormat(locale(), { weekday: 'short', day: 'numeric', month: 'short' }).format(d)} ${time}`;
 }
 
 export function formatDateShort(ms?: number): string {

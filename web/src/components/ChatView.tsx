@@ -1,45 +1,51 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  Archive,
-  ArchiveRestore,
+  ArrowLeft,
   ArrowUp,
   Check,
   ChevronDown,
   ChevronRight,
   Copy,
-  Download,
   GitBranch,
-  Globe,
   Menu,
+  Monitor,
   Paperclip,
-  Pencil,
   Pin,
   Plus,
-  RefreshCw,
   Reply,
   RotateCcw,
-  Settings,
   ShieldAlert,
+  SmilePlus,
   Square,
   Terminal,
   Trash2,
   X,
 } from 'lucide-react';
-import { fetchAuthBlobUrl } from '../lib/api';
 import { copyText } from '../lib/clipboard';
-import { patchDraft, useDraft } from '../lib/drafts';
-import { errorText, formatBytes, formatNumber, formatTime, threadColorCss, threadName, threadTitle } from '../lib/format';
+import { mainOf, newestReply } from '../lib/chats';
+import { getDraft, patchDraft, useDraft } from '../lib/drafts';
+import { filesInWords, plainWords, putTokens } from '../lib/inlineFiles';
+import { errorText, formatMoment, formatTime, shownTaskSteps, threadColorCss, threadName, threadTitle } from '../lib/format';
 import { safeHttpUrl } from '../lib/url';
 import { useWeave } from '../state/store';
-import type { Agent, ApprovalRequest, Message, MessageBlock } from '../types/protocol';
+import type { Agent, ApprovalRequest, Conversation, Message, MessageBlock } from '../types/protocol';
 import { BrowserPanel } from './BrowserPanel';
+import { AgentDetails, GroupDetails } from './DetailsPanel';
+import { DictateButton } from './DictateButton';
+import { FileBlock } from './FileBlock';
+import { WordFiles } from './InlineFile';
+import { ComposerText } from './ComposerText';
+import { LearnedStrip } from './ProposalsPanel';
+import { VoiceLiveView } from './VoiceLiveView';
+import { WeftViewBlock } from './WeftViewBlock';
+import { AppWindow, AudioWaveform } from 'lucide-react';
 import { Markdown } from './Markdown';
 import { SelectionToolbar, type MessageSelection, type SelectionAction } from './SelectionToolbar';
-import { agentThreadState, ThreadLine } from './ThreadLine';
-import { AgentAvatar } from './AgentAvatar';
-import { ChatModelPicker } from './ModelPicker';
+import { agentThreadState } from './ThreadLine';
+import { AgentAvatar, GroupAvatar } from './AgentAvatar';
+import { RoomIcon } from './GroupChatModal';
 import { groupMessageBlocks, WorkGroup } from './WorkGroup';
-import { Dialog, HoldButton, useConfirm } from './ui';
+import { HoldButton, useConfirm } from './ui';
 import { msg, serverText, t } from '../i18n';
 import { word } from '../i18n/words';
 
@@ -81,44 +87,40 @@ export function mentionAt(text: string, caret: number): { start: number; query: 
   return { start: caret - match[1].length - 1, query: match[1] };
 }
 
+const REACTIONS = ['👍', '❤️', '😂', '🎉', '👀', '👎'];
+
+/** The message above this one, leaving out what is not drawn. */
+function previousShown(messages: Message[], index: number): Message | undefined {
+  for (let i = index - 1; i >= 0; i -= 1) {
+    if (!messages[i].answer) return messages[i];
+  }
+  return undefined;
+}
+
+/** A new day, or half an hour of silence, gets the time written above it. */
+export function newMoment(before: number, now: number): boolean {
+  return now - before > 30 * 60_000 || new Date(before).toDateString() !== new Date(now).toDateString();
+}
+
 interface ChatViewProps {
   onOpenMenu: () => void;
   onEditAgent: (agent: Agent) => void;
+  onEditRoom: (conversation: Conversation) => void;
   onCreateAgent: () => void;
 }
 
-const ContextRing: React.FC<{ pct: number; used: number; size: number }> = ({ pct, used, size }) => {
-  const r = 5.5;
-  const c = 2 * Math.PI * r;
-  const dash = c - (c * Math.min(100, Math.max(0, pct))) / 100;
-  const stroke = pct >= 85 ? 'var(--bad)' : pct >= 65 ? 'var(--warn)' : 'var(--ink)';
-  const label = t('context {ctxPct}% ({ctxUsed})', { ctxPct: pct, ctxUsed: `${formatNumber(used)} / ${formatNumber(size)}` });
-  return (
-    <span className="context-ring" title={label} aria-label={label}>
-      <svg viewBox="0 0 14 14" aria-hidden="true">
-        <circle cx="7" cy="7" r={r} fill="none" stroke="var(--border-strong)" strokeWidth="1.8" />
-        <circle
-          cx="7"
-          cy="7"
-          r={r}
-          fill="none"
-          stroke={stroke}
-          strokeWidth="1.8"
-          strokeDasharray={c}
-          strokeDashoffset={dash}
-          strokeLinecap="round"
-        />
-      </svg>
-      <span>{pct}%</span>
-    </span>
-  );
+/** Your own message, with its files inside the words, and any other file below them. */
+const PersonWords: React.FC<{ blocks: MessageBlock[]; render: (block: MessageBlock, idx: number) => React.ReactNode }> = ({ blocks, render }) => {
+  const files = useMemo(() => filesInWords(blocks), [blocks]);
+  const inside = new Set(files.values());
+  return <WordFiles.Provider value={files}>{blocks.map((b, idx) => (inside.has(b) ? null : render(b, idx)))}</WordFiles.Provider>;
 };
 
 const CopyMessageButton: React.FC<{ blocks: MessageBlock[] }> = ({ blocks }) => {
   const [copied, setCopied] = useState(false);
   const text = blocks
     .filter((b) => b.kind === 'text' && b.text)
-    .map((b) => b.text)
+    .map((b) => plainWords(b.text || ''))
     .join('\n\n')
     .trim();
   if (!text) return null;
@@ -214,78 +216,6 @@ const ToolBlock: React.FC<{ callId: string }> = ({ callId }) => {
           )}
         </div>
       )}
-    </div>
-  );
-};
-
-const FileBlock: React.FC<{ block: MessageBlock }> = ({ block }) => {
-  const { session, demoMode, pushToast } = useWeave();
-  const [preview, setPreview] = useState('');
-  const [failed, setFailed] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const sha = block.file || '';
-  const name = block.name || t('Attachment');
-  const isImage = /^image\/(png|jpe?g|gif|webp|avif)$/.test(block.mime || '');
-  const baseUrl = session?.baseUrl;
-  const token = session?.token;
-
-  useEffect(() => {
-    if (!isImage || !sha || demoMode || baseUrl === undefined || !token) return;
-    let gone = false;
-    let made = '';
-    setFailed(false);
-    fetchAuthBlobUrl(baseUrl, token, sha, true)
-      .then((url) => {
-        if (gone) {
-          URL.revokeObjectURL(url);
-          return;
-        }
-        made = url;
-        setPreview(url);
-      })
-      .catch(() => {
-        if (!gone) setFailed(true);
-      });
-    return () => {
-      gone = true;
-      if (made) URL.revokeObjectURL(made);
-      setPreview('');
-    };
-  }, [isImage, sha, demoMode, baseUrl, token]);
-
-  const download = async () => {
-    if (demoMode || baseUrl === undefined || !token) {
-      pushToast(t('Not available in the preview'), t('Connect to a server to download files.'), 'info');
-      return;
-    }
-    setBusy(true);
-    try {
-      const url = await fetchAuthBlobUrl(baseUrl, token, sha);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = name;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
-    } catch (err) {
-      pushToast(t('Could not download {name}', { name }), errorText(err), 'bad');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="file-block">
-      {preview && <img src={preview} alt={name} className="file-preview" />}
-      <button type="button" className="attach-chip" onClick={download} disabled={busy || !sha} title={t('Download {name}', { name })}>
-        <Paperclip size={13} aria-hidden="true" />
-        <span className="attach-name">{name}</span>
-        {block.size ? <span className="field-hint tabular">({formatBytes(block.size)})</span> : null}
-        <Download size={13} aria-hidden="true" />
-        <span className="sr-only">{t('Download')}</span>
-      </button>
-      {failed && <span className="field-hint">{t('The preview did not load.')}</span>}
     </div>
   );
 };
@@ -546,10 +476,11 @@ const InteractiveCardBlock: React.FC<{
   );
 };
 
-export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onCreateAgent }) => {
+export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onEditRoom, onCreateAgent }) => {
   const {
     demoMode,
     wsStatus,
+    loaded,
     agents,
     conversations,
     activeConversationId,
@@ -560,6 +491,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
     tools,
     approvals,
     browserStates,
+    openApp,
     sendMessage,
     sendDraft,
     uploadToDraft,
@@ -568,18 +500,23 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
     cmd,
     act,
     pushToast,
+    teachFor,
+    teach,
   } = useWeave();
 
   const draft = useDraft(activeConversationId);
-  const [showBrowser, setShowBrowser] = useState(false);
+  // What is open beside the chat: the agent's details, its computer, or nothing.
+  const [side, setSide] = useState<'' | 'details' | 'computer'>('');
+  const [teachStart, setTeachStart] = useState(false);
+  const [voiceLive, setVoiceLive] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState('');
   const [retrying, setRetrying] = useState('');
-  const [showArchive, setShowArchive] = useState(false);
-  const [renaming, setRenaming] = useState<string | null>(null);
+  const [reacting, setReacting] = useState('');
   const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
   const [mentionIdx, setMentionIdx] = useState(0);
+  const [dropping, setDropping] = useState(false);
   const [messageSelection, setMessageSelection] = useState<MessageSelection | null>(null);
   const { confirm, node: confirmNode } = useConfirm();
 
@@ -613,17 +550,6 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
     return roomMembers.filter((a) => a.name.toLowerCase().includes(q));
   }, [mention, roomMembers]);
 
-  const agentThreads = useMemo(() => {
-    if (!activeAgent) return [];
-    return conversations
-      .filter((c) => c.agent === activeAgent.id && !c.room && !c.side)
-      .sort((a, b) => (b.main ? 1 : 0) - (a.main ? 1 : 0) || (b.at || 0) - (a.at || 0));
-  }, [conversations, activeAgent]);
-
-  const archivedThreads = agentThreads.filter((c) => c.archived);
-  const shownThreads = agentThreads.filter((c) => showArchive || !c.archived || c.id === activeConv?.id);
-  const showThreadStrip = Boolean(activeAgent && (agentThreads.length > 1 || archivedThreads.length > 0));
-
   const messages = useMemo(
     () => (activeConv ? messagesByConv[activeConv.id] || [] : []),
     [messagesByConv, activeConv]
@@ -643,15 +569,20 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
     [approvals, runs, activeConv]
   );
 
-  // Auto-size the composer textarea cleanly as text grows or resets.
-  useLayoutEffect(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    const next = Math.min(200, Math.max(36, el.scrollHeight));
-    el.style.height = `${next}px`;
-    el.style.overflowY = el.scrollHeight > 200 ? 'auto' : 'hidden';
-  }, [draft.text, activeConversationId]);
+  // What the reader has in front of them counts as read, on every device.
+  const newest = activeConv ? newestReply(messages)?.at || 0 : 0;
+  const readId = activeConv?.id || '';
+  const readAt = activeConv?.read || 0;
+  useEffect(() => {
+    if (!readId || newest <= readAt) return;
+    const look = () => {
+      if (document.visibilityState !== 'visible' || !document.hasFocus()) return;
+      cmd('conversation.read', { conversation: readId, at: newest }).catch(() => undefined);
+    };
+    look();
+    window.addEventListener('focus', look);
+    return () => window.removeEventListener('focus', look);
+  }, [readId, readAt, newest, cmd]);
 
   useEffect(() => {
     setMention(null);
@@ -789,6 +720,22 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
     void sendDraft(activeConv.id);
   };
 
+  /** Puts files in the words, where the caret is, and leaves it after them. */
+  const addFiles = (files: File[]) => {
+    if (!activeConv || !files.length) return;
+    const box = textareaRef.current;
+    const text = getDraft(activeConv.id).text;
+    const at = box?.selectionStart ?? text.length;
+    void uploadToDraft(activeConv.id, files, at);
+    const now = getDraft(activeConv.id);
+    const tokens = now.files.slice(-files.length).map((f) => f.token || '');
+    const { caret } = putTokens(text, at, tokens);
+    window.requestAnimationFrame(() => {
+      textareaRef.current?.focus();
+      textareaRef.current?.setSelectionRange(caret, caret);
+    });
+  };
+
   const pickMention = (agent: Agent) => {
     if (!activeConv || !mention) return;
     const caret = textareaRef.current?.selectionStart ?? draft.text.length;
@@ -887,55 +834,24 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
     if (yes) await act('message.delete', { message: msg.id }, t('Could not delete the message'));
   };
 
-  const handleNewChat = async () => {
-    if (!activeAgent) return;
-    try {
-      const res = await cmd<{ conversation?: { id: string } | string }>('conversation.create', {
-        agent: activeAgent.id,
-        // A thread next to the main chat, not in its place. It gets its title from the first message.
-        beside: true,
-      });
-      const id = typeof res?.conversation === 'string' ? res.conversation : res?.conversation?.id;
-      if (id) setActiveConversationId(id);
-    } catch (err) {
-      pushToast(t('New chat failed'), errorText(err), 'bad');
-    }
-  };
-
-  const saveTitle = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeConv || !renaming?.trim()) return;
-    if (await act('conversation.rename', { conversation: activeConv.id, title: renaming.trim() }, t('Could not rename the thread'))) {
-      setRenaming(null);
-    }
-  };
-
-  const setArchived = async (archived: boolean) => {
-    if (!activeConv) return;
-    const done = await act(
-      'conversation.archive',
-      { conversation: activeConv.id, archived },
-      archived ? t('Could not archive the thread') : t('Could not take the thread out of the archive')
-    );
-    if (!done || !archived) return;
-    pushToast(t('Thread archived'), t('Say something in it and it comes back.'), 'ok');
-    const main = agentThreads.find((c) => c.main);
-    if (main) setActiveConversationId(main.id);
-  };
-
-  const handleFreshSession = async () => {
-    if (!activeConv) return;
-    try {
-      await cmd('conversation.fresh', { conversation: activeConv.id });
-      pushToast(t('Fresh session'), t('Next turn starts with a clean context window.'), 'ok');
-    } catch (err) {
-      pushToast(t('Action failed'), errorText(err), 'bad');
-    }
-  };
+  const react = (msg: Message, emoji: string, on: boolean) =>
+    act('message.react', { message: msg.id, emoji, on }, t('Could not add the reaction'));
 
   const renderBlock = (msg: Message, block: MessageBlock, idx: number) => {
     if (block.parent) return null;
     if (block.kind === 'text' && block.text) {
+      const steps = msg.role === 'person' ? shownTaskSteps(block.text) : null;
+      if (steps !== null) {
+        return (
+          <div key={idx}>
+            <p>{t('You showed a task in the browser. The agent writes it up as a skill.')}</p>
+            <details>
+              <summary>{t('Recorded steps')}</summary>
+              <Markdown content={steps} />
+            </details>
+          </div>
+        );
+      }
       return <Markdown key={idx} content={block.text} />;
     }
     if (block.kind === 'thought' && block.text) {
@@ -973,6 +889,35 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
     if (block.kind === 'card' && block.card) {
       return <InteractiveCardBlock key={idx} msg={msg} card={block.card} />;
     }
+    if (block.kind === 'view' && block.view) {
+      const msgAgent = agents.find((a) => a.id === (msg.agent || activeConv?.agent));
+      return (
+        <WeftViewBlock
+          key={block.view.id || idx}
+          view={block.view}
+          messageId={msg.id}
+          conversationId={msg.conversation}
+          accent={msgAgent?.color || 'periwinkle'}
+          reply
+        />
+      );
+    }
+    if (block.kind === 'app' && block.app) {
+      const chip = block.app;
+      return (
+        <button
+          key={idx}
+          type="button"
+          className={`app-chip ${chip.gone ? 'gone' : ''}`}
+          disabled={Boolean(chip.gone)}
+          onClick={() => !chip.gone && openApp(chip.id)}
+        >
+          <AppWindow size={14} aria-hidden="true" />
+          <span>{chip.name}</span>
+          {chip.gone && <span className="field-hint">({t('removed')})</span>}
+        </button>
+      );
+    }
     if (block.kind === 'notice' && block.text) {
       return (
         <div key={idx} className="field-hint">
@@ -982,6 +927,32 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
     }
     return null;
   };
+
+  // Leave live voice mode whenever switching conversations or opening a group chat.
+  useEffect(() => {
+    setVoiceLive(false);
+  }, [activeConversationId]);
+
+  // Ctrl+Shift+Space toggles live voice mode in a one-on-one chat.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!activeConv || activeConv.room || !activeAgent) return;
+      if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.code === 'Space') {
+        e.preventDefault();
+        setVoiceLive((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [activeConv, activeAgent]);
+
+  // The agent settings ask for a lesson: show the computer with the teaching open.
+  useEffect(() => {
+    if (!teachFor || teachFor !== activeAgent?.id) return;
+    setTeachStart(true);
+    setSide('computer');
+    teach('');
+  }, [teachFor, teach, activeAgent?.id]);
 
   if (!activeConv) {
     return (
@@ -1001,18 +972,20 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
         </header>
         <div className="page-scroll">
           <div className="page-inner">
-            <div className="empty-chat-stage" style={{ marginTop: 48 }}>
-              <ThreadLine color="periwinkle" state="idle" size="lg" />
+            <div className="empty-chat-stage">
+              <AgentAvatar agent={{ id: 'weave', shape: 'Biscuit', color: 'periwinkle' }} size={96} />
               <h2 className="page-title" style={{ fontSize: 20 }}>
-                {t('Pick an agent or create one to begin')}
+                {loaded ? t('Pick an agent or create one to begin') : t('Loading your chats...')}
               </h2>
+              {loaded && <>
               <p className="page-desc" style={{ maxWidth: 440 }}>
                 {t('Every agent gets its own memory, sealed secrets access, browser profile, and routines.')}
               </p>
               <button type="button" className="btn btn-primary" onClick={onCreateAgent}>
                 <Plus size={15} />
-                <span>{t('Create agent')}</span>
+                <span>{t('New agent')}</span>
               </button>
+              </>}
             </div>
           </div>
         </div>
@@ -1022,16 +995,12 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
 
   const title = activeConv.room ? activeConv.room.name : activeAgent?.name || threadTitle(activeConv.title) || t('Chat');
   const isThread = Boolean(activeAgent && !activeConv.main && !activeConv.side);
-  const accentColor = activeConv.room
-    ? threadColorCss(activeConv.room.color)
-    : threadColorCss(activeAgent?.color);
+  // Your own words wear the colour of the chat.
+  const mine = { '--mine': threadColorCss(activeConv.room ? activeConv.room.color : activeAgent?.color) } as React.CSSProperties;
   const liveState = activeAgent
     ? agentThreadState(activeAgent.id, runs, tools, approvals, conversations, messagesByConv)
     : 'idle';
-  const brainName = activeConv.program || activeAgent?.acp_agent || t('default brain');
-  const ctxUsed = activeConv.context?.used || 0;
-  const ctxSize = activeConv.context?.size || 0;
-  const ctxPct = ctxSize > 0 ? Math.min(100, Math.round((ctxUsed / ctxSize) * 100)) : 0;
+  const main = activeAgent ? mainOf(conversations, activeAgent.id) : undefined;
   const replyTo = draft.reply ? messages.find((m) => m.id === draft.reply?.message) : undefined;
   const announce = activeApprovals.length
     ? t('Approval needed: {title}', { title: serverText(activeApprovals[activeApprovals.length - 1].title) })
@@ -1042,145 +1011,78 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
         : '';
   const browserOpen = activeAgent ? browserStates[activeAgent.id]?.open : false;
 
+  if (voiceLive && activeAgent && !activeConv.room) {
+    return (
+      <div className="main-stage">
+        <VoiceLiveView agent={activeAgent} conversation={activeConv} onEnd={() => setVoiceLive(false)} />
+      </div>
+    );
+  }
+
   return (
     <div className="main-stage">
-      <header className="topbar">
-        <div className="topbar-left">
-          <button
-            type="button"
-            className="btn-icon mobile-menu-btn"
-            onClick={onOpenMenu}
-            aria-label={t('Open navigation')}
-          >
-            <Menu size={18} />
-          </button>
-          {activeAgent ? <AgentAvatar agent={activeAgent} size={26} state={liveState} /> : <ThreadLine color={activeConv.room?.color} state={liveState} />}
-          <div className="topbar-title-wrap">
-            <div className="topbar-title-row">
-              <h1 className="topbar-title">{isThread ? threadName(activeConv) : title}</h1>
-              {activeConv.room ? (
-                <span className="topbar-chip tabular">
-                  {t('{members} agents in group chat', { members: activeConv.room.members.length })}
-                </span>
-              ) : (
-                <span className="topbar-chip">
-                  {activeConv.model_now
-                    ? `${brainName} (${t('model: {model_now}', { model_now: activeConv.model_now })})`
-                    : brainName}
-                </span>
-              )}
-            </div>
-            {isThread && <span className="topbar-sub">{title}</span>}
-          </div>
-        </div>
-
-        <div className="topbar-actions">
-          {ctxSize > 0 && <ContextRing pct={ctxPct} used={ctxUsed} size={ctxSize} />}
-          {activeAgent && (
-            <>
+      <div className={`chat-split ${side ? `with-side with-${side}` : ''}`}>
+        <div
+          className={`chat-column ${dropping ? 'dropping' : ''}`}
+          onDragOver={(e) => {
+            if (!Array.from(e.dataTransfer?.types || []).includes('Files')) return;
+            e.preventDefault();
+            if (!dropping) setDropping(true);
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false);
+          }}
+          onDrop={(e) => {
+            setDropping(false);
+            const files = Array.from(e.dataTransfer?.files || []);
+            if (!files.length) return;
+            e.preventDefault();
+            addFiles(files);
+          }}
+        >
+          {dropping && <div className="drop-note" aria-hidden="true">{t('Drop files to add them to your message')}</div>}
+          <header className="stage-head">
+            <button type="button" className="btn-icon stage-btn mobile-menu-btn" onClick={onOpenMenu} aria-label={t('Open navigation')}>
+              <Menu size={19} />
+            </button>
+            {isThread && main && (
+              <button type="button" className="btn-icon stage-btn" onClick={() => setActiveConversationId(main.id)} aria-label={t('Back to the main chat')} title={t('Back to the main chat')}>
+                <ArrowLeft size={18} />
+              </button>
+            )}
+            <h1 className="stage-title">
               <button
                 type="button"
-                className={`btn btn-sm browser-toggle-btn ${showBrowser ? 'btn-primary' : ''}`}
-                aria-pressed={showBrowser}
-                aria-label={browserOpen ? t('Browser (live)') : t('Browser')}
-                onClick={() => setShowBrowser((s) => !s)}
+                className="stage-pill"
+                aria-expanded={side === 'details'}
+                title={t('Open details')}
+                onClick={() => setSide(side === 'details' ? '' : 'details')}
+              >
+                {activeAgent ? <AgentAvatar agent={activeAgent} size={26} state={liveState} /> : activeConv.room?.icon ? <RoomIcon icon={activeConv.room.icon} color={activeConv.room.color} size={26} /> : <GroupAvatar members={roomMembers} size={26} />}
+                <span className="stage-name">{title}</span>
+                {isThread && <span className="stage-thread">{threadName(activeConv)}</span>}
+              </button>
+            </h1>
+            {activeAgent && (
+              <button
+                type="button"
+                className="btn-icon stage-btn stage-computer"
+                aria-pressed={side === 'computer'}
+                aria-label={browserOpen ? t('Computer (live)') : t('Computer')}
                 title={t('Watch or take over the agent\'s browser')}
+                onClick={() => setSide(side === 'computer' ? '' : 'computer')}
               >
-                <Globe size={13} />
-                <span>{browserOpen ? t('Browser (live)') : t('Browser')}</span>
+                <Monitor size={19} />
+                {browserOpen && <span className="live-dot" aria-hidden="true" />}
               </button>
-              {isThread ? (
-                <>
-                  <button
-                    type="button"
-                    className="btn-icon"
-                    onClick={() => setRenaming(threadTitle(activeConv.title))}
-                    title={t('Rename thread')}
-                    aria-label={t('Rename thread')}
-                  >
-                    <Pencil size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-icon"
-                    onClick={() => setArchived(!activeConv.archived)}
-                    title={activeConv.archived ? t('Take out of the archive') : t('Archive thread')}
-                    aria-label={activeConv.archived ? t('Take out of the archive') : t('Archive thread')}
-                  >
-                    {activeConv.archived ? <ArchiveRestore size={15} /> : <Archive size={15} />}
-                  </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  className="btn-icon"
-                  onClick={handleNewChat}
-                  title={t('New thread')}
-                  aria-label={t('New thread')}
-                >
-                  <Plus size={15} />
-                </button>
-              )}
-              <button
-                type="button"
-                className="btn-icon"
-                onClick={handleFreshSession}
-                title={t('Start fresh context session')}
-                aria-label={t('Start fresh context session')}
-              >
-                <RefreshCw size={15} />
-              </button>
-              <button
-                type="button"
-                className="btn-icon"
-                onClick={() => onEditAgent(activeAgent)}
-                title={t('Agent settings')}
-                aria-label={t('Agent settings')}
-              >
-                <Settings size={15} />
-              </button>
-            </>
-          )}
-        </div>
-      </header>
-
-      {showThreadStrip && (
-        <div className="thread-strip" role="group" aria-label={t('Threads')}>
-          {shownThreads.map((thread) => (
-            <button
-              key={thread.id}
-              type="button"
-              className={`thread-pill ${thread.id === activeConv.id ? 'active' : ''}`}
-              aria-current={thread.id === activeConv.id ? 'true' : undefined}
-              onClick={() => setActiveConversationId(thread.id)}
-              title={threadName(thread)}
-            >
-              {thread.archived ? <Archive size={12} aria-label={t('Archived')} /> : null}
-              <span>{threadName(thread)}</span>
-            </button>
-          ))}
-          <button type="button" className="thread-pill" onClick={handleNewChat}>
-            <Plus size={12} />
-            <span>{t('New thread')}</span>
-          </button>
-          {archivedThreads.length > 0 && (
-            <button type="button" className="thread-pill" aria-pressed={showArchive} onClick={() => setShowArchive((s) => !s)}>
-              <Archive size={12} />
-              <span>
-                {showArchive ? t('Hide archive') : t('Archive ({count})', { count: archivedThreads.length })}
-              </span>
-            </button>
-          )}
-        </div>
-      )}
-
-      <div className={`chat-split ${showBrowser && activeAgent ? 'with-browser' : ''}`}>
-        <div className="chat-column">
+            )}
+          </header>
           <div className="sr-only" role="status">
             {announce}
           </div>
           <div
             className="messages-scroll"
+            style={mine}
             ref={scrollRef}
             tabIndex={0}
             role="region"
@@ -1222,7 +1124,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
 
               {messages.length === 0 && !openId && (
                 <div className="empty-chat-stage">
-                  {activeAgent ? <AgentAvatar agent={activeAgent} size={56} state={liveState} /> : <ThreadLine color={activeConv.room?.color} state={liveState} size="lg" />}
+                  {activeAgent ? <AgentAvatar agent={activeAgent} size={96} state={liveState} /> : activeConv.room?.icon ? <RoomIcon icon={activeConv.room.icon} color={activeConv.room.color} size={96} /> : <GroupAvatar members={roomMembers} size={96} />}
                   <strong>{t('Start a conversation with {name}', { name: title })}</strong>
                   <span className="field-hint" style={{ maxWidth: 440 }}>
                     {t('Ask a question, drop a file, or delegate a task. Every tool action follows your permission rules.')}
@@ -1230,8 +1132,10 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                 </div>
               )}
 
-              {messages.map((msg) => {
+              {messages.map((msg, index) => {
                 if (msg.answer) return null;
+                const before = previousShown(messages, index);
+                const pause = !before || newMoment(before.at, msg.at);
 
                 if (msg.role === 'loom') {
                   const first = msg.blocks[0];
@@ -1285,29 +1189,35 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                 const senderAgent = msg.agent ? agents.find((a) => a.id === msg.agent) : activeAgent;
                 const ended = msg.role === 'agent' ? ENDED[msg.status || ''] : undefined;
                 const asked = ended ? askedBefore(messages, msg) : null;
-                const msgColor = threadColorCss(senderAgent?.color);
+                const named = Boolean(activeConv.room) && msg.role === 'agent' && (pause || before?.role !== 'agent' || before.agent !== msg.agent);
+                const sender = msg.role === 'person' ? t('You') : senderAgent?.name || t('Agent');
+                const faces = [...new Set((msg.reactions || []).map((r) => r.emoji))];
 
                 return (
-                  <article key={msg.id} data-message-id={msg.id} className={`msg-row ${msg.role}`}>
-                    <div className="msg-head">
-                      {msg.role === 'agent' && senderAgent ? (
-                        <AgentAvatar agent={senderAgent} size={22} state={msg.status === 'failed' ? 'failed' : msg.status === 'streaming' ? liveState : 'idle'} />
-                      ) : null}
-                      <span className="msg-sender">
-                        {msg.role === 'person'
-                          ? t('You')
-                          : msg.routine_name
-                            ? `${senderAgent?.name || t('Agent')} (${msg.routine_name})`
-                            : senderAgent?.name || t('Agent')}
-                      </span>
-                      <span className="tabular">{formatTime(msg.at)}</span>
-                      {msg.pinned && <span className="badge">{t('Pinned')}</span>}
-                      {msg.status === 'streaming' && <span className="badge badge-accent">{t('Writing...')}</span>}
-                      {ended && <span className={`badge ${ended.badge}`}>{t(ended.label)}</span>}
-                    </div>
+                  <React.Fragment key={msg.id}>
+                  {pause && <div className="moment tabular">{formatMoment(msg.at)}</div>}
+                  <article
+                    data-message-id={msg.id}
+                    className={`msg-row ${msg.role} ${named ? 'named' : ''} ${activeConv.room ? 'in-room' : ''}`}
+                    aria-label={`${sender}, ${formatTime(msg.at)}`}
+                    style={{ '--agent-color': threadColorCss(senderAgent?.color) } as React.CSSProperties}
+                  >
+                    {named && senderAgent && (
+                      <div className="msg-head">
+                        <AgentAvatar agent={senderAgent} size={28} state={msg.status === 'failed' ? 'failed' : msg.status === 'streaming' ? 'writing' : 'idle'} />
+                        <span className="msg-sender">{sender}</span>
+                      </div>
+                    )}
+                    {(msg.pinned || msg.routine_name || ended) && (
+                      <div className="msg-notes">
+                        {msg.pinned && <span className="badge">{t('Pinned')}</span>}
+                        {msg.routine_name && <span className="badge">{t('Routine: {name}', { name: msg.routine_name })}</span>}
+                        {ended && <span className={`badge ${ended.badge}`}>{t(ended.label)}</span>}
+                      </div>
+                    )}
 
                     {msg.reply && (
-                      <div className="reply-banner" style={{ maxWidth: '85%' }}>
+                      <div className="reply-banner msg-quote">
                         <span>{t('Replying to: {text}', {
                           text: msg.reply.deleted ? t('(deleted)') : msg.reply.text?.slice(0, 100) || '',
                         })}</span>
@@ -1316,19 +1226,12 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
 
                     {msg.role === 'person' ? (
                       <div className="msg-bubble">
-                        {msg.blocks.map((b, idx) => renderBlock(msg, b, idx))}
+                        <PersonWords blocks={msg.blocks} render={(b, idx) => renderBlock(msg, b, idx)} />
                       </div>
                     ) : (
-                      <div
-                        className="msg-agent-wrap"
-                        style={{ '--agent-color': msgColor } as React.CSSProperties}
-                      >
-                        <span
-                          className={`msg-spine ${msg.status === 'streaming' ? 'streaming' : ''}`}
-                          aria-hidden="true"
-                        />
+                      <div className="msg-bubble">
                         {msg.blocks.length === 0 && msg.status === 'streaming' ? (
-                          <span className="field-hint">{t('Thinking...')}</span>
+                          <span className="typing" role="img" aria-label={t('Thinking...')}><i /><i /><i /></span>
                         ) : (
                           groupMessageBlocks(msg.blocks).map((group) =>
                             group.kind === 'other'
@@ -1361,6 +1264,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                             })}
                           </div>
                         )}
+                        {msg.learned && msg.learned.length > 0 && <LearnedStrip items={msg.learned} />}
                         {ended && (
                           <div className="turn-ended">
                             <span>
@@ -1387,13 +1291,46 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                       </div>
                     )}
 
+                    {faces.length > 0 && (
+                      <div className="reactions">
+                        {faces.map((emoji) => {
+                          const by = (msg.reactions || []).filter((r) => r.emoji === emoji);
+                          const own = by.some((r) => !agents.some((a) => a.id === r.by));
+                          const names = by.map((r) => agents.find((a) => a.id === r.by)?.name || t('You')).join(', ');
+                          return (
+                            <button key={emoji} type="button" className={`reaction ${own ? 'own' : ''}`} aria-pressed={own} aria-label={`${emoji} ${names}`} title={names} onClick={() => void react(msg, emoji, !own)}>
+                              {emoji}{by.length > 1 && <span className="tabular">{by.length}</span>}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
                     {msg.status !== 'streaming' && (
                       <div className="msg-actions">
+                        <span className="msg-time tabular">{formatTime(msg.at)}</span>
+                        <button
+                          type="button"
+                          className="btn-icon"
+                          aria-label={t('React')}
+                          title={t('React')}
+                          aria-haspopup="true"
+                          aria-expanded={reacting === msg.id}
+                          onClick={() => setReacting(reacting === msg.id ? '' : msg.id)}
+                        >
+                          <SmilePlus size={14} />
+                        </button>
+                        {reacting === msg.id && (
+                          <span className="react-bar" role="group" aria-label={t('React')}>
+                            {REACTIONS.map((emoji) => (
+                              <button key={emoji} type="button" onClick={() => { setReacting(''); void react(msg, emoji, true); }}>{emoji}</button>
+                            ))}
+                          </span>
+                        )}
                         <CopyMessageButton blocks={msg.blocks} />
                         <button
                           type="button"
                           className="btn-icon"
-                          style={{ width: 26, height: 26 }}
                           onClick={() => patchDraft(activeConv.id, { reply: { message: msg.id } })}
                           aria-label={t('Reply to message')}
                           title={t('Reply')}
@@ -1403,7 +1340,6 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                         <button
                           type="button"
                           className="btn-icon"
-                          style={{ width: 26, height: 26 }}
                           onClick={() =>
                             act('message.pin', { message: msg.id, pinned: !msg.pinned }, t('Could not change the pin'))
                           }
@@ -1416,8 +1352,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                           <button
                             type="button"
                             className="btn-icon"
-                            style={{ width: 26, height: 26 }}
-                            onClick={() => branchFrom(msg)}
+                              onClick={() => branchFrom(msg)}
                             aria-label={t('Branch chat from here')}
                             title={t('Branch from here')}
                           >
@@ -1427,7 +1362,6 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                         <button
                           type="button"
                           className="btn-icon"
-                          style={{ width: 26, height: 26 }}
                           onClick={() => removeMessage(msg)}
                           aria-label={t('Delete message')}
                           title={t('Delete')}
@@ -1437,6 +1371,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                       </div>
                     )}
                   </article>
+                  </React.Fragment>
                 );
               })}
 
@@ -1479,9 +1414,9 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                 </div>
               )}
 
-              {draft.files.length > 0 && (
+              {draft.files.some((f) => !f.token) && (
                 <div className="attach-chips">
-                  {draft.files.map((f) => (
+                  {draft.files.filter((f) => !f.token).map((f) => (
                     <span key={f.file} className="attach-chip">
                       <Paperclip size={12} />
                       <span className="attach-name">{f.name}</span>
@@ -1526,22 +1461,31 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                   hidden
                   onChange={(e) => {
                     const files = Array.from(e.target.files || []);
-                    if (files.length) void uploadToDraft(activeConv.id, files);
+                    addFiles(files);
                     e.target.value = '';
                   }}
                 />
-                <textarea
+                <button
+                  type="button"
+                  className="composer-attach-btn"
+                  disabled={draft.uploading > 0}
+                  onClick={() => fileInputRef.current?.click()}
+                  aria-label={t('Attach files')}
+                  title={t('Attach files')}
+                >
+                  <Plus size={20} />
+                </button>
+                <ComposerText
                   ref={textareaRef}
-                  rows={1}
-                  className="composer-textarea"
                   aria-label={t('Message {title}', { title })}
                   placeholder={t('Message {title}', { title })}
                   value={draft.text}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    patchDraft(activeConv.id, { text: val, error: '' });
+                  files={draft.files}
+                  onFiles={addFiles}
+                  onEdit={(val, files, caret) => {
+                    patchDraft(activeConv.id, { text: val, files, error: '' });
                     if (activeConv.room) {
-                      const next = mentionAt(val, e.target.selectionStart ?? val.length);
+                      const next = mentionAt(val, caret);
                       setMention(next);
                       setMentionIdx(0);
                     } else if (mention) {
@@ -1578,22 +1522,15 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                     }
                   }}
                 />
-
-                <div className="composer-bar">
-                  <div className="composer-bar-left">
-                    <button
-                      type="button"
-                      className="composer-attach-btn"
-                      disabled={draft.uploading > 0}
-                      onClick={() => fileInputRef.current?.click()}
-                      aria-label={t('Attach files')}
-                      title={t('Attach files')}
-                    >
-                      <Paperclip size={16} />
-                    </button>
-                    {!activeConv.room && activeAgent && <ChatModelPicker key={`${activeConv.id}:${activeConv.program || ''}:${activeAgent.id}`} agent={activeAgent} conversation={activeConv} />}
-                  </div>
-                  <div className="composer-end">
+                <div className="composer-end">
+                  {!draft.text && (
+                    <DictateButton
+                      onText={(text) => {
+                        patchDraft(activeConv.id, (d) => ({ text: d.text ? `${d.text} ${text}` : text, error: '' }));
+                        textareaRef.current?.focus();
+                      }}
+                    />
+                  )}
                   {activeRun && (
                     <button
                       type="button"
@@ -1605,70 +1542,69 @@ export const ChatView: React.FC<ChatViewProps> = ({ onOpenMenu, onEditAgent, onC
                       <Square size={12} fill="currentColor" />
                     </button>
                   )}
-                  <button
-                    type="submit"
-                    className="composer-send"
-                    aria-label={t('Send')}
-                    title={t('Send')}
-                    disabled={draft.uploading > 0 || (!draft.text.trim() && draft.files.length === 0)}
-                  >
-                    <ArrowUp size={17} />
-                  </button>
-                  </div>
+                  {!activeConv.room && activeAgent && draft.uploading === 0 && !draft.text.trim() && draft.files.length === 0 ? (
+                    <button
+                      type="button"
+                      className="composer-send composer-voice"
+                      aria-label={t('Start voice mode')}
+                      title={t('Start voice mode')}
+                      onClick={() => setVoiceLive(true)}
+                    >
+                      <AudioWaveform size={17} />
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      className="composer-send"
+                      aria-label={t('Send')}
+                      title={t('Send')}
+                      disabled={draft.uploading > 0 || (!draft.text.trim() && draft.files.length === 0)}
+                    >
+                      <ArrowUp size={17} />
+                    </button>
+                  )}
                 </div>
               </div>
 
-              <div className="composer-foot">
-                {draft.uploading > 0 ? (
-                  <span role="status">{t('Uploading...')}</span>
-                ) : (
-                  <span>{t('Enter to send, Shift+Enter for a new line')}</span>
-                )}
-                {activeConv.room && <span>{t('Type @ to mention an agent')}</span>}
-              </div>
+              {draft.uploading > 0 && <div className="composer-foot"><span role="status">{t('Uploading...')}</span></div>}
             </form>
           </div>
         </div>
 
-        {showBrowser && activeAgent && (
+        {side === 'computer' && activeAgent && (
           <BrowserPanel
             key={activeAgent.id}
             agentId={activeAgent.id}
             agentName={activeAgent.name}
-            onClose={() => setShowBrowser(false)}
+            teachStart={teachStart}
+            onClose={() => {
+              setSide('');
+              setTeachStart(false);
+            }}
           />
+        )}
+        {side === 'details' && activeAgent && (
+          <AgentDetails
+            key={activeAgent.id}
+            agent={activeAgent}
+            conversation={activeConv}
+            onClose={() => setSide('')}
+            onEdit={() => onEditAgent(activeAgent)}
+            onWatch={() => {
+              setTeachStart(false);
+              setSide('computer');
+            }}
+            onTeach={() => {
+              setTeachStart(true);
+              setSide('computer');
+            }}
+          />
+        )}
+        {side === 'details' && activeConv.room && (
+          <GroupDetails conversation={activeConv} members={roomMembers} onClose={() => setSide('')} onEdit={() => onEditRoom(activeConv)} />
         )}
       </div>
       {confirmNode}
-      {renaming !== null && (
-        <Dialog title={t('Rename thread')} onClose={() => setRenaming(null)} width={420}>
-          <form className="modal-form" onSubmit={saveTitle}>
-            <div className="field">
-              <label className="field-label" htmlFor="thread-title">
-                {t('Title')}
-              </label>
-              <input
-                id="thread-title"
-                className="input"
-                data-autofocus
-                required
-                maxLength={120}
-                value={renaming}
-                onChange={(e) => setRenaming(e.target.value)}
-              />
-              <span className="field-hint">{t('A title of your own is never changed automatically.')}</span>
-            </div>
-            <div className="modal-foot">
-              <button type="button" className="btn" onClick={() => setRenaming(null)}>
-                {t('Cancel')}
-              </button>
-              <button type="submit" className="btn btn-primary" disabled={!renaming.trim()}>
-                {t('Save')}
-              </button>
-            </div>
-          </form>
-        </Dialog>
-      )}
     </div>
   );
 };

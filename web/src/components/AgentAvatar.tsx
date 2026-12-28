@@ -1,16 +1,35 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import loops from '../assets/loops.json';
+import bodies from '../assets/bodies.json';
 import { fetchAuthBlobUrl } from '../lib/api';
 import { threadColorCss } from '../lib/format';
 import { useWeave } from '../state/store';
 import type { Agent } from '../types/protocol';
 import type { ThreadState } from './ThreadLine';
 
-const LOOP_DATA = loops as Record<string, number[][]>;
-export const LOOP_NAMES = Object.keys(LOOP_DATA);
+/*
+ * The solid bodies come from Rakazo (https://github.com/elie222/rakazo),
+ * Copyright 2026 Rakazo contributors, Apache License 2.0. Weave drew three of its
+ * own (Dot, Clover, Rook) and stores them all as fixed paths. See web/public/licenses.
+ */
+const BODIES = bodies as Record<string, string>;
+export const LOOP_NAMES = Object.keys(BODIES);
 
 type LoopName = string;
-type Segment = number[];
+
+/** How far the face sits from the middle, for bodies whose widest part is not there. */
+const FACE_Y: Record<string, number> = { Finn: 12, Sprout: 10, Tango: -16, Scout: 3, Peach: -8, Casper: -4, Clover: 4 };
+
+/** The older line characters, each shown as the solid body closest to it. */
+const OLD_SHAPES: Record<string, LoopName> = {
+  loop: 'Biscuit',
+  coil: 'Dot',
+  bow: 'Clover',
+  heart: 'Peach',
+  star: 'Bun',
+  knot: 'Juniper',
+  snail: 'Scout',
+  yarn: 'Pip',
+};
 
 export function fnv1a(value: string): number {
   let hash = 2166136261;
@@ -21,33 +40,15 @@ export function fnv1a(value: string): number {
   return hash >>> 0;
 }
 
-export function loopContourPath(name: LoopName): string {
-  const segments = (LOOP_DATA[name] || LOOP_DATA.Pip) as Segment[];
-  const parts = segments.map((segment) => {
-    if (segment[0] === 0) return `M${segment[1]} ${segment[2]}`;
-    if (segment[0] === 1) return `L${segment[1]} ${segment[2]}`;
-    if (segment[0] === 2) return `Q${segment[1]} ${segment[2]} ${segment[3]} ${segment[4]}`;
-    return `C${segment[1]} ${segment[2]} ${segment[3]} ${segment[4]} ${segment[5]} ${segment[6]}`;
-  });
-  parts.push('M-30 8 C-31 24 -32 34 -16 37 Q0 39 14 35');
-  return parts.join(' ');
+export function bodyPath(name: LoopName): string {
+  return BODIES[name] || BODIES.Pip || '';
 }
 
 export function resolveLoopName(agent: Pick<Agent, 'id' | 'shape'>): LoopName {
-  if (agent.shape && Object.hasOwn(LOOP_DATA, agent.shape)) return agent.shape as LoopName;
+  if (agent.shape && Object.hasOwn(BODIES, agent.shape)) return agent.shape;
+  if (agent.shape && Object.hasOwn(OLD_SHAPES, agent.shape)) return OLD_SHAPES[agent.shape] || 'Pip';
   return LOOP_NAMES[fnv1a(agent.id) % LOOP_NAMES.length] || 'Pip';
 }
-
-const STRANDS: Record<string, string> = {
-  loop: 'M-34 22 C-24-36 10-36 8 6 C6 36-20 34-18 4 C-16-24 22-30 34 18',
-  coil: 'M-34 18 C-20-28 24-28 28 2 C32 32-24 38-28 4 C-32-28 22-34 30-4',
-  bow: 'M-30 22 C-38-20-4-38 12-12 C28 14 2 38-18 22 C-34 10-12-22 22-18',
-  heart: 'M0 30 C-42 4-34-28-12-28 C0-28 0-16 0-16 C0-16 0-28 12-28 C34-28 42 4 0 30',
-  star: 'M0-36 L10-10 36-10 16 6 24 34 0 18-24 34-16 6-36-10-10-10Z',
-  knot: 'M-28-20 C28-42 38 22 0 24 C-38 26-38-28 0-24 C38-20 28 38-8 30',
-  snail: 'M-30 22 C-38-12-4-34 20-20 C44-6 26 30 0 26 C-24 22-20-10 2-12 C24-14 24 12 8 12',
-  yarn: 'M-32 20 C-20-34 30-34 30 4 C30 42-28 38-28 2 C-28-30 24-30 26 2',
-};
 
 const SAMPLE_PICTURE =
   'data:image/svg+xml;utf8,' +
@@ -70,7 +71,7 @@ interface AgentAvatarProps {
   className?: string;
 }
 
-/** The fifteen Loop characters, with stable automatic choice and four live states. */
+/** Fifteen solid characters, with a stable automatic choice and four live states. */
 export const AgentAvatar: React.FC<AgentAvatarProps> = ({ agent, size = 28, state, className = '' }) => {
   const { session, demoMode } = useWeave();
   const [picture, setPicture] = useState('');
@@ -120,7 +121,6 @@ export const AgentAvatar: React.FC<AgentAvatarProps> = ({ agent, size = 28, stat
     '--c': color,
     '--blink-delay': blinkDelay,
   } as React.CSSProperties;
-  const strokeWidth = size <= 28 ? 8.2 : 6.8;
   const stateDot = <span className="av-state-dot" aria-hidden="true" />;
 
   if (wantsPicture && picture) {
@@ -135,39 +135,71 @@ export const AgentAvatar: React.FC<AgentAvatarProps> = ({ agent, size = 28, stat
   }
 
   const drawn = agent.shape === 'drawn';
-  const strand = agent.shape ? STRANDS[agent.shape] : '';
-  const drawingPath = drawn && agent.drawing?.length
-    ? agent.drawing.map((point, index) => `${index === 0 ? 'M' : 'L'}${point[0] * 48} ${point[1] * 48}`).join(' ')
-    : drawn
-      ? 'M-34 22 C-24-36 10-36 8 6 C6 36-20 34-18 4 C-16-24 22-30 34 18'
-      : strand;
+  const drawingPath = !drawn
+    ? ''
+    : agent.drawing?.length
+      ? agent.drawing.map((point, index) => `${index === 0 ? 'M' : 'L'}${point[0] * 48} ${point[1] * 48}`).join(' ')
+      : 'M-34 22 C-24-36 10-36 8 6 C6 36-20 34-18 4 C-16-24 22-30 34 18';
+  const tilt = (hash % 9) - 4;
 
   return (
     <span
       className={`agent-avatar ${className}`}
       data-state={visualState}
-      data-loop={drawn || strand ? agent.shape : loopName}
+      data-loop={drawn ? 'drawn' : loopName}
       style={style}
     >
       <svg viewBox="-58 -58 116 116" aria-hidden="true">
-        <rect className="av-tile" x="-54" y="-54" width="108" height="108" rx="30" />
-        {drawingPath ? (
-          <path className="av-loop-body" strokeWidth={strokeWidth} d={drawingPath} />
+        {drawn ? (
+          <>
+            <circle className="av-body" r="54" />
+            <path className="av-drawing" d={drawingPath} />
+          </>
         ) : (
-          <g className="av-loop-body">
-            <path d={loopContourPath(loopName)} strokeWidth={strokeWidth} />
-            <g className="av-eyes-group">
-              <rect className="av-eye" x="-15.5" y="-6.5" width="8.6" height="14.2" rx="4.3" />
-              <rect className="av-eye" x="6.9" y="-6.5" width="8.6" height="14.2" rx="4.3" />
-            </g>
-            <g className="av-eyes-failed">
-              <path d="M-16-5 L-6 5 M-6-5 L-16 5" />
-              <path d="M6-5 L16 5 M16-5 L6 5" />
+          <g className="av-figure">
+            <path className="av-body" d={bodyPath(loopName)} />
+            <g transform={`translate(0 ${FACE_Y[loopName] || 0}) rotate(${tilt})`}>
+              <g className="av-eyes-group">
+                <rect className="av-eye" x="-14.5" y="-12" width="8" height="24" rx="4" />
+                <rect className="av-eye" x="6.5" y="-12" width="8" height="24" rx="4" />
+              </g>
+              <g className="av-eyes-failed">
+                <path d="M-17-6 L-6 6 M-6-6 L-17 6" />
+                <path d="M6-6 L17 6 M17-6 L6 6" />
+              </g>
             </g>
           </g>
         )}
       </svg>
       {stateDot}
+    </span>
+  );
+};
+
+type Placed = 'top' | 'top-start' | 'bottom-start' | 'bottom-end';
+
+interface GroupAvatarProps {
+  members: AgentAvatarProps['agent'][];
+  size?: number;
+}
+
+/** A group wears its members: two on a diagonal, three in a triangle, then a count. */
+export const GroupAvatar: React.FC<GroupAvatarProps> = ({ members, size = 36 }) => {
+  const shown = members.length > 3 ? members.slice(0, 2) : members;
+  const places: Placed[] = members.length > 2 ? ['top', 'bottom-start', 'bottom-end'] : ['top-start', 'bottom-end'];
+  const mini = Math.round(size * (members.length > 2 ? 0.54 : members.length === 2 ? 0.65 : 1));
+  return (
+    <span className="group-avatar" style={{ width: size, height: size }} aria-hidden="true">
+      {shown.map((member, index) => (
+        <span key={member.id} className={`group-avatar-slot is-${places[index]}`}>
+          <AgentAvatar agent={member} size={mini} />
+        </span>
+      ))}
+      {members.length > 3 && (
+        <span className="group-avatar-slot is-bottom-end group-avatar-more" style={{ width: mini, height: mini }}>
+          +{members.length - 2}
+        </span>
+      )}
     </span>
   );
 };

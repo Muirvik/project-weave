@@ -5,8 +5,10 @@
 - **Users:** Instance owner (manages agents, brains, MCP servers, vault, routines, and members) and invited members (isolated private chats, agents, secrets, and routines).
 - **Primary actions:** Chat with agents and group rooms, review streaming tool calls and approve actions, inspect and take over an agent's live browser, manage sealed secrets (passwords, API keys, cards, notes, TOTP seeds), and schedule routines.
 
-## 2. Visual World: Weave Monochrome + OpenBot Chat Stage
-Near-monochrome, calm obsidian workspace directly aligned with upstream Loom (`design/tokens.toml` and `design/explorations/round-4.html`) and OpenBot/Grok chat clarity. The interface stays quiet and neutral so the only colour on screen belongs to the agents' living threads and semantic status signals.
+## 2. Visual World: one chat per agent
+Weave is a Grok Bot style workspace on the Loom server. An agent is a contact, not a project: opening it shows one ongoing chat, and everything else about it sits in one details panel. The canvas stays near-monochrome, so the colour on screen belongs to the agents (character, own message bubbles) and to status signals.
+
+What the reference is and is not: the behaviour of Grok Bot, OpenBot and Rakazo was studied. Agent bodies are adapted from Rakazo (Apache-2.0, see `NOTICE`). No code, logo or name of Grok Bot or OpenBot is used.
 
 ### Core Tokens (Dark Default)
 - Canvas: `--bg: #0B0B0C`
@@ -20,12 +22,17 @@ Near-monochrome, calm obsidian workspace directly aligned with upstream Loom (`d
 - Semantic: `--ok: #6CCF9A`, `--warn: #F2A77A`, `--bad: #FF7A6B`
 
 ### Light Theme
-Crisp white Weave light theme (`#FFFFFF` canvas, `#F7F7F8` sidebar, `#F3F3F4` raised, `#111113` ink & primary button, `#FFFFFF` primary button ink) toggled from the sidebar footer and synced to `localStorage`.
+Crisp white Weave light theme (`#FFFFFF` canvas, `#F7F7F8` sidebar, `#F3F3F4` raised, `#111113` ink & primary button, `#FFFFFF` primary button ink) toggled from the user menu and synced to `localStorage`.
 
 ## 3. Typography, Living Threads & Layout
 - **Fonts:** Self-hosted `Geist` (UI & prose, copied from `desktop/assets/fonts/`, OFL) + `Geist Mono` (code, IDs, token counts, tabular metrics). Zero external font requests.
-- **Living threads:** Each agent carries one of the 12 thread colours from `design/tokens.toml`. A 24px horizontal thread in the sidebar and topbar reflects live state (idle line, thinking slow wave, writing wave, tool stitch, waiting knot, failed fray); streaming agent replies show a live vertical wave spine that settles into a crisp hairline when finished.
-- **Layout:** Fixed 260px left sidebar with 1px hairline border on desktop (slide-over drawer on mobile <= 900px); main chat reading column capped at `720px` with floating rounded pill composer (`24px` radius, circular monochrome send button), SVG context ring in the topbar, hover/focus-revealed message actions (including Copy), `@` mention autocomplete in group chats, an OpenBot-like floating selection toolbar (Describe changes, Quote, Explain, Improve), and optional right-hand live browser panel.
+- **Characters:** Each agent has a body shape, eyes and one of the 12 thread colours. The body moves with its state (idle, thinking, writing, waiting, failed) and stands still under `prefers-reduced-motion`. A group shows two of its members.
+- **Sidebar (320px, or a 56px rail):** search, notifications and New on top; then chats sorted by pin and last activity, each with name, time, last line and unread dot or approval count; folders below; remaining usage per brain; the user picture with every other screen in its menu.
+- **Stage:** a floating pill with the agent's name opens the details panel; the Computer button opens the live browser. Own messages sit right in the agent's colour, answers left on `--surface-bubble`. A time appears only after a pause. Tool steps fold into one line. Message actions (react, copy, reply, pin, branch, delete) show on hover or focus.
+- **Composer:** one pill with attach, text, dictate (only if the browser supports it), stop and send.
+- **Details panel:** look and name, new thread, computer, routines, brain and effort, context, threads, instructions, memories and skills, files, then pin, mute, duplicate, hide and delete. A group shows its agents.
+- **Phone (<= 900px):** the sidebar is a drawer, the details panel covers the chat.
+- **Where it lives:** shell styles in `src/styles/stage.css`, the rest in `src/styles/global.css`.
 - **Hard CSS floor:** `overflow-x: clip` on root, `minmax(0, 1fr)` grid tracks, `min-width: 0` on flex children, `tabular-nums` on counts/timestamps, instant `:focus-visible` ring, full `prefers-reduced-motion` support, zero `transition: all`, zero glassmorphism blur, zero emoji UI chrome.
 
 ## 4. Motion & Interaction
@@ -33,4 +40,4 @@ Crisp white Weave light theme (`#FFFFFF` canvas, `#F7F7F8` sidebar, `#F3F3F4` ra
 - Switches: `160ms var(--ease-out)` pill switches.
 - Drawer: `220ms var(--ease-drawer)`. Dialogs open at once.
 - Risky approvals: hold for one second; the button fills while held.
-- Keyboard shortcuts: `Enter` sends (with `Shift+Enter` newline), `@` triggers agent mention autocomplete in group chats, `Esc` closes modals/drawers/popovers, `Cmd/Ctrl+K` focuses the agent filter.
+- Keyboard shortcuts: `Enter` sends (with `Shift+Enter` newline), `@` triggers agent mention autocomplete in group chats, `Esc` closes modals/drawers/popovers, `Cmd/Ctrl+K` opens search over chats and messages.

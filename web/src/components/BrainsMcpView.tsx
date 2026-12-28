@@ -43,6 +43,7 @@ export const BrainsMcpView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu
         { id: 'antigravity-acp', name: 'Google Antigravity', version: '1.6.2', description: t('Google models over ACP'), how: 'binary', installed: '1.6.2' },
         { id: 'claude-acp', name: 'Claude Agent', version: '0.12.0', description: t('Claude Code over ACP'), how: 'npx' },
         { id: 'opencode', name: 'OpenCode', version: '2.6.7', description: t('Open-source coding agent, also for local models'), how: 'binary', installed: '2.6.7' },
+        { id: 'qwen-token-plan', name: 'Qwen Token Plan', version: '0.32.0', description: t('Qwen Token Plan as a separate brain'), how: 'npx', installed: '0.32.0' },
       ]);
       return;
     }

@@ -49,6 +49,7 @@ import std.tar
 import std.tar.{Kind, StreamReader, StreamWriter}
 import std.thread.{Task}
 import std.time.{Timestamp}
+import server.agent_access
 import server.egress
 import server.fence
 
@@ -124,6 +125,7 @@ pub struct Sandboxes {
     pub acp: String        // the data folder's acp/, absolute
     pub gate_host: String  // where the gate listens: 127.0.0.1, or Docker's gateway on `loom`
     pub gate: u16          // and its port
+    pub sudo: bool         // whether agents may be root in theirs (server/agent_access.calx)
 }
 
 // Which sandbox an agent runs in: its person's, or one of its own, for an
@@ -178,8 +180,13 @@ impl Sandboxes {
 
 // Where the gate listens for `runtime`'s sandboxes: 127.0.0.1 for Podman's, which
 // reach it through pasta, or the gateway of Docker's network `loom`, made the first time.
+// WEAVE_GATE_HOST names it where the network is there already, as in Weave's own
+// compose.yaml: Weave runs in a container on it itself, at that address.
 pub fn gate_host(runtime: String) -> String ! Error {
     if runtime != "docker" { return String("127.0.0.1") }
+    if let given = env.variable(String("WEAVE_GATE_HOST")) {
+        if given.trim().len() > 0 { return given.trim().copy() }
+    }
     let format = String(#"{{range .IPAM.Config}}{{.Gateway}}{{end}}"#)
     var looked = try Command.new(runtime.copy()).args([String("network"), String("inspect"), String("--format"), format.copy(), String(NETWORK)]).output()
     if not looked.status.success() {
@@ -192,12 +199,22 @@ pub fn gate_host(runtime: String) -> String ! Error {
     return gateway
 }
 
+// What root in a sandbox needs to install packages, and no more: nothing that reaches
+// its network's settings, and so its fence, or raw packets, devices, mounts or the
+// kernel. server/box/sandbox-broker.mjs has the same.
+const SUDO_CAPS: [str; 10] = ["CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "SETGID", "SETUID", "SETPCAP", "AUDIT_WRITE", "NET_BIND_SERVICE"]
+
+// Where the packages an agent installed are listed, in the folder its sandbox sees, for
+// when the sandbox is made again.
+const PACKAGES: str = ".weave/packages"
+
 // What `runtime run` takes to make a sandbox, after the name and the label, but
 // before the limits: its network, and for Docker, loom's own user and no
 // capabilities. One closed to the network has none, and its programs' proxy
 // is the egress. Podman's pasta forwards the gate's port from the sandbox's
-// loopback to the server's, and each of `forwards` too (`for_sandbox`).
-fn isolation(runtime: String, gate: u16, closed: bool, forwards: List<u16>) -> List<String> {
+// loopback to the server's, and each of `forwards` too (`for_sandbox`). With `sudo`
+// its user may become root in it.
+fn isolation(runtime: String, gate: u16, closed: bool, forwards: List<u16>, sudo: bool) -> List<String> {
     var out = List<String>()
     if closed {
         out.extend([String("--network"), String("none")])
@@ -221,14 +238,27 @@ fn isolation(runtime: String, gate: u16, closed: bool, forwards: List<u16>) -> L
         out.extend([String("--network"), pasta])
     } else {
         out.extend([String("--network"), String(NETWORK)])
+        // The kernel answers "who has this address" only when it would route back to
+        // who asks, which is the bridge, in a range the fence closes. Left so, the
+        // server forgets where the sandbox is and its internet comes and goes. This
+        // lets it answer; what the sandbox may reach stays the fence's.
+        for on in ["all", "default"] {
+            out.extend([String("--sysctl"), "net.ipv4.conf.{on}.rp_filter=0"])
+        }
     }
     // In rootless Podman, the image's user (node, 1000) is loom's own user, so it
     // reads and writes the folders it's given, which are loom's alone (mode 0700).
     if runtime != "docker" {
         out.extend([String("--userns"), String("keep-id:uid=1000,gid=1000")])
+        if not sudo { out.extend([String("--security-opt"), String("no-new-privileges")]) }
         return out
     }
-    out.extend([String("--cap-drop"), String("ALL"), String("--security-opt"), String("no-new-privileges")])
+    out.extend([String("--cap-drop"), String("ALL")])
+    if sudo {
+        for c in SUDO_CAPS { out.extend([String("--cap-add"), String(c)]) }
+    } else {
+        out.extend([String("--security-opt"), String("no-new-privileges")])
+    }
     // Its group too, once std.env gives it (CLX-425).
     if let uid = env.user_id() {
         out.push(String("--user"))
@@ -239,20 +269,26 @@ fn isolation(runtime: String, gate: u16, closed: bool, forwards: List<u16>) -> L
 
 @test
 fn a_closed_sandbox_has_no_network_but_the_relay() {
-    let podman = isolation(String("podman"), 4000, true, [8317])
+    let podman = isolation(String("podman"), 4000, true, [8317], false)
     assert(podman[0] == "--network" and podman[1] == "none")
     assert(podman.contains("HTTPS_PROXY=http://127.0.0.1:{egress.PORT}"))
     assert(not podman.contains(String("--cap-drop")))
-    let docker = isolation(String("docker"), 4000, true, List<u16>())
+    let docker = isolation(String("docker"), 4000, true, List<u16>(), false)
     assert(docker[1] == "none" and docker.contains(String("--cap-drop")))
-    let open = isolation(String("podman"), 4000, false, List<u16>())
+    let open = isolation(String("podman"), 4000, false, List<u16>(), false)
     assert(open[1] == "pasta:-T,4000")
     // The image's user is loom's own in rootless Podman, closed or not.
     assert(open.contains(String("keep-id:uid=1000,gid=1000")) and podman.contains(String("keep-id:uid=1000,gid=1000")))
     assert(not docker.contains(String("--userns")))
     // A model's proxy on the server gets a -T of its own, and the gate's port isn't forwarded twice.
-    assert(isolation(String("podman"), 4000, false, [8317, 4000, 9000])[1] == "pasta:-T,4000,-T,8317,-T,9000")
-    assert(isolation(String("docker"), 4000, false, [8317])[1] == NETWORK)
+    assert(isolation(String("podman"), 4000, false, [8317, 4000, 9000], false)[1] == "pasta:-T,4000,-T,8317,-T,9000")
+    assert(isolation(String("docker"), 4000, false, [8317], false)[1] == NETWORK)
+    // Root only where the owner lets agents be, and never over the network's settings.
+    let plain = isolation(String("docker"), 4000, false, List<u16>(), false).join(" ")
+    let root = isolation(String("docker"), 4000, false, List<u16>(), true).join(" ")
+    assert(plain.contains("--sysctl net.ipv4.conf.all.rp_filter=0 --sysctl net.ipv4.conf.default.rp_filter=0"))
+    assert(plain.contains("no-new-privileges") and not plain.contains("--cap-add"))
+    assert(root.contains("--cap-drop ALL --cap-add CHOWN") and not root.contains("no-new-privileges") and not root.contains("NET_ADMIN") and not root.contains("NET_RAW") and not root.contains("SYS_"))
 }
 
 // --- A model's proxy on the server (LOO-715) ---
@@ -405,7 +441,7 @@ fn a_model_on_the_server_is_reached_on_the_sandboxs_loopback() {
 
 // What `inspect` says of a sandbox for `ready_for`: whether it runs, then its
 // labels, each one word or nothing, but loom.sees, a path, which comes last.
-const LOOK: str = #"{{.State.Running}} {{index .Config.Labels "loom.fence"}} {{index .Config.Labels "loom.gate"}} {{index .Config.Labels "loom.runs"}} {{index .Config.Labels "loom.forwards"}} {{index .Config.Labels "loom.sees"}}"#
+const LOOK: str = #"{{.State.Running}} {{index .Config.Labels "loom.fence"}} {{index .Config.Labels "loom.gate"}} {{index .Config.Labels "loom.runs"}} {{index .Config.Labels "loom.forwards"}} {{index .Config.Labels "loom.sudo"}} {{index .Config.Labels "loom.sees"}}"#
 
 // How a sandbox was made, from what LOOK said.
 struct Made {
@@ -414,6 +450,7 @@ struct Made {
     gate: String
     runs: String
     forwards: List<u16>    // the ports pasta forwards besides the gate's
+    sudo: String           // 1 where its user may become root in it, else 0 or, from an older Weave, nothing
     sees: String
 }
 
@@ -423,12 +460,13 @@ fn made_as(said: String) -> Made {
     let (fenced, b) = a.split_once(" ") ?? (a.copy(), String())
     let (gate, c) = b.split_once(" ") ?? (b.copy(), String())
     let (runs, d) = c.split_once(" ") ?? (c.copy(), String())
-    let (forwards, sees) = d.split_once(" ") ?? (d.copy(), String())
+    let (forwards, e) = d.split_once(" ") ?? (d.copy(), String())
+    let (sudo, sees) = e.split_once(" ") ?? (e.copy(), String())
     var ports = List<u16>()
     for p in forwards.split(",") {
         if let n = u16.parse(p.trim().copy()) { ports.push(n) }
     }
-    return Made { running: running == "true", fence: fenced.copy(), gate: gate.copy(), runs: runs.copy(), forwards: ports, sees: sees.copy() }
+    return Made { running: running == "true", fence: fenced.copy(), gate: gate.copy(), runs: runs.copy(), forwards: ports, sudo: sudo.copy(), sees: sees.copy() }
 }
 
 // What the loom.forwards label says of `ports`.
@@ -459,15 +497,15 @@ fn union_ports(has: List<u16>, more: List<u16>) -> List<u16> {
 
 @test
 fn a_sandbox_says_the_ports_it_forwards() {
-    let now = made_as(String("true 1 http://127.0.0.1:44505 loom 8317,9000 /var/lib/loom/sandboxes/u_1.private/a_9\n"))
-    assert(now.running and now.fence == "1" and now.gate == "http://127.0.0.1:44505" and now.runs == "loom" and now.sees == "/var/lib/loom/sandboxes/u_1.private/a_9")
+    let now = made_as(String("true 1 http://127.0.0.1:44505 loom 8317,9000 1 /var/lib/loom/sandboxes/u_1.private/a_9\n"))
+    assert(now.running and now.fence == "1" and now.gate == "http://127.0.0.1:44505" and now.runs == "loom" and now.sudo == "1" and now.sees == "/var/lib/loom/sandboxes/u_1.private/a_9")
     assert(now.forwards.len() == 2 and now.forwards[0] == 8317 and now.forwards[1] == 9000)
     // One made before Weave forwarded a proxy's port has no such label, and one
     // before 0.5.4 none for its user either; a path may have spaces in it.
-    let before = made_as(String("false 1 http://127.0.0.1:44505 loom  /srv/my data/sandboxes/u_2"))
+    let before = made_as(String("false 1 http://127.0.0.1:44505 loom   /srv/my data/sandboxes/u_2"))
     assert(not before.running and before.runs == "loom" and before.forwards.len() == 0 and before.sees == "/srv/my data/sandboxes/u_2")
-    let older = made_as(String("true 1 http://127.0.0.1:4000   /srv/loom/sandboxes/u_2"))
-    assert(older.runs == "" and older.forwards.len() == 0 and older.sees == "/srv/loom/sandboxes/u_2")
+    let older = made_as(String("true 1 http://127.0.0.1:4000    /srv/loom/sandboxes/u_2"))
+    assert(older.runs == "" and older.sudo == "" and older.forwards.len() == 0 and older.sees == "/srv/loom/sandboxes/u_2")
     assert(missing_ports([8317], [8317]).len() == 0 and missing_ports(List<u16>(), List<u16>()).len() == 0)
     assert(missing_ports([8317], [9000, 8317]).join(",") == "9000")
     assert(ports_text(union_ports([9000], [8317, 9000])) == "8317,9000" and ports_text(List<u16>()) == "")
@@ -794,17 +832,18 @@ impl Sandboxes {
         let closed = place.closed
         let label = if closed { String(CLOSED) } else { self.gate_url() }
         let runs_as = String(RUNS_AS)
+        let sudo = String(if self.sudo { "1" } else { "0" })
         let fenced = if closed { String(UNFENCED) } else { String(FENCED) }
         let pasta = not closed and self.runtime != "docker"
         var forwards = if pasta { ports.copy() } else { List<u16>() }
         // Made for a gate somewhere else, seeing another folder (an agent's own
         // that was made secluded, or normal again), by a Weave whose sandboxes ran
-        // as another user, before the fence, or without a port it now forwards:
-        // made again, keeping the folders.
+        // as another user, before the fence, without a port it now forwards, or with
+        // or without root where that has changed: made again, keeping the folders.
         let looked = try self.command().args([String("inspect"), String("--format"), String(LOOK), box.copy()]).output()
         if looked.status.success() {
             let was = made_as(looked.text())
-            if was.fence == fenced and was.gate == label and was.sees == home and was.runs == runs_as {
+            if was.fence == fenced and was.gate == label and was.sees == home and was.runs == runs_as and was.sudo == sudo {
                 if missing_ports(was.forwards.copy(), forwards.copy()).len() == 0 {
                     if was.running { return }
                     if self.runtime == "docker" { try self.run([String("start"), box.copy()]) } else { try self.run([String("init"), box.copy()]) }
@@ -814,6 +853,7 @@ impl Sandboxes {
                 println("loom: {box} is made again, to reach the port {missing_ports(was.forwards.copy(), forwards.copy()).join(", ")} on the server's loopback")
             }
             if pasta { forwards = union_ports(was.forwards.copy(), forwards) }
+            if was.running and was.sudo == "1" { self.give_back(box.copy()) }
             try self.run([String("rm"), String("-f"), box.copy()])
             // Before 0.5.4, Podman's sandboxes ran as a user of their own, so what
             // their agents wrote is that user's: it becomes loom's, as it now is in them.
@@ -824,8 +864,11 @@ impl Sandboxes {
         // step, and its sandbox runs only `sleep` until it's fenced.
         let verb: List<String> = if self.runtime == "docker" { [String("run"), String("-d")] } else { [String("create")] }
         var head = verb
-        head.extend([String("--name"), box.copy(), String("--label"), "loom.gate={label}", String("--label"), "loom.sees={home}", String("--label"), "loom.user={user}", String("--label"), "loom.runs={runs_as}", String("--label"), "loom.fence={fenced}", String("--label"), "loom.forwards={ports_text(forwards.copy())}", String("--init")])
-        let rest: List<String> = [String("-v"), "{home}:{home}:Z", String("-v"), "{self.acp}:{self.acp}:ro,z", String("-e"), "HOME={home}", String("-w"), home.copy(), String("--entrypoint"), String("sleep"), self.image.copy(), String("infinity")]
+        head.extend([String("--name"), box.copy(), String("--label"), "loom.gate={label}", String("--label"), "loom.sees={home}", String("--label"), "loom.user={user}", String("--label"), "loom.runs={runs_as}", String("--label"), "loom.fence={fenced}", String("--label"), "loom.forwards={ports_text(forwards.copy())}", String("--label"), "loom.sudo={sudo}", String("--init")])
+        // The agent programs are read there, but never the logins kept beside them
+        // (Instance.logins_root), which an empty folder covers. It has to be there to be covered.
+        try fs.make_dir_all("{self.acp}/logins")
+        let rest: List<String> = [String("-v"), "{home}:{home}:Z", String("-v"), "{self.acp}:{self.acp}:ro,z", String("--tmpfs"), "{self.acp}/logins:size=64k,mode=0555", String("-e"), "HOME={home}", String("-e"), "WEAVE_PACKAGES={home}/{PACKAGES}", String("-w"), home.copy(), String("--entrypoint"), String("sleep"), self.image.copy(), String("infinity")]
         // With every limit first. Where the system doesn't let Weave set one (no
         // cgroup controllers delegated to its user, or storage without quotas), the
         // sandbox goes without that one, and still keeps the person apart.
@@ -833,7 +876,7 @@ impl Sandboxes {
         var disk = true
         loop {
             var args = head.copy()
-            args.extend(isolation(self.runtime.copy(), self.gate, closed, forwards.copy()))
+            args.extend(isolation(self.runtime.copy(), self.gate, closed, forwards.copy(), self.sudo))
             if limits {
                 args.extend([String("--memory"), String(MEMORY), String("--cpus"), String(CPUS), String("--pids-limit"), String(PIDS)])
             }
@@ -846,7 +889,8 @@ impl Sandboxes {
             // container's namespaces.
             if made.status.success() and self.runtime != "docker" { made = try self.command().args([String("init"), box.copy()]).output() }
             if made.status.success() {
-                try self.started(box, closed)
+                try self.started(box.copy(), closed)
+                if self.sudo and not closed { self.restore_packages(box) }
                 return
             }
             let why = made.error_text().trim().copy()
@@ -866,6 +910,26 @@ impl Sandboxes {
             } else {
                 fail "{self.runtime} didn't start the sandbox: {why}"
             }
+        }
+    }
+
+    // Puts back what its agents installed in `box` before it was made again, in the
+    // background: until it's done, apt there waits its turn.
+    fn restore_packages(self, box: String) {
+        match self.command().args([String("exec"), String("-d"), box.copy(), String("sudo"), String("-n"), String(agent_access.RESTORE)]).output() {
+            ok(o) => if not o.status.success() { eprintln("loom: the packages of {box} weren't put back: {o.error_text().trim()}") },
+            err(e) => eprintln("loom: the packages of {box} weren't put back: {e}"),
+        }
+    }
+
+    // What an agent made as root in the folder `box` sees becomes its own user's again,
+    // while root there still can: Weave, which isn't root, couldn't change or remove it.
+    fn give_back(self, box: String) {
+        if self.runtime != "docker" { return }
+        let script = String(#"[ "$(sudo -n id -u 2>/dev/null)" = 0 ] || exit 0; sudo -n find "$HOME" -xdev ! -user "$(id -u)" -exec chown -h "$(id -u):$(id -g)" {} +"#)
+        match self.command().args([String("exec"), box.copy(), String("sh"), String("-c"), script]).output() {
+            ok(_) => {},
+            err(_) => {},
         }
     }
 
@@ -1057,6 +1121,7 @@ impl Sandboxes {
 
     // Stops and removes the sandbox `box`. The folders it sees stay.
     pub fn drop_box(self, box: own String) {
+        self.give_back(box.copy())
         let stop: List<String> = if self.runtime == "docker" { [String("rm"), String("-f"), box.copy()] } else { [String("rm"), String("-f"), String("-t"), String("0"), box] }
         match self.command().args(stop).output() {
             ok(_) => {},
@@ -1122,6 +1187,7 @@ impl Sandboxes {
             err(_) => {},
         }
         for box in boxes {
+            self.give_back(box.copy())
             let stop: List<String> = if docker { [String("rm"), String("-f"), box.copy()] } else { [String("rm"), String("-f"), String("-t"), String("0"), box.copy()] }
             match self.command().args(stop).output() {
                 ok(_) => {},
@@ -1267,7 +1333,7 @@ fn a_move_follows_no_link() {
 
 @test
 fn a_private_agents_sandbox_sees_only_its_own_folder() {
-    let b = Sandboxes { runtime: String("podman"), image: String(IMAGE), root: String("/srv/loom/sandboxes"), acp: String("/srv/loom/acp"), gate_host: String("127.0.0.1"), gate: 4000 }
+    let b = Sandboxes { runtime: String("podman"), image: String(IMAGE), root: String("/srv/loom/sandboxes"), acp: String("/srv/loom/acp"), gate_host: String("127.0.0.1"), gate: 4000, sudo: false }
     assert(b.seen(person(String("u_2"))) == "/srv/loom/sandboxes/u_2")
     assert(b.seen(Place { user: String("u_2"), agent: String("a_1"), closed: true, private: false }) == "/srv/loom/sandboxes/u_2")
     let private = Place { user: String("u_2"), agent: String("a_1"), closed: false, private: true }

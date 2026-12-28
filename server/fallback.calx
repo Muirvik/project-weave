@@ -178,6 +178,11 @@ pub fn line(from: String, to: String) -> String {
     return "{from}'s safeguards flagged this request, so {to} answers from here."
 }
 
+// The same, for a program that changed the model without a word of why.
+pub fn moved_line(from: String, to: String) -> String {
+    return "This brain moved from {from} to {to} by itself, so {to} answers from here."
+}
+
 // The same, for a fallback that answered once and left the session where it was.
 pub fn once_line(from: String, to: String) -> String {
     return "{from}'s safeguards flagged this request, so {to} answered it."

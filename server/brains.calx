@@ -47,6 +47,7 @@ pub fn title(program: String) -> String {
     if program == "claude" { return String("Claude Code") }
     if program == "codex" { return String("Codex") }
     if program == "opencode" { return String("OpenCode") }
+    if program == "qwen-token-plan" { return String("Qwen Token Plan") }
     if program == "gemini" { return String("Gemini CLI") }
     return program.copy()
 }

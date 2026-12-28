@@ -1,0 +1,20 @@
+#!/bin/sh
+# Puts back the packages $WEAVE_PACKAGES lists (packages-note), as root.
+list=$WEAVE_PACKAGES
+[ -s "$list" ] || exit 0
+# Emptied, so the installs below don't write the list while it's only half back.
+export WEAVE_PACKAGES= DEBIAN_FRONTEND=noninteractive
+want=$(grep -xE '[a-z0-9][a-z0-9+.:-]*' "$list" | while read -r p; do
+  dpkg-query -W -f '${db:Status-Abbrev}' "$p" 2>/dev/null | grep -q '^ii' || echo "$p"
+done)
+[ -n "$want" ] || exit 0
+touch /run/weave-restoring
+trap 'rm -f /run/weave-restoring' EXIT
+apt-get update -qq || exit 1
+# shellcheck disable=SC2086
+apt-get install -y -qq --no-install-recommends $want >/dev/null && exit 0
+failed=0
+for p in $want; do
+  apt-get install -y -qq --no-install-recommends "$p" >/dev/null || failed=1
+done
+exit $failed

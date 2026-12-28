@@ -6,6 +6,7 @@ import { t } from '../i18n';
 import { useWeave } from '../state/store';
 import {
   accountName,
+  brainSignedOut,
   currentAccount,
   providerColor,
   providerSignedOut,
@@ -271,7 +272,8 @@ export const UsageDock: React.FC<{ programs: AcpProgram[]; onManage: () => void 
     };
   }, [name]);
 
-  const shown = programs.filter((program) => program.usage || program.accountPool || program.login);
+  // Only brains that can answer: the rest are signed in on the Brains page.
+  const shown = programs.filter((program) => (program.usage || program.accountPool || program.login) && !brainSignedOut(program));
   if (!shown.length) return null;
   const opened = shown.find((program) => program.name === name);
   const leave = () => after(180, () => setOpen((old) => (old?.pinned ? old : null)));

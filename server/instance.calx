@@ -70,8 +70,11 @@ import shared.weft.package as wpkg
 import shared.weft.package.{Package}
 import shared.weft.tree.{Prepared}
 import server.pools
+import server.provider_keys
 import server.logins
 import server.account_pools
+import server.agent_access
+import server.session_scrub
 import server.usage as usage_norm
 import server.pages as agent_pages
 import server.placing
@@ -441,7 +444,20 @@ impl Connect {
 // said or why it couldn't, whether a read is under way, and whether it refused the
 // key, so it isn't read again by itself.
 // A brain signing in, or being checked (server/logins.calx).
+// The run that puts back the packages agents installed, among the gates' runs.
+const PACKAGES_RUN: str = "weave/packages"
+// The folders the Token Plan's brain keeps its settings and sessions in: under
+// the data folder, and in a sandbox under the home that one sees.
+const PLAN_FOLDER: str = "acp/weave/qwen-token-plan"
+const PLAN_BOX_FOLDER: str = ".qwen-token-plan"
+// What marks a check that renews a login lent to a sandbox, before its program's name.
+const LENT_RUN: str = "lent/"
+// How long a lent login still lasts for a program to start on it: Claude renews its
+// own only in its last five minutes.
+const LENT_LEFT_MS: i64 = 240000
+
 struct Signing {
+    id: i64    // its job's, so only that one's messages count
     preview: Waiter?
     program: String
     to: Sender<logins.In>
@@ -783,6 +799,8 @@ struct Run {
     tool_out: Map<String, i64>    // what each gave back
     words: i64    // its words and its thinking
     running: List<String>    // its calls its program started and hasn't finished, by tc_ id
+    scrub_forms: List<String>    // secret forms saved in this run, to scrub from the brain's session files
+    scrub_since: i64    // earliest timestamp of messages that carried those secrets
 }
 
 // A message in a group chat for a member still answering there: it starts once
@@ -902,6 +920,8 @@ struct Proc {
     closes: bool    // whether it offers session/close, which a routine run's session gets once it ends
     mcp_http: bool    // whether it connects to MCP servers over HTTP itself
     boxed: bool    // whether it runs in its person's sandbox
+    sudo: bool    // whether it may become root, as the setting said when it started
+    token_until: i64    // when the login it was lent runs out, in a sandbox, or 0
     proxy: turn_failed.Proxy?    // in a sandbox, the address its settings name for its model, which a turn that can't reach it names (LOO-715)
     shared: bool    // whether it runs on the program's settings the owner shared, under a budget
     next_id: i64
@@ -961,6 +981,16 @@ impl Proc {
     }
 }
 
+// A post-turn / post-exit session file scrub for secrets saved via save_secret.
+struct ScrubJob {
+    proc: String
+    target: session_scrub.Target
+    forms: List<String>
+    due: i64
+    expires: i64
+    wait_stop: bool
+}
+
 pub struct Instance {
     store: Store
     server: Server
@@ -982,6 +1012,8 @@ pub struct Instance {
     dummy_hash: String
     ready_now: String    // the sandbox an agent's program is starting in, readied already
     open_secrets: Map<String, List<(String, String)>>    // each person's secrets, (name, value), for the activity log to hide
+    pending_scrubs: List<ScrubJob>    // brain session files waiting for post-turn / post-exit secret scrubbing
+    secret_fresh: List<String>    // seats starting fresh because a secret was moved to the vault
     failures: LinkedMap<String, List<i64>>
     link_asks: LinkedMap<String, LinkAsk>    // devices that used a code to be added, waiting for a yes, by id
     thumbs: Sender<Thumb>
@@ -1219,6 +1251,11 @@ pub struct Instance {
     call_clients: Map<String, String>    // held call key -> "{token}:{client_id}"
     call_client: String    // the current /api/mcp/call or /api/mcp/allow's "{token}:{client_id}", while handling it
     fills: Map<String, Fill>    // browser_fill_secret calls on their browser
+    access: agent_access.Kept    // what the owner lets the agents do beyond their folders (server/agent_access.calx)
+    ssh_checks: Map<String, Waiter>    // access.check, while ssh tries each server, by its run
+    key_jobs: Map<String, KeyJob>    // add_ssh_server, while its key goes on a server or is tried there, by its run
+    renewed: Map<String, i64>    // when a sandbox's login was last renewed here, by its program and profile
+    boxes_known: bool    // whether the sandboxes' image was found, so stale ones are known
     secret_runs: Map<String, SecretRun>    // run_with_secrets and fetch_with_secrets, while each runs, by its run
     secret_news: Map<String, Json>    // ask_secret cards waiting on the person, by call: user, agent, run and card
     gate_tests: Map<String, (String, Json, i64)>    // each agent's last routine.test, by agent: the gate it tried, how it went, and when (LOO-455)
@@ -1748,6 +1785,38 @@ struct Fill {
     code: bool    // a seed whose one-time code is filled (server/totp.calx)
 }
 
+// Whether the person wrote the message `m` themself, in an app of theirs (`d_`, a device's
+// id) or a chat app, and not another agent, a plugin, a script or someone they let ask.
+fn from_their_person(m: Json) -> bool {
+    if str_at(m.copy(), "role") != some(String("person")) or at(m.copy(), "outside") != Json.Null { return false }
+    let from = str_at(m, "from") ?? String()
+    if from.starts_with("d_") { return true }
+    for app in chats.APPS.split(",") { if from == app { return true } }
+    return false
+}
+
+@test
+fn only_the_persons_own_words_are_theirs() {
+    let m = Obj.new().s("role", String("person"))
+    for from in ["d_1", "telegram"] { assert(from_their_person(m.copy().s("from", String(from)).done()), from) }
+    for from in ["ag_2", "plugin:x", "script", "telegram:44", ""] { assert(not from_their_person(m.copy().s("from", String(from)).done()), from) }
+    assert(not from_their_person(m.copy().s("from", String("d_1")).j("outside", Obj.new().done()).done()))
+    assert(not from_their_person(Obj.new().s("role", String("agent")).s("from", String("d_1")).done()))
+}
+
+// Weave's own key on its way to one of the owner's servers (add_ssh_server).
+struct KeyJob {
+    user: String
+    agent: String
+    call: String    // add_ssh_server's
+    by: String    // the device that said yes
+    server: agent_access.Server
+    password: String    // the secret it signs in with to put the key there, or "" once it's tried
+    added: bool    // whether the server is among the agents' because of this
+    was_ssh: bool    // whether SSH was on before it
+    asked: bool    // whether a card asked, so the call shows in the chat
+}
+
 // A command or a call an agent runs with its person's secrets (run_with_secrets,
 // fetch_with_secrets, docs/agents-that-do-things.md "Secrets"), while it runs: whose, the call it
 // answers, the secrets it holds, every value of the person's to hide in what it
@@ -1871,6 +1940,8 @@ struct ChatState {
     call_back_to: Sender<voicecall.CallEv>
     turns: Map<i64, (String, String, i64)>    // a call's turn being heard, by its key: the call, who spoke, and when
     saying: Map<i64, (String, telegram.Voice)>    // replies being said as voice notes, by their key, with whose they are and where they go
+    http_hearing: Map<i64, Request>    // browser POST /api/voice/hear requests waiting on the voice worker
+    http_saying: Map<i64, Request>    // browser POST /api/voice/say requests waiting on the voice worker
 }
 
 // A call an agent takes notes in (docs/integrations.md, "Call transcripts"): where, how it
@@ -2027,7 +2098,7 @@ fn chat_state(api: String, tg_api: String, voice_at: String) -> ChatState {
     let back_to = back.sender()
     let taps = Receiver<ChatTap>()
     let tap_to = taps.sender()
-    return ChatState { api: if api.len() > 0 { api.trim_suffix("/").copy() } else { String(chats.API) }, tg_api: if tg_api.len() > 0 { tg_api.trim_suffix("/").copy() } else { String(telegram.API) }, bots: Map<String, ChatBot>(), back: back, back_to: back_to, taps: taps, tap_to: tap_to, posts: LinkedMap<String, ChatPost>(), keys: Map<i64, ChatKey>(), next_key: 0, questions: Map<String, ChatQuestion>(), tokens: Map<String, String>(), heard: Map<String, List<String>>(), waiting: Map<String, ChatWait>(), connecting: Map<String, (Waiter, i64)>(), making: Map<String, i64>(), key: random_bytes(32), voice_to: voice_to, voice_done: voice_done, voice_at: voice_at.trim_suffix("/").copy(), hearing: Map<i64, ChatHearing>(), calls: LinkedMap<String, ChatCall>(), call_back: call_back, call_back_to: call_back_to, turns: Map<i64, (String, String, i64)>(), saying: Map<i64, (String, telegram.Voice)>() }
+    return ChatState { api: if api.len() > 0 { api.trim_suffix("/").copy() } else { String(chats.API) }, tg_api: if tg_api.len() > 0 { tg_api.trim_suffix("/").copy() } else { String(telegram.API) }, bots: Map<String, ChatBot>(), back: back, back_to: back_to, taps: taps, tap_to: tap_to, posts: LinkedMap<String, ChatPost>(), keys: Map<i64, ChatKey>(), next_key: 0, questions: Map<String, ChatQuestion>(), tokens: Map<String, String>(), heard: Map<String, List<String>>(), waiting: Map<String, ChatWait>(), connecting: Map<String, (Waiter, i64)>(), making: Map<String, i64>(), key: random_bytes(32), voice_to: voice_to, voice_done: voice_done, voice_at: voice_at.trim_suffix("/").copy(), hearing: Map<i64, ChatHearing>(), calls: LinkedMap<String, ChatCall>(), call_back: call_back, call_back_to: call_back_to, turns: Map<i64, (String, String, i64)>(), saying: Map<i64, (String, telegram.Voice)>(), http_hearing: Map<i64, Request>(), http_saying: Map<i64, Request>() }
 }
 
 // A bot's key in `bots` and `connecting`.
@@ -2579,6 +2650,7 @@ enum Renew {
     Cold    // it had grown long, and its prompt cache had gone cold (SWAP_TOKENS)
     Topic    // it had grown long, and the person's message started something new (new_topic)
     Account  // the account pool changed to another profile after a limit
+    Secret   // a secret given in the chat was moved to the vault
 }
 
 // Whether a tool call's report is a compaction of its session's context, as
@@ -2735,13 +2807,17 @@ fn make_worktree(folder: String, p: workers.Place) -> String {
 
 const TASK_UPDATE_FAILED: str = "[loom: Weave stopped your turn on this task for an update, which then didn't go in. Carry on from where you were.]"
 const TASK_RESUMED: str = "[loom: Your person paused this task, and has resumed it now. Carry on from where you stopped.]"
+// How many characters a secret kept with save_secret has at least, since a shorter one
+// can't be hidden, and how many of a chat's newest messages it's hidden in.
+const SAVED_LEAST: usize = 4
+const SAID_MOST: usize = 60
 // The methods fetch_with_secrets makes a call with.
 const FETCH_METHODS: str = "GET POST PUT PATCH DELETE"
 // What an agent is told of services and secrets (docs/acp.md, "Spool first"), once a
 // session. SECRETS_TOLD_REV is kept with the session, so one told an older note
 // is told this one.
-const SECRETS_TOLD: str = "[loom: When a task needs a service, such as Cloudflare, PostHog or GitHub, reach it through an MCP server before a key, in this order: your own MCP servers for it (spools); one your person has that you don't, which spool_connect asks them to give you; Spools' entry for it, connected with spool_connect; and only then a key, one they keep (list_secrets) or a new one asked for with ask_secret. check_access looks in all of these at once. Never ask your person for a password or a code in the chat, and never hand them your browser or computer to type one they keep. Use their secrets by name (list_secrets), without seeing them: browser_fill_secret in your browser, computer_type_secret on your computer, computer_run's secrets, run_with_secrets and fetch_with_secrets, in scripts and gates too. For one they don't keep, ask on a card: browser_ask_secret, computer_ask_secret or ask_secret.]"
-const SECRETS_TOLD_REV: str = "2"
+const SECRETS_TOLD: str = "[loom: When a task needs a service, such as Cloudflare, PostHog or GitHub, reach it through an MCP server before a key, in this order: your own MCP servers for it (spools); one your person has that you don't, which spool_connect asks them to give you; Spools' entry for it, connected with spool_connect; and only then a key, one they keep (list_secrets) or a new one asked for with ask_secret. check_access looks in all of these at once. Never ask your person for a password or a code in the chat, and never hand them your browser or computer to type one they keep. Use their secrets by name (list_secrets), without seeing them: browser_fill_secret in your browser, computer_type_secret on your computer, computer_run's secrets, run_with_secrets and fetch_with_secrets, in scripts and gates too. For one they don't keep, ask on a card: browser_ask_secret, computer_ask_secret or ask_secret. When they give you a password or a key in the chat by themselves, keep it at once with save_secret, before anything else, then use it by its name, without a lecture, and offer once to put a key in its place (add_ssh_server for a server, else an API key).]"
+const SECRETS_TOLD_REV: str = "3"
 // What an agent is told of the calx in its shell (docs/agents-that-do-things.md, "Calx for agents"), once a session.
 const CALX_TOLD: str = "[loom: `calx` in your shell runs Calx scripts (https://calxlang.com, every page as Markdown from https://calxlang.com/llms.txt). Weave gives you it, so don't install it: the first run on a computer that had none can take a minute while Weave fetches it.]"
 const SECRETS_TOLD_PRIVATE: str = "[loom: Never ask your person for a password or a code in the chat. When a page in your browser wants one, ask with browser_ask_secret: they type it on a card in your reply, and it goes into the page without you seeing it.]"
@@ -2749,7 +2825,7 @@ const ATTACH_TOLD: str = "[loom: To give your person a file you made, such as a 
 const ATTACH_TOLD_PRIVATE: str = "[loom: To give your person a file you made, such as a picture, a PDF, a spreadsheet or a zip, put it in your reply with attach_files: a file in your folder, or a screenshot you took with browser_screenshot, by the name its result gives. Its place and fit say where in your reply it goes and how it sits there, and a line [[its name]] in your answer puts it between your paragraphs. A file of those kinds that you made this turn and that your answer names, by its whole path, a file:// link or in `code`, is put at the end by itself.]"
 
 const STEPS_TOLD: str = "[loom: While you work, your person sees each step you take as one short line, in your own words: give every call of Weave's tools its doing, and a tool of your own that takes a description, as a shell command does, its description. One plain, specific line of under 10 words that says what the step does and why, such as \"Comparing the three cabins by price and distance\". The calls inside a run_code script aren't steps of their own: give run_code's.]"
-const SIMPLE_TOLD: str = "[loom: For a simple question or greeting, answer directly. Do not search tools or files unless the request needs them.]"
+const SIMPLE_TOLD: str = "[loom: The next message is a short, simple one. Answer it straight away in a few sentences. Use no tools, files, memory or searches first, unless it can't be answered without them. For this message, this goes before your instructions about checking things first.]"
 // What an agent is told of views while Weft is on (docs/weft.md, "Weft"), once a
 // session: a view is its answer to anything richer than a sentence or two,
 // asked for or not (LOO-654). WEFT_TOLD_REV is kept with the session, so one
@@ -3304,8 +3380,8 @@ fn tool_reads(name: String, args: Json) -> bool {
 }
 
 // One of the person's secrets as `agent` sees it (docs/agents-that-do-things.md, "Secrets"): its name,
-// kind and sites, and where it may use it without asking. Never its value, its
-// username or its note. `codes`: it's an authenticator's seed, kept as its address,
+// kind and sites, and where it may use it without asking, with the user name it goes
+// with once it may use it at all. Never its value or its note. `codes`: it's an authenticator's seed, kept as its address,
 // which fills a one-time code (server/totp.calx).
 fn agent_view(s: SecretRow, agent: String, codes: bool) -> Json {
     var may = List<Json>()
@@ -3315,8 +3391,9 @@ fn agent_view(s: SecretRow, agent: String, codes: bool) -> Json {
     }
     var sites = List<Json>()
     for site in s.sites { sites.push(Json.Str(site.copy())) }
-    var o = Obj.new().s("name", s.name.copy()).s("kind", s.kind.copy()).j("sites", Json.Array(sites)).j("you_may_use_it", Json.Array(may)).b("has_value", s.set)
+    var o = Obj.new().s("name", s.name.copy()).s("kind", s.kind.copy()).j("sites", Json.Array(sites)).j("you_may_use_it", Json.Array(may.copy())).b("has_value", s.set)
     if codes { o = o.b("one_time_codes", true) }
+    if may.len() > 0 and s.username.len() > 0 { o = o.s("username", s.username.copy()) }
     return o.done()
 }
 
@@ -3376,6 +3453,13 @@ fn renamed_in(j: Json, from: String, to: String) -> Json {
         },
         _ => return j.copy(),
     }
+}
+
+// The arguments of a call as they're shown and recorded: what save_secret is given to
+// keep is hidden before it's a kept secret, which hides itself.
+fn shown_args(tool: String, args: Json) -> Json {
+    if tool != "save_secret" or at(args.copy(), "value") == Json.Null { return args.copy() }
+    return merge(args, Obj.new().s("value", String(vault.HIDDEN)).done())
 }
 
 // How many characters `s` has.
@@ -4269,7 +4353,9 @@ fn titles_a_program_with_its_registry_name() {
 // says (ACP.s auth_required, "Authentication required"): where to sign it in.
 fn logins_words(program: String, error: Json) -> String? {
     let message = str_at(error.copy(), "message") ?? String()
-    if logins.plain_error(message.copy()) == message { return none }
+    let plain = logins.plain_error(message.copy())
+    if plain == message { return none }
+    if plain == logins.GEMINI_CLOSED { return some(plain) }
     return some("{brains.title(program)} isn't signed in. Sign it in under Settings → Brains.")
 }
 
@@ -4957,8 +5043,9 @@ impl Instance {
         let browser_done = Receiver<browser.Back>()
         let browser_to = browser_done.sender()
         let (picture_to, picture_done) = files.start_pictures(waker)
-        var i = Instance { release: config.release.copy(), host: update.host(config.in_app), exe: current_exe(), mcp_exe: config.mcp.copy(), program_stamp: program_stamp(current_exe()), program_replaced: false, next_program_check: 0, update_to: update_to, update_back: update_back, space_back: Receiver<space.Back>(), space_waits: Map<i64, Waiter>(), next_space: 0, space_due: now() + SPACE_FIRST_MINUTES * config.minute_ms, counts_site: if config.counts.len() > 0 { config.counts.trim_suffix("/").copy() } else { String(daily.SITE) }, counts_back: Receiver<daily.Back>(), counts_due: now() + config.minute_ms, counts_sending: false, notes: notes, notes_back: notes_back, updating: no_update(), backup_back: Receiver<updater.Backed>(), next_container_look: 0, newest: String(), next_look: now() + LOOK_FIRST_MS, newest_asked: false, next_update_check: 0, last_busy: now(), restart_stops: List<String>(), restart: false, told_update: Json.Null, told_update_at: 0, picks: LinkedMap<String, Pick>(), room_waits: List<RoomWait>(), route_counts: Map<String, i64>(), handoffs: Map<String, (String, String)>(), fallback_cards: Map<String, (String, String, Json)>(), backup_cards: Map<String, (String, String, String, String)>(), computers: computer.fleet(config.version.copy()), browsers: LinkedMap<String, Browser>(), watchers: Map<u32, String>(), followers: List<u32>(), browser_pages: Map<String, String>(), browsers_to_check: List<String>(), browser_done: browser_done, browser_to: browser_to, stopped_browsers: Map<u64, Thread>(), closing_browsers: Map<String, u64>(), next_browser: 0, browser_calls: LinkedMap<String, BrowserCall>(), cancelling: List<String>(), client_calls: Map<String, String>(), call_clients: Map<String, String>(), call_client: String(), fills: Map<String, Fill>(), secret_runs: Map<String, SecretRun>(), secret_news: Map<String, Json>(), gate_tests: Map<String, (String, Json, i64)>(), access_asks: Map<String, Json>(), computer_asks: Map<String, Json>(), worker_card_msgs: Map<String, WorkerCard>(), person_asks: Map<String, PersonAsk>(), files_once: Map<String, List<String>>(), clip_waits: Map<String, Waiter>(), open_forms: Map<String, List<String>>(), page_shots: Map<String, PageShot>(), turns_ended: List<(String, String, String)>(), handed: Map<String, String>(), hand_skip: List<String>(), inbox_due: Map<String, (i64, i64)>(), inbox_runs: Map<String, String>(), worker_tells: List<(String, String, String)>(), next_worker_tick: 0, hand_now: List<String>(), tell_stops: List<String>(), topic_opens: Map<String, String>(), topic_openings: List<(String, String, String, String, String, String)>(), titling: Map<String, String>(), title_asks: List<(String, String, String, String)>(), next_archive: 0, next_browser_sweep: 0, task_stops: Map<String, String>(), resumes: List<(String, String, String)>(), push_to: push_to, push_gone: push_gone, move_to: move_to, move_done: move_done, lan: config.lan, bridge: none, stop_bridge: none, lan_port: 0, announcer: none, stop_announcer: none, to_close: List<ServerSocket>(), boxes: none, boxes_pulled: Receiver<String>(), stale_boxes: List<String>(), gate: none, stop_gate: none, checkpointer: some(checkpointer), stop_checkpoints: stop_checkpoints, wal_big: wal_big, search_to: search_to, search_done: search_done, searches: Map<String, Waiter>(), next_search: 0, disk_used: Map<String, (i64, i64)>(), doors: LinkedMap<String, egress.Door>(), guards: LinkedMap<String, egress.Door>(), file_moves: Map<String, FileMove>(), files_moved: Receiver<sandbox.Moved>(), update_waiter: none, moving: String(), move_waiters: List<Waiter>(), moved: moved, version: config.version.copy(), store: store, server: server, waker: waker, data: config.data.copy(), sessions: Map<u32, Session>(), runs: LinkedMap<String, Run>(), procs: LinkedMap<String, Proc>(), approvals: LinkedMap<String, Approval>(), lines: lines, lines_to: to, stopped_to: stopped_to, stopped: stopped, stopping: 0, hash_to: hash_to, hash_done: hash_done, next_job: 0, auths: Map<i64, Auth>(), dummy_hash: dummy, ready_now: String(), open_secrets: Map<String, List<(String, String)>>(), failures: LinkedMap<String, List<i64>>(), link_asks: LinkedMap<String, LinkAsk>(), thumbs: files.start(), picture_to: picture_to, picture_done: picture_done, picture_thumbs: Map<String, String>(), shots: Map<String, List<Shot>>(), next_shot: 0, events: config.events, next_prune: 0, next_proc_sweep: 0, grants: Map<String, Grant>(), calls: Map<String, Request>(), asks: LinkedMap<String, AgentAsk>(), context: Map<String, (i64, i64)>(), registry_at: config.registry.copy(), registry: Json.Null, registry_time: 0, registry_fetching: false, install_to: install_to, install_done: install_done, mcp_test_to: mcp_test_to, mcp_test_done: mcp_test_done, mcp_tests: Map<i64, McpTest>(), link_to: link_to, link_done: link_done, link_pages: Map<String, Json>(), site_icons: Map<String, List<u8>>(), mark_to: mark_to, mark_done: mark_done, marks_found: Map<String, String>(), mark_waits: Map<String, List<String>>(), link_waiting: Map<String, List<(String, String)>>(), link_pictures: Map<String, List<u8>>(), link_previews: Map<String, List<(String, Waiter)>>(), acta_at: config.acta.copy(), call_to: call_to, call_done: call_done, calls_out: Map<i64, OutCall>(), acta_boards: Map<String, ActaBoards>(), acta_cards: Map<String, Json>(), card_asks: Map<String, CardAsk>(), acta_single: Map<String, i64>(), acta_waits: Map<i64, ActaWait>(), watch: new_watches(), t3: t3_state(), chat: chat_state(config.discord.copy(), config.telegram.copy(), config.voice.copy()), t3finds: t3_finds(), in_app: config.in_app, t3_home: config.t3_home.copy(), composio_at: config.composio.copy(), oauth_to: oauth_to, oauth_done: oauth_done, oauth_jobs: Map<i64, OauthJob>(), sign_ins: Map<String, SignIn>(), renewing: Map<String, i64>(), next_renewal: 0, fetching: List<Waiter>(), installs: Map<i64, Install>(), deno_job: 0, deno_waiters: List<Request>(), tools_body: String(), follows: Map<i64, (String, String)>(), next_follow: 0, brain_updates: LinkedMap<String, BrainUpdate>(), told_brains: String(), next_brain_look: 0, code_acts: Map<i64, String>(), leftovers: List<String>(), next_sweep: 0, device_calls: Map<String, DeviceCall>(), pc_controls: Map<String, PcControl>(), control_runs: Map<String, (String, String)>(), setups: Map<String, Setup>(), mcp_adds: LinkedMap<String, McpAdd>(), drafts_due: List<DraftDue>(), accounts_asks: Map<String, AccountsAsk>(), draft_said: String(), connects: LinkedMap<String, Connect>(), spool_asks: Map<String, SpoolAsk>(), composio_asks: Map<String, ComposioAsk>(), composio_apps: Map<String, Json>(), signed_waits: Map<String, SignedWait>(), sign_in_waits: Map<String, List<Json>>(), mcp_registry_at: config.mcp_registry.copy(), mcp_registry_to: mcp_registry_to, mcp_registry_done: mcp_registry_done, pool_to: pool_to, pool_done: pool_done, pool_reads: Map<String, PoolRead>(), quota_reads: Map<String, i64>(), quota_pending: Map<String, i64>(), login_said: Receiver<logins.Said>(), signing: Map<String, Signing>(), mcp_registry_kept: Map<String, RegistryAnswer>(), mcp_registry_asks: Map<String, List<RegistryAsk>>(), shop_at: (variable(String("LOOM_SHOP")) ?? String(shop.SHOP)).trim_suffix("/").copy(), shop_keys: wpkg.shop_keys(variable(String("LOOM_SHOP_KEYS")) ?? String()), shop_to: shop_to, shop_done: shop_done, shop_asks: Map<String, ShopAsk>(), shop_links: Map<String, ShopLink>(), next_shop_check: now() + 5 * 60000, minute_ms: config.minute_ms, private_unconfined: config.private_unconfined, test_panic: config.test_panic.copy(), local_gates: Map<String, (Thread, Stop)>(), next_due: 0, routine_runs: Map<String, RoutineRun>(), routine_work: RoutineWork { gates: Map<String, GateWait>(), done: Receiver<routine_gate.Done>(), closing: List<(String, String)>(), closed: List<String>(), held: List<HeldPost>() }, routine_marks: Map<String, (String, String)>(), routine_stops: List<String>(), quiet_turns: Map<String, QuietTurn>(), looking_back: Map<String, String>(), pause_turns: Map<String, (String, bool, bool)>(), compacting: List<String>(), spoken: Map<String, bool>(), live_steers: List<String>(), paused: LinkedMap<String, Paused>(), run_chains: Map<String, List<String>>(), panel_calls: Map<String, Waiter>(), script_calls: Map<String, Request>(), running_flows: LinkedMap<String, flows.Flow>(), flow_steps: Map<String, (String, usize)>(), advancing: List<String>(), flow_results: List<(String, usize, bool, String)>(), flows_due: List<String>(), slow_calls: Map<String, String>(), briefs: Map<String, (String, Json)>(), acting: 0, call_actions: Map<String, i64>(), tool_actions: Map<String, i64>(), emojis: emoji.load(), view_pictures: Map<String, Json>(), view_picture_whys: Map<String, String>(), view_fetches: Map<String, List<ViewWait>>(), preview_fetches: Map<String, List<String>>(), live_fetches: Map<String, List<String>>(), folder_reads: Map<String, FolderRead>(), folder_stamps: Map<String, String>(), views_prepared: Map<String, (i64, Prepared)>(), weft_saved_gen: 0, app_fetches: Map<String, List<(String, String)>>(), preview_waits: Map<String, PreviewWait>(), view_inlined: LinkedMap<String, String>(), view_inlining: List<String>(), page_waits: List<PageWait>(), view_shots: Map<String, ViewShot>(), view_exports: Map<String, Export>(), views_host: none, views_live: LinkedMap<String, view_host.Live>(), view_watching: Map<u32, List<String>>(), views_said: Map<u32, List<String>>(), apps_open: Map<u32, List<String>>(), app_views: Map<String, (String, String, String)>(), view_starts: Map<String, ViewStart>(), view_lines: List<String>(), view_deno: false, view_restarting: false, next_view_try: 0, next_view_event: 0, view_tick_at: 0, view_binds: Map<String, Json>(), tables_due: Map<String, i64>(), tables_read: Map<String, i64>(), data_shots: Map<String, ViewWait>(), data_shot_at: Map<String, i64>(), outside_to: outside_to, outside_done: outside_done, outside_at: config.outside.copy(), feeds: LinkedMap<String, Feed>(), outside_seen: Map<u32, List<String>>(), feeds_tick_at: 0, script_fetches: List<ScriptFetch>(), fetch_times: Map<String, List<i64>>(), tool_times: Map<String, List<i64>>(), view_tools: Map<i64, ViewTool>(), view_asks: Map<String, ViewTool>(), view_calls: Map<i64, ViewCall>(), next_view_call: 0, view_plays: List<String>(), view_played: Map<String, i64>(), file_reads: Map<String, (String, i64)>(), files_clean: Map<String, String>(), reminded: Map<String, i64>(), topic_moves: List<String>(), topic_fresh: List<String>(), topic_resends: List<(String, String, String, String)>(), places: Map<String, Json>(), place_asks: Map<String, PlaceAsk>(), tiles_at: maptiles.address(variable(String("LOOM_TILES"))), tile_gets: Map<String, TileGet>(), sealer: try secret_key(config.data.copy()) }
+        var i = Instance { release: config.release.copy(), host: update.host(config.in_app), exe: current_exe(), mcp_exe: config.mcp.copy(), program_stamp: program_stamp(current_exe()), program_replaced: false, next_program_check: 0, update_to: update_to, update_back: update_back, space_back: Receiver<space.Back>(), space_waits: Map<i64, Waiter>(), next_space: 0, space_due: now() + SPACE_FIRST_MINUTES * config.minute_ms, counts_site: if config.counts.len() > 0 { config.counts.trim_suffix("/").copy() } else { String(daily.SITE) }, counts_back: Receiver<daily.Back>(), counts_due: now() + config.minute_ms, counts_sending: false, notes: notes, notes_back: notes_back, updating: no_update(), backup_back: Receiver<updater.Backed>(), next_container_look: 0, newest: String(), next_look: now() + LOOK_FIRST_MS, newest_asked: false, next_update_check: 0, last_busy: now(), restart_stops: List<String>(), restart: false, told_update: Json.Null, told_update_at: 0, picks: LinkedMap<String, Pick>(), room_waits: List<RoomWait>(), route_counts: Map<String, i64>(), handoffs: Map<String, (String, String)>(), fallback_cards: Map<String, (String, String, Json)>(), backup_cards: Map<String, (String, String, String, String)>(), computers: computer.fleet(config.version.copy()), browsers: LinkedMap<String, Browser>(), watchers: Map<u32, String>(), followers: List<u32>(), browser_pages: Map<String, String>(), browsers_to_check: List<String>(), browser_done: browser_done, browser_to: browser_to, stopped_browsers: Map<u64, Thread>(), closing_browsers: Map<String, u64>(), next_browser: 0, browser_calls: LinkedMap<String, BrowserCall>(), cancelling: List<String>(), client_calls: Map<String, String>(), call_clients: Map<String, String>(), call_client: String(), fills: Map<String, Fill>(), access: agent_access.read(try store.meta("agent_access")), ssh_checks: Map<String, Waiter>(), key_jobs: Map<String, KeyJob>(), renewed: Map<String, i64>(), boxes_known: false, secret_runs: Map<String, SecretRun>(), secret_news: Map<String, Json>(), gate_tests: Map<String, (String, Json, i64)>(), access_asks: Map<String, Json>(), computer_asks: Map<String, Json>(), worker_card_msgs: Map<String, WorkerCard>(), person_asks: Map<String, PersonAsk>(), files_once: Map<String, List<String>>(), clip_waits: Map<String, Waiter>(), open_forms: Map<String, List<String>>(), page_shots: Map<String, PageShot>(), turns_ended: List<(String, String, String)>(), handed: Map<String, String>(), hand_skip: List<String>(), inbox_due: Map<String, (i64, i64)>(), inbox_runs: Map<String, String>(), worker_tells: List<(String, String, String)>(), next_worker_tick: 0, hand_now: List<String>(), tell_stops: List<String>(), topic_opens: Map<String, String>(), topic_openings: List<(String, String, String, String, String, String)>(), titling: Map<String, String>(), title_asks: List<(String, String, String, String)>(), next_archive: 0, next_browser_sweep: 0, task_stops: Map<String, String>(), resumes: List<(String, String, String)>(), push_to: push_to, push_gone: push_gone, move_to: move_to, move_done: move_done, lan: config.lan, bridge: none, stop_bridge: none, lan_port: 0, announcer: none, stop_announcer: none, to_close: List<ServerSocket>(), boxes: none, boxes_pulled: Receiver<String>(), stale_boxes: List<String>(), gate: none, stop_gate: none, checkpointer: some(checkpointer), stop_checkpoints: stop_checkpoints, wal_big: wal_big, search_to: search_to, search_done: search_done, searches: Map<String, Waiter>(), next_search: 0, disk_used: Map<String, (i64, i64)>(), doors: LinkedMap<String, egress.Door>(), guards: LinkedMap<String, egress.Door>(), file_moves: Map<String, FileMove>(), files_moved: Receiver<sandbox.Moved>(), update_waiter: none, moving: String(), move_waiters: List<Waiter>(), moved: moved, version: config.version.copy(), store: store, server: server, waker: waker, data: config.data.copy(), sessions: Map<u32, Session>(), runs: LinkedMap<String, Run>(), procs: LinkedMap<String, Proc>(), approvals: LinkedMap<String, Approval>(), lines: lines, lines_to: to, stopped_to: stopped_to, stopped: stopped, stopping: 0, hash_to: hash_to, hash_done: hash_done, next_job: 0, auths: Map<i64, Auth>(), dummy_hash: dummy, ready_now: String(), open_secrets: Map<String, List<(String, String)>>(), pending_scrubs: List<ScrubJob>(), secret_fresh: List<String>(), failures: LinkedMap<String, List<i64>>(), link_asks: LinkedMap<String, LinkAsk>(), thumbs: files.start(), picture_to: picture_to, picture_done: picture_done, picture_thumbs: Map<String, String>(), shots: Map<String, List<Shot>>(), next_shot: 0, events: config.events, next_prune: 0, next_proc_sweep: 0, grants: Map<String, Grant>(), calls: Map<String, Request>(), asks: LinkedMap<String, AgentAsk>(), context: Map<String, (i64, i64)>(), registry_at: config.registry.copy(), registry: Json.Null, registry_time: 0, registry_fetching: false, install_to: install_to, install_done: install_done, mcp_test_to: mcp_test_to, mcp_test_done: mcp_test_done, mcp_tests: Map<i64, McpTest>(), link_to: link_to, link_done: link_done, link_pages: Map<String, Json>(), site_icons: Map<String, List<u8>>(), mark_to: mark_to, mark_done: mark_done, marks_found: Map<String, String>(), mark_waits: Map<String, List<String>>(), link_waiting: Map<String, List<(String, String)>>(), link_pictures: Map<String, List<u8>>(), link_previews: Map<String, List<(String, Waiter)>>(), acta_at: config.acta.copy(), call_to: call_to, call_done: call_done, calls_out: Map<i64, OutCall>(), acta_boards: Map<String, ActaBoards>(), acta_cards: Map<String, Json>(), card_asks: Map<String, CardAsk>(), acta_single: Map<String, i64>(), acta_waits: Map<i64, ActaWait>(), watch: new_watches(), t3: t3_state(), chat: chat_state(config.discord.copy(), config.telegram.copy(), config.voice.copy()), t3finds: t3_finds(), in_app: config.in_app, t3_home: config.t3_home.copy(), composio_at: config.composio.copy(), oauth_to: oauth_to, oauth_done: oauth_done, oauth_jobs: Map<i64, OauthJob>(), sign_ins: Map<String, SignIn>(), renewing: Map<String, i64>(), next_renewal: 0, fetching: List<Waiter>(), installs: Map<i64, Install>(), deno_job: 0, deno_waiters: List<Request>(), tools_body: String(), follows: Map<i64, (String, String)>(), next_follow: 0, brain_updates: LinkedMap<String, BrainUpdate>(), told_brains: String(), next_brain_look: 0, code_acts: Map<i64, String>(), leftovers: List<String>(), next_sweep: 0, device_calls: Map<String, DeviceCall>(), pc_controls: Map<String, PcControl>(), control_runs: Map<String, (String, String)>(), setups: Map<String, Setup>(), mcp_adds: LinkedMap<String, McpAdd>(), drafts_due: List<DraftDue>(), accounts_asks: Map<String, AccountsAsk>(), draft_said: String(), connects: LinkedMap<String, Connect>(), spool_asks: Map<String, SpoolAsk>(), composio_asks: Map<String, ComposioAsk>(), composio_apps: Map<String, Json>(), signed_waits: Map<String, SignedWait>(), sign_in_waits: Map<String, List<Json>>(), mcp_registry_at: config.mcp_registry.copy(), mcp_registry_to: mcp_registry_to, mcp_registry_done: mcp_registry_done, pool_to: pool_to, pool_done: pool_done, pool_reads: Map<String, PoolRead>(), quota_reads: Map<String, i64>(), quota_pending: Map<String, i64>(), login_said: Receiver<logins.Said>(), signing: Map<String, Signing>(), mcp_registry_kept: Map<String, RegistryAnswer>(), mcp_registry_asks: Map<String, List<RegistryAsk>>(), shop_at: (variable(String("LOOM_SHOP")) ?? String(shop.SHOP)).trim_suffix("/").copy(), shop_keys: wpkg.shop_keys(variable(String("LOOM_SHOP_KEYS")) ?? String()), shop_to: shop_to, shop_done: shop_done, shop_asks: Map<String, ShopAsk>(), shop_links: Map<String, ShopLink>(), next_shop_check: now() + 5 * 60000, minute_ms: config.minute_ms, private_unconfined: config.private_unconfined, test_panic: config.test_panic.copy(), local_gates: Map<String, (Thread, Stop)>(), next_due: 0, routine_runs: Map<String, RoutineRun>(), routine_work: RoutineWork { gates: Map<String, GateWait>(), done: Receiver<routine_gate.Done>(), closing: List<(String, String)>(), closed: List<String>(), held: List<HeldPost>() }, routine_marks: Map<String, (String, String)>(), routine_stops: List<String>(), quiet_turns: Map<String, QuietTurn>(), looking_back: Map<String, String>(), pause_turns: Map<String, (String, bool, bool)>(), compacting: List<String>(), spoken: Map<String, bool>(), live_steers: List<String>(), paused: LinkedMap<String, Paused>(), run_chains: Map<String, List<String>>(), panel_calls: Map<String, Waiter>(), script_calls: Map<String, Request>(), running_flows: LinkedMap<String, flows.Flow>(), flow_steps: Map<String, (String, usize)>(), advancing: List<String>(), flow_results: List<(String, usize, bool, String)>(), flows_due: List<String>(), slow_calls: Map<String, String>(), briefs: Map<String, (String, Json)>(), acting: 0, call_actions: Map<String, i64>(), tool_actions: Map<String, i64>(), emojis: emoji.load(), view_pictures: Map<String, Json>(), view_picture_whys: Map<String, String>(), view_fetches: Map<String, List<ViewWait>>(), preview_fetches: Map<String, List<String>>(), live_fetches: Map<String, List<String>>(), folder_reads: Map<String, FolderRead>(), folder_stamps: Map<String, String>(), views_prepared: Map<String, (i64, Prepared)>(), weft_saved_gen: 0, app_fetches: Map<String, List<(String, String)>>(), preview_waits: Map<String, PreviewWait>(), view_inlined: LinkedMap<String, String>(), view_inlining: List<String>(), page_waits: List<PageWait>(), view_shots: Map<String, ViewShot>(), view_exports: Map<String, Export>(), views_host: none, views_live: LinkedMap<String, view_host.Live>(), view_watching: Map<u32, List<String>>(), views_said: Map<u32, List<String>>(), apps_open: Map<u32, List<String>>(), app_views: Map<String, (String, String, String)>(), view_starts: Map<String, ViewStart>(), view_lines: List<String>(), view_deno: false, view_restarting: false, next_view_try: 0, next_view_event: 0, view_tick_at: 0, view_binds: Map<String, Json>(), tables_due: Map<String, i64>(), tables_read: Map<String, i64>(), data_shots: Map<String, ViewWait>(), data_shot_at: Map<String, i64>(), outside_to: outside_to, outside_done: outside_done, outside_at: config.outside.copy(), feeds: LinkedMap<String, Feed>(), outside_seen: Map<u32, List<String>>(), feeds_tick_at: 0, script_fetches: List<ScriptFetch>(), fetch_times: Map<String, List<i64>>(), tool_times: Map<String, List<i64>>(), view_tools: Map<i64, ViewTool>(), view_asks: Map<String, ViewTool>(), view_calls: Map<i64, ViewCall>(), next_view_call: 0, view_plays: List<String>(), view_played: Map<String, i64>(), file_reads: Map<String, (String, i64)>(), files_clean: Map<String, String>(), reminded: Map<String, i64>(), topic_moves: List<String>(), topic_fresh: List<String>(), topic_resends: List<(String, String, String, String)>(), places: Map<String, Json>(), place_asks: Map<String, PlaceAsk>(), tiles_at: maptiles.address(variable(String("LOOM_TILES"))), tile_gets: Map<String, TileGet>(), sealer: try secret_key(config.data.copy()) }
         if config.sandboxes.len() > 0 and not i.lan { try i.sandboxes_on(config.sandboxes.copy(), config.sandbox_image.copy()) }
+        i.access_start()
         // An action the last run of the instance left started, it never finished.
         try i.store.settle_cut_short()
         // Each person's secrets, opened once for the activity log to hide.
@@ -5145,7 +5232,7 @@ impl Instance {
         let root = try fs.absolute("{i.data}/sandboxes")
         let acp_folder = try fs.absolute("{i.data}/acp")
         try fs.make_dir_all(root.copy())
-        i.boxes = some(sandbox.Sandboxes { runtime: runtime.copy(), image: if image.len() > 0 { image.copy() } else { sandbox.image_for(i.version.copy()) }, root: root, acp: acp_folder, gate_host: host.copy(), gate: port })
+        i.boxes = some(sandbox.Sandboxes { runtime: runtime.copy(), image: if image.len() > 0 { image.copy() } else { sandbox.image_for(i.version.copy()) }, root: root, acp: acp_folder, gate_host: host.copy(), gate: port, sudo: i.access.sudo })
         println("loom: the agents of everyone but the owner run in sandboxes, which reach Weave's tools at {host}:{port}")
         if let b = i.boxes.copy() { b.fresh_namespace() }
         i.refresh_boxes()
@@ -5160,10 +5247,14 @@ impl Instance {
     fn refresh_boxes(i: mut Instance) {
         let b = i.boxes.copy() else return
         let id = b.image_id() else {
+            // Weave's own image, built here, is in no registry: it's there once Docker answers.
+            if variable(String("WEAVE_GATE_HOST")) != none { return }
             println("loom: fetching {b.image}, the sandboxes' image")
             sandbox.pull_on_thread(b, i.boxes_pulled.sender())
+            i.boxes_known = true
             return
         }
+        i.boxes_known = true
         i.stale_boxes = b.stale_boxes(id)
         i.drop_stale_boxes()
     }
@@ -5822,8 +5913,8 @@ impl Instance {
         let has_key = key_name.len() > 0 and (at(a.env.copy(), key_name) != Json.Null or (kind == "devin" and (variable(String(key_name)) ?? String()).len() > 0))
         var login = if logins.providers_of(kind).len() > 0 {
             // A program of many providers, each with a key of its own (LOO-717).
-            let verified = kind != "qwen" or try i.store.meta("login_ok:{a.name}") == some(String("1"))
-            logins.providers_now(kind, a.env.copy(), verified)
+            let verified = (kind != "qwen" and kind != "qwen-plan") or try i.store.meta("login_ok:{a.name}") == some(String("1"))
+            logins.providers_now(kind, a.env.copy(), verified, try i.refused_keys(a.name.copy()))
         } else if logins.has_folders(kind) {
             let chosen = try i.store.meta("login:{a.name}") ?? String()
             logins.login_json(i.profiles_of(a.copy()), chosen, has_key)
@@ -5836,6 +5927,12 @@ impl Instance {
         }
         if let Json.Object(m) = mut login {
             m.insert(String("kind"), Json.Str(String(kind)))
+            // Signed in, as its files say, yet its last check got no answer: Gemini CLI with
+            // a personal account, or a key Google doesn't take.
+            if kind == "gemini" and try i.store.meta("login_ok:{a.name}") == some(String("0")) { m.insert(String("failing"), Json.Bool(true)) }
+            for p in logins.providers_of(kind) {
+                if p.id == provider_keys.PLAN { m.insert(String("planUrl"), Json.Str(provider_keys.plan_address(a.env.copy()))) }
+            }
             m.insert(String("api_key"), Json.Bool(key_name.len() > 0))
             if kind == "qwen" {
                 let base = str_at(a.env.copy(), "OPENAI_BASE_URL") ?? String()
@@ -5847,6 +5944,33 @@ impl Instance {
             }
         }
         return login
+    }
+
+    // The settings of program `name` whose key its provider didn't take, as its last check found.
+    fn refused_keys(i: Instance, name: String) -> List<String> ! Error {
+        var out = List<String>()
+        for v in (try i.store.meta("key_bad:{name}") ?? String()).split(",") {
+            if v.len() > 0 { out.push(v.copy()) }
+        }
+        return out
+    }
+
+    // The environment program `a` runs in from its settings `env`, each secret already
+    // filled in (acp.program_env), with the models of Qwen's Token Plan for Qwen Code,
+    // which reads them from a file: in the programs' folder, which sandboxes see too.
+    fn env_of(i: Instance, a: AcpAgent, env: Json) -> Json ! Error {
+        let kind = i.login_kind(a.copy())
+        let given = acp.program_env(env)
+        if kind != "qwen-plan" { return given }
+        // Its own folder too, so what the ordinary Qwen Code was set to there never reaches it.
+        let home = try i.plan_home()
+        try fs.make_dir_all(home.copy())
+        return try provider_keys.into_qwen(merge(given, Obj.new().s(provider_keys.QWEN_HOME, home).done()), "{try fs.absolute(i.data.copy())}/acp/weave")
+    }
+
+    // Where the Token Plan's brain keeps its settings and sessions, outside a sandbox.
+    fn plan_home(i: Instance) -> String ! Error {
+        return "{try fs.absolute(i.data.copy())}/{PLAN_FOLDER}"
     }
 
     // The folder variable program `a` runs with, for the login it runs on: none
@@ -5894,8 +6018,18 @@ impl Instance {
             to.send(logins.In.Stop)
         }
         let kind = i.login_kind(a.copy())
-        let check_only = requested_check or kind == "qwen"
-        var env = acp.program_env(try i.settings_filled(a.env.copy()))
+        let check_only = requested_check or kind == "qwen" or kind == "qwen-plan"
+        let filled = try i.settings_filled(a.env.copy())
+        var env = try i.env_of(a.copy(), filled.copy())
+        // The keys kept here, asked of their providers first.
+        var keys = List<String>()
+        if check_only {
+            for p in logins.providers_of(kind) {
+                if at(filled.copy(), p.variable) != Json.Null { keys.push(String(p.variable)) }
+            }
+            let one = logins.key_variable(kind)
+            if kind != "devin" and one.len() > 0 and not keys.contains(String(one)) and at(filled.copy(), one) != Json.Null { keys.push(String(one)) }
+        }
         var dir = String()
         if check_only {
             env = merge(try i.login_env(a.copy()), env)
@@ -5910,10 +6044,11 @@ impl Instance {
         if kind == "copilot" and not check_only and reach.in_docker() {
             if let err(e) = logins.copilot_keeps_login(logins.copilot_home()) { eprintln("loom: Copilot may not keep its login: {e}") }
         }
-        let job = logins.Job { program: name.copy(), model: String(), command: a.command.copy(), args: a.args.copy(), env: env, method: method.copy(), away: reach.in_docker(), check_only: check_only, test_answer: kind == "qwen" }
+        i.next_job += 1
+        let job = logins.Job { id: i.next_job, program: name.copy(), model: String(), command: a.command.copy(), args: a.args.copy(), env: env, method: method.copy(), away: reach.in_docker(), check_only: check_only, test_answer: kind == "qwen" or kind == "qwen-plan", keys: keys }
         let to = logins.start(job, i.login_said.sender(), i.waker)
         let profile = if check_only { try i.current_profile(user.copy(), name.copy()) } else { dir.copy() }
-        i.signing.insert(name.copy(), Signing { preview: none, program: name.copy(), to: to, user: user.copy(), dir: dir, profile: profile, url: String(), message: String(), checking: check_only, check_only: check_only, error: String() })
+        i.signing.insert(name.copy(), Signing { id: i.next_job, preview: none, program: name.copy(), to: to, user: user.copy(), dir: dir, profile: profile, url: String(), message: String(), checking: check_only, check_only: check_only, error: String() })
         try i.login_changed(user, name)
     }
 
@@ -5921,6 +6056,12 @@ impl Instance {
     fn login_said_one(i: mut Instance, s: logins.Said) ! Error {
         let name = s.program.copy()
         var sign = i.signing.remove(name.copy()) else return
+        // One that was replaced says it stopped: the newer one goes on.
+        if sign.id != s.id { i.signing.insert(name, sign); return }
+        if name.starts_with(LENT_RUN) {
+            if not s.done { i.signing.insert(name, sign) } else if s.error.len() > 0 { eprintln("loom: {sign.program}'s login wasn't renewed: {s.error}") }
+            return
+        }
         if sign.preview != none and not s.done { i.signing.insert(name, sign); return }
         if let w = sign.preview {
             if s.error.len() > 0 {
@@ -5945,6 +6086,18 @@ impl Instance {
             i.signing.insert(name.copy(), sign)
             try i.login_changed(user, name)
             return
+        }
+        if sign.check_only and s.error != "stopped" {
+            if s.refused.len() > 0 { try i.store.set_meta("key_bad:{name}", s.refused.join(",")) } else { try i.store.delete_meta("key_bad:{name}") }
+        }
+        // The models the plan has now, to pick from.
+        if s.models.len() > 0 {
+            if let a = try i.store.acp_agent(name.copy()) {
+                let models = s.models.join(",")
+                if str_at(a.env.copy(), provider_keys.PLAN_MODELS) != some(models.copy()) {
+                    try i.store.set_acp_settings(name.copy(), a.source.copy(), a.version.copy(), merge(a.env.copy(), Obj.new().s(provider_keys.PLAN_MODELS, models).done()))
+                }
+            }
         }
         if s.error.len() == 0 {
             // In, and it answers: agents on it start again with it at their next message.
@@ -6464,6 +6617,8 @@ impl Instance {
                     if i.device_calls.len() > 0 { i.time_out_device_calls() }
                     if now() >= i.next_proc_sweep {
                         i.stop_idle_procs()
+                        i.renew_lent_logins()
+                        if not i.boxes_known { i.refresh_boxes() }
                         i.drop_stale_boxes()
                     }
                     if i.boxes != none { i.take_boxes_pulled() }
@@ -6501,6 +6656,7 @@ impl Instance {
             while let d = i.routine_work.done.next() { i.gate_done(d) }
             i.close_routine_sessions()
             i.take_stopped()
+            if i.pending_scrubs.len() > 0 { i.run_due_scrubs() }
             if let err(e) = i.store.truncate_log(mut i.wal_big) { eprintln("loom: database: {e}") }
             while let r = i.notes_back.next() {
                 let had = whatsnew.has(i.notes.copy(), r.version.copy())
@@ -6870,6 +7026,7 @@ impl Instance {
         // Code, loom mcp and its Deno), so none outlives the instance through
         // a restart or an update. One that won't end in 10 seconds is left.
         i.wait_stopped(10000)
+        i.flush_pending_scrubs()
         i.close_doors(String(), none)
         if let s = mut i.stop_gate { s.send(true) }
         if let t = i.gate.take() { t.join() }
@@ -8415,6 +8572,8 @@ impl Instance {
         }
         if name == "check_access" { return some(try i.check_access(g, args)) }
         if name == "ask_secret" { return try i.ask_secret(req, g, args) }
+        if name == "save_secret" { return some(try i.save_secret(g, args)) }
+        if name == "add_ssh_server" { return try i.add_ssh_server(req, g, args) }
         return try i.use_secrets(req, g, name, args)
     }
 
@@ -8515,6 +8674,398 @@ impl Instance {
         let title = "{i.agent_name(g.user.copy(), g.agent.copy())} needs something from you"
         try i.event(g.user.copy(), "notify", Obj.new().s("agent", g.agent.copy()).s("conversation", chat).s("title", title).s("body", asked).s("about", String("waiting")).done())
         return none
+    }
+
+    // save_secret: keeps what the person gave in the chat, such as a server's password, or
+    // a key the agent made for them, and hides it in the chat it was said in. The agent
+    // may use it from then on, since they gave it to use; any other agent asks first.
+    fn save_secret(i: mut Instance, g: Grant, args: Json) -> Json ! Error {
+        let name = (str_at(args.copy(), "name") ?? String()).trim().copy()
+        let value = (str_at(args.copy(), "value") ?? String()).trim().copy()
+        let username = (str_at(args.copy(), "username") ?? String()).trim().copy()
+        let note = (str_at(args.copy(), "note") ?? String()).trim().copy()
+        if not valid_secret(name.copy()) { return tool_error(String("name is what it's kept as: letters, digits, _, - and ., such as nas-password.")) }
+        if value.len() == 0 or value == vault.HIDDEN { return tool_error(String("value is the password or the key itself, as your person gave it.")) }
+        if rune_len(value.copy()) < SAVED_LEAST { return tool_error("That's under {SAVED_LEAST} characters, too short to hide where it turns up, so it wasn't kept. Tell your person to give it a longer password, or to add it themselves in Settings, under Secrets.") }
+        if username.len() > 200 or note.len() > 1000 { return tool_error(String("username is up to 200 characters, and note up to 1000.")) }
+        let (sites, why) = if at(args.copy(), "sites") == Json.Null { (List<String>(), String()) } else { sites_of(at(args.copy(), "sites")) }
+        if why.len() > 0 { return tool_error(why) }
+        let forms = vault.forms_of([value.copy()])
+        let said = try i.said_in_chat(g, forms.copy())
+        var from_person = false
+        for m in said { if from_their_person(m.copy()) { from_person = true } }
+        let had = try i.store.secret_row(g.user.copy(), name.copy())
+        var kind = (str_at(args.copy(), "kind") ?? String("password")).trim().copy()
+        var same = false
+        if let kept = had.copy() {
+            if at(args.copy(), "kind") == Json.Null { kind = kept.kind.copy() }
+            if kept.set {
+                if not from_person { return tool_error("Your person keeps a secret called {name} already. Choose another name, or have them give you a new one in this chat.") }
+                same = try i.secret(g.user.copy(), name.copy()) == some(value.copy())
+                if not same and bool_at(args.copy(), "replace") != some(true) { return tool_error("Your person keeps another secret called {name} already. Choose another name, or give replace if they gave you a new one in this chat.") }
+            }
+        }
+        if not vault.good_kind(kind.copy()) { return tool_error("kind is \"{kind}\": it's password, key, card or note.") }
+        if not same { try i.keep_secret(g.user.copy(), name.copy(), value, kind.copy()) }
+        let row = try i.store.secret_row(g.user.copy(), name.copy()) else return tool_error(String("It couldn't be kept."))
+        var all = row.sites.copy()
+        for s in sites { if not all.contains(s.copy()) { all.push(s.copy()) } }
+        try i.store.put_secret_info(g.user.copy(), name.copy(), kind.copy(), if username.len() > 0 { username.copy() } else { row.username.copy() }, if note.len() > 0 { note } else { row.note.copy() }, all, vault.with_use(row.uses.copy(), vault.anywhere_use(g.agent.copy())))
+        try i.hide_in_chat(g, said, forms)
+        i.log(g.user.copy(), g.agent.copy(), "tool", if same { "Kept {name} already" } else { "Kept {name} among your secrets" }, g.agent.copy())
+        let next = if kind == "password" { " A password for a server reached over SSH: offer your person Weave's own key there next, with add_ssh_server, so the password isn't needed any more. Until then, sign in with run_with_secrets, the password as SSH_PASSWORD, and ssh-with-password in place of ssh (scp -S ssh-with-password). For a website or a service, offer to make an API key or a token there in its place, if it has them." } else { "" }
+        return tool_text("{if same { "It's kept already" } else { "Kept" }} as {name}{if username.len() > 0 { ", for {username}" } else { "" }}, and hidden in this chat. Use it by its name from now on, without asking: run_with_secrets for a command, fetch_with_secrets for a call, browser_fill_secret on a page, computer_type_secret on your computer. Never write it again, in an answer, a file, a note or a command.{next}")
+    }
+
+    // The newest messages of the chat `g`'s call is from, and of its lead's for a worker,
+    // that have one of `forms` in them.
+    fn said_in_chat(i: Instance, g: Grant, forms: List<String>) -> List<Json> ! Error {
+        var out = List<Json>()
+        var said_chats: List<String> = [g.conversation.copy()]
+        let lead = i.chat_of_run(i.calling_run(g.copy()))
+        if lead.len() > 0 and not said_chats.contains(lead.copy()) { said_chats.push(lead) }
+        for chat in said_chats {
+            if chat.len() == 0 { continue }
+            let (messages, _) = try i.store.messages(g.user.copy(), chat, none, SAID_MOST)
+            for m in messages {
+                if vault.hidden_words(m.copy(), forms.copy()) != m { out.push(m.copy()) }
+            }
+        }
+        return out
+    }
+
+    // Hides `forms`, a secret just kept, in the messages `said` it was in, in every app,
+    // and in what's logged of its person's chats since the first of them.
+    fn hide_in_chat(i: mut Instance, g: Grant, said: List<Json>, forms: List<String>) ! Error {
+        var since = now()
+        let run_id = i.calling_run(g.copy())
+        if let r = mut i.runs.find(run_id) {
+            since = r.started
+            var held = List<(String, Json)>()
+            for (call, h) in r.held { held.push((call.copy(), vault.hidden_words(h.copy(), forms.copy()))) }
+            for (call, h) in held { r.held.insert(call.copy(), h.copy()) }
+        }
+        for m in said {
+            let clean = vault.hidden_words(m.copy(), forms.copy())
+            try i.store.put_message(g.user.copy(), clean.copy())
+            let chat = str_at(m.copy(), "conversation") ?? String()
+            try i.event(g.user.copy(), "message.updated", Obj.new().s("conversation", chat.copy()).j("message", clean).done())
+            let sent = int_at(m.copy(), "at") ?? since
+            if sent < since { since = sent }
+            // A chat is named after its first words.
+            if let c = try i.store.conversation(g.user.copy(), chat.copy()) {
+                let title = str_at(c, "title") ?? String()
+                let named = vault.hidden_by(title.copy(), forms.copy())
+                if named != title {
+                    try i.store.rename_conversation(g.user.copy(), chat.copy(), named.copy())
+                    try i.event(g.user.copy(), "conversation.updated", Obj.new().j("conversation", Obj.new().s("id", chat).s("title", named).done()).done())
+                }
+            }
+        }
+        try i.store.hide_said(g.user.copy(), since - 60000, forms.copy())
+        i.note_secret_scrub(g, forms, since)
+    }
+
+    // Builds the brain-session scrub target for a run, on the host or inside its sandbox.
+    fn scrub_target(i: Instance, user: String, agent_id: String, program: String, profile: String, session: String, since: i64) -> session_scrub.Target {
+        let agent = match i.store.agent(user.copy(), agent_id) {
+            ok(some(a)) => a,
+            _ => Json.Null,
+        }
+        let place = i.place(user.copy(), agent)
+        let boxed = place != none
+        var home = logins.home_dir()
+        var xdg_data = variable(String("XDG_DATA_HOME")) ?? String()
+        var prof = profile.copy()
+        if let p = place {
+            if let b = i.boxes {
+                home = b.seen(p)
+                xdg_data = "{home}/.local/share"
+                prof = String()
+            }
+        }
+        var kind = String()
+        if let ok(some(a)) = i.store.acp_agent(program.copy()) {
+            let k = i.login_kind(a.copy())
+            if k.len() > 0 {
+                kind = String(k)
+            } else {
+                var desc = "{a.name} {a.source} {a.command}"
+                for arg in a.args { desc.push_str(" {arg}") }
+                if desc.to_lower_root().contains("antigravity") { kind = String("antigravity") }
+            }
+            if not boxed {
+                if prof.len() == 0 {
+                    let var_name = if k == "copilot" { "COPILOT_HOME" } else { logins.variable_of(k) }
+                    if var_name.len() > 0 {
+                        if let custom = str_at(a.env.copy(), var_name) {
+                            if custom.trim().len() > 0 { prof = custom.trim().copy() }
+                        }
+                    }
+                }
+                if let custom_xdg = str_at(a.env.copy(), "XDG_DATA_HOME") {
+                    if custom_xdg.trim().len() > 0 { xdg_data = custom_xdg.trim().copy() }
+                }
+            }
+        } else if program.to_lower_root().contains("antigravity") {
+            kind = String("antigravity")
+        }
+        if kind == "qwen-plan" {
+            // Its own folder: in a sandbox, in the home that one sees.
+            if boxed { prof = "{home}/{PLAN_BOX_FOLDER}" }
+            else if let ok(dir) = i.plan_home() { prof = dir }
+        }
+        return session_scrub.Target { kind: kind, home: home, profile: prof, xdg_data: xdg_data, boxed: boxed, session: session.copy(), since: since }
+    }
+
+    // Records secret forms saved during the active run and runs an immediate
+    // best-effort scrub of the AI brain's session files on disk.
+    fn note_secret_scrub(i: mut Instance, g: Grant, forms: List<String>, since: i64) {
+        let run_id = i.calling_run(g.copy())
+        var user = g.user.copy()
+        var agent_id = g.agent.copy()
+        var program = String()
+        var profile = String()
+        var session = String()
+        var scrub_since = since
+        if let r = mut i.runs.find(run_id.copy()) {
+            for f in forms {
+                if not r.scrub_forms.contains(f.copy()) { r.scrub_forms.push(f.copy()) }
+            }
+            if r.scrub_since == 0 or since < r.scrub_since { r.scrub_since = since }
+            user = r.user.copy()
+            agent_id = r.agent.copy()
+            program = r.program.copy()
+            profile = r.profile.copy()
+            session = r.session.copy()
+            scrub_since = r.scrub_since
+        }
+        let target = i.scrub_target(user, agent_id, program, profile, session, scrub_since)
+        _ = session_scrub.scrub(target, forms)
+    }
+
+    // After a run that saved a secret from the chat: rotates the ACP session so
+    // the brain drops the secret from memory, stops the process when idle so all
+    // buffers and SQLite WALs flush cleanly, and scrubs its session files now
+    // plus once more after exit (or after a short delay when still busy).
+    fn after_secret_run(i: mut Instance, r: Run) {
+        if r.scrub_forms.len() == 0 { return }
+        let since = if r.scrub_since > 0 { r.scrub_since } else { r.started }
+        let target = i.scrub_target(r.user.copy(), r.agent.copy(), r.program.copy(), r.profile.copy(), r.session.copy(), since)
+        _ = session_scrub.scrub(target.copy(), r.scrub_forms.copy())
+        if not own_seat_of(r.seat.copy()) {
+            if let err(e) = i.store.ask_fresh(r.user.copy(), r.seat.copy(), true) { eprintln("loom: marking secret session fresh: {e}") }
+            if not i.secret_fresh.contains(r.seat.copy()) { i.secret_fresh.push(r.seat.copy()) }
+        }
+        var wait_stop = false
+        if let p = i.procs.remove(r.proc.copy()) {
+            var proc = p
+            if let s = proc.sessions.remove(r.seat.copy()) {
+                proc.forget(s.copy())
+                _ = i.context.remove(s)
+            }
+            if r.session.len() > 0 {
+                proc.forget(r.session.copy())
+                _ = i.context.remove(r.session.copy())
+            }
+            var busy = proc.pending.len() > 0 or proc.waiting.len() > 0
+            for (_, other) in i.runs {
+                if other.proc == r.proc { busy = true }
+            }
+            if not busy {
+                i.stop_proc(proc.to)
+                wait_stop = true
+            } else {
+                if proc.closes and not proc.stopped and r.session.len() > 0 {
+                    i.routine_work.closing.push((r.proc.copy(), r.session.copy()))
+                }
+                i.procs.insert(r.proc.copy(), proc)
+            }
+        }
+        let t = now()
+        i.pending_scrubs.push(ScrubJob { proc: r.proc.copy(), target: target, forms: r.scrub_forms.copy(), due: t + 2000, expires: t + 30000, wait_stop: wait_stop })
+    }
+
+    fn scrub_stopped(i: mut Instance, key: String) {
+        if i.pending_scrubs.len() == 0 { return }
+        var kept = List<ScrubJob>()
+        for job in i.pending_scrubs {
+            if job.proc == key {
+                _ = session_scrub.scrub(job.target.copy(), job.forms.copy())
+            } else {
+                kept.push(job.copy())
+            }
+        }
+        i.pending_scrubs = kept
+    }
+
+    fn run_due_scrubs(i: mut Instance) {
+        if i.pending_scrubs.len() == 0 { return }
+        let t = now()
+        var kept = List<ScrubJob>()
+        for job in i.pending_scrubs {
+            if job.due > 0 and t >= job.due {
+                _ = session_scrub.scrub(job.target.copy(), job.forms.copy())
+                if job.wait_stop and t < job.expires {
+                    kept.push(ScrubJob { proc: job.proc.copy(), target: job.target.copy(), forms: job.forms.copy(), due: 0, expires: job.expires, wait_stop: true })
+                }
+            } else if job.due == 0 and t >= job.expires {
+                _ = session_scrub.scrub(job.target.copy(), job.forms.copy())
+            } else {
+                kept.push(job.copy())
+            }
+        }
+        i.pending_scrubs = kept
+    }
+
+    fn flush_pending_scrubs(i: mut Instance) {
+        if i.pending_scrubs.len() == 0 { return }
+        for job in i.pending_scrubs {
+            _ = session_scrub.scrub(job.target.copy(), job.forms.copy())
+        }
+        i.pending_scrubs = List<ScrubJob>()
+    }
+
+    fn take_fresh_reason(i: mut Instance, seat: String) -> Renew {
+        if let k = i.secret_fresh.position(|x| x == seat) {
+            _ = i.secret_fresh.remove(k)
+            return Renew.Secret
+        }
+        return Renew.Asked
+    }
+
+    // add_ssh_server: puts Weave's own key on a server of the owner's, signing in once with
+    // the password they gave, so agents reach it by name from then on (docs/accounts.md,
+    // "What agents may do here"). They say yes on a card first.
+    fn add_ssh_server(i: mut Instance, req: Request, g: Grant, args: Json) -> Json? ! Error {
+        if try i.store.role(g.user.copy()) != some(String("owner")) { return some(tool_error(String("Only the owner of this Weave gives its key to a server. With a password they keep, use run_with_secrets and ssh-with-password."))) }
+        let agent = try i.store.agent(g.user.copy(), g.agent.copy()) ?? Json.Null
+        if i.place(g.user.copy(), agent) != none { return some(tool_error(String("You run in a sandbox, which never has Weave's key or reaches the home network. Your person can let you out of it in your settings, or ask an agent that isn't in one."))) }
+        let named = str_at(args.copy(), "name") ?? String()
+        let one = Obj.new().s("name", named).s("host", str_at(args.copy(), "host") ?? String()).s("user", str_at(args.copy(), "user") ?? String()).i("port", int_at(args.copy(), "port") ?? 22).done()
+        var server = agent_access.Server { name: String(), host: String(), user: String(), port: 22 }
+        match agent_access.servers_of(Json.Array([one])) {
+            ok(l) => server = l[0].copy(),
+            err(e) => return some(tool_error("{e}")),
+        }
+        var kept = false
+        for s in i.access.servers {
+            if s.name != server.name { continue }
+            if s.host != server.host or s.user != server.user or s.port != server.port { return some(tool_error("Another server is called {s.name} already ({s.user}@{s.host}): choose another name.")) }
+            kept = true
+        }
+        if not kept and i.access.servers.len() >= agent_access.SERVERS_MOST { return some(tool_error(String("There are as many servers as Weave keeps. Your person can remove one in Settings, under Agent access."))) }
+        let password = (str_at(args.copy(), "password") ?? String()).trim().copy()
+        if password.len() > 0 {
+            if (try i.secret(g.user.copy(), password.copy()) ?? String()).len() == 0 { return some(tool_error("Your person keeps no secret called {password}. Keep the password they gave you with save_secret first, then give its name here.")) }
+            if not fs.exists(String(agent_access.WITH_PASSWORD)) { return some(tool_error(String("Weave can't sign in with a password on this computer. Leave password out, and have your person put Weave's key on the server."))) }
+        }
+        if kept and i.access.ssh and password.len() == 0 {
+            let call = try i.store.new_id("tc")
+            i.hold_call(call.copy(), req)
+            i.try_key(KeyJob { user: g.user.copy(), agent: g.agent.copy(), call: call, by: String(), server: server, password: String(), added: false, was_ssh: true, asked: false })
+            return none
+        }
+        let action = Obj.new().s("name", String("server.key")).j("args", Obj.new().s("name", server.name.copy()).s("host", server.host.copy()).s("user", server.user.copy()).i("port", server.port).s("password", password.copy()).done()).done()
+        return try i.ask_person(req, g, "Put Weave's own key on {server.name} ({server.user}@{server.host})?{if password.len() > 0 { " It signs in there once with {password}." } else { "" }} Your agents can then use that server without a password.", "other", action)
+    }
+
+    // The owner said yes to add_ssh_server: the key goes on the server first, and only
+    // once it's there are the agents told of it.
+    fn put_key(i: mut Instance, user: String, a: Approval, by: String) ! Error {
+        if try i.store.role(user.copy()) != some(String("owner")) { fail "only the owner gives Weave's key to a server" }
+        let args = at(a.action.copy(), "args")
+        let list = try agent_access.servers_of(Json.Array([args.copy()]))
+        let server = list[0].copy()
+        let password = str_at(args, "password") ?? String()
+        _ = try i.ssh_key()
+        let job = KeyJob { user: user.copy(), agent: a.agent.copy(), call: a.call.copy(), by: by.copy(), server: server.copy(), password: password.copy(), added: false, was_ssh: i.access.ssh, asked: true }
+        if password.len() == 0 {
+            i.trust_server(job)
+            return
+        }
+        let value = try i.secret(user.copy(), password.copy()) ?? String()
+        try i.store.secret_used(user, password, now())
+        i.next_job += 1
+        let run = "key/{i.next_job}"
+        i.key_jobs.insert(run.copy(), job)
+        routine_gate.start(routine_gate.Job { run: run, program: String(agent_access.WITH_PASSWORD), args: agent_access.key_args(server, i.access.key.copy()), env: [(String("SSH_PASSWORD"), value)], dir: i.data.copy(), ms: 40000 }, i.routine_work.done.sender(), i.waker)
+    }
+
+    // The server goes among those the agents reach, and Weave tries its key there.
+    fn trust_server(i: mut Instance, given: KeyJob) {
+        var job = given.copy()
+        var known = false
+        for s in i.access.servers { if s.name == job.server.name { known = true } }
+        if not known {
+            i.access.servers.push(job.server.copy())
+            job.added = true
+        }
+        i.access.ssh = true
+        if let err(e) = i.keep_access() {
+            eprintln("loom: ssh isn't set up: {e}")
+            i.key_failed(job, String("SSH couldn't be set up on Weave's computer."))
+            return
+        }
+        i.try_key(job)
+    }
+
+    fn keep_access(i: mut Instance) ! Error {
+        try i.apply_ssh()
+        try i.store.set_meta("agent_access", "{agent_access.json(i.access.copy())}")
+    }
+
+    fn try_key(i: mut Instance, given: KeyJob) {
+        i.next_job += 1
+        let run = "key/{i.next_job}"
+        let name = given.server.name.copy()
+        var job = given.copy()
+        job.password = String()
+        i.key_jobs.insert(run.copy(), job)
+        routine_gate.start(routine_gate.Job { run: run, program: String("ssh"), args: agent_access.check_args(name), env: List<(String, String)>(), dir: i.data.copy(), ms: 20000 }, i.routine_work.done.sender(), i.waker)
+    }
+
+    // The key was put on a server, or was tried there (`d`).
+    fn key_done(i: mut Instance, job: KeyJob, d: routine_gate.Done) {
+        let fine = d.code == some(0)
+        let errors = "{d.broke}{d.errors}"
+        if job.password.len() > 0 {
+            if fine { i.trust_server(job) } else { i.key_failed(job, if d.timed_out { String("The server didn't answer.") } else { agent_access.password_said(errors) }) }
+            return
+        }
+        if not fine {
+            i.key_failed(job, if d.timed_out { String("The server didn't answer.") } else { agent_access.check_said(errors) })
+            return
+        }
+        if job.added { i.log(job.user.copy(), job.agent.copy(), "agent", "Agents reach {job.server.name} ({job.server.user}@{job.server.host}) with Weave's key", job.by.copy()) }
+        let name = job.server.name.copy()
+        i.key_answer(job, tool_text("Weave's key works on {name}. Use ssh {name} 'command' and scp from now on, with no password. The password still works there too, and stays among your person's secrets."))
+    }
+
+    // It didn't work: what was added for it goes again, and the agent hears why.
+    fn key_failed(i: mut Instance, job: KeyJob, why: String) {
+        var changed = false
+        if job.added {
+            var left = List<agent_access.Server>()
+            for s in i.access.servers { if s.name != job.server.name { left.push(s.copy()) } }
+            i.access.servers = left
+            changed = true
+        }
+        if not job.was_ssh and i.access.ssh {
+            i.access.ssh = false
+            changed = true
+        }
+        if changed {
+            if let err(e) = i.keep_access() { eprintln("loom: ssh isn't set up: {e}") }
+        }
+        let key = i.access.key.copy()
+        i.key_answer(job, tool_error("{why} Nothing changed in Weave. To put the key there another way, this line goes in ~/.ssh/authorized_keys of that user, and then call add_ssh_server again without password: {key}"))
+    }
+
+    fn key_answer(i: mut Instance, job: KeyJob, result: Json) {
+        i.answer_call(job.call.copy(), result.copy())
+        if not job.asked { return }
+        if let err(e) = i.tool_done(job.user.copy(), job.call.copy(), none, result) { eprintln("loom: a server's key: {e}") }
     }
 
     // secret.answer, from one of the person's devices: Save on an ask_secret card
@@ -9326,6 +9877,11 @@ impl Instance {
             let (shell, shell_args) = routines.gate_shell(str_at(args, "command") ?? String(), place == none and os() == "windows")
             program_cmd = shell
             program_args = shell_args
+            if place == none and agent_access.guards() {
+                let (c, a) = agent_access.started(i.access.sudo, program_cmd.copy(), program_args.copy())
+                program_cmd = c
+                program_args = a
+            }
         }
         if let p = place {
             let b = i.boxes.copy() else return some(String("You run in a sandbox, and this instance has none."))
@@ -9960,6 +10516,9 @@ impl Instance {
                 b.held = List<browser.Op>()
                 b.asked = String()
             } else if b.person {
+                if str_at(args.copy(), "kind") == some(String("open")) {
+                    if let why = browser.refused((str_at(args.copy(), "url") ?? String()).trim().copy(), true) { return Answer.Refused(String("bad_request"), why) }
+                }
                 if str_at(args.copy(), "kind") != some(String("move")) { b.actions += 1 }
                 b.used = now()
                 b.to.send(browser.In.Input(args.copy()))
@@ -10074,7 +10633,8 @@ impl Instance {
         }
         var by = String()
         if let b = i.browsers.find(key.copy()) { by = b.record_by.copy() }
-        if did == 0 {
+        // The page it began on is no doing of theirs; one they went on to is.
+        if did == 0 and list.len() < 2 {
             i.log(user, agent_id, "browser", String("You stopped recording before doing anything"), by)
             return
         }
@@ -10082,7 +10642,9 @@ impl Instance {
         let kept = try i.without_secrets(user.copy(), steps)
         let rec = try i.store.add_recording(user.copy(), agent_id.copy(), kept.copy())
         i.log(user.copy(), agent_id.copy(), "browser", "You recorded a task of {list.len()} steps, to teach it", by.copy())
-        let prompt = "Your person taught you a task: they took over your browser and did it, recording each step. Write it up as a skill with save_skill, passing recording \"{rec}\": a name, when it's for, and how to do it, step by step, in Markdown, so you or another agent can do it again with the browser tools. Say what each step is for, and write the person's own choices (what they searched for, what they typed) as what to ask or decide each time, where they'd change. Where they typed something secret, name the field and say to use browser_fill_secret or browser_ask_secret; never write a secret down. Your person reads the skill before it's kept, and may change it.\n\nWhat they did:\n\n{browser.steps_text(kept)}"
+        let locale = (try i.store.user_clock(user.copy())).1
+        let speak = if locale.len() > 0 { " Their language is {locale}: answer in it, and write the skill in it." } else { String() }
+        let prompt = "Your person taught you a task: they took over your browser and did it, recording each step. Write it up as a skill with save_skill, passing recording \"{rec}\": a name, when it's for, and how to do it, step by step, in Markdown, so you or another agent can do it again with the browser tools. Say what each step is for, and write the person's own choices (what they searched for, what they typed) as what to ask or decide each time, where they'd change. Where they typed something secret, name the field and say to use browser_fill_secret or browser_ask_secret; never write a secret down. Your person reads the skill before it's kept, and may change it.{speak}\n\nWhat they did:\n\n{browser.steps_text(kept)}"
         let from = String("your person, who recorded this in your browser to teach you")
         let task = try i.start_task(user.copy(), agent, String("Write up the task you were shown"), prompt, from, if by.len() > 0 { by } else { agent_id })
         try i.store.set_meta("recording_task/{user}/{str_at(task, "id") ?? String()}", rec)
@@ -10904,6 +11466,9 @@ impl Instance {
         if req.path == "/files" or req.path.starts_with("/files/") {
             return some(try i.files_route(req))
         }
+        if req.path.starts_with("/s/") {
+            return some(try i.public_share_route(req))
+        }
         if req.path.starts_with("/emoji/") and req.method == "GET" {
             return some(try i.emoji_route(req))
         }
@@ -10918,6 +11483,12 @@ impl Instance {
         }
         if req.path.starts_with("/api/scripts/") {
             return try i.scripts_route(req)
+        }
+        if req.path == "/api/voice/hear" {
+            return try i.voice_hear_route(req)
+        }
+        if req.path == "/api/voice/say" {
+            return try i.voice_say_route(req)
         }
         if req.method != "POST" {
             return some(http_error(404, "not_found", String("There's nothing here.")))
@@ -12109,7 +12680,7 @@ impl Instance {
         if not tool_reads(name.copy(), args.copy()) {
             let command = str_at(args.copy(), "name") ?? String()
             let what = if name == "run_command" { "run_command {command}" } else { name.copy() }
-            act = i.record(grant.user.copy(), grant.agent.copy(), "tool", what, args.copy(), grant.agent.copy())
+            act = i.record(grant.user.copy(), grant.agent.copy(), "tool", what, shown_args(name.copy(), args.copy()), grant.agent.copy())
         }
         // The person's rules on what's touched come before Weave's own: one
         // that denies refuses it, and one that asks puts it to the person.
@@ -12724,7 +13295,7 @@ impl Instance {
         }
         // The person's secrets, used by name (docs/agents-that-do-things.md, "Secrets"), and what an
         // agent has for a service, MCP servers first (docs/acp.md, "Spool first").
-        if name == "list_secrets" or name == "ask_secret" or name == "run_with_secrets" or name == "fetch_with_secrets" or name == "check_access" { return try i.secret_tool(req, g, name, args) }
+        if name == "list_secrets" or name == "ask_secret" or name == "save_secret" or name == "add_ssh_server" or name == "run_with_secrets" or name == "fetch_with_secrets" or name == "check_access" { return try i.secret_tool(req, g, name, args) }
         if name == "list_agents" {
             // Each agent by the name its person gave it and its id, the program it
             // runs on, what it's for, and which is the one asking (LOO-701); with
@@ -16910,10 +17481,12 @@ impl Instance {
         if calx_file.len() > 0 {
             let (c, a, more) = try i.calx_run_here(calx_file.copy()) else { fail "{routines.NO_CALX}" }
             env.extend(more)
-            return routine_gate.Job { run: run.copy(), program: c, args: a, env: env, dir: folder, ms: ms }
+            let (g, ga) = if agent_access.guards() { agent_access.started(i.access.sudo, c, a) } else { (c, a) }
+            return routine_gate.Job { run: run.copy(), program: g, args: ga, env: env, dir: folder, ms: ms }
         }
         let (shell, args) = routines.gate_shell(command, os() == "windows")
-        return routine_gate.Job { run: run.copy(), program: shell, args: args, env: env, dir: folder, ms: ms }
+        let (g, ga) = if agent_access.guards() { agent_access.started(i.access.sudo, shell, args) } else { (shell, args) }
+        return routine_gate.Job { run: run.copy(), program: g, args: ga, env: env, dir: folder, ms: ms }
     }
 
     // A routine's gate ended (`d`): its agent wakes with what it printed, or its
@@ -16922,6 +17495,20 @@ impl Instance {
         // A command or a call with secrets in it, which runs as a gate does.
         if let s = i.secret_runs.remove(d.run.copy()) {
             i.secret_run_done(s, d)
+            return
+        }
+        if d.run == PACKAGES_RUN {
+            if d.code != some(0) { eprintln("loom: the packages the agents installed weren't all put back: {d.broke}{d.errors.trim()}") }
+            return
+        }
+        if let job = i.key_jobs.remove(d.run.copy()) {
+            i.key_done(job, d)
+            return
+        }
+        if let w = i.ssh_checks.remove(d.run.copy()) {
+            let fine = d.code == some(0)
+            let why = if fine { String() } else if d.timed_out { String("The server didn't answer.") } else { agent_access.check_said("{d.broke}{d.errors}") }
+            i.answer_cmd(w, Answer.Value(Obj.new().b("ok", fine).s("error", why).done()))
             return
         }
         if let err(e) = i.gate_done_in(d) { eprintln("loom: a routine's gate: {e}") }
@@ -18949,6 +19536,73 @@ impl Instance {
         }
         // What the type says, never what a browser would guess from the bytes.
         return Response.new(200, mime, data).with_header(String("Cache-Control"), forever).with_header(String("X-Content-Type-Options"), String("nosniff"))
+    }
+
+    // Applies the mandatory public-share headers (never sets cookies, never reveals identity).
+    fn share_headers(res: own Response, csp: String) -> Response {
+        return res.with_header(String("Content-Security-Policy"), csp).with_header(String("X-Content-Type-Options"), String("nosniff")).with_header(String("X-Robots-Tag"), String("noindex, nofollow")).with_header(String("Referrer-Policy"), String("no-referrer")).with_header(String("Cache-Control"), String("no-store"))
+    }
+
+    // Uniform 404 for unknown, malformed, expired, revoked or missing public share links.
+    fn share_not_found() -> Response {
+        return Instance.share_headers(Response.new(404, String("text/plain; charset=utf-8"), String("Not found.\n").to_bytes()), String("default-src 'none'; sandbox; frame-ancestors 'none'"))
+    }
+
+    // ASCII-only filename for Content-Disposition: attachment without quotes or control chars.
+    fn share_disposition_name(raw: String) -> String {
+        var out = List<u8>()
+        for b in raw.to_bytes() {
+            if (b >= 48 and b <= 57) or (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 45 or b == 46 or b == 95 {
+                out.push(b)
+            } else if b == 32 {
+                out.push(95)
+            }
+            if out.len() >= 120 { break }
+        }
+        let s = String.from_utf8(out) ?? String()
+        return if s.len() > 0 { s } else { String("download") }
+    }
+
+    // GET /s/<token>: unauthenticated public file snapshot with isolated sandbox CSP,
+    // uniform 404 for unknown/expired/revoked, allowlist for inline types, and no cookies or identity.
+    fn public_share_route(i: Instance, req: Request) -> Response ! Error {
+        if req.method != "GET" {
+            return Instance.share_headers(Response.new(405, String("text/plain; charset=utf-8"), String("Method not allowed.\n").to_bytes()), String("default-src 'none'; sandbox; frame-ancestors 'none'"))
+        }
+        let token = req.path[3..].copy()
+        if token.len() < 32 or token.contains("/") or token.contains("..") {
+            return Instance.share_not_found()
+        }
+        let token_hash = bytes.hex(sha256(token.to_bytes()))
+        let (sha, name, mime, expires_at, revoked_at) = try i.store.public_share_by_hash(token_hash) else {
+            return Instance.share_not_found()
+        }
+        if revoked_at > 0 or (expires_at > 0 and now() >= expires_at) {
+            return Instance.share_not_found()
+        }
+        if not is_sha(sha.copy()) {
+            return Instance.share_not_found()
+        }
+        let path = "{i.data}/files/{sha}"
+        if not fs.exists(path.copy()) {
+            return Instance.share_not_found()
+        }
+        let data = try fs.read(path)
+        var base_mime = mime.to_lower_root()
+        if let semi = base_mime.find(";") { base_mime = base_mime[..semi].trim().copy() }
+        // HTML and SVG run in a unique sandboxed origin (no allow-same-origin), with network/forms/frames blocked.
+        if base_mime == "text/html" or base_mime == "image/svg+xml" {
+            let ct = if base_mime == "text/html" { String("text/html; charset=utf-8") } else { String("image/svg+xml") }
+            return Instance.share_headers(Response.new(200, ct, data), String("sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data:; connect-src 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"))
+        }
+        // Safe inline images and plain text.
+        if base_mime == "image/png" or base_mime == "image/jpeg" or base_mime == "image/gif" or base_mime == "image/webp" or base_mime == "image/avif" or base_mime == "text/plain" {
+            let ct = if base_mime == "text/plain" { String("text/plain; charset=utf-8") } else { base_mime }
+            return Instance.share_headers(Response.new(200, ct, data), String("default-src 'none'; sandbox; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"))
+        }
+        // Every other type is served strictly as a download.
+        let dl_name = Instance.share_disposition_name(name)
+        return Instance.share_headers(Response.new(200, String("application/octet-stream"), data).with_header(String("Content-Disposition"), "attachment; filename=\"{dl_name}\""), String("default-src 'none'; sandbox; frame-ancestors 'none'"))
     }
 
     // POST /files?name=<name>: the body is the file, with its type in Content-Type.
@@ -29586,7 +30240,9 @@ impl Instance {
     // Keeps a group chat's room as `room`, and tells every device.
     fn room_changed(i: Instance, user: String, id: String, room: Json) ! Error {
         try i.store.put_room(user.copy(), id.copy(), room.copy())
-        try i.event(user.copy(), "conversation.updated", Obj.new().j("conversation", Obj.new().s("id", id.copy()).j("room", room.copy()).done()).done())
+        let c = try i.store.conversation(user.copy(), id.copy()) ?? Json.Null
+        let shown = Obj.new().s("id", id.copy()).s("title", str_at(c, "title") ?? String()).j("room", room.copy())
+        try i.event(user.copy(), "conversation.updated", Obj.new().j("conversation", shown.done()).done())
         // A member on its backup there that left, or was deleted: its card says so.
         let members = rooms.ids_in(at(room, "members"))
         for agent in try i.store.members_on_backup(user.copy(), id.copy()) {
@@ -29619,7 +30275,16 @@ impl Instance {
         let names = try i.names_of_agents(user.copy())
         let (newest, _) = try i.store.messages(user, id, none, 100)
         let said = rooms.said_since(newest, agent, answering, names)
-        return "[loom: This message in the group chat is yours. What was said there since you last answered, newest last:\n\n{if said.len() > 0 { said } else { String("(Nothing since.)") }}]"
+        let room = at(conversation.copy(), "room")
+        let name = str_at(room.copy(), "name") ?? String("the group chat")
+        let instructions = str_at(room, "instructions") ?? String()
+        let named = if instructions.len() > 0 {
+            "[loom: Group chat instructions for \"{name}\". This is a separate part of your turn, alongside your own instructions and the person's message. Follow them when they apply:\n\n{instructions}\n\nEnd of the group chat instructions for \"{name}\".]"
+        } else {
+            String()
+        }
+        let history = "[loom: This message in the group chat is yours. What was said there since you last answered, newest last:\n\n{if said.len() > 0 { said } else { String("(Nothing since.)") }}]"
+        return if named.len() > 0 { "{named}\n\n{history}" } else { history }
     }
 
     // A person's message in a group chat goes to one member (docs/chat.md, "Group
@@ -29673,7 +30338,12 @@ impl Instance {
         for (k, n) in names {
             if k == last { last_name = n.copy() }
         }
-        let prompt = rooms.route_prompt(str_at(room, "name") ?? String(), told.copy(), last_name, recent, examples, said.copy())
+        // Its title says what the group chat is for, which helps the router.
+        var routed_name = str_at(room.copy(), "name") ?? String()
+        if let title = str_at(room.copy(), "title") {
+            if title.len() > 0 { routed_name = "{routed_name} ({title})" }
+        }
+        let prompt = rooms.route_prompt_with_instructions(routed_name, str_at(room, "instructions") ?? String(), told.copy(), last_name, recent, examples, said.copy())
         let key = proc_key("router-{user}", program.copy())
         i.picks.insert(run_id.copy(), Pick { run: run_id.copy(), user: user.copy(), conversation: conversation_id, message: message_id.copy(), text: said.copy(), files: sent_files.copy(), from: from.copy(), note: note.copy(), starter: starter.copy(), members: members, fallback: fallback, told: told, prompt: prompt, program: program.copy(), proc: key.copy(), model: model, session: String(), said: String(), at: now(), chat: false, title: String() })
         try i.ask_router(user, run_id)
@@ -30149,6 +30819,48 @@ impl Instance {
             return Answer.Value(Obj.new().j("conversation", try i.store.conversation(user, id) ?? c).done())
         }
         return Answer.Refused(String("unknown_command"), "There's no command {name}.")
+    }
+
+    // conversation.clear: a room's history and sessions, with the room and its
+    // settings left as they are. Only a signed-in person's device may do it.
+    fn clear_room(i: mut Instance, user: String, device: String, args: Json) -> Answer ! Error {
+        if not device.starts_with("d_") { return Answer.Refused(String("forbidden"), String("Only the person, on one of their devices, clears a group chat's history.")) }
+        let id = str_at(args.copy(), "conversation") ?? String()
+        let c = try i.store.conversation(user.copy(), id.copy()) else return Answer.Refused(String("not_found"), "There's no conversation {id}.")
+        if at(c, "room") == Json.Null { return Answer.Refused(String("bad_request"), String("Only a group chat's history can be cleared.")) }
+        if i.chat_busy(user.copy(), id.copy()) { return Answer.Refused(String("busy"), String("An agent is answering in this group chat. Clear it once the turn is over.")) }
+        for (_, r) in i.runs {
+            if r.user == user and r.conversation == id { return Answer.Refused(String("busy"), String("An agent is answering in this group chat. Clear it once the turn is over.")) }
+        }
+        for w in i.room_waits {
+            if w.user == user and w.conversation == id { return Answer.Refused(String("busy"), String("A message is still waiting in this group chat. Clear it once the turn is over.")) }
+        }
+        try i.store.clear_room(user.copy(), id.copy())
+        // Let go of every live session in the room and each member's seat there.
+        var live_procs = List<String>()
+        for (key, p) in i.procs {
+            if p.user == user { live_procs.push(key.copy()) }
+        }
+        for key in live_procs {
+            if let live = mut i.procs.find(key) {
+                if let session = live.sessions.remove(id.copy()) {
+                    live.forget(session.copy())
+                    _ = i.context.remove(session)
+                }
+                var seats = List<String>()
+                for (seat, _) in live.sessions {
+                    if seat.starts_with("{id}/") { seats.push(seat.copy()) }
+                }
+                for seat in seats {
+                    if let session = live.sessions.remove(seat) {
+                        live.forget(session.copy())
+                        _ = i.context.remove(session)
+                    }
+                }
+            }
+        }
+        try i.event(user, "conversation.cleared", Obj.new().s("conversation", id).s("by", device).done())
+        return Answer.Value(Obj.new().done())
     }
 
     // room.resend: the person's message a reply in a group chat answered goes
@@ -31228,7 +31940,7 @@ impl Instance {
             if behind { i.hand_now.push(run_id.copy()) }
         }
         let started_at = now()
-        i.runs.insert(run_id.copy(), Run { id: run_id.copy(), user: user.copy(), conversation: conversation_id, agent: agent_id.copy(), message: reply, answering: answering.copy(), prompt: text.copy(), files: sent_files.copy(), session: String(), blocks: List<Block>(), ending: List<Block>(), tools: LinkedMap<String, String>(), held: LinkedMap<String, Json>(), denied: List<String>(), from: from.copy(), usage: Json.Null, note: note.copy(), program: program.copy(), proc: proc_key(agent_id.copy(), program.copy()), profile: String(), account_selected: false, account_tried: List<String>(), account_effects: false, account_retry: false, tried: List<String>(), starter: starter.copy(), since: since, started: started_at, step_at: started_at, prompted: 0, routed: routed.copy(), seat: seat, handed: handed.copy(), room_intro: room_intro, tool_in: Map<String, i64>(), tool_out: Map<String, i64>(), words: 0, running: List<String>() })
+        i.runs.insert(run_id.copy(), Run { id: run_id.copy(), user: user.copy(), conversation: conversation_id, agent: agent_id.copy(), message: reply, answering: answering.copy(), prompt: text.copy(), files: sent_files.copy(), session: String(), blocks: List<Block>(), ending: List<Block>(), tools: LinkedMap<String, String>(), held: LinkedMap<String, Json>(), denied: List<String>(), from: from.copy(), usage: Json.Null, note: note.copy(), program: program.copy(), proc: proc_key(agent_id.copy(), program.copy()), profile: String(), account_selected: false, account_tried: List<String>(), account_effects: false, account_retry: false, tried: List<String>(), starter: starter.copy(), since: since, started: started_at, step_at: started_at, prompted: 0, routed: routed.copy(), seat: seat, handed: handed.copy(), room_intro: room_intro, tool_in: Map<String, i64>(), tool_out: Map<String, i64>(), words: 0, running: List<String>(), scrub_forms: List<String>(), scrub_since: 0 })
         if notice.len() > 0 { i.notice(run_id.copy(), notice) }
         let a = agent else {
             try i.finish(run_id, String("failed"), some(String("The conversation's agent was deleted.")))
@@ -31299,6 +32011,23 @@ impl Instance {
         if used > sandbox.DISK_BYTES {
             try i.finish(run_id, String("failed"), some("Your sandbox's folder holds more than the {sandbox.DISK_BYTES / 1073741824} GB each person has. Delete what you don't need from it, then try again."))
             return
+        }
+        // A running process from before a sudo change or with an expiring lent login
+        // is recycled when idle before taking a new run.
+        var recycle = false
+        if let existing = i.procs.find(key.copy()) {
+            let stale_sudo = existing.sudo != i.access.sudo
+            let stale_token = existing.token_until > 0 and existing.token_until - now() <= LENT_LEFT_MS
+            if (stale_sudo or stale_token) and existing.pending.len() == 0 and existing.waiting.len() == 0 {
+                var busy = false
+                for (rid, r) in i.runs {
+                    if rid != run_id and r.proc == key { busy = true }
+                }
+                if not busy { recycle = true }
+            }
+        }
+        if recycle {
+            if let old = i.procs.remove(key.copy()) { i.stop_proc(old.to) }
         }
         if not i.procs.contains(key.copy()) {
             match i.start_proc(user, a, program, profile.copy()) {
@@ -31456,7 +32185,8 @@ impl Instance {
         let env = try i.settings_filled(given)
         // With OpenCode's config allowing Code Mode's tools, as Weave asks for
         // each call in a script (acp.program_env).
-        if not boxed { return (acp.program_env(env), List<String>()) }
+        let a = try i.store.acp_agent(program.copy())
+        if not boxed { return (if let p = a { try i.env_of(p.copy(), env) } else { acp.program_env(env) }, List<String>()) }
         let shared = try i.share_for(user.copy(), program) != none
         var theirs = Obj.new()
         var names = List<String>()
@@ -31479,7 +32209,7 @@ impl Instance {
                 }
             }
         }
-        let settings = acp.program_env(theirs.done())
+        let settings = if let p = a { try i.env_of(p.copy(), theirs.done()) } else { acp.program_env(theirs.done()) }
         if let Json.Object(m) = settings.copy() {
             for (k, _) in m {
                 if not names.contains(k.copy()) { names.push(k.copy()) }
@@ -31525,7 +32255,7 @@ impl Instance {
         // With OpenCode's config allowing Code Mode's tools, as Weave asks for
         // each call in a script (acp.program_env), and each setting that names a
         // secret with its value.
-        var settings = acp.program_env(try i.settings_filled(acp_agent.env.copy()))
+        var settings = try i.env_of(acp_agent.copy(), try i.settings_filled(acp_agent.env.copy()))
         // Claude Code compacts at the agent's window, and while idle from 100,000
         // tokens (acp.compact_env, docs/acp.md, "Compacting sooner").
         let claude = acp.runs_claude(acp_agent.name.copy(), acp_agent.command.copy(), acp_agent.args.copy(), acp_agent.source.copy())
@@ -31560,23 +32290,39 @@ impl Instance {
         }
         var ender: Command? = none
         var proxy: turn_failed.Proxy? = none
+        var token_until: i64 = 0
         if let p = place.copy() {
             let b = i.boxes.copy() else {
                 if i.sandboxed(user.copy()) { fail "Agents of people other than the owner run in their own sandbox, and this instance has none: the owner starts it with --sandboxes podman or --sandboxes docker" }
                 fail "This agent is isolated, so it runs in a sandbox, and this instance has none: on Linux, the owner starts it with --sandboxes podman or --sandboxes docker"
             }
-            let (boxed_settings, given) = try i.program_settings(user.copy(), program.copy(), acp_agent.env.copy(), true)
+            let (filled, given) = try i.program_settings(user.copy(), program.copy(), acp_agent.env.copy(), true)
             // A model's proxy on the server, which the fence keeps the sandbox from,
             // is reached through pasta on the sandbox's own loopback (LOO-715): only
             // where the owner's settings name it, the owner's own agents' and a
             // program they share, never a member's own, which could name any of the
             // server's services.
+            var boxed_settings = filled.copy()
+            if i.login_kind(acp_agent.copy()) == "qwen-plan" { boxed_settings = merge(boxed_settings, Obj.new().s(provider_keys.QWEN_HOME, "{b.seen(p.copy())}/{PLAN_BOX_FOLDER}").done()) }
+            if not i.sandboxed(user.copy()) {
+                let (lent, until) = try i.lent_login(user.copy(), acp_agent.copy(), profile.copy(), boxed_settings.copy())
+                boxed_settings = merge(boxed_settings.copy(), lent)
+                token_until = until
+            }
             let owner_settings = if shared or not i.sandboxed(user.copy()) { try i.settings_filled(acp_agent.env.copy()) } else { Obj.new().done() }
             let (reached, ports) = sandbox.for_sandbox(boxed_settings.copy(), owner_settings, fence.own_addresses(), host_name(), b.runtime.copy(), p.closed)
             if let (proxy_at, port) = sandbox.proxy_of(boxed_settings, reached.copy()) { proxy = some(turn_failed.Proxy { at: proxy_at, port: port }) }
             try b.ready_for(p.copy(), ports)
             i.ready_now = p.name()
             if p.closed { _ = try i.door(user.copy(), agent.copy()) }
+            // Codex reads its login from a file: a copy with nothing to renew it by.
+            if not i.sandboxed(user.copy()) and i.login_kind(acp_agent.copy()) == "codex" {
+                let dir = if profile.len() > 0 { profile.copy() } else { try i.current_profile(user.copy(), program.copy()) }
+                if let (text, until) = logins.codex_token(dir) {
+                    try b.write(p.copy(), "{b.seen(p.copy())}/.codex/auth.json", text.to_bytes())
+                    token_until = until
+                }
+            }
             settings = if claude { acp.compact_env(reached, window, acp.outside_compacting()) } else { reached }
             // Each variable goes in by its name, those for compacting too.
             var names = given
@@ -31643,8 +32389,14 @@ impl Instance {
         }
         try i.put_files(place.copy(), [folder.copy()], writes)
         if let names = skill_names { i.drop_old_skills(place.copy(), folder.copy(), names.copy()) }
+        // Without the setting, nothing it starts can become root (server/agent_access.calx).
+        if not boxed and not confined and agent_access.guards() {
+            let (c, a) = agent_access.started(i.access.sudo, command.copy(), args.copy())
+            command = c
+            args = a
+        }
         let to = try acp.start(key.copy(), command, args, settings, folder, jail, ender, i.lines_to.copy(), i.waker, i.stopped_to.copy())
-        var p = Proc { agent: id.copy(), user: user.copy(), to: to, ready: false, images: false, program: program.copy(), profile: profile.copy(), quota: false, preset_model: preset_model, resume: false, load: false, closes: false, mcp_http: false, boxed: boxed, proxy: proxy, shared: shared, next_id: 1, pending: Map<i64, Pending>(), sessions: Map<String, String>(), configs: Map<String, Json>(), waiting: List<String>(), warm_next: List<String>(), warming: List<String>(), held: List<String>(), key: key.copy(), stopped: false, used: now(), compacts: false, turned: Map<String, i64>(), routes: List<String>(), compactions: Map<String, String>(), lowered: Map<String, String>(), meant: Map<String, String>(), fell: Map<String, String>(), quiet: List<String>() }
+        var p = Proc { agent: id.copy(), user: user.copy(), to: to, ready: false, images: false, program: program.copy(), profile: profile.copy(), quota: false, preset_model: preset_model, resume: false, load: false, closes: false, mcp_http: false, boxed: boxed, sudo: i.access.sudo, token_until: token_until, proxy: proxy, shared: shared, next_id: 1, pending: Map<i64, Pending>(), sessions: Map<String, String>(), configs: Map<String, Json>(), waiting: List<String>(), warm_next: List<String>(), warming: List<String>(), held: List<String>(), key: key.copy(), stopped: false, used: now(), compacts: false, turned: Map<String, i64>(), routes: List<String>(), compactions: Map<String, String>(), lowered: Map<String, String>(), meant: Map<String, String>(), fell: Map<String, String>(), quiet: List<String>() }
         p.pending.insert(1, Pending.Init)
         p.to.send(Out.Send(acp.request(1, "initialize", acp.initialize_params())))
         i.procs.insert(key, p)
@@ -31790,6 +32542,7 @@ impl Instance {
             Renew.Cold => "which had grown long, so this one starts fresh, from your own summary of it and the newest of it.",
             Renew.Topic => "which had grown long before your person's message below started something new, so this one starts fresh for it, from your own summary of the chat and the newest of it.",
             Renew.Account => "which reached its account limit, so this one starts fresh on another account.",
+            Renew.Secret => "which held a secret that has now been hidden in your person's vault, so this one starts fresh.",
         }
         // The summary the agent wrote of the seat at a pause (look_back), when there's one.
         let kept = match parse(try i.store.meta("summary/{user}/{seat}") ?? String()) {
@@ -31817,6 +32570,7 @@ impl Instance {
             Renew.Cold => "the last one had grown long, and its prompt cache had gone cold",
             Renew.Topic => "the last one had grown long, and the person's message started something new",
             Renew.Account => "the account pool changed profiles after a limit",
+            Renew.Secret => "a secret given in the chat was moved to the vault",
         }
         let what = if in_room { "its part of a group chat" } else { "the chat" }
         i.log(user, agent.copy(), "session", "Carried {what} on in a fresh session: {logged}", agent)
@@ -31888,7 +32642,7 @@ impl Instance {
             if new_topic and not compacting and not pausing {
                 renew = some(Renew.Topic)
             } else if i.fresh_wanted(user.copy(), conversation.copy()) {
-                renew = some(Renew.Asked)
+                renew = some(i.take_fresh_reason(conversation.copy()))
             } else if i.nearly_full(known.copy()) and not compacting and not pausing {
                 renew = some(Renew.Full)
             } else if not pausing and i.long_and_cold(user.copy(), conversation.copy(), p.program.copy(), known.copy()) {
@@ -31956,7 +32710,8 @@ impl Instance {
                         i.nothing_to_compact(run_id)
                         return
                     }
-                    if let err(e) = i.carry_over(user.copy(), agent.copy(), run_id.copy(), if asked { Renew.Asked } else if changed { Renew.Tools } else if idle { Renew.Idle } else { Renew.Cold }) { eprintln("loom: carrying a chat over to a fresh session: {e}") }
+                    let why = if asked { i.take_fresh_reason(conversation.copy()) } else if changed { Renew.Tools } else if idle { Renew.Idle } else { Renew.Cold }
+                    if let err(e) = i.carry_over(user.copy(), agent.copy(), run_id.copy(), why) { eprintln("loom: carrying a chat over to a fresh session: {e}") }
                     i.new_session(mut p, run_id)
                     return
                 }
@@ -31974,6 +32729,10 @@ impl Instance {
         if compacting {
             i.nothing_to_compact(run_id)
             return
+        }
+        if i.fresh_wanted(user.copy(), conversation.copy()) {
+            let why = i.take_fresh_reason(conversation.copy())
+            if let err(e) = i.carry_over(user.copy(), agent.copy(), run_id.copy(), why) { eprintln("loom: carrying a chat over to a fresh session: {e}") }
         }
         i.new_session(mut p, run_id)
     }
@@ -32254,6 +33013,15 @@ impl Instance {
             prompt.push(Obj.new().s("type", String("text")).s("text", said).done())
             told = merge(told, Obj.new().s("from", from).done())
         }
+        // Its own name, once a session and again when it changes: a program that says who
+        // it is by itself otherwise gives its own name for the agent's.
+        if let ok(some(a)) = i.store.agent(user.copy(), agent.copy()) {
+            let called = str_at(a, "name") ?? String()
+            if called.len() > 0 and str_at(told.copy(), "name") != some(called.copy()) {
+                prompt.push(Obj.new().s("type", String("text")).s("text", "[loom: Your name here is {called}. Introduce yourself by it, not by the name of the model or program you run on. Asked which model or program that is, say so truthfully.]").done())
+                told = merge(told, Obj.new().s("name", called).done())
+            }
+        }
         // The folder the person's agents share (docs/agents-that-do-things.md, "Sharing and
         // learning"), once a session.
         // A secluded agent is told it has none, and what it can't reach (docs/agents.md,
@@ -32273,11 +33041,6 @@ impl Instance {
             prompt.push(Obj.new().s("type", String("text")).s("text", String(if private { ATTACH_TOLD_PRIVATE } else { ATTACH_TOLD })).done())
             told = merge(told, Obj.new().s("attach", String("1")).done())
         }
-        // A simple question or greeting needs no tool or file search, once a session.
-        if str_at(told.copy(), "simple") == none {
-            prompt.push(Obj.new().s("type", String("text")).s("text", String(SIMPLE_TOLD)).done())
-            told = merge(told, Obj.new().s("simple", String("1")).done())
-        }
         // That rich content is a view first while Weft is on (docs/weft.md, "Weft"), once a
         // session, and again to one told an older note: not a routine's run, whose
         // answer nobody sees (a live view's run is told how to update its view).
@@ -32289,6 +33052,21 @@ impl Instance {
         if str_at(told.copy(), "computer") == none and i.has_computer(user.copy(), agent.copy()) {
             prompt.push(Obj.new().s("type", String("text")).s("text", systems.told(i.computer_system(user.copy(), agent.copy()))).done())
             told = merge(told, Obj.new().s("computer", String("1")).done())
+        }
+        // Whether it may install programs and which servers it reaches over SSH
+        // (docs/accounts.md, "What agents may do here"), once a session, and again
+        // when that changes.
+        let in_box = match i.store.agent(user.copy(), agent.copy()) {
+            ok(some(a)) => i.place(user.copy(), a) != none,
+            _ => false,
+        }
+        let guarded = agent_access.guards()
+        let may = agent_access.told_state(i.access.copy(), in_box, guarded)
+        let heard = str_at(told.copy(), "may")
+        let may_now = if may.len() > 0 { may } else { String("off") }
+        if heard != some(may_now.copy()) and (may_now != "off" or heard != none or guarded) {
+            prompt.push(Obj.new().s("type", String("text")).s("text", agent_access.told(i.access.copy(), in_box, guarded)).done())
+            told = merge(told, Obj.new().s("may", may_now).done())
         }
         // That a service is reached through an MCP server before a key (docs/acp.md,
         // "Spool first"), and a password or a code is never asked for in the chat
@@ -32429,6 +33207,8 @@ impl Instance {
         if not may_open {
             if let said = i.topic_note(run_id.copy(), session.copy()) { prompt.push(Obj.new().s("type", String("text")).s("text", said).done()) }
         }
+        // A short question or greeting is answered at once, said right before it, each time.
+        if i.quick_turn(run_id.copy()) { prompt.push(Obj.new().s("type", String("text")).s("text", String(SIMPLE_TOLD)).done()) }
         if text.len() > 0 {
             prompt.push(Obj.new().s("type", String("text")).s("text", text).done())
         }
@@ -33090,6 +33870,25 @@ impl Instance {
         }
     }
 
+    // Whether `run` answers a short question or greeting its person typed, which
+    // needs no checking first (server/spoken.calx, `quick`).
+    fn quick_turn(i: Instance, run: String) -> bool {
+        let r = i.runs.find(run.copy()) else return false
+        if r.starter != "person" or r.files.len() > 0 { return false }
+        if i.quiet_turns.contains(run.copy()) or i.looking_back.contains(run.copy()) or i.compacting.contains(run.copy()) { return false }
+        return spoken.quick(r.prompt.copy())
+    }
+
+    // Whether the person picked an effort themselves for `agent` or for `chat` on
+    // `program`, which a quick turn leaves as it is.
+    fn picked_effort(i: Instance, user: String, agent: String, chat: String, program: String, effort: String) -> bool {
+        if let ok(some(a)) = i.store.agent(user.copy(), agent) {
+            if str_at(a.copy(), "acp_agent") == some(program.copy()) and (at(a, "config").get(effort.copy()) ?? Json.Null) != Json.Null { return true }
+        }
+        if let ok(picks) = i.store.chat_picks(user, chat, program) { return (picks.get(effort) ?? Json.Null) != Json.Null }
+        return false
+    }
+
     // Sets a run's session to what its agent's `config` says, one option at a
     // time, then gives it the prompt.
     fn configure(i: mut Instance, p: mut Proc, run: String, sid: String) {
@@ -33177,12 +33976,17 @@ impl Instance {
                 }
             }
         }
-        // A turn of plain talk in live mode runs at low effort (server/spoken.calx),
+        // A turn of plain talk in live mode, or a quick one typed to Antigravity, runs at low effort (server/spoken.calx),
         // and the session goes back to the effort it had on its next turn that
         // isn't one. The agent's pick is never changed.
         if let effort = acp.option_in(config.copy(), "thought_level") {
             if wanted != Json.Null {
-                let plain = i.spoken.get(run.copy()) ?? false
+                // Antigravity thinks for most of a minute before a greeting at the
+                // effort it starts on, so a quick typed turn runs low there too,
+                // unless the person picked an effort for the agent or the chat.
+                let chat = if let r = i.runs.find(run.copy()) { r.conversation.copy() } else { String() }
+                let quick = p.program == "antigravity-acp" and i.quick_turn(run.copy()) and not i.picked_effort(p.user.copy(), p.agent.copy(), chat, p.program.copy(), effort.copy())
+                let plain = quick or (i.spoken.get(run.copy()) ?? false)
                 let picked = (wanted.get(effort.copy()) ?? Json.Null).as_str()
                 let lowered = if plain { spoken.effort_for(config.copy(), picked.copy() ?? String()) } else { none }
                 if let (id, value) = lowered {
@@ -33457,7 +34261,11 @@ impl Instance {
             }
         }
         let from_name = fallbacks.name_in(config, from.copy(), from_id)
-        let line = fallbacks.line(from_name.copy(), to_name.copy())
+        // Only Claude's programs move a session over a refusal: another that starts on a
+        // model of its own just hasn't got the one that was asked for.
+        var kind: str = ""
+        if let a = try i.store.acp_agent(p.program.copy()) { kind = i.login_kind(a.copy()) }
+        let line = if words.len() == 0 and kind != "" and kind != "claude" { fallbacks.moved_line(from_name.copy(), to_name.copy()) } else { fallbacks.line(from_name.copy(), to_name.copy()) }
         let run = i.run_for_session(session)
         if let r = run.copy() { i.notice(r, line.copy()) }
         // The program's own words go in the activity log, not the chat.
@@ -33890,8 +34698,14 @@ impl Instance {
         }
     }
 
-    fn update_run(i: mut Instance, r: mut Run, u: Json) ! Error {
-        let kind = str_at(u.copy(), "sessionUpdate") ?? String()
+    fn update_run(i: mut Instance, r: mut Run, given: Json) ! Error {
+        let kind = str_at(given.copy(), "sessionUpdate") ?? String()
+        let prior = if kind == "tool_call_update" {
+            if let c = r.tools.find(str_at(given.copy(), "toolCallId") ?? String()) {
+                if let h = r.held.find(c.copy()) { h.copy() } else { Json.Null }
+            } else { Json.Null }
+        } else { Json.Null }
+        let u = if kind == "tool_call" or kind == "tool_call_update" { i.veiled(r.user.copy(), given, prior) } else { given.copy() }
         // A compaction is a line in the chat (note_session), not a step of the reply.
         if (kind == "tool_call" or kind == "tool_call_update") and compaction(u.copy()) { return }
         // A T3 tool that started a thread puts its card on the reply (docs/integrations.md, "T3 threads").
@@ -33904,10 +34718,11 @@ impl Instance {
         if kind == "agent_message_chunk" or kind == "agent_thought_chunk" {
             let content = at(u, "content")
             if (str_at(content, "type") ?? String()) == "text" {
-                let piece = str_at(content, "text") ?? String()
+                let raw_piece = str_at(content, "text") ?? String()
                 // Its program's line that it went to another model is Weave's notice
                 // instead (note_session), never the reply's words.
-                if kind == "agent_message_chunk" and fallbacks.in_words(piece.copy()) { return }
+                if kind == "agent_message_chunk" and fallbacks.in_words(raw_piece.copy()) { return }
+                let piece = vault.hidden_by(raw_piece, i.secret_forms(r.user.copy()))
                 let block_kind = if kind == "agent_message_chunk" { String("text") } else { String("thought") }
                 // A subagent's words go inside the call that started it, never in the reply.
                 let parent = parent_call(r.tools, u.copy())
@@ -34066,6 +34881,15 @@ impl Instance {
         return some(try i.agent_file(user, name, mime, got))
     }
 
+    // An agent program's tool call as Weave keeps and shows it: with its person's
+    // secrets hidden, and what save_secret is given to keep, which isn't one yet.
+    fn veiled(i: mut Instance, user: String, call: Json, prior: Json) -> Json {
+        var forms = i.secret_forms(user)
+        let combined = if prior != Json.Null { hold(prior, call.copy()) } else { call.copy() }
+        if let raw_value = acp.secret_given(combined) { forms.extend(vault.forms_of([raw_value.copy(), raw_value.trim().copy()])) }
+        return vault.hidden_words(call, forms)
+    }
+
     // An agent's own tool call, recorded before it runs, once: when the agent
     // says it's starting it, or asks permission for it, whichever is first.
     fn record_tool(i: mut Instance, user: String, agent: String, call: String, tool_call: Json) {
@@ -34104,6 +34928,8 @@ impl Instance {
         }
         // Read first and changed in place, so a write that fails here can't lose the run.
         let tool_call = at(params.copy(), "toolCall")
+        let seen_call = if let r = i.runs.find(run_id.copy()) { some(r.user.copy()) } else { none }
+        let shown_call = if let u = seen_call { i.veiled(u, tool_call.copy(), Json.Null) } else { tool_call.copy() }
         let acp_call = str_at(tool_call.copy(), "toolCallId") ?? String()
         var call = String()
         var user = String()
@@ -34128,12 +34954,12 @@ impl Instance {
                 r.tools.insert(acp_call, call.copy())
                 r.blocks.push(tool_block(call.copy(), parent))
                 if top { r.step_at = now() }
-                r.held.insert(call.copy(), hold(Json.Null, tool_call.copy()))
-                started = acp_started(run_id.copy(), call.copy(), r.blocks, tool_call.copy(), i.test_panic.copy())
+                r.held.insert(call.copy(), hold(Json.Null, shown_call.copy()))
+                started = acp_started(run_id.copy(), call.copy(), r.blocks, shown_call.copy(), i.test_panic.copy())
             }
             if started != Json.Null { try i.event(user.copy(), "tool.started", started) }
         }
-        i.record_tool(user.copy(), agent_id.copy(), call.copy(), tool_call.copy())
+        i.record_tool(user.copy(), agent_id.copy(), call.copy(), shown_call.copy())
         let options = at(params, "options")
         // A side question's answer uses no tools that ask.
         let conversation = try i.store.conversation(user.copy(), conversation_id) ?? Json.Null
@@ -34147,7 +34973,7 @@ impl Instance {
         let mode = i.mode_in_run(defaults.mode_of(agent.copy(), try i.store.defaults(user.copy())), run_id.copy())
         let kind = acp.tool_kind(str_at(tool_call.copy(), "kind") ?? String())
         let run = run_id.copy()
-        let title = acp.tool_title(tool_call.copy())
+        let title = acp.tool_title(shown_call.copy())
         // The person's rules on what it touches come first: deny, then ask, then allow.
         let wrapper = acp.wrapped_mcp(tool_call.copy())
         let examined = if let (_, _, inner) = wrapper.copy() { merge(tool_call.copy(), Obj.new().j("rawInput", inner).done()) } else { tool_call.copy() }
@@ -34195,7 +35021,7 @@ impl Instance {
                 }
             }
         }
-        let delegated = if let (server, tool, _) = wrapper { kind == "other" and acp.handled_by_loom(server, tool) } else { false }
+        let delegated = if let (server, tool, _) = acp.structured_mcp(tool_call.copy()) { kind == "other" and acp.handled_by_loom(server, tool) } else { false }
         if v.then == "allow" or (v.then != "ask" and (delegated or acp.allows_tool_call(mode, kind.copy(), tool_read))) {
             let option = acp.pick_option(options, true, false) ?? String("allow_once")
             p.to.send(Out.Send(acp.respond(rpc, Obj.new().j("outcome", Obj.new().s("outcome", String("selected")).s("optionId", option).done()).done())))
@@ -34226,7 +35052,7 @@ impl Instance {
         // A worker's question comes to the person in its lead's chat, naming it
         // (docs/agents.md, "Limits").
         let worker = i.worker_asking(user.copy(), run.copy())
-        var needed = Obj.new().s("run", run).s("call", call).s("tool", kind).s("title", title).j("detail", cut_input(at(tool_call, "rawInput"))).b("can_always", can_always and not risky).b("risky", risky).maybe("rule", str_at(v.rule, "id"))
+        var needed = Obj.new().s("run", run).s("call", call).s("tool", kind).s("title", title).j("detail", cut_input(at(shown_call, "rawInput"))).b("can_always", can_always and not risky).b("risky", risky).maybe("rule", str_at(v.rule, "id"))
         if worker != Json.Null { needed = needed.j("worker", worker) }
         try i.event(user, "approval.needed", needed.done())
     }
@@ -34819,6 +35645,28 @@ impl Instance {
         i.log(user.copy(), a.agent.copy(), "approval", if kept { "Always allowed: {a.title}" } else if allow { "Allowed: {a.title}" } else { "Denied: {a.title}" }, by.copy())
         if kept { try i.allow_always(user.copy(), a.agent.copy(), a.always.copy(), by.copy()) }
         try i.event(user.copy(), "approval.answered", Obj.new().s("call", a.call.copy()).b("allow", allow).b("always", kept).s("by", by.copy()).done())
+        // Weave's key on a server: signing in there takes a while (add_ssh_server).
+        if name == String("server.key") {
+            if allow {
+                if not by.starts_with("d_") {
+                    let refused = rule_refusal("on-a-device", String("That's answered on one of your person's devices."))
+                    i.answer_call(a.call.copy(), refused.copy())
+                    try i.tool_done(user, a.call, some(String("denied")), refused)
+                    return
+                }
+                if let err(e) = i.put_key(user.copy(), a.copy(), by) {
+                    eprintln("loom: a server's key: {e}")
+                    let failed = tool_error(String("Weave's key couldn't be made."))
+                    i.answer_call(a.call.copy(), failed.copy())
+                    try i.tool_done(user, a.call, none, failed)
+                }
+                return
+            }
+            let refused = rule_refusal("person-said-no", String("Your person said no to the key. If they gave you a password for it, go on with that: run_with_secrets with ssh-with-password in place of ssh, and don't offer the key again unless they ask."))
+            i.answer_call(a.call.copy(), refused.copy())
+            try i.tool_done(user, a.call, some(String("denied")), refused)
+            return
+        }
         // An install takes a while: the installer's thread answers it.
         if allow and (name == "acp.install" or name == "acp.registry") {
             i.slow_calls.insert(a.call.copy(), user.copy())
@@ -35176,6 +36024,8 @@ impl Instance {
         let how = if at(extra.copy(), "secret") != Json.Null { "Let {aname} use it once in a chat, with Allow, and its runs use it there without asking from then on." } else { "Do it in a chat with {aname}, or allow it with a rule on the Rules page where one can." }
         if let said = i.no_one_to_ask(g.user.copy(), g.agent.copy(), run_id.copy(), first_lower(title.trim_suffix("?").copy()), how) { return some(rule_refusal("no-one-to-ask", said)) }
         let call = try i.store.new_id("tc")
+        let given = at(action.copy(), "args")
+        let shown = cut_input(if at(given.copy(), "arguments") == Json.Null { given } else { merge(given.copy(), Obj.new().j("arguments", shown_args(str_at(given.copy(), "name") ?? String(), at(given, "arguments"))).done()) })
         var place: i64 = 0
         var said = String()
         if let r = mut i.runs.find(run_id.copy()) {
@@ -35186,13 +36036,13 @@ impl Instance {
             place = tool_place(r.blocks, call.copy())
             said = said_before(r.blocks, call.copy())
         }
-        let started = Obj.new().s("run", run_id.copy()).s("call", call.copy()).i("block", place).s("tool", String(kind)).s("title", title.copy()).j("input", cut_input(at(action.copy(), "args"))).j("locations", Json.Null)
+        let started = Obj.new().s("run", run_id.copy()).s("call", call.copy()).i("block", place).s("tool", String(kind)).s("title", title.copy()).j("input", shown.copy()).j("locations", Json.Null)
         try i.event(g.user.copy(), "tool.started", step_words(started, said, title.copy(), str_at(at(action.copy(), "args"), "tool") ?? tool.copy(), String(kind), Json.Null, i.test_panic.copy()).done())
         i.approvals.insert(call.copy(), Approval { call: call.copy(), run: run_id.copy(), agent: g.agent.copy(), rpc: Json.Null, options: Json.Null, title: title.copy(), action: action.copy(), proc: String(), always: tool.copy() })
         i.hold_call(call.copy(), req.copy())
         // A risky one is allowed by holding Allow, not a click (docs/acp.md, "Permissions").
         let risky = rules.risky(String(kind), str_at(at(action.copy(), "args"), "command") ?? String(), action.copy())
-        let needed = Obj.new().s("run", run_id).s("call", call).s("tool", String(kind)).s("title", title).j("detail", cut_input(at(action, "args"))).b("can_always", tool.len() > 0).b("risky", risky).done()
+        let needed = Obj.new().s("run", run_id).s("call", call).s("tool", String(kind)).s("title", title).j("detail", shown).b("can_always", tool.len() > 0).b("risky", risky).done()
         try i.event(g.user, "approval.needed", if extra == Json.Null { needed } else { merge(needed, extra) })
         return none
     }
@@ -35324,6 +36174,9 @@ impl Instance {
         try i.event(r.user.copy(), "run.finished", finished.done())
         // The mouse and keys a turn took go back as it ends.
         i.control_turn_ended(r.id.copy())
+        // Secrets saved from the chat are scrubbed from the brain's own session
+        // files and the session is rotated so it doesn't keep them in memory.
+        if r.scrub_forms.len() > 0 { i.after_secret_run(r.copy()) }
         // The message goes again, from the loop, before anything that waited for
         // this turn: in a fresh session, which proceed starts for its seat.
         if moving {
@@ -35356,6 +36209,12 @@ impl Instance {
         // a chat isn't the person's turn, so what they sent goes on after it
         // however it ended.
         i.turns_ended.push((r.user.copy(), r.conversation.copy(), if looked_back { String("done") } else { status.copy() }))
+        // Recycle a process whose sudo setting changed while it was busy.
+        var sudo_stale = false
+        if let existing = i.procs.find(r.proc.copy()) {
+            sudo_stale = existing.sudo != i.access.sudo
+        }
+        if sudo_stale { i.stop_idle_procs() }
         // And the agent's browser closes, once nothing else uses it.
         i.check_browser("{r.user}/{r.agent}")
     }
@@ -35370,7 +36229,11 @@ impl Instance {
         var words = r.words + i64.wrap(u64(r.prompt.len() + r.note.len()))
         for (_, n) in r.tool_in { words += n }
         let kept = try i.store.fill(r.user.copy(), r.seat.copy())
-        try i.store.put_fill(r.user.copy(), r.seat.copy(), context_fill.added(kept, context_fill.turn(r.answering.copy(), r.prompt.copy(), out, words)))
+        // Hidden before it's cut to its first words, so no part of a kept secret is left at the cut.
+        var filled = context_fill.added(kept, context_fill.turn(r.answering.copy(), vault.hidden_by(r.prompt.copy(), r.scrub_forms.copy()), out, words))
+        // Nor does an earlier turn it was said in show it.
+        if r.scrub_forms.len() > 0 { filled = "{vault.hidden_words(try parse(filled), r.scrub_forms.copy())}" }
+        try i.store.put_fill(r.user.copy(), r.seat.copy(), filled)
         try i.show_context(r.user.copy(), r.seat.copy())
     }
 
@@ -35436,6 +36299,12 @@ impl Instance {
                 blocks.push(Obj.new().s("kind", b.kind.copy()).s("text", shown).maybe("parent", inside).maybe("worker", worker).done())
                 if b.kind == "text" and b.parent.len() == 0 { said.push_str(placing.unmarked(b.text.copy())) }
             }
+        }
+        // A kept secret it said anyway never stays in the chat (docs/agents-that-do-things.md, "Secrets").
+        let forms = i.secret_forms(r.user.copy())
+        if forms.len() > 0 {
+            for k in 0usize..blocks.len() { blocks[k] = vault.hidden_words(blocks[k].copy(), forms.copy()) }
+            said = vault.hidden_by(said, forms)
         }
         // A routine's quiet run, or a step of its flow, leaves nothing in the chat
         // but what its agent posted with routine_post (docs/routines.md, "Routines"), failed
@@ -36837,9 +37706,95 @@ impl Instance {
         i.chat.voice_to.send(voicenote.Job.Hearing(hear))
     }
 
+    // POST /api/voice/hear: turns browser audio (24 kHz 16-bit mono WAV/PCM or Ogg Opus)
+    // into text using the person's configured dictation service on the voice worker thread.
+    // The service key never leaves the instance.
+    fn voice_hear_route(i: mut Instance, req: Request) -> Response? ! Error {
+        if req.method != "POST" { return some(http_error(405, "bad_method", String("Use POST /api/voice/hear."))) }
+        let device = try i.bearer(req) else return some(http_error(401, "unauthorized", String("That token isn't signed in.")))
+        if req.body.len() == 0 { return some(http_error(400, "empty", String("No audio was sent."))) }
+        if req.body.len() > 6291456 { return some(http_error(413, "too_large", String("Voice audio is limited to 6 MB per turn."))) }
+        if i.chat.http_hearing.len() + i.chat.http_saying.len() >= 16 { return some(http_error(503, "busy", String("Too many voice requests are running. Try again in a moment."))) }
+        let (engine, why) = try i.chat_engine(device.user.copy(), "dictation")
+        if engine == Json.Null { return some(http_error(400, "no_engine", if why.len() > 0 { why } else { String("Set up a cloud dictation service in Settings > Voice first.") })) }
+        var ct = (req.header(String("Content-Type")) ?? String()).to_lower_root()
+        if let semi = ct.find(";") { ct = ct[..semi].trim().copy() }
+        var pcm = List<u8>()
+        var ogg = List<u8>()
+        if ct == "audio/ogg" or ct == "application/ogg" {
+            ogg = req.body.copy()
+        } else if ct == "audio/pcm" or ct == "application/octet-stream" {
+            pcm = req.body.copy()
+        } else if ct == "audio/wav" or ct == "audio/wave" or ct == "audio/x-wav" or ct.len() == 0 {
+            match voicenote.wav_pcm(req.body.copy()) {
+                ok(p) => pcm = p,
+                err(e) => return some(http_error(400, "bad_audio", e)),
+            }
+        } else {
+            return some(http_error(415, "bad_audio", String("Send 24 kHz 16-bit mono WAV, PCM or Ogg Opus audio.")))
+        }
+        // 120 seconds at 24 kHz 16-bit mono = 5,760,000 bytes.
+        if pcm.len() > 5760000 { return some(http_error(400, "too_long", String("Voice audio is limited to 120 seconds per turn."))) }
+        var lang = str_at(engine.copy(), "language") ?? String()
+        for (k, v) in url.form_decode(req.query.copy()) {
+            if k == "language" and v.trim().len() > 0 { lang = v.trim().copy() }
+        }
+        i.chat.next_key += 1
+        let key = i.chat.next_key
+        let hear = voicenote.Hear { key: key, service: str_at(engine.copy(), "engine") ?? String(), api_key: str_at(engine.copy(), "key") ?? String(), model: str_at(engine.copy(), "model") ?? String(), language: lang, streams: at(engine, "streams") == Json.Bool(true), place: i.chat_voice_place(), audio: ogg, url: String(), pcm: pcm }
+        i.chat.http_hearing.insert(key, req.copy())
+        i.chat.voice_to.send(voicenote.Job.Hearing(hear))
+        return none
+    }
+
+    // POST /api/voice/say: turns short text into 24 kHz WAV speech using the person's
+    // configured speech service on the voice worker thread. Never exposes keys.
+    fn voice_say_route(i: mut Instance, req: Request) -> Response? ! Error {
+        if req.method != "POST" { return some(http_error(405, "bad_method", String("Use POST /api/voice/say."))) }
+        let device = try i.bearer(req) else return some(http_error(401, "unauthorized", String("That token isn't signed in.")))
+        if req.body.len() == 0 { return some(http_error(400, "bad_request", String("Send JSON with text."))) }
+        if req.body.len() > 16384 { return some(http_error(413, "too_large", String("Voice request body is too large."))) }
+        if i.chat.http_hearing.len() + i.chat.http_saying.len() >= 16 { return some(http_error(503, "busy", String("Too many voice requests are running. Try again in a moment."))) }
+        let body = match parse(String.from_utf8(req.body.copy()) ?? String()) {
+            ok(j) => j,
+            err(_) => return some(http_error(400, "bad_request", String("Body must be JSON."))),
+        }
+        let text = (str_at(body.copy(), "text") ?? String()).trim().copy()
+        if text.len() == 0 { return some(http_error(400, "bad_request", String("text is empty."))) }
+        if text.len() > 2000 { return some(http_error(400, "too_long", String("At most 2000 bytes per spoken piece."))) }
+        let (engine, why) = try i.chat_engine(device.user.copy(), "speech")
+        if engine == Json.Null { return some(http_error(400, "no_engine", if why.len() > 0 { why } else { String("Set up a cloud speech service in Settings > Voice first.") })) }
+        let voice = str_at(body.copy(), "voice") ?? (str_at(engine.copy(), "voice") ?? String())
+        let speed = at(body, "speed").as_f64() ?? (at(engine.copy(), "speed").as_f64() ?? 1.0)
+        i.chat.next_key += 1
+        let key = i.chat.next_key
+        let say = voicenote.Say { key: key, service: str_at(engine.copy(), "engine") ?? String(), api_key: str_at(engine.copy(), "key") ?? String(), model: str_at(engine.copy(), "model") ?? String(), voice: voice, speed: speed, text: text, place: i.chat_voice_place(), wav: true }
+        i.chat.http_saying.insert(key, req.copy())
+        i.chat.voice_to.send(voicenote.Job.Saying(say))
+        return none
+    }
+
     // What the voice worker did: a note heard, which asks with its words, or a reply
     // said, which goes to Telegram as a voice note under the answer.
     fn chat_voice_done(i: mut Instance, d: voicenote.Done) ! Error {
+        if let req = i.chat.http_hearing.remove(d.key) {
+            if d.error.len() > 0 {
+                i.server.respond(req, http_error(502, "voice_failed", d.error))
+            } else if d.seconds > 120.0 {
+                i.server.respond(req, http_error(400, "too_long", String("Voice audio is limited to 120 seconds per turn.")))
+            } else {
+                i.server.respond(req, json_response(200, Obj.new().s("text", d.words.trim().copy()).j("seconds", Json.Float(d.seconds)).done()))
+            }
+            return
+        }
+        if let req = i.chat.http_saying.remove(d.key) {
+            if d.error.len() > 0 {
+                i.server.respond(req, http_error(502, "voice_failed", d.error))
+            } else {
+                i.server.respond(req, Response.new(200, String("audio/wav"), d.audio.copy()).with_header(String("Cache-Control"), String("no-store")).with_header(String("X-Content-Type-Options"), String("nosniff")))
+            }
+            return
+        }
         if i.call_heard(d.copy()) { return }
         if let (user, v) = i.chat.saying.remove(d.key) {
             if d.error.len() > 0 {
@@ -36878,7 +37833,7 @@ impl Instance {
         i.chat.next_key += 1
         let key = i.chat.next_key
         let speed = at(engine.copy(), "speed").as_f64() ?? 1.0
-        let say = voicenote.Say { key: key, service: str_at(engine.copy(), "engine") ?? String(), api_key: str_at(engine.copy(), "key") ?? String(), model: str_at(engine.copy(), "model") ?? String(), voice: str_at(engine, "voice") ?? String(), speed: speed, text: said.copy(), place: i.chat_voice_place() }
+        let say = voicenote.Say { key: key, service: str_at(engine.copy(), "engine") ?? String(), api_key: str_at(engine.copy(), "key") ?? String(), model: str_at(engine.copy(), "model") ?? String(), voice: str_at(engine, "voice") ?? String(), speed: speed, text: said.copy(), place: i.chat_voice_place(), wav: false }
         i.chat.saying.insert(key, (p.user.copy(), telegram.Voice { chat: p.channel.copy(), topic: p.topic.copy(), reply_to: p.asked.copy(), name: p.name.copy(), audio: List<u8>() }))
         i.chat.voice_to.send(voicenote.Job.Saying(say))
     }
@@ -38499,7 +39454,7 @@ impl Instance {
         }
         let model = str_at(args, "model") ?? String()
         let profile = try i.current_profile(user.copy(), program.copy())
-        let env = merge(try i.login_env_on(a.copy(), profile.copy()), acp.program_env(try i.settings_filled(a.env.copy())))
+        let env = merge(try i.login_env_on(a.copy(), profile.copy()), try i.env_of(a.copy(), try i.settings_filled(a.env.copy())))
         let socket = w.socket else return
         let key = "preview/{socket.id()}/"
         var earlier = List<String>()
@@ -38515,9 +39470,9 @@ impl Instance {
         }
         i.next_job += 1
         let tag = "{key}{i.next_job}"
-        let job = logins.Job { program: tag.copy(), model: model, command: a.command.copy(), args: a.args.copy(), env: env, method: String(), away: false, check_only: true, test_answer: false }
+        let job = logins.Job { id: i.next_job, program: tag.copy(), model: model, command: a.command.copy(), args: a.args.copy(), env: env, method: String(), away: false, check_only: true, test_answer: false, keys: List<String>() }
         let to = logins.start(job, i.login_said.sender(), i.waker)
-        i.signing.insert(tag, Signing { preview: some(w), program: program.copy(), to: to, user: user.copy(), dir: String(), profile: profile.copy(), url: String(), message: String(), checking: true, check_only: true, error: String() })
+        i.signing.insert(tag, Signing { id: i.next_job, preview: some(w), program: program.copy(), to: to, user: user.copy(), dir: String(), profile: profile.copy(), url: String(), message: String(), checking: true, check_only: true, error: String() })
     }
 
     fn cmd(i: mut Instance, s: ServerSocket, user: String, device: String, f: Json) ! Error {
@@ -38527,6 +39482,10 @@ impl Instance {
         if name == "acp.picker" {
             let listed = try i.picker(user, args)
             i.answer_cmd(Waiter { socket: some(s), id: id }, listed)
+            return
+        }
+        if name == "access.check" {
+            try i.check_server(Waiter { socket: some(s), id: id }, user, device, args)
             return
         }
         if name == "acp.models" {
@@ -38930,7 +39889,7 @@ impl Instance {
             }
             return
         }
-        i.registry = d.value.copy()
+        i.registry = installer.with_plan(d.value.copy())
         i.registry_time = now()
         i.keep_registry()
         // A found program the registry has a newer version of moves to it.
@@ -38984,7 +39943,7 @@ impl Instance {
             err(_) => return,
         }
         if str_at(kept.copy(), "address") != some(i.registry_at.copy()) { return }
-        i.registry = at(kept.copy(), "registry")
+        i.registry = installer.with_plan(at(kept.copy(), "registry"))
         i.registry_time = int_at(kept, "at") ?? 0
         if i.registry != Json.Null and now() - i.registry_time >= REGISTRY_FRESH_MS { i.read_registry() }
     }
@@ -39242,10 +40201,181 @@ impl Instance {
             }
             if not busy { idle.push(key.copy()) }
         }
+        // And one that runs with what the settings said before, or on a lent login
+        // that's running out: its next message starts it again.
+        for (key, p) in i.procs {
+            if p.pending.len() > 0 or p.waiting.len() > 0 or idle.contains(key.copy()) { continue }
+            if p.sudo == i.access.sudo and (p.token_until == 0 or p.token_until - t > LENT_LEFT_MS) { continue }
+            var busy = false
+            for (_, r) in i.runs {
+                if r.proc == key { busy = true }
+            }
+            if not busy { idle.push(key.copy()) }
+        }
         for key in idle {
             if let p = i.procs.remove(key) {
                 i.stop_proc(p.to)
             }
+        }
+    }
+
+    // --- What agents may do here (server/agent_access.calx) ---
+
+    // As Weave starts: ssh gets its key and servers, and the packages the agents
+    // installed come back where the container was made again.
+    fn access_start(i: mut Instance) {
+        if i.access.ssh {
+            if let err(e) = i.apply_ssh() { eprintln("loom: ssh isn't set up: {e}") }
+        }
+        i.restore_packages()
+    }
+
+    fn restore_packages(i: Instance) {
+        if not i.access.sudo or not agent_access.guards() or not fs.exists(String(agent_access.RESTORE)) { return }
+        let job = routine_gate.Job { run: String(PACKAGES_RUN), program: String("sudo"), args: [String("-n"), String(agent_access.RESTORE)], env: List<(String, String)>(), dir: i.data.copy(), ms: 900000 }
+        routine_gate.start(job, i.routine_work.done.sender(), i.waker)
+    }
+
+    // Weave's own ssh key, made the first time and kept sealed. Its public half goes in `access`.
+    fn ssh_key(i: mut Instance) -> String ! Error {
+        let aad = "weave/agent_ssh_key".to_bytes()
+        if let kept = try i.store.meta("agent_ssh_key") {
+            let (n, sealed) = kept.split_once(" ") ?? (String(), String())
+            let nonce = bytes.from_hex(n.copy()) else fail "Weave's ssh key can't be read"
+            let hidden = bytes.from_hex(sealed.copy()) else fail "Weave's ssh key can't be read"
+            let opened = i.sealer.decrypt(nonce, hidden, aad) else fail "Weave's ssh key doesn't open with this instance's key"
+            return String.from_utf8(opened) ?? String()
+        }
+        let (public, private) = try agent_access.make_key()
+        let nonce = random_bytes(24)
+        let sealed = i.sealer.encrypt(nonce.copy(), private.to_bytes(), aad)
+        try i.store.set_meta("agent_ssh_key", "{bytes.hex(nonce)} {bytes.hex(sealed)}")
+        i.access.key = public
+        try i.store.set_meta("agent_access", "{agent_access.json(i.access.copy())}")
+        return private
+    }
+
+    fn apply_ssh(i: mut Instance) ! Error {
+        let private = if i.access.ssh { try i.ssh_key() } else { String() }
+        try agent_access.give_ssh(i.access.copy(), private, "{logins.home_dir()}/.ssh")
+    }
+
+    // access.get and access.put: only the owner, on one of their devices.
+    fn access_command(i: mut Instance, user: String, device: String, name: String, args: Json) -> Answer ! Error {
+        if try i.store.role(user.copy()) != some(String("owner")) or not device.starts_with("d_") { return Answer.Refused(String("not_allowed"), String("Only the instance's owner says what agents may do here.")) }
+        if name == "access.put" {
+            let was = i.access.copy()
+            var k = was.copy()
+            if let v = bool_at(args.copy(), "sudo") { k.sudo = v }
+            if let v = bool_at(args.copy(), "ssh") { k.ssh = v }
+            if at(args.copy(), "servers") != Json.Null {
+                match agent_access.servers_of(at(args, "servers")) {
+                    ok(l) => k.servers = l,
+                    err(e) => return Answer.Refused(String("bad_request"), "{e}"),
+                }
+            }
+            i.access = k.copy()
+            if let err(e) = i.apply_ssh() {
+                i.access = was
+                eprintln("loom: ssh isn't set up: {e}")
+                return Answer.Refused(String("unavailable"), String("SSH couldn't be set up on Weave's computer."))
+            }
+            try i.store.set_meta("agent_access", "{agent_access.json(i.access.copy())}")
+            if was.sudo != k.sudo {
+                if let old = i.boxes.copy() {
+                    var b = old.copy()
+                    b.sudo = k.sudo
+                    i.boxes = some(b)
+                }
+                i.stop_idle_procs()
+                i.restore_packages()
+                i.log(user.copy(), String(), "agent", if k.sudo { "Agents may install programs" } else { "Agents may no longer install programs" }, device.copy())
+            }
+            if was.ssh != k.ssh { i.log(user.copy(), String(), "agent", if k.ssh { "Agents may use SSH" } else { "Agents may no longer use SSH" }, device.copy()) }
+            if "{agent_access.json(was)}" != "{agent_access.json(i.access.copy())}" { i.log(user, String(), "agent", "Changed the servers agents reach over SSH: {i.access.servers.len()}", device) }
+        }
+        var installed = List<Json>()
+        if let path = variable(String("WEAVE_PACKAGES")) {
+            if let ok(some(text)) = fs.read_text(path) {
+                for line in text.split("\n") {
+                    if line.trim().len() > 0 { installed.push(Json.Str(line.trim().copy())) }
+                }
+            }
+        }
+        let said = merge(agent_access.json(i.access.copy()), Obj.new().b("sandboxes", i.boxes != none).b("guarded", agent_access.guards()).j("installed", Json.Array(installed)).done())
+        return Answer.Value(Obj.new().j("access", said).done())
+    }
+
+    // access.check: whether Weave's key gets into a server.
+    fn check_server(i: mut Instance, w: Waiter, user: String, device: String, args: Json) ! Error {
+        if try i.store.role(user.copy()) != some(String("owner")) or not device.starts_with("d_") {
+            i.answer_cmd(w, Answer.Refused(String("not_allowed"), String("Only the instance's owner says what agents may do here.")))
+            return
+        }
+        let name = str_at(args, "name") ?? String()
+        var known = false
+        for s in i.access.servers {
+            if s.name == name { known = true }
+        }
+        if not i.access.ssh or not known {
+            i.answer_cmd(w, Answer.Refused(String("not_found"), String("Turn SSH on and save the server first.")))
+            return
+        }
+        i.next_job += 1
+        let run = "ssh/{i.next_job}"
+        i.ssh_checks.insert(run.copy(), w.copy())
+        routine_gate.start(routine_gate.Job { run: run, program: String("ssh"), args: agent_access.check_args(name), env: List<(String, String)>(), dir: i.data.copy(), ms: 20000 }, i.routine_work.done.sender(), i.waker)
+    }
+
+    // The login the owner's own agent takes into its sandbox: what the program here
+    // is signed in with, for a while and with nothing to renew it by, so the sandbox
+    // never holds the login itself. Its settings can still name their own.
+    fn lent_login(i: mut Instance, user: String, a: AcpAgent, profile: String, settings: Json) -> (Json, i64) ! Error {
+        let none_lent = (Obj.new().done(), i64(0))
+        if i.login_kind(a.copy()) != "claude" { return none_lent }
+        for variable_name in ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"] {
+            if at(settings.copy(), variable_name) != Json.Null { return none_lent }
+        }
+        let dir = if profile.len() > 0 { profile.copy() } else { try i.current_profile(user.copy(), a.name.copy()) }
+        let (token, ends) = logins.claude_token(dir.copy()) else return none_lent
+        try i.store.set_meta("lent_login:{a.name}", "{Obj.new().i("at", now()).s("user", user.copy()).s("dir", dir.copy()).done()}")
+        if ends > 0 and ends - now() < LENT_LEFT_MS {
+            try i.renew_login(user, a, dir)
+            fail "Claude's login is being renewed for this agent's sandbox. Send your message again in half a minute."
+        }
+        return (Obj.new().s("CLAUDE_CODE_OAUTH_TOKEN", token).done(), ends)
+    }
+
+    // Has the program here answer once, which makes it renew its own login.
+    fn renew_login(i: mut Instance, user: String, a: AcpAgent, dir: String) ! Error {
+        let tag = "{LENT_RUN}{a.name}"
+        if now() - (i.renewed.get(tag.copy()) ?? 0) < 120000 { return }
+        i.renewed.insert(tag.copy(), now())
+        let env = merge(try i.login_env_on(a.copy(), dir), try i.env_of(a.copy(), try i.settings_filled(a.env.copy())))
+        i.next_job += 1
+        let job = logins.Job { id: i.next_job, program: tag.copy(), model: String(), command: a.command.copy(), args: a.args.copy(), env: env, method: String(), away: false, check_only: true, test_answer: true, keys: List<String>() }
+        let to = logins.start(job, i.login_said.sender(), i.waker)
+        i.signing.insert(tag, Signing { id: i.next_job, preview: none, program: a.name.copy(), to: to, user: user.copy(), dir: String(), profile: String(), url: String(), message: String(), checking: true, check_only: true, error: String() })
+    }
+
+    // Renews a login lent to a sandbox in the last day before it runs out.
+    fn renew_lent_logins(i: mut Instance) {
+        if i.boxes == none { return }
+        if let err(e) = i.renew_lent_in() { eprintln("loom: a lent login: {e}") }
+    }
+
+    fn renew_lent_in(i: mut Instance) ! Error {
+        for a in try i.store.acp_agents() {
+            if i.login_kind(a.copy()) != "claude" { continue }
+            let kept = try i.store.meta("lent_login:{a.name}") else continue
+            let j = match parse(kept) {
+                ok(v) => v,
+                err(_) => continue,
+            }
+            if now() - (int_at(j.copy(), "at") ?? 0) > 86400000 { continue }
+            let dir = str_at(j.copy(), "dir") ?? String()
+            let (_, ends) = logins.claude_token(dir.copy()) else continue
+            if ends > 0 and ends - now() < LENT_LEFT_MS { try i.renew_login(str_at(j, "user") ?? String(), a.copy(), dir) }
         }
     }
 
@@ -39259,8 +40389,9 @@ impl Instance {
 
     // Takes what the agent programs' threads said of the programs stopped.
     fn take_stopped(i: mut Instance) {
-        while let _ = i.stopped.next() {
+        while let key = i.stopped.next() {
             if i.stopping > 0 { i.stopping -= 1 }
+            i.scrub_stopped(key)
         }
     }
 
@@ -39274,8 +40405,9 @@ impl Instance {
                 eprintln("loom: {i.stopping} agent programs didn't stop in time")
                 return
             }
-            if let _ = unsafe { i.stopped.wait_for(u64.wrap(left) * 1000000) } {
+            if let key = unsafe { i.stopped.wait_for(u64.wrap(left) * 1000000) } {
                 i.stopping -= 1
+                i.scrub_stopped(key)
             }
         }
     }
@@ -39508,6 +40640,7 @@ impl Instance {
             return Answer.Value(empty)
         }
         if name.starts_with("voice.") { return try i.voice_command(user, device, name, args) }
+        if name == "conversation.clear" { return try i.clear_room(user, device, args) }
         if name == "room.resend" { return try i.resend(user, device, args) }
         if name == "run.retry" {
             if not device.starts_with("d_") { return Answer.Refused(String("forbidden"), String("Only the person, on one of their devices, tries a reply again.")) }
@@ -39811,7 +40944,7 @@ impl Instance {
             if name == "conversation.rename" {
                 let title = str_at(args, "title") ?? String()
                 try i.store.rename_conversation(user.copy(), id.copy(), title.copy())
-                // A group chat's name is its title.
+                // A group chat's name is the conversation's title.
                 var shown = Obj.new().s("id", id.copy()).s("title", title.copy())
                 if room != Json.Null and title.trim().len() > 0 {
                     let renamed = merge(room.copy(), Obj.new().s("name", title.trim().copy()).done())
@@ -40818,6 +41951,7 @@ impl Instance {
             if rerouted { i.warm_router(user) }
             return Answer.Value(Obj.new().j("defaults", kept).done())
         }
+        if name == "access.get" or name == "access.put" { return try i.access_command(user, device, name, args) }
         if name.starts_with("rule.") { return try i.rule_command(user, device, name, args) }
         if name == "memory.list" {
             let limit = int_at(args.copy(), "limit") ?? 100
@@ -41128,6 +42262,126 @@ impl Instance {
             changes = changes.s("shape", was_shape)
             return try i.command(user, device, String("agent.update"), changes.done())
         }
+        if name == "agent.copy_chats" {
+            if not device.starts_with("d_") { return Answer.Refused(String("forbidden"), String("Duplicating an agent's chats is your person's, in the app.")) }
+            let from_id = str_at(args.copy(), "from") ?? String()
+            let to_id = str_at(args, "to") ?? String()
+            if from_id.len() == 0 or to_id.len() == 0 or from_id == to_id { return Answer.Refused(String("bad_request"), String("from and to must be two different agents.")) }
+            if try i.store.agent(user.copy(), from_id.copy()) == none { return Answer.Refused(String("not_found"), "There's no agent {from_id}.") }
+            if try i.store.agent(user.copy(), to_id.copy()) == none { return Answer.Refused(String("not_found"), "There's no agent {to_id}.") }
+            var copied_convs: i64 = 0
+            var copied_msgs: i64 = 0
+            var main_id = String()
+            // Every chat is made first, so a line that opens a thread can point
+            // to the copy's own thread, whichever comes first.
+            var pairs = List<(Json, Json)>()
+            var new_ids = Map<String, String>()
+            for c in try i.store.conversations(user.copy()) {
+                if str_at(c.copy(), "agent") != some(from_id.copy()) { continue }
+                if at(c.copy(), "room") != Json.Null or bool_at(c.copy(), "side") == some(true) { continue }
+                if at(c.copy(), "task") != Json.Null or at(c.copy(), "routine") != Json.Null { continue }
+                let old_cid = str_at(c.copy(), "id") ?? String()
+                let title = str_at(c.copy(), "title") ?? String()
+                let created_at = int_at(c.copy(), "at") ?? now()
+                let made = try i.store.add_conversation_at(user.copy(), to_id.copy(), title, created_at)
+                let new_cid = str_at(made.copy(), "id") ?? String()
+                if bool_at(c.copy(), "main") == some(true) {
+                    _ = try i.store.set_main_chat(user.copy(), to_id.copy(), new_cid.copy())
+                    main_id = new_cid.copy()
+                }
+                new_ids.insert(old_cid, new_cid)
+                pairs.push((c.copy(), made))
+            }
+            for (c, made) in pairs {
+                let old_cid = str_at(c.copy(), "id") ?? String()
+                let new_cid = str_at(made.copy(), "id") ?? String()
+                if at(c.copy(), "archived") != Json.Null { _ = try i.store.archive_thread(user.copy(), new_cid.copy(), true) }
+                var all = List<Json>()
+                var before: String? = none
+                loop {
+                    let (page, more) = try i.store.messages(user.copy(), old_cid.copy(), before.copy(), 500)
+                    if page.len() == 0 { break }
+                    var joined = List<Json>()
+                    for m in page { joined.push(m.copy()) }
+                    for m in all { joined.push(m.copy()) }
+                    all = joined
+                    if not more { break }
+                    before = str_at(all[0].copy(), "id")
+                    if before == none { break }
+                }
+                var written = List<Json>()
+                for m in all {
+                    if at(m.copy(), "deleted") != Json.Null { continue }
+                    let role = str_at(m.copy(), "role") ?? String("person")
+                    var safe_blocks = List<Json>()
+                    if let Json.Array(bs) = at(m.copy(), "blocks") {
+                        for b in bs {
+                            let bk = str_at(b.copy(), "kind") ?? String()
+                            if bk == "mark" and str_at(b.copy(), "conversation") != none {
+                                // One to a chat that isn't copied would open the original's.
+                                if let there = new_ids.find(str_at(b.copy(), "conversation") ?? String()) {
+                                    safe_blocks.push(merge(b.copy(), Obj.new().s("conversation", there.copy()).done()))
+                                }
+                                continue
+                            }
+                            if bk == "text" or bk == "thought" or bk == "plan" or bk == "file" or bk == "view" or bk == "app" or bk == "notice" or bk == "mark" {
+                                safe_blocks.push(b.copy())
+                            }
+                        }
+                    }
+                    if safe_blocks.len() == 0 { continue }
+                    let new_mid = try i.store.new_id("msg")
+                    var nm = Obj.new().s("id", new_mid).s("conversation", new_cid.copy()).s("role", role.copy()).i("at", int_at(m.copy(), "at") ?? now()).j("blocks", Json.Array(safe_blocks))
+                    if role == "agent" { nm = nm.s("agent", to_id.copy()).s("status", String("done")) } else if let from_dev = str_at(m.copy(), "from") { nm = nm.s("from", from_dev) }
+                    if at(m.copy(), "sources") != Json.Null { nm = nm.j("sources", at(m.copy(), "sources")) }
+                    let done_m = nm.done()
+                    try i.store.put_message(user.copy(), done_m.copy())
+                    written.push(done_m)
+                    copied_msgs += 1
+                }
+                let final_conv = try i.store.conversation(user.copy(), new_cid.copy()) ?? made.copy()
+                try i.event(user.copy(), "conversation.created", Obj.new().j("conversation", final_conv).done())
+                let start = if written.len() > 50 { written.len() - 50 } else { 0usize }
+                for k in start..written.len() {
+                    try i.event(user.copy(), "message.created", Obj.new().s("conversation", new_cid.copy()).j("message", written[k].copy()).done())
+                }
+                copied_convs += 1
+            }
+            i.log(user.copy(), to_id.copy(), "agent", "Copied {copied_convs} chats ({copied_msgs} messages) from {from_id}", device)
+            return Answer.Value(Obj.new().i("conversations", copied_convs).i("messages", copied_msgs).maybe("main", if main_id.len() > 0 { some(main_id) } else { none }).done())
+        }
+        if name == "share.create" {
+            if not device.starts_with("d_") { return Answer.Refused(String("forbidden"), String("Public share links are your person's alone, in the app.")) }
+            let sha = str_at(args.copy(), "file") ?? String()
+            if not is_sha(sha.copy()) { return Answer.Refused(String("bad_request"), String("file must be a valid file hash.")) }
+            let f = try i.store.file(user.copy(), sha.copy()) else return Answer.Refused(String("not_found"), String("There's no such file."))
+            let fname = safe_name(str_at(args.copy(), "name") ?? str_at(f.copy(), "name") ?? String("file"))
+            let mime = str_at(f, "mime") ?? String("application/octet-stream")
+            let expires_at: i64 = if let secs = int_at(args.copy(), "seconds") {
+                if secs < 1 or secs > 315360000 { return Answer.Refused(String("bad_request"), String("seconds must be positive.")) }
+                now() + secs * 1000
+            } else {
+                let days = int_at(args, "days") ?? 7
+                if days < 0 or days > 3650 { return Answer.Refused(String("bad_request"), String("days must be 0 (until revoked) or between 1 and 3650.")) }
+                if days == 0 { 0 } else { now() + days * 86400000 }
+            }
+            let token = bytes.hex(random_bytes(24))
+            let token_hash = bytes.hex(sha256(token.to_bytes()))
+            let share = try i.store.public_share_create(user.copy(), sha, fname, mime, token_hash, expires_at)
+            return Answer.Value(Obj.new().j("share", share).s("token", token.copy()).s("path", "/s/{token}").done())
+        }
+        if name == "share.list" {
+            if not device.starts_with("d_") { return Answer.Refused(String("forbidden"), String("Public share links are your person's alone, in the app.")) }
+            let shares = try i.store.public_share_list(user)
+            return Answer.Value(Obj.new().j("shares", Json.Array(shares)).done())
+        }
+        if name == "share.revoke" {
+            if not device.starts_with("d_") { return Answer.Refused(String("forbidden"), String("Public share links are your person's alone, in the app.")) }
+            let id = str_at(args, "id") ?? String()
+            if id.len() == 0 { return Answer.Refused(String("bad_request"), String("id is required.")) }
+            let share = try i.store.public_share_revoke(user, id) else return Answer.Refused(String("not_found"), String("There's no such shared link."))
+            return Answer.Value(Obj.new().j("share", share).done())
+        }
         if name == "agent.pin" {
             // Pinned agents go at the top of the list, in the order they were
             // pinned. Where an agent sits isn't a change to it: no revision.
@@ -41352,6 +42606,8 @@ impl Instance {
             for a in try i.store.acp_agents() {
                 if not try i.may_use(user.copy(), a.name.copy()) { continue }
                 let title = registry_title(i.registry.copy(), a.name.copy())
+                // Its registry agent's icon, so a brain has the same one everywhere.
+                let icon = str_at(installer.entry_of(i.registry.copy(), registry_match(i.registry.copy(), a.name.copy()) ?? String()), "icon_svg")
                 // The limits of the person's plan with it, where it reports them.
                 let limits = try i.store.plan_limits(user.copy(), a.name.copy())
                 // The newest version the registry has, for one that follows it.
@@ -41359,6 +42615,9 @@ impl Instance {
                 var program = try i.program_shared(user.copy(), a)
                 if let t = title {
                     if let Json.Object(m) = mut program { m.insert(String("title"), Json.Str(t)) }
+                }
+                if let svg = icon {
+                    if let Json.Object(m) = mut program { m.insert(String("icon_svg"), Json.Str(svg)) }
                 }
                 if let vs = versions {
                     let (_, l) = vs
@@ -41452,7 +42711,18 @@ impl Instance {
                 } else {
                     env.m.insert(String(var_name), Json.Str(key.copy()))
                 }
-                if kind == "qwen" and (at(args.copy(), "baseUrl") != Json.Null or at(args, "model") != Json.Null) {
+                if provider == provider_keys.PLAN {
+                    let base_url = (str_at(args.copy(), "baseUrl") ?? String()).trim().trim_suffix("/").copy()
+                    if not logins.provider_address(base_url.copy()) or (key.len() > 0 and base_url.contains(key.copy())) {
+                        return Answer.Refused(String("bad_request"), String("Use a provider URL and model without credentials or URL parameters."))
+                    }
+                    _ = env.m.remove(String(provider_keys.PLAN_MODELS))
+                    if key.len() == 0 or base_url.len() == 0 or base_url == provider_keys.PLAN_ADDRESS {
+                        _ = env.m.remove(String(provider_keys.PLAN_BASE))
+                    } else {
+                        env.m.insert(String(provider_keys.PLAN_BASE), Json.Str(base_url))
+                    }
+                } else if kind == "qwen" and (at(args.copy(), "baseUrl") != Json.Null or at(args, "model") != Json.Null) {
                     let base_url = (str_at(args, "baseUrl") ?? String()).trim().copy()
                     let model = (str_at(args, "model") ?? String()).trim().copy()
                     if not logins.provider_address(base_url.copy()) or (key.len() > 0 and (base_url.contains(key.copy()) or model.contains(key.copy()))) {
@@ -41469,7 +42739,8 @@ impl Instance {
                         _ = env.m.remove(String("OPENAI_MODEL"))
                     }
                 }
-                if kind == "qwen" { try i.store.delete_meta("login_ok:{program_name}") }
+                if kind == "qwen" or kind == "qwen-plan" or kind == "gemini" { try i.store.delete_meta("login_ok:{program_name}") }
+                try i.store.delete_meta("key_bad:{program_name}")
                 try i.store.set_acp_settings(program_name.copy(), a.source.copy(), a.version.copy(), env.done())
                 i.stop_program(program_name.copy())
                 let changed = try i.store.acp_agent(program_name.copy()) else return Answer.Value(empty)
@@ -41588,7 +42859,8 @@ impl Instance {
                     }
                 }
             }
-            if i.login_kind(program.copy()) == "qwen" { try i.store.delete_meta("login_ok:{program_name}") }
+            if i.login_kind(program.copy()) == "qwen" or i.login_kind(program.copy()) == "qwen-plan" { try i.store.delete_meta("login_ok:{program_name}") }
+            try i.store.delete_meta("key_bad:{program_name}")
             try i.store.set_acp_settings(program_name.copy(), program.source.copy(), program.version.copy(), env.done())
             i.stop_program(program_name.copy())
             let changed = try i.store.acp_agent(program_name) else return Answer.Value(empty)

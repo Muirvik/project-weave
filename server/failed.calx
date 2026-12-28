@@ -8,6 +8,7 @@ module server.failed
 import std.json.{Json}
 import shared.obj.{Obj, str_at}
 import server.brains
+import server.logins
 
 // How much of what the program said the card keeps, in bytes.
 pub const DETAILS_MOST: usize = 2000
@@ -23,6 +24,7 @@ pub fn kind_of(status: String, error: String) -> str {
     let m = error.to_lower_root()
     if status == "limit" and (m.len() == 0 or m.contains("max_tokens") or m.contains("max_turn")) { return "limit" }
     if m.contains("instance restarted") { return "restarted" }
+    if error.trim() == logins.GEMINI_CLOSED { return "auth" }
     let auth: List<str> = ["401", "unauthorized", "authentication", "not authenticated", "invalid api key", "invalid_api_key", "invalid x-api-key", "isn't signed in", "not signed in", "oauth token", "token has expired", "token expired", "/login", "log in again", "sign in again", "please login", "please log in", "credentials"]
     for p in auth {
         if m.contains(p) { return "auth" }
@@ -69,6 +71,9 @@ pub fn quiet_after_all(from_workers: bool, status: String, error: String) -> boo
 // Weave wrote itself, which already says what to do, is kept as it is.
 pub fn line_of(kind: str, program: String, error: String) -> String {
     let p = brains.title(program)
+    if kind == "auth" and error.trim() == logins.GEMINI_CLOSED { return error.trim().copy() }
+    // OpenCode and Qwen Code have no sign-in to run out: their model's provider has a key.
+    if kind == "auth" and (program.to_lower_root().contains("opencode") or program.to_lower_root().contains("qwen")) { return "The provider of this model refused {p}'s key. Check the key under Brains, or choose another model." }
     if kind == "auth" { return "{p}'s sign-in ran out, so this reply stopped." }
     if kind == "usage" { return "{p} ran out of usage, so this reply stopped." }
     if kind == "context" { return String("This chat got too long for the model. Start a new session to go on.") }

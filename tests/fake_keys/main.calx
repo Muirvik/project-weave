@@ -1,0 +1,30 @@
+module tests.fake_keys.main
+
+// Providers that say whether they take a key, for tests (server/provider_keys.calx,
+// WEAVE_KEY_CHECK): `/{VARIABLE}` answers 200 for a key that ends in `good`, with the
+// models of a plan, and 401 for any other. It listens on 127.0.0.1 and prints
+// `fake keys: http://127.0.0.1:PORT` once it does.
+//
+//     calx tests/fake_keys/main.calx
+import std.http.server.{Request, Response, Server}
+import std.io
+
+fn answer(req: Request) -> Response {
+    let key = req.header(String("authorization")) ?? req.header(String("x-goog-api-key")) ?? String()
+    if not key.ends_with("good") {
+        return Response.new(401, String("application/json"), String("\{\"error\":\"no such key\"\}").to_bytes())
+    }
+    return Response.new(200, String("application/json"), String("\{\"data\":[\{\"id\":\"qwen9-max\"\},\{\"id\":\"qwen9-image\"\},\{\"id\":\"glm-9\"\}]\}").to_bytes())
+}
+
+fn main() ! Error {
+    var server = try Server.listen(0)
+    println("fake keys: {server.url().trim_suffix("/")}")
+    io.flush()
+    loop {
+        if let req = server.next() {
+            let res = answer(req.copy())
+            server.respond(req, res)
+        }
+    }
+}

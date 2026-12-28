@@ -89,7 +89,7 @@ fn run(i: Instance) ! Error {
     let plain_id = str_at(at(at(plain, "value"), "agent"), "id") ?? String()
 
     let got = try servers_of(mut app, main_id.copy(), "q_9")
-    try check(got.contains("acta npx -y acta-mcp ACTA_URL=https://acta.example.com ACTA_KEY=s3cret-acta-key") and got.contains("web https://mcp.example.com/mcp Authorization=Bearer t0"), "an agent's session gets its MCP servers, with their settings and secrets")
+    try check(got.contains("acta npx -y acta-mcp ACTA_URL=https://acta.example.com ACTA_KEY=•••••") and got.contains("web https://mcp.example.com/mcp Authorization=Bearer t0"), "an agent's session gets its MCP servers, with their settings and secrets, which its reply hides")
     try check(try servers_of(mut app, plain_id, "q_10") == "no servers", "and an agent without any gets only Weave's own")
 
     _ = try app.cmd("q_11", "mcp.delete", Obj.new().s("name", String("web")).done())
@@ -115,7 +115,7 @@ fn run(i: Instance) ! Error {
     let list = try app.cmd("q_r2", "mcp.list", Obj.new().done())
     try check(str_at(at(at(renamed, "value"), "server"), "name") == some(String("tracker")) and listed_as(list.copy(), "acta") == Json.Null and "{at(listed_as(list, "tracker"), "agents")}" == "[\"{main_id}\"]", "a server saved with was, its name now, is renamed, and the agents that had it have it by its new name")
     let moved = try servers_of(mut app, main_id, "q_r3")
-    try check(moved.contains("tracker npx -y acta-mcp ACTA_URL=https://acta.example.com ACTA_KEY=s3cret-acta-key") and not moved.contains("acta npx"), "with its settings and secrets, in a new session")
+    try check(moved.contains("tracker npx -y acta-mcp ACTA_URL=https://acta.example.com ACTA_KEY=•••••") and not moved.contains("acta npx"), "with its settings and secrets, in a new session")
     _ = try app.cmd("q_r4", "mcp.put", fake_server("checker", "fake", fake_main.copy()))
     let checked = listed_as(try app.cmd("q_r5", "mcp.list", Obj.new().done()), "checker")
     try check(str_at(checked.copy(), "status") == some(String("connected")) and "{at(checked, "tools")}".contains("key_length"), "what its last test found stays with it")

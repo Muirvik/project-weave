@@ -403,6 +403,49 @@ pub fn hidden_in(j: Json, forms: List<String>) -> Json {
     }
 }
 
+// The members of a message or an event whose text is someone's words, or what a tool
+// was given and gave.
+const WORDS: str = "text title why body quote said command code message"
+const WHOLE: str = "input rawInput rawOutput output detail args content"
+
+// `j`, a message, an event or a reply's block, with each of `forms` hidden in what was
+// said in it and what its tools were given: never in an id, a kind or a member's name,
+// which a short password could turn up in and which must stay as they are.
+pub fn hidden_words(j: Json, forms: List<String>) -> Json {
+    if forms.len() == 0 { return j.copy() }
+    match j {
+        Json.Array(xs) => {
+            var out = List<Json>()
+            for x in xs { out.push(hidden_words(x.copy(), forms.copy())) }
+            return Json.Array(out)
+        },
+        Json.Object(m) => {
+            var out = LinkedMap<String, Json>()
+            for (k, v) in m {
+                if " {WHOLE} ".contains(" {k} ") {
+                    out.insert(k.copy(), hidden_in(v.copy(), forms.copy()))
+                } else if " {WORDS} ".contains(" {k} ") and v.as_str() != none {
+                    out.insert(k.copy(), Json.Str(hidden_by(v.as_str() ?? String(), forms.copy())))
+                } else {
+                    out.insert(k.copy(), hidden_words(v.copy(), forms.copy()))
+                }
+            }
+            return Json.Object(out)
+        },
+        _ => return j.copy(),
+    }
+}
+
+@test
+fn a_password_said_in_the_chat_is_hidden_where_it_was_said() {
+    let forms = forms_of([String("text")])
+    let m = parse(#"{"id":"m_text","role":"user","blocks":[{"kind":"text","text":"log in with text"},{"kind":"tool","call":"text"}]}"#)!
+    assert("{hidden_words(m, forms)}" == #"{"id":"m_text","role":"user","blocks":[{"kind":"text","text":"log in with •••••"},{"kind":"tool","call":"text"}]}"#)
+    let quoted = forms_of([String(#"p"w\\1"#)])
+    let e = Obj.new().s("kind", String("tool.started")).j("input", Obj.new().s("command", String(#"sshpass -p 'p"w\\1' ssh"#)).done()).done()
+    assert(str_at(at(hidden_words(e, quoted), "input"), "command") == some(String("sshpass -p '•••••' ssh")))
+}
+
 // Whether a kept secret's value is hidden in everything an agent is given, as a
 // backstop to each tool's own care: every value but a user name or an email
 // address kept as one, which turn up all over (a path, a page, a mail) and

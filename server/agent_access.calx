@@ -1,0 +1,291 @@
+module server.agent_access
+
+// What the owner lets the agents do beyond their own folder (docs/accounts.md, "What
+// agents may do here"): be root where they run, to install what a task needs, and reach
+// the owner's servers over SSH. Both are off until the owner turns them on, for every
+// agent at once. This says what the settings hold and what they become; the instance
+// (server/instance.calx) keeps them and does it.
+import std.fs
+import std.env.{variable}
+import std.json.{Json, parse}
+import std.process.{Command}
+import shared.obj.{Obj, at, bool_at, int_at, str_at}
+
+// A server the agents may reach over SSH, by the name they call it.
+pub struct Server {
+    pub name: String
+    pub host: String
+    pub user: String
+    pub port: i64
+}
+
+pub struct Kept {
+    pub sudo: bool
+    pub ssh: bool
+    pub key: String    // the public half of Weave's own key, or "" before it's made
+    pub servers: List<Server>
+}
+
+pub const SERVERS_MOST: usize = 50
+
+pub fn nothing() -> Kept {
+    return Kept { sudo: false, ssh: false, key: String(), servers: List<Server>() }
+}
+
+pub fn read(kept: String?) -> Kept {
+    let text = kept else return nothing()
+    let j = match parse(text) {
+        ok(v) => v,
+        err(_) => return nothing(),
+    }
+    let servers = match servers_of(at(j.copy(), "servers")) {
+        ok(s) => s,
+        err(_) => List<Server>(),
+    }
+    return Kept { sudo: bool_at(j.copy(), "sudo") == some(true), ssh: bool_at(j.copy(), "ssh") == some(true), key: str_at(j, "key") ?? String(), servers: servers }
+}
+
+pub fn json(k: Kept) -> Json {
+    var listed = List<Json>()
+    for s in k.servers { listed.push(Obj.new().s("name", s.name.copy()).s("host", s.host.copy()).s("user", s.user.copy()).i("port", s.port).done()) }
+    return Obj.new().b("sudo", k.sudo).b("ssh", k.ssh).s("key", k.key.copy()).j("servers", Json.Array(listed)).done()
+}
+
+fn only(text: String, extra: str) -> bool {
+    let allowed = String(extra).to_bytes()
+    for c in text.to_bytes() {
+        let plain = (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122)
+        if not plain and not allowed.contains(c) { return false }
+    }
+    return true
+}
+
+// The servers in `given`, each checked, since they're written into ssh's own
+// configuration: a name, a host, a user and a port, and nothing that could be more.
+pub fn servers_of(given: Json) -> List<Server> ! Error {
+    var out = List<Server>()
+    if given == Json.Null { return out }
+    let Json.Array(list) = given else { fail "servers is a list." }
+    if list.len() > SERVERS_MOST { fail "That's more than {SERVERS_MOST} servers." }
+    var names = List<String>()
+    for one in list {
+        let name = (str_at(one.copy(), "name") ?? String()).trim().to_lower_root()
+        let host = (str_at(one.copy(), "host") ?? String()).trim().copy()
+        let user = (str_at(one.copy(), "user") ?? String()).trim().copy()
+        let port = int_at(one, "port") ?? 22
+        if name.len() == 0 or name.len() > 40 or not only(name.copy(), "-_") or name.starts_with("-") { fail "A server's name has letters, digits and dashes only: {name}" }
+        if host.len() == 0 or host.len() > 253 or not only(host.copy(), ".:-") or host.starts_with("-") { fail "That isn't a server's address: {host}" }
+        if user.len() == 0 or user.len() > 64 or not only(user.copy(), "._-") or user.starts_with("-") { fail "That isn't a user's name: {user}" }
+        if port < 1 or port > 65535 { fail "A port is a number from 1 to 65535." }
+        if names.contains(name.copy()) { fail "Two servers are named {name}." }
+        names.push(name.copy())
+        out.push(Server { name: name, host: host, user: user, port: port })
+    }
+    return out
+}
+
+// --- Root where they run ---
+
+// What starts a program that can't become root: sudo, su and every other such program
+// stop working in it and in all it starts.
+const GUARD: str = "/usr/bin/setpriv"
+
+// Whether the setting is Weave's to keep here: in its own container, whose agents have
+// Weave's own rights there. On someone's own computer, sudo asks for their password.
+pub fn guards() -> bool {
+    if let said = variable(String("WEAVE_SUDO_GUARD")) { return said == "1" and fs.exists(String(GUARD)) }
+    return variable(String("LOOM_SERVICE")) == some(String("docker")) and fs.exists(String(GUARD))
+}
+
+// `command` with `args` as it's started where agents may be root (`sudo`) or not.
+pub fn started(sudo: bool, command: String, args: List<String>) -> (String, List<String>) {
+    if sudo { return (command.copy(), args.copy()) }
+    var all: List<String> = [String("--no-new-privs"), command.copy()]
+    all.extend(args.copy())
+    return (String(GUARD), all)
+}
+
+// What puts back the packages the agents installed, once the container they were in is
+// made again, and where they're listed. Both are the image's (Dockerfile).
+pub const RESTORE: str = "/usr/local/lib/weave/packages-restore"
+
+// --- SSH ---
+
+const MAKE_KEY: str = #"umask 077; d=$(mktemp -d) || exit 1; ssh-keygen -q -t ed25519 -N '' -C weave -f "$d/k" </dev/null && cat "$d/k.pub" "$d/k"; r=$?; rm -rf "$d"; exit $r"#
+// The key comes on the input, so no process list or environment ever has it.
+const PUT_KEY: str = #"umask 077; mkdir -p "$1" && chmod 700 "$1" && cat > "$1/weave_ed25519.new" && mv "$1/weave_ed25519.new" "$1/weave_ed25519""#
+const PUT_CONFIG: str = #"umask 077; cat > "$1/weave.conf.new" && chmod 600 "$1/weave.conf.new" && mv "$1/weave.conf.new" "$1/weave.conf" || exit 1; [ -f "$1/config" ] && grep -qxF "Include $1/weave.conf" "$1/config" && exit 0; { printf 'Include %s/weave.conf\n\n' "$1"; if [ -f "$1/config" ]; then cat "$1/config"; fi; } > "$1/config.weave" && chmod 600 "$1/config.weave" && mv "$1/config.weave" "$1/config""#
+const DROP_KEY: str = #"rm -f "$1/weave_ed25519" "$1/weave_ed25519.new" "$1/weave.conf""#
+
+fn sh(script: str, args: List<String>, given: String) -> String ! Error {
+    var all: List<String> = [String("-c"), String(script), String("weave")]
+    all.extend(args)
+    let out = try Command.new(String("sh")).args(all).input(given.to_bytes()).output()
+    if not out.status.success() { fail "{out.error_text().trim()}" }
+    return out.text()
+}
+
+/// A new key of Weave's own: its public half, and the private one, which only goes to
+/// ssh's folder and, sealed, to the store.
+pub fn make_key() -> (String, String) ! Error {
+    let said = try sh(MAKE_KEY, List<String>(), String())
+    let (public, private) = said.split_once("\n") ?? (String(), String())
+    if not public.starts_with("ssh-ed25519 ") or not private.contains("PRIVATE KEY") { fail "ssh-keygen gave no key" }
+    return (public.trim().copy(), private.copy())
+}
+
+/// ssh's configuration for the servers, in the folder `dir`.
+pub fn config(k: Kept, dir: String) -> String {
+    var out = String("# Written by Weave from Settings. Changes here are lost.\n")
+    for s in k.servers {
+        out.push_str("\nHost {s.name}\n  HostName {s.host}\n  User {s.user}\n  Port {s.port}\n  IdentityFile {dir}/weave_ed25519\n  IdentitiesOnly yes\n  StrictHostKeyChecking accept-new\n")
+    }
+    return out
+}
+
+/// Lets ssh use Weave's key for the servers, or takes it from the disk.
+pub fn give_ssh(k: Kept, private: String, dir: String) ! Error {
+    if not k.ssh or private.len() == 0 {
+        _ = try sh(DROP_KEY, [dir.copy()], String())
+        return
+    }
+    _ = try sh(PUT_KEY, [dir.copy()], private)
+    _ = try sh(PUT_CONFIG, [dir.copy()], config(k, dir.copy()))
+}
+
+/// What tries a server, without ever asking for a password.
+pub fn check_args(name: String) -> List<String> {
+    return [String("-o"), String("BatchMode=yes"), String("-o"), String("ConnectTimeout=10"), name.copy(), String("true")]
+}
+
+/// Why a check failed, in a line a person can act on. ssh's last line says it.
+pub fn check_said(errors: String) -> String {
+    let lower = errors.to_lower_root()
+    if lower.contains("permission denied") { return String("The server answered, but doesn't know Weave's key yet. Add the public key to ~/.ssh/authorized_keys there.") }
+    if lower.contains("host key verification failed") or lower.contains("identification has changed") { return String("The server has another identity than before. Check that it's really yours before you go on.") }
+    if lower.contains("could not resolve") { return String("There's no server with that address.") }
+    if lower.contains("refused") { return String("The server is there, but SSH doesn't answer on that port.") }
+    if lower.contains("timed out") or lower.contains("no route") or lower.contains("unreachable") { return String("The server didn't answer.") }
+    return String("SSH didn't connect.")
+}
+
+// Signs in once with a password, which is in its environment as SSH_PASSWORD: the
+// image's own helper (server/box/ssh-with-password), which agents use as well.
+pub const WITH_PASSWORD: str = "/usr/local/bin/ssh-with-password"
+
+// Adds a public key to the ones the user there lets in, once, whatever shell they have.
+const ADD_KEY: str = #"umask 077; mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys || exit 1; if ! grep -qxF "KEY" ~/.ssh/authorized_keys; then if [ -n "$(tail -c1 ~/.ssh/authorized_keys)" ]; then echo >> ~/.ssh/authorized_keys || exit 1; fi; echo "KEY" >> ~/.ssh/authorized_keys || exit 1; fi; if command -v restorecon >/dev/null 2>&1; then restorecon -R ~/.ssh; fi; exit 0"#
+
+/// What ssh-with-password is given to put `key`, Weave's public one, on `s`.
+pub fn key_args(s: Server, key: String) -> List<String> {
+    return [String("-p"), "{s.port}", String("-l"), s.user.copy(), s.host.copy(), "sh -c '{ADD_KEY.replace("KEY", key)}'"]
+}
+
+/// Why signing in with the password failed, in a line for the agent.
+pub fn password_said(errors: String) -> String {
+    let lower = errors.to_lower_root()
+    if lower.contains("permission denied") { return String("The server didn't take that user name and password: one of them is wrong, or it allows no passwords over SSH.") }
+    return check_said(errors)
+}
+
+// --- What an agent is told ---
+
+// The state an agent's session was told, so it hears again only when it changes.
+pub fn told_state(k: Kept, boxed: bool, guarded: bool) -> String {
+    let sudo = k.sudo and (boxed or guarded)
+    var out = if sudo { String("sudo") } else { String() }
+    if k.ssh and not boxed {
+        for s in k.servers { out = "{out} {s.name}={s.user}@{s.host}:{s.port}" }
+    }
+    return out.trim().copy()
+}
+
+pub fn told(k: Kept, boxed: bool, guarded: bool) -> String {
+    var parts = List<String>()
+    if k.sudo and (boxed or guarded) {
+        parts.push("You may use sudo here without a password{if boxed { ", inside your own sandbox" } else { "" }}. When your person asks for something that needs a program you don't have, install it yourself, such as with sudo apt-get update and sudo apt-get install -y NAME, and say what you installed. Don't install or change the system for anything they didn't ask for. This is Debian in a container: packages from apt come back by themselves when it's made again, but other changes outside your home and folder don't, so put npm packages in ~/.local (npm install -g --prefix ~/.local NAME) and Python tools there with uv tool install NAME.")
+    } else {
+        parts.push(String("You can't use sudo here. If a task needs it, tell your person that they can turn on installing programs in Settings, under Agent access."))
+    }
+    if k.ssh and not boxed and k.servers.len() > 0 {
+        var names = List<String>()
+        for s in k.servers { names.push("{s.name} ({s.user}@{s.host})") }
+        parts.push("Your person lets you reach these servers with ssh, by name: {names.join(", ")}. Use ssh NAME 'command', and scp for files. Do there only what they asked for, look before you change something, and ask first before anything that deletes data, restarts a service or is hard to undo. For another server they give you a sign-in for, keep its password with save_secret and offer to put Weave's key there with add_ssh_server.")
+    } else {
+        parts.push("You have no SSH access to your person's servers{if boxed { ": agents in a sandbox never do" } else { "" }}.{if boxed { "" } else { " When they give you a sign-in for one, keep its password with save_secret and offer to put Weave's key there with add_ssh_server." }}")
+    }
+    return "[loom: {parts.join(" ")}]"
+}
+
+@test
+fn the_servers_are_checked_before_ssh_reads_them() {
+    let good = parse(#"[{"name":"NAS","host":"10.0.0.5","user":"max","port":2222},{"name":"web-1","host":"fd00::1","user":"root"}]"#)!
+    let s = servers_of(good)!
+    assert(s.len() == 2 and s[0].name == "nas" and s[0].port == 2222 and s[1].port == 22)
+    for bad in [#"[{"name":"a b","host":"h","user":"u"}]"#, #"[{"name":"a","host":"-oProxyCommand=x","user":"u"}]"#, #"[{"name":"a","host":"h\n  ProxyCommand x","user":"u"}]"#, #"[{"name":"a","host":"h","user":"u u"}]"#, #"[{"name":"a","host":"h","user":"u","port":0}]"#, #"[{"name":"a","host":"h","user":"u"},{"name":"A","host":"h","user":"u"}]"#, #"{"name":"a"}"#, #"[{"name":"*","host":"h","user":"u"}]"#] {
+        assert(match servers_of(parse(String(bad))!) { ok(_) => false, err(_) => true })
+    }
+    let k = Kept { sudo: true, ssh: true, key: String("ssh-ed25519 AAAA weave"), servers: s }
+    let back = read(some("{json(k.copy())}"))
+    assert(back.sudo and back.ssh and back.key == k.key and back.servers.len() == 2 and back.servers[1].host == "fd00::1")
+    let text = config(k, String("/home/node/.ssh"))
+    assert(text.contains("Host nas\n  HostName 10.0.0.5\n  User max\n  Port 2222\n  IdentityFile /home/node/.ssh/weave_ed25519\n"))
+}
+
+@test
+fn the_key_is_added_once_in_any_shell() {
+    let home = "{fs.temp_dir()!}"
+    let s = Server { name: String("nas"), host: String("10.0.0.5"), user: String("max"), port: 2222 }
+    let args = key_args(s, String("ssh-ed25519 AAAA+/= weave"))
+    assert(args[..5].join(" ") == "-p 2222 -l max 10.0.0.5")
+    fs.make_dir_all("{home}/.ssh")!
+    fs.write_text("{home}/.ssh/authorized_keys", String("ssh-rsa BBBB mine"))!
+    for _ in 0..2 {
+        assert(Command.new(String("sh")).args([String("-c"), args[5].copy()]).env(String("HOME"), home.copy()).output()!.status.success())
+    }
+    assert(fs.read_text("{home}/.ssh/authorized_keys")! == some(String("ssh-rsa BBBB mine\nssh-ed25519 AAAA+/= weave\n")))
+}
+
+@test
+fn nothing_is_on_until_the_owner_says_so() {
+    assert(not read(none).sudo)
+    for kept in [String(""), String("[]"), String(#"{}"#)] {
+        let k = read(some(kept.copy()))
+        assert(not k.sudo and not k.ssh and k.servers.len() == 0)
+    }
+    let (c, a) = started(false, String("claude"), [String("--acp")])
+    assert(c == GUARD and a.join(" ") == "--no-new-privs claude --acp")
+    let (c2, a2) = started(true, String("claude"), [String("--acp")])
+    assert(c2 == "claude" and a2.join(" ") == "--acp")
+}
+
+@test
+fn an_agent_hears_only_what_it_has() {
+    let on = Kept { sudo: true, ssh: true, key: String(), servers: [Server { name: String("nas"), host: String("10.0.0.5"), user: String("max"), port: 22 }] }
+    assert(told_state(nothing(), true, true) == "" and told_state(on.copy(), false, true) == "sudo nas=max@10.0.0.5:22")
+    let moved = Kept { sudo: true, ssh: true, key: String(), servers: [Server { name: String("nas"), host: String("10.0.0.6"), user: String("max"), port: 22 }] }
+    assert(told_state(moved, false, true) != told_state(on.copy(), false, true))
+    // A sandbox has no key, and can't reach the home network.
+    assert(told_state(on.copy(), true, true) == "sudo" and not told(on.copy(), true, true).contains("nas"))
+    assert(told(on.copy(), false, true).contains("nas (max@10.0.0.5)"))
+    // On someone's own computer, sudo is the system's to give.
+    assert(told_state(on, false, false) == "nas=max@10.0.0.5:22")
+}
+
+@test
+fn the_key_comes_and_goes_and_the_rest_of_sshs_config_stays() {
+    if not fs.exists(String("/usr/bin/ssh-keygen")) { return }
+    let dir = "{fs.temp_dir()!}/.ssh"
+    let (public, private) = make_key()!
+    var k = Kept { sudo: false, ssh: true, key: public, servers: [Server { name: String("nas"), host: String("10.0.0.5"), user: String("max"), port: 22 }] }
+    fs.make_dir_all(dir.copy())!
+    fs.write_text("{dir}/config", "Host mine\n  User me\n")!
+    give_ssh(k.copy(), private.copy(), dir.copy())!
+    give_ssh(k.copy(), private.copy(), dir.copy())!
+    let kept = fs.read_text("{dir}/config")! ?? String()
+    assert(kept == "Include {dir}/weave.conf\n\nHost mine\n  User me\n")
+    assert(fs.exists("{dir}/weave_ed25519"))
+    k.ssh = false
+    give_ssh(k, private, dir.copy())!
+    assert(not fs.exists("{dir}/weave_ed25519") and not fs.exists("{dir}/weave.conf") and fs.exists("{dir}/config"))
+}

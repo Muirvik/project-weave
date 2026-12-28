@@ -2,6 +2,9 @@ import { formatTime } from './format';
 import { getLang, t } from '../i18n';
 import type { AccountPool, AcpProgram, AccountUsage, PoolAccount, ProgramUsage, UsageWindow } from '../types/protocol';
 
+export const PLAN_ADDRESS = 'https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1';
+export const PLAN_KEY = 'QWEN_TOKEN_PLAN_API_KEY';
+
 export const clampPercent = (value: number): number => Math.max(0, Math.min(100, Math.round(value)));
 
 /** A reset that has passed makes the old percentage unknown again. */
@@ -107,6 +110,13 @@ export function providerSignedOut(program: ProgramUsage | AccountPool | undefine
   if (loginState === 'signed_out') return true;
   const accounts = program?.accounts || [];
   return accounts.length > 0 && accounts.every((account) => account.state === 'signed_out');
+}
+
+/** Whether a brain can't answer until someone signs it in. What the brain itself says goes first. */
+export function brainSignedOut(program: AcpProgram): boolean {
+  const state = program.login?.state;
+  if (state === 'signed_in' || state === 'api_key') return false;
+  return providerSignedOut(program.accountPool || program.usage, state);
 }
 
 export function providerUnknown(program: ProgramUsage | AccountPool | undefined, now = Date.now()): boolean {

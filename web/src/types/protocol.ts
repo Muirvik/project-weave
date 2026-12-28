@@ -71,6 +71,8 @@ export interface AgentOption {
 
 export interface Agent {
   id: string;
+  /** When it was made, in milliseconds. */
+  at?: number;
   name: string;
   acp_agent?: string;
   backup?: string;
@@ -96,6 +98,8 @@ export interface Agent {
   picture?: string;
   options?: AgentOption[];
   for?: string;
+  /** Whether it may use the browser and the computer. */
+  computer?: boolean;
   /** These six follow the person's defaults when the agent has none of its own. */
   memory?: boolean;
   memory_review?: boolean;
@@ -129,6 +133,10 @@ export interface GroupFolder {
 
 export interface RoomInfo {
   name: string;
+  title?: string;
+  instructions?: string;
+  icon?: string;
+  at_once?: number;
   members: string[];
   color?: string;
   default?: string;
@@ -165,8 +173,93 @@ export interface Conversation {
   suggestion?: string;
 }
 
+export interface WeftPicture {
+  file: string;
+  width?: number;
+  height?: number;
+  page_width?: number;
+}
+
+export interface WeftAsk {
+  data?: string;
+  host: string;
+  every?: number;
+  often?: string;
+  fetch?: boolean;
+}
+
+export interface WeftLive {
+  id: string;
+  state: 'live' | 'paused' | 'ended' | string;
+  kind?: string;
+  every?: number;
+  until?: number;
+  reply?: boolean;
+  count?: number;
+  turns?: number;
+  placement?: string;
+  runs?: string;
+  ends?: string;
+  updated?: number;
+  failed?: number;
+  failures?: number;
+  error?: string;
+  ended?: number;
+  why?: string;
+  summary?: string;
+  updating?: boolean;
+}
+
+export interface WeftAppChip {
+  id: string;
+  name: string;
+  icon?: string;
+  icon_ops?: unknown;
+  agent?: string;
+  gone?: boolean;
+}
+
+export interface WeftView {
+  id: string;
+  v?: number;
+  title?: string;
+  width?: 'fill' | 'fit' | number;
+  tree?: Record<string, unknown>;
+  actions?: Record<string, unknown>;
+  logic?: boolean;
+  rev?: number;
+  scheme?: 'light' | 'dark';
+  picture?: WeftPicture;
+  picture_dark?: WeftPicture;
+  state?: Record<string, unknown>;
+  data?: Record<string, unknown>;
+  bind?: Record<string, unknown>;
+  stopped?: string;
+  asks?: WeftAsk[];
+  data_errors?: Record<string, string>;
+  reminders?: { id: string; at: number; every?: string; text: string }[];
+  sounds?: unknown;
+  seqs?: unknown;
+  keyframes?: Record<string, unknown>;
+  live?: WeftLive;
+  app?: WeftAppChip;
+  answered?: Record<string, unknown>;
+}
+
+export interface SavedApp {
+  id: string;
+  name: string;
+  icon?: string;
+  icon_ops?: unknown;
+  title?: string;
+  agent?: string;
+  at?: number;
+  logic?: boolean;
+  view?: WeftView;
+}
+
 export interface MessageBlock {
-  kind: 'text' | 'thought' | 'tool' | 'plan' | 'file' | 'card' | 'mark' | 'update' | 'notice';
+  kind: 'text' | 'thought' | 'tool' | 'plan' | 'file' | 'card' | 'view' | 'app' | 'mark' | 'update' | 'notice';
   text?: string;
   call?: string;
   parent?: string;
@@ -178,6 +271,9 @@ export interface MessageBlock {
   width?: number;
   height?: number;
   card?: Record<string, unknown>;
+  view?: WeftView;
+  app?: WeftAppChip;
+  fit?: string;
   mark?: string;
   /** For a `thread` mark: the thread a subject went on in, and its title. */
   conversation?: string;
@@ -214,6 +310,96 @@ export interface Message {
   sources?: { url: string; title?: string; site?: string }[];
   reactions?: { emoji: string; by: string; at: number }[];
   answer?: { message: string; card?: string; view?: string; how: string };
+  learned?: ProposalItem[];
+}
+
+export interface ProposalStep {
+  kind: 'page' | 'click' | 'type' | 'key' | 'scroll' | string;
+  title?: string;
+  url?: string;
+  on?: string;
+  into?: string;
+  text?: string;
+  secret?: boolean;
+  key?: string;
+  direction?: string;
+}
+
+export interface ProposalDiffLine {
+  op: '+' | '-' | ' ' | '…' | string;
+  text: string;
+}
+
+export interface ProposalItem {
+  id: string;
+  agent: string;
+  kind: 'skill' | 'note' | 'fix';
+  status: 'waiting' | 'kept' | 'dropped' | 'undone';
+  why?: string;
+  at?: number;
+  message?: string;
+  later?: boolean;
+  decided?: number;
+  by?: string;
+  recording?: string;
+  steps?: ProposalStep[];
+  skill?: { name: string; description: string; body?: string };
+  note?: { text: string; site?: string; shared?: boolean; memory?: number };
+  fix?: {
+    name: string;
+    body: string;
+    description?: string;
+    failed?: { step?: string; why?: string };
+    lines?: ProposalDiffLine[];
+  };
+}
+
+export interface ImportCounts {
+  agents?: number;
+  conversations?: number;
+  messages?: number;
+  files?: number;
+  pins?: number;
+  memories?: number;
+  routines?: number;
+  skills?: number;
+  mcp?: number;
+  tables?: number;
+  rows?: number;
+  folders?: number;
+}
+
+export interface ImportProviderInfo {
+  program: string;
+  endpoint?: string;
+  token?: boolean;
+  text?: string;
+}
+
+export interface ImportSourceScan {
+  from: 'openbot' | 'grokbot' | string;
+  name: string;
+  found: boolean;
+  where?: string;
+  counts?: ImportCounts;
+  text?: string;
+  provider?: ImportProviderInfo | null;
+  why?: string;
+}
+
+export interface ImportRunResult {
+  from: string;
+  where?: string;
+  text?: string;
+  came?: ImportCounts;
+  already?: ImportCounts;
+  not?: string[];
+  provider?: {
+    carried: boolean;
+    program?: string;
+    endpoint?: string;
+    why?: string;
+  };
 }
 
 export interface ActiveRun {
@@ -323,6 +509,11 @@ export interface RoutineItem {
   secret?: string;
   script_only?: boolean;
   gate?: Record<string, unknown> | null;
+  gate_may?: Record<string, unknown> | null;
+  event?: Record<string, unknown> | null;
+  flow?: Record<string, unknown>[] | null;
+  model?: string;
+  effort?: string;
   failures?: number;
   last?: {
     at: number;
@@ -417,6 +608,8 @@ export interface PickerResponse {
 export interface AcpProgram {
   name: string;
   title?: string;
+  /** Its mark in the ACP Registry: a small SVG in currentColor. */
+  icon_svg?: string;
   command?: string[];
   source?: string;
   version?: string;
@@ -442,7 +635,11 @@ export interface BrainLogin {
   /** Whether this kind of program takes one key. */
   api_key?: boolean;
   /** For a program of many providers, each with a key of its own. `kept`: the key is stored here. */
-  providers?: { id: string; name: string; connected?: boolean; kept?: boolean }[];
+  providers?: { id: string; name: string; connected?: boolean; kept?: boolean; refused?: boolean }[];
+  /** It has a sign-in, yet its last check got no answer. */
+  failing?: boolean;
+  /** The address of Qwen's Token Plan, as set here. */
+  planUrl?: string;
   /** Qwen's non-secret provider settings, shown beside its API key. */
   baseUrl?: string;
   model?: string;
@@ -520,6 +717,71 @@ export interface ActivityEntry {
   at: number;
   status?: string;
   why?: string;
+}
+
+/** What `voice.get` and `voice.updated` give, as far as the web app uses it (protocol.md, "Voice"). */
+export interface VoiceWire {
+  settings?: {
+    dictation?: { engine?: string; language?: string };
+    speech?: { engine?: string; voice?: string; voice_name?: string; speed?: number; read_aloud?: string };
+    /** `pause` is in seconds. */
+    live?: { barge_in?: boolean; pause?: number; captions?: boolean };
+  };
+  /** Whether the person has a key for each service, never a key. */
+  keys?: Record<string, boolean>;
+}
+
+/** The voice settings as the app keeps them: `voiceFromServer` makes them from a `VoiceWire`. */
+export interface VoiceSettingsData {
+  dictation?: {
+    engine?: string;
+    language?: string;
+  };
+  speech?: {
+    engine?: string;
+    voice?: string;
+    voice_name?: string;
+    speed?: number;
+    read_aloud?: 'never' | 'live' | 'always' | string;
+  };
+  live?: {
+    barge_in?: boolean;
+    pause?: number;
+    captions?: boolean;
+  };
+  /** The services the person has a key for. */
+  keys?: string[];
+}
+
+/** A server agents may reach over SSH, by the name they call it. */
+export interface SshServer {
+  name: string;
+  host: string;
+  user: string;
+  port: number;
+}
+
+/** What the owner lets all agents do (access.get, access.put). */
+export interface AgentAccess {
+  sudo: boolean;
+  ssh: boolean;
+  /** The public half of Weave's own key, empty until SSH is first on. */
+  key: string;
+  servers: SshServer[];
+  sandboxes: boolean;
+  /** Whether Weave runs in its own container, where the sudo setting is its to keep. */
+  guarded: boolean;
+  installed: string[];
+}
+
+export interface PublicShare {
+  id: string;
+  file: string;
+  name: string;
+  mime: string;
+  created_at: number;
+  expires_at: number;
+  revoked_at: number;
 }
 
 export interface WelcomeFrame {

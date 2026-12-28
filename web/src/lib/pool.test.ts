@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { remainingPercent, retryText, windowExpired, windowLabel, windowName } from './pool';
-import { fnv1a, loopContourPath, resolveLoopName } from '../components/AgentAvatar';
-import loops from '../assets/loops.json';
+import { fnv1a, bodyPath, resolveLoopName } from '../components/AgentAvatar';
+import bodies from '../assets/bodies.json';
 import type { UsageWindow } from '../types/protocol';
 
 const window = (used: number, resets = 5000): UsageWindow => ({ id: 'session', label: '5 hours', used, resets, state: used === 100 ? 'exhausted' : 'available' });
@@ -37,12 +37,17 @@ describe('normalized usage on screen', () => {
   });
 });
 
-describe('stable Loop avatars', () => {
+describe('stable agent characters', () => {
   it('chooses the same figure for the same agent id', () => {
     const agent = { id: 'a_stable', shape: '' };
     expect(resolveLoopName(agent)).toBe(resolveLoopName(agent));
     expect(fnv1a(agent.id)).toBe(fnv1a(agent.id));
-    expect(loopContourPath('Pip')).toContain('M-15 18');
+    expect(bodyPath('Pip')).toMatch(/^M/);
+    expect(bodyPath('no such body')).toBe(bodyPath('Pip'));
+  });
+
+  it('shows an older line character as a solid one', () => {
+    expect(resolveLoopName({ id: 'a_stable', shape: 'heart' })).toBe('Peach');
   });
 
   it('uses an explicitly chosen figure instead of the fallback', () => {
@@ -51,8 +56,9 @@ describe('stable Loop avatars', () => {
 });
 
 describe('the drawn agent figures', () => {
-  it('are the same as in the design folder, which the web image is built without', () => {
+  it('answer to the same names as the server and the design folder', () => {
     const source = import.meta.glob('../../../design/loops.json', { eager: true, import: 'default' });
-    expect(Object.values(source)).toEqual([loops]);
+    const names = Object.values(source).map((figures) => Object.keys(figures as object).sort());
+    expect(names).toEqual([Object.keys(bodies).sort()]);
   });
 });

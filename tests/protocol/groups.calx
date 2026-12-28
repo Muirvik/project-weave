@@ -90,6 +90,16 @@ fn run(i: Instance) ! Error {
 
     // --- Made in a folder, from its menu (#428) ---
     let home = str_at(at(at(try app.cmd("q_17", "group.create", Obj.new().s("name", String("Home")).done()), "value"), "group"), "id") ?? String()
+    let empty_list = try app.cmd("q_empty", "group.list", Obj.new().done())
+    var empty_listed = false
+    if let Json.Array(gs) = at(at(empty_list, "value"), "groups") {
+        for g in gs { if str_at(g.copy(), "id") == some(home.copy()) { empty_listed = true } }
+    }
+    let empty_device = try Session.connect(i.base.copy(), i.token.copy(), 0)
+    var empty_synced = false
+    for g in synced_groups(empty_device) { if str_at(g.copy(), "id") == some(home.copy()) { empty_synced = true } }
+    try check(empty_listed and empty_synced, "an empty folder stays in group.list and synced")
+    empty_device.close()
     let born = agent_of(try app.cmd("q_18", "agent.create", Obj.new().s("name", String("Nook")).s("acp_agent", String("fake")).s("instructions", String("You are a test.")).s("group", home.copy()).done()))
     let heard_born = at(last(app, "agent.created"), "agent")
     try check(str_at(born.copy(), "group") == some(home.copy()) and str_at(heard_born, "group") == some(home.copy()), "an agent made in a folder is in it, and every device hears it there")
@@ -97,9 +107,30 @@ fn run(i: Instance) ! Error {
     try check(str_at(at(lost, "error"), "code") == some(String("not_found")), "an agent isn't made in a folder that isn't there")
     let pair = Json.Array([Json.Str(agent), Json.Str(str_at(born, "id") ?? String())])
     let room = try app.cmd("q_20", "room.create", Obj.new().s("name", String("Den")).j("members", pair.copy()).s("group", home.copy()).done())
-    try check(str_at(at(at(at(room, "value"), "conversation"), "room"), "group") == some(home), "a group chat made in a folder is in it")
+    try check(str_at(at(at(at(room, "value"), "conversation"), "room"), "group") == some(home.copy()), "a group chat made in a folder is in it")
     let lost_room = try app.cmd("q_21", "room.create", Obj.new().s("name", String("Attic")).j("members", pair).s("group", String("g_nothing")).done())
     try check(str_at(at(lost_room, "error"), "code") == some(String("not_found")), "a group chat isn't made in a folder that isn't there")
+
+    // --- Moving agents and rooms between folders and out of any ---
+    let other = str_at(at(at(try app.cmd("q_22", "group.create", Obj.new().s("name", String("Other")).done()), "value"), "group"), "id") ?? String()
+    let room_id = str_at(at(at(room, "value"), "conversation"), "id") ?? String()
+    let room_other = at(at(at(try app.cmd("q_23", "room.update", Obj.new().s("conversation", room_id.copy()).s("group", other.copy()).done()), "value"), "conversation"), "room")
+    try check(str_at(room_other.copy(), "group") == some(other.copy()), "a room moves to another folder")
+    let born_id = str_at(born, "id") ?? String()
+    let agent_other = agent_of(try app.cmd("q_24", "agent.group", Obj.new().s("agent", born_id.copy()).s("group", other.copy()).done()))
+    try check(str_at(agent_other.copy(), "group") == some(other.copy()), "an agent moves to another folder")
+    let room_home = at(at(at(try app.cmd("q_25", "room.update", Obj.new().s("conversation", room_id.copy()).s("group", home.copy()).done()), "value"), "conversation"), "room")
+    let agent_home = agent_of(try app.cmd("q_26", "agent.group", Obj.new().s("agent", born_id.copy()).s("group", home.copy()).done()))
+    try check(str_at(room_home.copy(), "group") == some(home.copy()) and str_at(agent_home.copy(), "group") == some(home.copy()), "a room and an agent move back to their first folder")
+    let room_none = at(at(at(try app.cmd("q_27", "room.update", Obj.new().s("conversation", room_id.copy()).s("group", String("")).done()), "value"), "conversation"), "room")
+    let agent_none = agent_of(try app.cmd("q_28", "agent.group", Obj.new().s("agent", born_id.copy()).s("group", String("")).done()))
+    try check(str_at(room_none.copy(), "group") == none and str_at(agent_none.copy(), "group") == none, "a room and an agent move to no folder")
+    let empty_after_moves = try app.cmd("q_29", "group.list", Obj.new().done())
+    var home_kept = false
+    if let Json.Array(gs) = at(at(empty_after_moves, "value"), "groups") {
+        for g in gs { if str_at(g.copy(), "id") == some(home.copy()) { home_kept = true } }
+    }
+    try check(home_kept, "a folder stays listed after its last room and agent move out")
     app.close()
 }
 

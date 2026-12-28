@@ -4,3 +4,4 @@
 !shared/
 !.calx-version
 !.github/actions/calx/install.sh
+server/box/*.test.mjs

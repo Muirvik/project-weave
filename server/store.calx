@@ -386,6 +386,12 @@ CREATE TABLE IF NOT EXISTS view_reminders (
     user TEXT NOT NULL REFERENCES users(id), place TEXT NOT NULL, id TEXT NOT NULL,
     due INTEGER NOT NULL, json TEXT NOT NULL, PRIMARY KEY (user, place, id));
 CREATE INDEX IF NOT EXISTS view_reminders_due ON view_reminders (due);
+-- Public file share links: snapshot of a file (sha), token stored only as SHA-256 hash.
+CREATE TABLE IF NOT EXISTS public_shares (
+    id TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(id), sha TEXT NOT NULL,
+    name TEXT NOT NULL, mime TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, revoked_at INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS public_shares_user ON public_shares (user, created_at);
 "#
 
 /// The meta key for the version of Weave that last served the data, which the instance
@@ -1953,6 +1959,38 @@ impl Store {
         _ = try self.db.execute(String("DELETE FROM posts_untold WHERE conversation = ? AND user = ?"), [t(id.copy()), t(user.copy())])
         _ = try self.db.execute(String("DELETE FROM rooms WHERE conversation = ? AND user = ?"), [t(id.copy()), t(user.copy())])
         _ = try self.db.execute(String("UPDATE conversations SET deleted = 1 WHERE id = ? AND user = ?"), [t(id), t(user)])
+    }
+
+    // Clears a room's history without deleting the room, its members or its
+    // settings. Member seats are conversation/agent, like its ACP sessions.
+    fn clear_room_rows(self, user: String, id: String) ! Error {
+        _ = try self.db.execute(String("DELETE FROM messages_fts WHERE rowid IN (SELECT rowid FROM messages WHERE user = ? AND conversation = ?)"), [t(user.copy()), t(id.copy())])
+        _ = try self.db.execute(String("DELETE FROM messages WHERE user = ? AND conversation = ?"), [t(user.copy()), t(id.copy())])
+        _ = try self.db.execute(String("DELETE FROM queue WHERE user = ? AND conversation = ?"), [t(user.copy()), t(id.copy())])
+        _ = try self.db.execute(String("DELETE FROM asks WHERE user = ? AND conversation = ?"), [t(user.copy()), t(id.copy())])
+        _ = try self.db.execute(String("DELETE FROM deleted_untold WHERE user = ? AND conversation = ?"), [t(user.copy()), t(id.copy())])
+        _ = try self.db.execute(String("DELETE FROM posts_untold WHERE user = ? AND conversation = ?"), [t(user.copy()), t(id.copy())])
+        _ = try self.db.execute(String("DELETE FROM member_backups WHERE user = ? AND conversation = ?"), [t(user.copy()), t(id.copy())])
+        _ = try self.db.execute(String("DELETE FROM acp_sessions WHERE user = ? AND (conversation = ? OR substr(conversation, 1, length(?) + 1) = ? || '/')"), [t(user.copy()), t(id.copy()), t(id.copy()), t(id.copy())])
+        _ = try self.db.execute(String("DELETE FROM contexts WHERE user = ? AND (conversation = ? OR substr(conversation, 1, length(?) + 1) = ? || '/')"), [t(user.copy()), t(id.copy()), t(id.copy()), t(id.copy())])
+        _ = try self.db.execute(String("UPDATE conversations SET read = 0 WHERE user = ? AND id = ?"), [t(user.copy()), t(id)])
+        let turn = "turn_tokens/{user}/{id}"
+        let suggestion = "suggestion/{user}/{id}"
+        _ = try self.db.execute(String("DELETE FROM meta WHERE key IN (?, ?)"), [t(turn), t(suggestion)])
+        for prefix in ["failed_turn/{user}/{id}/", "looked/{user}/{id}/"] {
+            _ = try self.db.execute(String("DELETE FROM meta WHERE substr(key, 1, ?) = ?"), [Value.Int(i64.wrap(u64(prefix.len()))), t(prefix.copy())])
+        }
+    }
+
+    pub fn clear_room(self, user: String, id: String) ! Error {
+        let began = try self.begin()
+        match self.clear_room_rows(user.copy(), id.copy()) {
+            ok => try self.commit(began),
+            err(e) => {
+                self.rollback(began)
+                fail e
+            },
+        }
     }
 
     // Puts a group chat away as a deleted conversation, but keeps its room's
@@ -3870,7 +3908,7 @@ impl Store {
 
     fn remove_rows(self, user: String) ! Error {
         _ = try self.db.execute(String("DELETE FROM sent WHERE device IN (SELECT id FROM devices WHERE user = ?)"), [t(user.copy())])
-        for table in ["push_tokens", "link_codes", "script_grants", "resets", "agent_revisions", "agents", "activity", "secrets", "mcp_auth", "mcp_icons", "mcp_servers", "skills", "messages", "conversations", "runs", "queue", "tasks", "sides", "branches", "deleted_untold", "posts_untold", "routine_threads", "asks", "main_chats", "made_threads", "archived_threads", "rooms", "events", "acp_sessions", "acp_account_limits", "contexts", "plan_limits", "files", "profiles", "defaults", "agent_groups", "rules", "routine_runs", "routine_revisions", "routines", "flows", "watches", "chat_apps", "chat_connections", "status_checks", "plugin_data", "plugin_revisions", "plugins", "usage", "memories", "memories_fts", "messages_fts", "shared_rows", "shared_tables", "script_tokens", "status_tokens", "imported", "recordings", "proposals", "skill_failures", "code_runs", "code_tools", "emoji", "whatsnew", "star", "view_reminders", "devices"] {
+        for table in ["push_tokens", "link_codes", "script_grants", "resets", "agent_revisions", "agents", "activity", "secrets", "mcp_auth", "mcp_icons", "mcp_servers", "skills", "messages", "conversations", "runs", "queue", "tasks", "sides", "branches", "deleted_untold", "posts_untold", "routine_threads", "asks", "main_chats", "made_threads", "archived_threads", "rooms", "events", "acp_sessions", "acp_account_limits", "contexts", "plan_limits", "files", "public_shares", "profiles", "defaults", "agent_groups", "rules", "routine_runs", "routine_revisions", "routines", "flows", "watches", "chat_apps", "chat_connections", "status_checks", "plugin_data", "plugin_revisions", "plugins", "usage", "memories", "memories_fts", "messages_fts", "shared_rows", "shared_tables", "script_tokens", "status_tokens", "imported", "recordings", "proposals", "skill_failures", "code_runs", "code_tools", "emoji", "whatsnew", "star", "view_reminders", "devices"] {
             _ = try self.db.execute("DELETE FROM {table} WHERE user = ?", [t(user.copy())])
         }
         _ = try self.db.execute(String("DELETE FROM invites WHERE by = ?"), [t(user.copy())])
@@ -4165,6 +4203,41 @@ impl Store {
     pub fn file_usage(self, user: String) -> i64 ! Error {
         let row = try self.db.query_one(String("SELECT coalesce(sum(size), 0) FROM files WHERE user = ?"), [t(user)])
         return int((row ?? List<Value>())[0].copy())
+    }
+
+    // Stores a public share link for a snapshot of `sha`, holding only the SHA-256 hash of the token.
+    pub fn public_share_create(self, user: String, sha: String, name: String, mime: String, hash: String, expires_at: i64) -> Json ! Error {
+        let id = try self.new_id("sh")
+        let at = now()
+        _ = try self.db.execute(String("INSERT INTO public_shares (id, user, sha, name, mime, token_hash, created_at, expires_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)"), [t(id.copy()), t(user), t(sha.copy()), t(name.copy()), t(mime.copy()), t(hash), Value.Int(at), Value.Int(expires_at)])
+        return Obj.new().s("id", id).s("file", sha).s("name", name).s("mime", mime).i("created_at", at).i("expires_at", expires_at).i("revoked_at", 0).done()
+    }
+
+    // All public share links created by `user`, newest first, never including token or hash.
+    pub fn public_share_list(self, user: String) -> List<Json> ! Error {
+        let rows = try self.db.query(String("SELECT id, sha, name, mime, created_at, expires_at, revoked_at FROM public_shares WHERE user = ? ORDER BY created_at DESC"), [t(user)])
+        var out = List<Json>()
+        for r in rows {
+            out.push(Obj.new().s("id", text(r[0].copy())).s("file", text(r[1].copy())).s("name", text(r[2].copy())).s("mime", text(r[3].copy())).i("created_at", int(r[4].copy())).i("expires_at", int(r[5].copy())).i("revoked_at", int(r[6].copy())).done())
+        }
+        return out
+    }
+
+    // Revokes one of `user`'s public shares. Returns the updated record or none if not found.
+    pub fn public_share_revoke(self, user: String, id: String) -> Json? ! Error {
+        let r = try self.db.query_one(String("SELECT id, sha, name, mime, created_at, expires_at, revoked_at FROM public_shares WHERE id = ? AND user = ?"), [t(id.copy()), t(user.copy())]) else return none
+        let had = int(r[6].copy())
+        let revoked_at = if had > 0 { had } else { now() }
+        if had == 0 {
+            _ = try self.db.execute(String("UPDATE public_shares SET revoked_at = ? WHERE id = ? AND user = ?"), [Value.Int(revoked_at), t(id), t(user)])
+        }
+        return some(Obj.new().s("id", text(r[0].copy())).s("file", text(r[1].copy())).s("name", text(r[2].copy())).s("mime", text(r[3].copy())).i("created_at", int(r[4].copy())).i("expires_at", int(r[5].copy())).i("revoked_at", revoked_at).done())
+    }
+
+    // Looks up a public share by its token's SHA-256 hash: (sha, name, mime, expires_at, revoked_at).
+    pub fn public_share_by_hash(self, hash: String) -> (String, String, String, i64, i64)? ! Error {
+        let r = try self.db.query_one(String("SELECT sha, name, mime, expires_at, revoked_at FROM public_shares WHERE token_hash = ?"), [t(hash)]) else return none
+        return some((text(r[0].copy()), text(r[1].copy()), text(r[2].copy()), int(r[3].copy()), int(r[4].copy())))
     }
 
     // Messages for a snapshot, as a JSON array's text, as they were stored, without
@@ -4473,6 +4546,27 @@ impl Store {
         let frame = "{merge(head, fields)}"
         _ = try self.db.execute(String("INSERT INTO events (user, seq, json, at) VALUES (?, ?, ?, ?)"), [t(user), Value.Int(seq), t(frame.copy()), Value.Int(at)])
         return frame
+    }
+
+    // Hides each of `forms` (vault.forms_of's), a secret said in a chat, in what's kept of
+    // `user`'s events, activity and scripts since `since`.
+    pub fn hide_said(self, user: String, since: i64, forms: List<String>) ! Error {
+        for f in forms {
+            // As it's written inside JSON's text.
+            let quoted = "{Json.Str(f.copy())}"
+            let written = quoted[1..quoted.len() - 1].copy()
+            for (table, key) in [("events", "seq"), ("code_runs", "id")] {
+                for row in try self.db.query("SELECT {key}, json FROM {table} WHERE user = ? AND at >= ? AND instr(json, ?) > 0", [t(user.copy()), Value.Int(since), t(written.copy())]) {
+                    let clean = vault.hidden_words(try parse(text(row[1].copy())), forms.copy())
+                    _ = try self.db.execute("UPDATE {table} SET json = ? WHERE user = ? AND {key} = ?", [t("{clean}"), t(user.copy()), row[0].copy()])
+                }
+            }
+            for column in ["text", "input", "why"] {
+                for part in [f.copy(), written.copy()] {
+                    _ = try self.db.execute("UPDATE activity SET {column} = replace({column}, ?, ?) WHERE user = ? AND at >= ? AND instr({column}, ?) > 0", [t(part.copy()), t(String(vault.HIDDEN)), t(user.copy()), Value.Int(since), t(part.copy())])
+                }
+            }
+        }
     }
 
     // The newest seq `user` has, or 0.

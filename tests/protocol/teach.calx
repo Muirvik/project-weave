@@ -136,6 +136,7 @@ fn browser_part(i: Instance, app: mut Session, agent: String, conversation: Stri
         <a href="second.html" style="position:absolute;left:10px;top:110px;font-size:20px">Next page</a>
         "#))
     try fs.write_text("{pages}/second.html", String("<!doctype html><title>Second</title><h1>Second page</h1>"))
+    try fs.write_text("{pages}/typed.html", String("<!doctype html><title>Typed</title><h1>Typed page</h1>"))
     var server = try Server.listen(0)
     server.log = false
     let base = server.url()[..server.url().len() - 1].copy()
@@ -158,6 +159,8 @@ fn browser_part(i: Instance, app: mut Session, agent: String, conversation: Stri
     let on = try app.cmd("q_b5", "browser.record", Obj.new().s("agent", agent.copy()).b("on", true).done())
     try check(bool_at(at(on, "value"), "recording") == some(true), "browser.record starts recording")
     let inputs = [
+        Obj.new().s("kind", String("open")).s("url", "{base}/typed.html").done(),
+        Obj.new().s("kind", String("back")).done(),
         Obj.new().s("kind", String("click")).i("x", 60).i("y", 25).done(),
         Obj.new().s("kind", String("text")).s("text", String("wool")).done(),
         Obj.new().s("kind", String("text")).s("text", String(" hunter2-woolx")).done(),
@@ -172,6 +175,8 @@ fn browser_part(i: Instance, app: mut Session, agent: String, conversation: Stri
         let r = try app.cmd("q_in", "browser.input", args)
         if bool_at(r, "ok") == some(true) { taken += 1 }
     }
+    let file = try app.cmd("q_file", "browser.input", Obj.new().s("agent", agent.copy()).s("kind", String("open")).s("url", String("file:///etc/passwd")).done())
+    try check(str_at(at(file, "error"), "code") == some(String("bad_request")), "the person's address bar opens web pages only")
     try check(taken == inputs.len(), "the person's clicks, text and keys go to the page")
     _ = try app.cmd("q_b6", "browser.record", Obj.new().s("agent", agent.copy()).b("on", false).done())
     var conv = String()
@@ -185,6 +190,7 @@ fn browser_part(i: Instance, app: mut Session, agent: String, conversation: Stri
     }
     try check(true, "stopping starts the agent's task of writing it up")
     let shown = try reply_in(mut app, conv.copy())
+    try see(shown.contains("On the page Typed"), "a page gone to by its address is a step", shown.copy())
     try see(shown.contains("save_skill") and shown.contains("1. On the page Shop") and shown.contains("Clicked textbox \"Search\"") and shown.contains("Typed \"wool [secret SHOP_PASS]\" into textbox \"Search\"") and shown.contains("Typed something secret into textbox \"Password\"") and shown.contains("Clicked link \"Next page\"") and shown.contains("On the page Second"), "which is given the steps: pages, clicks and what was typed", shown.copy())
     try see(not shown.contains("hunter2"), "and never a secret, typed into a password field or anywhere", shown.copy())
 
@@ -197,6 +203,21 @@ fn browser_part(i: Instance, app: mut Session, agent: String, conversation: Stri
     _ = try app.cmd("q_b8", "proposal.keep", Obj.new().s("id", str_at(p, "id") ?? String()).done())
     let now_skills = try app.cmd("q_b9", "skill.list", Obj.new().done())
     try check("{now_skills}".contains("shop-search"), "and then it is")
+    // Only going from page to page is a task too.
+    _ = try app.cmd("q_c1", "browser.record", Obj.new().s("agent", agent.copy()).b("on", true).done())
+    _ = try app.cmd("q_c2", "browser.input", Obj.new().s("agent", agent.copy()).s("kind", String("open")).s("url", "{base}/typed.html").done())
+    _ = try app.cmd("q_c3", "browser.record", Obj.new().s("agent", agent.copy()).b("on", false).done())
+    var pages_conv = String()
+    loop {
+        let f = try app.until("event", "task.updated", 60000)
+        let t = at(f, "task")
+        let c = str_at(t.copy(), "conversation") ?? String()
+        if str_at(t, "title") == some(String("Write up the task you were shown")) and c != conv {
+            pages_conv = c
+            break
+        }
+    }
+    try check(pages_conv.len() > 0, "pages gone to by their address alone are a task to write up")
     let state = try app.cmd("q_b10", "browser.give", Obj.new().s("agent", agent.copy()).done())
     try check(bool_at(at(state, "value"), "recording") == some(false), "handing back leaves nothing recording")
     _ = try app.cmd("q_b11", "browser.watch", Obj.new().s("agent", agent.copy()).b("on", false).done())

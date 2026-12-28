@@ -1,0 +1,236 @@
+module server.provider_keys
+
+// Whether a model provider takes a key, asked of the provider itself, and Qwen's Token
+// Plan as OpenCode and Qwen Code are told of it.
+//
+// A program that runs many providers starts a session on any key, so a session that opens
+// says nothing about the key. Each provider has an address that only answers who holds a
+// good one: asked with the key, it costs nothing and runs no model. A provider that can't
+// be reached says nothing about the key either, and the key stays as it was.
+import std.env.{variable}
+import std.fs
+import std.http.{Header, get}
+import std.json.{Json, parse}
+import shared.obj.{Obj, at, str_at}
+
+const WAIT_MS: u32 = 12000
+const MOST: usize = 2 * 1024 * 1024
+
+pub const PLAN: str = "qwen-token-plan"
+pub const PLAN_NAME: str = "Qwen Token Plan"
+pub const PLAN_KEY: str = "QWEN_TOKEN_PLAN_API_KEY"
+pub const PLAN_BASE: str = "QWEN_TOKEN_PLAN_BASE_URL"
+pub const PLAN_MODELS: str = "QWEN_TOKEN_PLAN_MODELS"
+pub const PLAN_ADDRESS: str = "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1"
+// What Qwen Code reads its own defaults from: a file Weave writes, with no key in it.
+pub const QWEN_DEFAULTS: str = "QWEN_CODE_SYSTEM_DEFAULTS_PATH"
+// The folder Qwen Code keeps its settings and sessions in, instead of ~/.qwen.
+pub const QWEN_HOME: str = "QWEN_HOME"
+
+// Where tests answer for every provider, or `off` to ask none.
+const CHECK_AT: str = "WEAVE_KEY_CHECK"
+
+struct Probe {
+    name: str
+    variable: str
+    url: String
+    header: str
+    prefix: str
+}
+
+fn probe(key: str, name: str, url: str) -> Probe {
+    return Probe { name: name, variable: key, url: String(url), header: "Authorization", prefix: "Bearer " }
+}
+
+// What to ask each key in `env` of. A key whose address the settings change is left alone:
+// it's for someone else than the provider.
+fn probes(env: Json) -> List<Probe> {
+    var out = List<Probe>()
+    out.push(probe("OPENROUTER_API_KEY", "OpenRouter", "https://openrouter.ai/api/v1/key"))
+    if at(env.copy(), "OPENAI_BASE_URL") == Json.Null { out.push(probe("OPENAI_API_KEY", "OpenAI", "https://api.openai.com/v1/models")) }
+    out.push(probe("GROQ_API_KEY", "Groq", "https://api.groq.com/openai/v1/models"))
+    out.push(probe("XAI_API_KEY", "xAI", "https://api.x.ai/v1/models"))
+    if at(env.copy(), "ANTHROPIC_BASE_URL") == Json.Null {
+        var p = probe("ANTHROPIC_API_KEY", "Anthropic", "https://api.anthropic.com/v1/models")
+        p.header = "x-api-key"
+        p.prefix = ""
+        out.push(p)
+    }
+    if at(env.copy(), "GOOGLE_GEMINI_BASE_URL") == Json.Null {
+        for v in ["GOOGLE_GENERATIVE_AI_API_KEY", "GEMINI_API_KEY"] {
+            var p = probe(v, "Google", "https://generativelanguage.googleapis.com/v1beta/models")
+            p.header = "x-goog-api-key"
+            p.prefix = ""
+            out.push(p)
+        }
+    }
+    var plan = probe(PLAN_KEY, PLAN_NAME, "")
+    plan.url = "{plan_address(env)}/models"
+    out.push(plan)
+    return out
+}
+
+// What a provider's answer says about the key: whether it refused it. A 403 is a key it
+// knows, which may not list models; OpenRouter, Google and xAI word a wrong key their own way.
+fn refuses(status: u32, body: String) -> bool {
+    if status == 401 { return true }
+    let b = body.to_lower_root()
+    return status == 400 and (b.contains("api key not valid") or b.contains("api_key_invalid") or b.contains("incorrect api key") or b.contains("invalid api key"))
+}
+
+pub struct Found {
+    pub refused: List<String>    // the variables whose key its provider doesn't take
+    pub names: List<String>    // those providers' names
+    pub models: List<String>    // the Token Plan's chat models, when it gave them
+    pub reached: bool    // whether a provider took a key
+}
+
+// Asks each provider with a key in `env`, one of `variables`, whether it takes it.
+pub fn look(env: Json, variables: List<String>) -> Found {
+    var found = Found { refused: List<String>(), names: List<String>(), models: List<String>(), reached: false }
+    let at_test = variable(String(CHECK_AT)) ?? String()
+    if at_test == "off" { return found }
+    for p in probes(env.copy()) {
+        if not variables.contains(String(p.variable)) { continue }
+        let key = (str_at(env.copy(), p.variable) ?? String()).trim().copy()
+        if key.len() == 0 { continue }
+        let url = if at_test.len() > 0 { "{at_test}/{p.variable}" } else { p.url.copy() }
+        var headers = List<Header>()
+        headers.push(Header { name: String(p.header), value: "{p.prefix}{key}" })
+        if p.variable == "ANTHROPIC_API_KEY" { headers.push(Header { name: String("anthropic-version"), value: String("2023-06-01") }) }
+        var req = get(url, headers, WAIT_MS, MOST)
+        // Its error can name the address, never the key, which is a header.
+        let r = match req.wait() {
+            ok(got) => got,
+            err(_) => continue,
+        }
+        let body = String.from_utf8(r.body) ?? String()
+        if refuses(r.status, body.copy()) {
+            found.refused.push(String(p.variable))
+            found.names.push(String(p.name))
+            continue
+        }
+        if r.status != 200 { continue }
+        found.reached = true
+        if p.variable == PLAN_KEY { found.models = chat_models(body) }
+    }
+    return found
+}
+
+pub fn refused_line(names: List<String>) -> String {
+    return "{names.join(" and ")} did not accept this key. Check that it is a key of {names.join(" and ")}, and paste it again."
+}
+
+// --- Qwen's Token Plan ---
+
+// The plan's address, as the settings give it or the one it comes with.
+pub fn plan_address(env: Json) -> String {
+    let given = (str_at(env, PLAN_BASE) ?? String()).trim().trim_suffix("/").copy()
+    return if given.len() > 0 { given } else { String(PLAN_ADDRESS) }
+}
+
+// The models of a `/models` answer that answer in a chat, the newest of the largest first:
+// the plan lists its picture, video and speech models among them.
+fn chat_models(body: String) -> List<String> {
+    let list = match parse(body) {
+        ok(j) => at(j, "data"),
+        err(_) => return List<String>(),
+    }
+    var out = List<String>()
+    if let Json.Array(all) = list {
+        for m in all {
+            let id = str_at(m, "id") ?? String()
+            if id.len() == 0 or id.len() > 80 or out.contains(id.copy()) or not chats(id.copy()) { continue }
+            out.push(id)
+        }
+    }
+    out.sort()
+    var first = List<String>()
+    var rest = List<String>()
+    for n in 0..out.len() {
+        let id = out[out.len() - 1 - n].copy()
+        if id.starts_with("qwen") { first.push(id.copy()) } else { rest.push(id.copy()) }
+    }
+    first.extend(rest)
+    return first
+}
+
+fn chats(id: String) -> bool {
+    let l = id.to_lower_root()
+    if l == "auto" or l == "decision-model" { return false }
+    for part in ["image", "video", "audio", "tts", "asr", "realtime", "embedding", "rerank", "wan"] {
+        if l.contains(part) { return false }
+    }
+    return true
+}
+
+// The plan's models: as it last listed them, or those it had when this was written.
+pub fn plan_models(env: Json) -> List<String> {
+    var out = List<String>()
+    for id in (str_at(env, PLAN_MODELS) ?? String()).split(",") {
+        if id.trim().len() > 0 { out.push(id.trim().copy()) }
+    }
+    if out.len() > 0 { return out }
+    return [String("qwen4-max"), String("qwen3.8-max"), String("qwen3.8-flash"), String("qwen3.7-plus"), String("glm-5.4"), String("deepseek-v4-pro")].to_list()
+}
+
+// The model a session starts on where nobody picked one.
+fn plan_default(env: Json) -> String {
+    let models = plan_models(env)
+    for id in models {
+        if id == "qwen3.8-max" { return id.copy() }
+    }
+    return models[0].copy()
+}
+
+// Qwen Code's defaults with the plan's models to pick from, which it reads from a file.
+pub fn qwen_defaults(env: Json) -> Json {
+    var models = List<Json>()
+    for id in plan_models(env.copy()) {
+        models.push(Obj.new().s("id", id.copy()).s("name", id.copy()).s("baseUrl", plan_address(env.copy())).s("envKey", String(PLAN_KEY)).done())
+    }
+    // The plan's own default always wins, even if an ordinary Qwen key was left behind.
+    return Obj.new().j("modelProviders", Obj.new().j("openai", Json.Array(models)).done()).j("security", Obj.new().j("auth", Obj.new().s("selectedType", String("openai")).done()).done()).j("model", Obj.new().s("name", plan_default(env)).done()).done()
+}
+
+// `env`, Qwen Code's settings, with the file it reads its defaults from, written in `dir`,
+// when they hold the plan's key and name no file of their own.
+pub fn into_qwen(env: Json, dir: String) -> Json ! Error {
+    if (str_at(env.copy(), PLAN_KEY) ?? String()).len() == 0 or at(env.copy(), QWEN_DEFAULTS) != Json.Null { return env.copy() }
+    try fs.make_dir_all(dir.copy())
+    let path = "{dir}/qwen-token-plan.json"
+    let text = "{qwen_defaults(env.copy())}\n"
+    if not fs.exists(path.copy()) or (try fs.read_text(path.copy()) ?? String()) != text { try fs.write_text(path.copy(), text) }
+    var out = LinkedMap<String, Json>()
+    if let Json.Object(m) = env { out = m.copy() }
+    out.insert(String(QWEN_DEFAULTS), Json.Str(path))
+    return Json.Object(out)
+}
+
+@test
+fn a_wrong_key_is_told_from_a_provider_in_trouble() {
+    assert(refuses(401, String()) and refuses(400, String(#"{"error":{"message":"API key not valid. Please pass a valid API key."}}"#)) and refuses(400, String("Incorrect API key provided")))
+    assert(not refuses(403, String()) and not refuses(500, String()) and not refuses(400, String("bad request")) and not refuses(429, String()))
+}
+
+@test
+fn the_plan_lists_only_models_that_chat() {
+    let body = String(#"{"data":[{"id":"glm-5.4"},{"id":"qwen3.8-max"},{"id":"qwen-image-3.0-pro"},{"id":"qwen-audio-3.0-tts-plus"},{"id":"wan3.0-video"},{"id":"happywan"},{"id":"qwen4-max"},{"id":"decision-model"},{"id":"auto"}]}"#)
+    assert(chat_models(body) == [String("qwen4-max"), String("qwen3.8-max"), String("glm-5.4")])
+    assert(chat_models(String("<html>")).len() == 0)
+}
+
+@test
+fn the_plan_goes_to_its_program_without_its_key() {
+    let env = Obj.new().s(PLAN_KEY, String("sk-plan")).s(PLAN_MODELS, String("a-max, b-flash")).done()
+    let dir = fs.temp_dir()!
+    let with = into_qwen(env, dir.copy())!
+    let file = str_at(with, QWEN_DEFAULTS) ?? String()
+    let said = fs.read_text(file)! ?? String()
+    assert(said.contains(#""id":"b-flash""#) and said.contains(#""envKey":"QWEN_TOKEN_PLAN_API_KEY""#) and said.contains(#""model":{"name":"a-max"}"#) and not said.contains("sk-plan"), said)
+    // Beside an OpenAI-compatible key of its own the plan's models are more to pick from.
+    let both = "{qwen_defaults(Obj.new().s(PLAN_KEY, String("sk-plan")).s(PLAN_MODELS, String("a-max")).s("OPENAI_API_KEY", String("sk-own")).done())}"
+    assert(both.contains("modelProviders") and both.contains("selectedType") and both.contains("a-max") and not both.contains("sk-own"), both)
+    assert(at(into_qwen(Obj.new().done(), dir.copy())!, QWEN_DEFAULTS) == Json.Null)
+    fs.remove_dir_all(dir)!
+}

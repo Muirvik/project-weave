@@ -44,7 +44,10 @@ export function stepError(item: { block: MessageBlock }, tools: Record<string, T
   const call = item.block.call ? tools[item.block.call] : undefined;
   // A refused call is the person's own choice, not a fault.
   if (!call || call.status !== 'failed') return '';
-  return call.error || (typeof call.output === 'string' ? call.output : call.output ? JSON.stringify(call.output) : t('Failed'));
+  // Some engines give an empty list or object for a step that failed without a word.
+  const { output } = call;
+  const empty = !output || (typeof output === 'object' && Object.keys(output).length === 0);
+  return call.error || (empty ? t('Failed') : typeof output === 'string' ? output : JSON.stringify(output));
 }
 
 const shorten = (text: string): string => {

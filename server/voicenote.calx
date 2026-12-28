@@ -51,6 +51,7 @@ pub struct Say {
     pub speed: f64
     pub text: String
     pub place: String?
+    pub wav: bool
 }
 
 pub enum Job {
@@ -124,6 +125,41 @@ pub fn pcm_of(ogg: List<u8>) -> (List<u8>, f64) ! String {
         n += 1
     }
     return (out, file.duration())
+}
+
+/// Unpacks a 24 kHz 16-bit mono WAV into raw PCM bytes, or fails if the header does not match.
+pub fn wav_pcm(raw: List<u8>) -> List<u8> ! String {
+    if raw.len() < 44 { fail String("WAV audio is too short.") }
+    if String.from_utf8(raw[0..4].copy()) != some(String("RIFF")) or String.from_utf8(raw[8..12].copy()) != some(String("WAVE")) {
+        fail String("Audio is not a valid WAV file.")
+    }
+    var pos: usize = 12
+    var fmt_ok = false
+    while pos + 8 <= raw.len() {
+        let id = String.from_utf8(raw[pos..pos + 4].copy()) ?? String()
+        let sz = usize(u32(raw[pos + 4]) | (u32(raw[pos + 5]) << 8) | (u32(raw[pos + 6]) << 16) | (u32(raw[pos + 7]) << 24))
+        let chunk_start = pos + 8
+        let end = chunk_start + sz
+        if end > raw.len() { fail String("WAV chunk is truncated.") }
+        if id == "fmt " {
+            if sz < 16 { fail String("WAV format chunk is too short.") }
+            let audio_fmt = u32(raw[chunk_start]) | (u32(raw[chunk_start + 1]) << 8)
+            let channels = u32(raw[chunk_start + 2]) | (u32(raw[chunk_start + 3]) << 8)
+            let rate = u32(raw[chunk_start + 4]) | (u32(raw[chunk_start + 5]) << 8) | (u32(raw[chunk_start + 6]) << 16) | (u32(raw[chunk_start + 7]) << 24)
+            let bits = u32(raw[chunk_start + 14]) | (u32(raw[chunk_start + 15]) << 8)
+            if audio_fmt != 1 or channels != 1 or rate != engines.RATE or bits != 16 {
+                fail String("WAV audio must be 24 kHz 16-bit mono PCM.")
+            }
+            fmt_ok = true
+        } else if id == "data" {
+            if not fmt_ok { fail String("WAV is missing its format chunk.") }
+            var pcm = List<u8>()
+            for k in chunk_start..end { pcm.push(raw[k]) }
+            return pcm
+        }
+        pos = end + (sz % 2)
+    }
+    fail String("WAV is missing its data chunk.")
 }
 
 /// 24 kHz 16-bit little-endian mono PCM as an Ogg Opus voice note.
@@ -264,7 +300,8 @@ fn said(s: Say) -> Done {
     }
     if pcm.len() == 0 { return failed(s.key, String("The speech service said nothing.")) }
     let seconds = f64.nearest(pcm.len()) / 2.0 / f64(engines.RATE)
-    return Done { key: s.key, words: String(), audio: note_of(pcm), seconds: seconds, error: String() }
+    let out = if s.wav { engines.to_wav(pcm) } else { note_of(pcm) }
+    return Done { key: s.key, words: String(), audio: out, seconds: seconds, error: String() }
 }
 
 // Speech that comes as one request's answer.

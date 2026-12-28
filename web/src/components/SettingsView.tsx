@@ -3,8 +3,13 @@ import { Menu } from 'lucide-react';
 import { errorText } from '../lib/format';
 import { useWeave } from '../state/store';
 import type { Agent, Defaults } from '../types/protocol';
-import { LoadNote, useLoad } from './ui';
+import { LoadNote, TabPanel, Tabs, useLoad } from './ui';
+import { AgentAccessPanel } from './AgentAccessPanel';
 import { BrainDefaults } from './BrainDefaults';
+import { AgentSettingsPanel } from './AgentSettingsPanel';
+import { ImportPanel } from './ImportPanel';
+import { SharedLinksPanel } from './SharedLinksPanel';
+import { VoiceSettings } from './VoiceSettings';
 import { msg, t } from '../i18n';
 
 type SwitchName = 'memory' | 'memory_review' | 'auto_title' | 'auto_threads';
@@ -38,7 +43,6 @@ const THREADS: { id: SwitchName; label: string; about: string }[] = [
 const DAYS = [0, 7, 14, 30, 90, 180, 365];
 
 const daysText = (days: number) => (days === 0 ? t('Never') : t('After {days} days', { days }));
-const onOff = (on: boolean) => (on ? t('On') : t('Off'));
 
 const Row: React.FC<{ id: string; label: string; about?: string; mono?: boolean; children: React.ReactNode }> = ({
   id,
@@ -65,7 +69,10 @@ export const SettingsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu 
     defaults,
     skills,
     mcpServers,
+    isOwner,
     settingsAgent,
+    settingsTab,
+    setSettingsTab,
     openSettings,
     setSection,
     refreshDefaults,
@@ -93,60 +100,25 @@ export const SettingsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu 
       setSaving('');
     }
   };
-  /** Null puts an agent back on the setting for all agents. */
-  const put = (key: keyof Defaults, value: unknown) =>
-    agent
-      ? save(key, 'agent.update', { agent: agent.id, [key]: value })
-      : save(key, 'defaults.put', { [key]: value }, defaultsLoad.reload);
+  const put = (key: keyof Defaults, value: unknown) => save(key, 'defaults.put', { [key]: value }, defaultsLoad.reload);
 
-  const switchRow = ({ id, label, about }: (typeof MEMORY)[number]) => {
-    const own = agent?.[id];
-    return (
-      <Row key={id} id={`set-${id}`} label={t(label)} about={t(about)}>
-        {agent ? (
-          <select
-            id={`set-${id}`}
-            className="select"
-            disabled={saving === id}
-            value={own === undefined || own === null ? '' : own ? 'on' : 'off'}
-            onChange={(e) => put(id, e.target.value === '' ? null : e.target.value === 'on')}
-          >
-            <option value="">{t('Same as all agents ({now})', { now: onOff(defaults[id]) })}</option>
-            <option value="on">{t('On')}</option>
-            <option value="off">{t('Off')}</option>
-          </select>
-        ) : (
-          <input
-            id={`set-${id}`}
-            type="checkbox"
-            role="switch"
-            disabled={saving === id}
-            checked={defaults[id]}
-            onChange={(e) => put(id, e.target.checked)}
-          />
-        )}
-      </Row>
-    );
-  };
+  const switchRow = ({ id, label, about }: (typeof MEMORY)[number]) => (
+    <Row key={id} id={`set-${id}`} label={t(label)} about={t(about)}>
+      <input id={`set-${id}`} type="checkbox" role="switch" disabled={saving === id} checked={defaults[id]} onChange={(e) => put(id, e.target.checked)} />
+    </Row>
+  );
 
-  const ownDays = agent?.archive_days;
-  const days = [...new Set([...DAYS, defaults.archive_days, ...(ownDays == null ? [] : [ownDays])])].sort((a, b) => a - b);
-
-  const ownSkills = agent?.skills_off ?? null;
-  const off = new Set(ownSkills ?? defaults.skills_off);
+  const days = [...new Set([...DAYS, defaults.archive_days])].sort((a, b) => a - b);
+  const off = new Set(defaults.skills_off);
   const setSkill = (name: string, on: boolean) => {
     const next = new Set(off);
     if (on) next.delete(name);
     else next.add(name);
     return put('skills_off', [...next].sort());
   };
-
   const hasServer = (a: Agent, server: (typeof mcpServers)[number]) => Boolean(server.agents?.includes(a.id));
-  const setServer = (server: (typeof mcpServers)[number], on: boolean) => {
-    if (!agent) return save(server.name, 'mcp.agents', { name: server.name, agents: [], everyone: on }, mcpLoad.reload);
-    const ids = (server.agents || []).filter((id) => id !== agent.id);
-    return save(server.name, 'mcp.agents', { name: server.name, agents: on ? [...ids, agent.id] : ids }, mcpLoad.reload);
-  };
+
+  const tab = !isOwner && (settingsTab === 'import' || settingsTab === 'access') ? 'general' : settingsTab;
 
   return (
     <div className="main-stage">
@@ -164,6 +136,33 @@ export const SettingsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu 
 
       <div className="page-scroll">
         <div className="page-inner">
+          <Tabs
+            name="settings"
+            label={t('Settings sections')}
+            className="filter-pills"
+            tabClassName="pill-btn"
+            value={tab}
+            onChange={(next) => setSettingsTab(next as typeof settingsTab)}
+            tabs={[
+              { id: 'general', label: t('General') },
+              ...(isOwner ? [{ id: 'access', label: t('Agent access') }] : []),
+              { id: 'voice', label: t('Voice') },
+              { id: 'shares', label: t('Shared links') },
+              ...(isOwner ? [{ id: 'import', label: t('Import') }] : []),
+            ]}
+          />
+
+          <TabPanel name="settings" value={tab} className="tab-panel">
+          {tab === 'import' ? (
+            <ImportPanel />
+          ) : tab === 'access' ? (
+            <AgentAccessPanel />
+          ) : tab === 'voice' ? (
+            <VoiceSettings />
+          ) : tab === 'shares' ? (
+            <SharedLinksPanel />
+          ) : (
+            <>
           <div className="field">
             <label className="field-label" htmlFor="set-agent">
               {t('Settings for')}
@@ -183,9 +182,10 @@ export const SettingsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu 
             </span>
           </div>
 
+          {agent ? <AgentSettingsPanel key={agent.id} agent={agent} /> : (<>
           <LoadNote load={defaultsLoad} empty={false} what={msg('the settings')} />
 
-          {!agent && <BrainDefaults />}
+          <BrainDefaults />
 
           <section className="panel-card">
             <h2 className="panel-title">{t('Memory')}</h2>
@@ -205,10 +205,9 @@ export const SettingsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu 
                   id="set-archive"
                   className="select"
                   disabled={saving === 'archive_days'}
-                  value={agent ? ownDays ?? '' : defaults.archive_days}
-                  onChange={(e) => put('archive_days', e.target.value === '' ? null : Number(e.target.value))}
+                  value={defaults.archive_days}
+                  onChange={(e) => put('archive_days', Number(e.target.value))}
                 >
-                  {agent && <option value="">{t('Same as all agents ({now})', { now: daysText(defaults.archive_days) })}</option>}
                   {days.map((d) => (
                     <option key={d} value={d}>
                       {daysText(d)}
@@ -222,22 +221,20 @@ export const SettingsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu 
           <section className="panel-card">
             <h2 className="panel-title">{t('Tools and memory apps')}</h2>
             <p className="field-hint" style={{ margin: 0 }}>
-              {agent
-                ? t('Which connected tools {name} can use.', { name: agent.name })
-                : t('On gives a tool to every agent, also new ones. Secluded agents only get what you give them yourself.')}
+              {t('On gives a tool to every agent, also new ones. Secluded agents only get what you give them yourself.')}
             </p>
             <LoadNote load={mcpLoad} empty={mcpServers.length === 0} what={msg('MCP servers')} />
             <div className="setting-list">
               {mcpServers.map((s) => {
                 const having = open.filter((a) => hasServer(a, s)).length;
-                const on = agent ? hasServer(agent, s) : open.length > 0 && having === open.length;
+                const on = open.length > 0 && having === open.length;
                 return (
                   <Row
                     key={s.name}
                     id={`set-mcp-${s.name}`}
                     label={s.name}
                     mono
-                    about={agent ? undefined : t('{count} of {all} agents have it', { count: having, all: open.length })}
+                    about={t('{count} of {all} agents have it', { count: having, all: open.length })}
                   >
                     <input
                       id={`set-mcp-${s.name}`}
@@ -245,7 +242,7 @@ export const SettingsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu 
                       role="switch"
                       disabled={saving === s.name}
                       checked={on}
-                      onChange={(e) => setServer(s, e.target.checked)}
+                      onChange={(e) => save(s.name, 'mcp.agents', { name: s.name, agents: [], everyone: e.target.checked }, mcpLoad.reload)}
                     />
                   </Row>
                 );
@@ -264,19 +261,8 @@ export const SettingsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu 
           <section className="panel-card">
             <h2 className="panel-title">{t('Skills')}</h2>
             <p className="field-hint" style={{ margin: 0 }}>
-              {agent && !ownSkills
-                ? t('{name} has the same skills as all agents. Change one and it gets a list of its own.', { name: agent.name })
-                : agent
-                  ? t('{name} has a list of its own.', { name: agent.name })
-                  : t('Skills that are off stay saved, but agents do not see them.')}
+              {t('Skills that are off stay saved, but agents do not see them.')}
             </p>
-            {agent && ownSkills && (
-              <div>
-                <button type="button" className="btn btn-sm" disabled={saving === 'skills_off'} onClick={() => put('skills_off', null)}>
-                  {t('Same as all agents again')}
-                </button>
-              </div>
-            )}
             <LoadNote load={skillLoad} empty={skills.length === 0} what={msg('skills')} />
             <div className="setting-list" tabIndex={skills.length > 6 ? 0 : undefined}>
               {skills.map((s) => (
@@ -301,6 +287,10 @@ export const SettingsView: React.FC<{ onOpenMenu: () => void }> = ({ onOpenMenu 
               </div>
             )}
           </section>
+            </>)}
+            </>
+          )}
+          </TabPanel>
         </div>
       </div>
     </div>

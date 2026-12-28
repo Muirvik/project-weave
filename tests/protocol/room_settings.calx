@@ -1,0 +1,175 @@
+module tests.protocol.room_settings
+
+// Room settings and clearing a room's history. room.create and room.update keep
+// a title, instructions and a fixed icon; every member turn gets the instructions
+// as a named part. conversation.clear is a device's alone, works only on a room
+// and only while it is free, and removes its history without removing the room.
+//
+//     calx tests/protocol/room_settings.calx
+import std.json.{Json}
+import std.process.{exit}
+import std.sqlite.{Database, Value}
+import std.thread.{sleep}
+import shared.obj.{Obj, at, str_at}
+import shared.client.{Session, reply_text}
+import tests.kit.{Instance, check}
+
+fn agent(app: mut Session, id: str, name: str) -> String ! Error {
+    let made = try app.cmd(id, "agent.create", Obj.new().s("name", String(name)).s("acp_agent", String("fake")).s("instructions", String("You are a test.")).done())
+    return str_at(at(at(made, "value"), "agent"), "id") ?? String()
+}
+
+// The run.started and reply of the next turn in `conversation`.
+fn next_turn(app: mut Session, conversation: String) -> (Json, Json) ! Error {
+    var started = Json.Null
+    loop {
+        let e = try app.until("event", "")
+        let kind = str_at(e.copy(), "kind") ?? String()
+        if kind == "run.started" and str_at(e.copy(), "conversation") == some(conversation.copy()) { started = e.copy() }
+        if kind == "message.created" {
+            let m = at(e, "message")
+            if str_at(m.copy(), "role") == some(String("agent")) and str_at(m.copy(), "conversation") == some(conversation.copy()) { return (started, m) }
+        }
+    }
+}
+
+fn say(app: mut Session, conversation: String, cid: str, text: String) -> (Json, Json) ! Error {
+    try app.send(Obj.new().s("t", String("send")).s("cid", String(cid)).s("conversation", conversation.copy()).s("text", text).done())
+    return try next_turn(mut app, conversation)
+}
+
+fn finished(app: mut Session, id: String) ! Error {
+    for f in app.frames {
+        if str_at(f.copy(), "kind") == some(String("run.finished")) and str_at(f, "run") == some(id.copy()) { return }
+    }
+    loop {
+        let done = try app.until("event", "run.finished")
+        if str_at(done, "run") == some(id.copy()) { return }
+    }
+}
+
+fn count(i: Instance, sql: str, params: List<Value>) -> i64 ! Error {
+    let db = try Database.open("{i.data}/loom.db")
+    let row = try db.query_one(String(sql), params) else return 0
+    return match row[0].copy() {
+        Value.Int(n) => n,
+        _ => 0,
+    }
+}
+
+fn run_command(conversation: String) -> String {
+    let command = Obj.new().s("name", String("conversation.clear")).j("args", Obj.new().s("conversation", conversation).done()).done()
+    return "/mcp run_command {command}"
+}
+
+// Clears once the loop has left the room's turns_ended list too.
+fn clear_when_free(app: mut Session, id: str, conversation: String) -> Json ! Error {
+    var answer = Json.Null
+    for _ in 0..30 {
+        answer = try app.cmd(id, "conversation.clear", Obj.new().s("conversation", conversation).done())
+        if str_at(at(answer.copy(), "error"), "code") != some(String("busy")) { return answer }
+        unsafe { sleep(100000000) }
+    }
+    return answer
+}
+
+fn run(i: Instance) ! Error {
+    var app = try Session.connect(i.base.copy(), i.token.copy(), 0)
+    var phone = try Session.connect(i.base.copy(), i.token.copy(), 0)
+    _ = try app.cmd("q_0", "defaults.put", Obj.new().s("router_brain", String("fake")).done())
+    let ledger = try agent(mut app, "q_1", "Ledger")
+    let hermes = try agent(mut app, "q_2", "Hermes")
+    let members = Json.Array([Json.Str(ledger.copy()), Json.Str(hermes.copy())])
+
+    // --- New room fields ---
+    let made = try app.cmd("q_3", "room.create", Obj.new().s("name", String("Money")).s("title", String("Personal finance")).s("instructions", String("Use euros.")).s("icon", String("briefcase")).j("members", members.copy()).done())
+    let c = str_at(at(at(made, "value"), "conversation"), "id") ?? String()
+    let room = at(at(at(made, "value"), "conversation"), "room")
+    try check(c.len() > 0 and str_at(at(at(made, "value"), "conversation"), "title") == some(String("Money")), "a group chat goes by its name, not its title")
+    try check(str_at(room.copy(), "title") == some(String("Personal finance")) and str_at(room, "instructions") == some(String("Use euros.")) and str_at(room, "icon") == some(String("briefcase")), "room.create keeps title, instructions and icon")
+
+    var long_title = String()
+    for _ in 0..121 { long_title.push_str("x") }
+    let long = try app.cmd("q_4", "room.create", Obj.new().s("name", String("Too long")).s("title", long_title).j("members", members.copy()).done())
+    try check(str_at(at(long, "error"), "code") == some(String("bad_request")), "a room title is 120 characters at most")
+    var long_instructions = String()
+    for _ in 0..8001 { long_instructions.push_str("i") }
+    let too_many = try app.cmd("q_5", "room.create", Obj.new().s("name", String("Too many")).s("instructions", long_instructions).j("members", members.copy()).done())
+    try check(str_at(at(too_many, "error"), "code") == some(String("bad_request")), "room instructions are 8000 bytes at most")
+    let bad_icon = try app.cmd("q_6", "room.create", Obj.new().s("name", String("Bad icon")).s("icon", String("not-an-icon")).j("members", members.copy()).done())
+    try check(str_at(at(bad_icon, "error"), "code") == some(String("bad_request")), "room.create refuses an icon outside the fixed list")
+
+    let cleared_fields = try app.cmd("q_7", "room.update", Obj.new().s("conversation", c.copy()).s("title", String("")).s("instructions", String("")).s("icon", String("")).done())
+    let cleared_room = at(at(at(cleared_fields, "value"), "conversation"), "room")
+    try check(str_at(cleared_room.copy(), "title") == some(String("")) and str_at(cleared_room, "instructions") == some(String("")) and str_at(cleared_room, "icon") == some(String("")), "empty strings clear all three room fields")
+    let retitled = try app.cmd("q_8", "room.update", Obj.new().s("conversation", c.copy()).s("name", String("Finance")).s("title", String("Household budget")).s("instructions", String("Use euros.")).s("icon", String("hash")).done())
+    try check(str_at(at(at(retitled, "value"), "conversation"), "title") == some(String("Finance")), "room.update renames the conversation with the room")
+    try check(str_at(at(at(at(retitled, "value"), "conversation"), "room"), "icon") == some(String("hash")), "room.update changes the icon")
+
+    // --- Instructions arrive on every member turn, and a change is next turn ---
+    let (_, first) = try say(mut app, c.copy(), "m_1", String("/context\n@ledger"))
+    let first_text = reply_text(first.copy())
+    try check(first_text.contains("Group chat instructions for \"Finance\"") and first_text.contains("Use euros."), "each member turn gets room instructions as a named part")
+    _ = try app.cmd("q_9", "room.update", Obj.new().s("conversation", c.copy()).s("instructions", String("Use pounds instead.")).done())
+    let (_, second) = try say(mut app, c.copy(), "m_2", String("/context\n@ledger"))
+    let second_text = reply_text(second.copy())
+    try check(second_text.contains("Use pounds instead.") and not second_text.contains("Use euros."), "a room instruction change applies from the next member turn")
+
+    // --- Only a person's device, and only a room ---
+    let direct = str_at(at(try app.cmd("q_10", "conversation.create", Obj.new().s("agent", ledger.copy()).done()), "value"), "conversation") ?? String()
+    let (_, refused) = try say(mut app, direct.copy(), "m_3", run_command(c.copy()))
+    try check(reply_text(refused.copy()).contains("Only your person clears a group chat's history"), "an agent gets conversation.clear as Never")
+    let not_room = try app.cmd("q_11", "conversation.clear", Obj.new().s("conversation", direct.copy()).done())
+    try check(str_at(at(not_room, "error"), "code") == some(String("bad_request")), "conversation.clear refuses an agent's own chat")
+
+    // --- Refused while anybody is answering ---
+    try app.send(Obj.new().s("t", String("send")).s("cid", String("m_4")).s("conversation", c.copy()).s("text", String("/sleep 1200\n@ledger")).done())
+    let busy_started = try app.until("event", "run.started")
+    let busy = try app.cmd("q_12", "conversation.clear", Obj.new().s("conversation", c.copy()).done())
+    try check(str_at(at(busy, "error"), "code") == some(String("busy")), "conversation.clear is refused while a member is answering")
+    _ = try next_turn(mut app, c.copy())
+    try finished(mut app, str_at(busy_started, "run") ?? String())
+
+    // --- Queue and question rows that belong to the room ---
+    let db = try Database.open("{i.data}/loom.db")
+    _ = try db.execute(String("INSERT INTO queue (id, user, conversation, pos, json) SELECT 'q_clear', user, conversation, 0, ? FROM rooms WHERE conversation = ?"), [Value.Text(String("null")), Value.Text(c.copy())])
+    _ = try db.execute(String("INSERT INTO asks (conversation, user, by) SELECT ?, user, 'a_clear' FROM rooms WHERE conversation = ?"), [Value.Text(c.copy()), Value.Text(c.copy())])
+    try check(try count(i.copy(), "SELECT COUNT(*) FROM messages WHERE conversation = ?", [Value.Text(c.copy())]) > 0, "the room has messages before it is cleared")
+    try check(try count(i.copy(), "SELECT COUNT(*) FROM messages_fts f JOIN messages m ON m.rowid = f.rowid WHERE m.conversation = ?", [Value.Text(c.copy())]) > 0, "the room's messages are in the search index")
+    try check(try count(i.copy(), "SELECT COUNT(*) FROM queue WHERE conversation = ?", [Value.Text(c.copy())]) == 1 and try count(i.copy(), "SELECT COUNT(*) FROM asks WHERE conversation = ?", [Value.Text(c.copy())]) == 1, "the room has a queued message and a question before it is cleared")
+    try check(try count(i.copy(), "SELECT COUNT(*) FROM acp_sessions WHERE conversation = ? OR conversation LIKE ?", [Value.Text(c.copy()), Value.Text("{c}/%")]) > 0, "the room and its member seats have ACP sessions")
+
+    let cleared = try clear_when_free(mut app, "q_13", c.copy())
+    try check(at(cleared, "error") == Json.Null, "conversation.clear works once the room is free")
+    let cleared_event = try phone.until("event", "conversation.cleared")
+    try check(str_at(cleared_event, "conversation") == some(c.copy()), "every device hears conversation.cleared")
+    try check(try count(i.copy(), "SELECT COUNT(*) FROM messages WHERE conversation = ?", [Value.Text(c.copy())]) == 0, "clearing deletes the room's messages")
+    try check(try count(i.copy(), "SELECT COUNT(*) FROM messages_fts f LEFT JOIN messages m ON m.rowid = f.rowid WHERE m.rowid IS NULL", []) == 0, "clearing deletes the search-index rows with the messages")
+    try check(try count(i.copy(), "SELECT COUNT(*) FROM queue WHERE conversation = ?", [Value.Text(c.copy())]) == 0 and try count(i.copy(), "SELECT COUNT(*) FROM asks WHERE conversation = ?", [Value.Text(c.copy())]) == 0, "clearing deletes the room's queue and questions")
+    try check(try count(i.copy(), "SELECT COUNT(*) FROM acp_sessions WHERE conversation = ? OR conversation LIKE ?", [Value.Text(c.copy()), Value.Text("{c}/%")]) == 0, "clearing deletes the room and member sessions")
+    try check(try count(i.copy(), "SELECT COUNT(*) FROM contexts WHERE conversation = ? OR conversation LIKE ?", [Value.Text(c.copy()), Value.Text("{c}/%")]) == 0, "clearing deletes the room and member contexts")
+    try check(try count(i.copy(), "SELECT COUNT(*) FROM rooms WHERE conversation = ?", [Value.Text(c.copy())]) == 1 and try count(i.copy(), "SELECT COUNT(*) FROM conversations WHERE id = ? AND deleted = 0", [Value.Text(c.copy())]) == 1, "clearing keeps the room and its conversation")
+    let listed = try app.cmd("q_14", "messages.list", Obj.new().s("conversation", c.copy()).done())
+    try check(if let Json.Array(messages) = at(at(listed, "value"), "messages") { messages.len() == 0 } else { false }, "messages.list is empty after clearing")
+    let settings = try app.cmd("q_15", "room.update", Obj.new().s("conversation", c.copy()).done())
+    let kept = at(at(at(settings, "value"), "conversation"), "room")
+    try check(str_at(kept.copy(), "title") == some(String("Household budget")) and str_at(kept, "instructions") == some(String("Use pounds instead.")) and str_at(kept, "icon") == some(String("hash")) and at(kept, "members") != Json.Null, "clearing keeps the room's members and settings")
+    let (_, after) = try say(mut app, c.copy(), "m_5", String("/context\n@ledger"))
+    try check(str_at(after, "agent") == some(ledger.copy()) and reply_text(after.copy()).contains("Use pounds instead."), "a member can answer in the cleared room with its settings again")
+    app.close()
+    phone.close()
+}
+
+fn main() ! Error {
+    let inst = try Instance.start()
+    let failure: String? = match run(inst.copy()) {
+        ok => none,
+        err(e) => some("{e}"),
+    }
+    inst.stop()
+    if let f = failure {
+        eprintln("\n{f}")
+        exit(1)
+    }
+    println("\nroom_settings: all good")
+}

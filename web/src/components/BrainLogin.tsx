@@ -6,12 +6,14 @@ import { useWeave } from '../state/store';
 import type { AcpProgram, BrainLogin as Login } from '../types/protocol';
 import { serverText, t } from '../i18n';
 import { AccountPool } from './AccountPool';
-import { poolSupported } from '../lib/pool';
+import { PLAN_ADDRESS, poolSupported } from '../lib/pool';
 
 /** What is known about the sign-in. The server can also know nothing, and then this says only that. */
 export function loginBadge(login?: Login): { label: string; badge: string } {
   const now = login?.signing;
   if (now && !now.error) return { label: now.checking ? t('Checking...') : t('Signing in...'), badge: 'badge-warn' };
+  if (login?.failing) return { label: t('Does not answer'), badge: 'badge-warn' };
+  if (login?.state !== 'signed_in' && login?.providers?.some((p) => p.refused)) return { label: t('Key refused'), badge: 'badge-warn' };
   switch (login?.state) {
     case 'signed_in':
       return { label: login.account || t('Signed in'), badge: 'badge-ok' };
@@ -47,6 +49,7 @@ export const BrainLogin: React.FC<{ program: AcpProgram }> = ({ program }) => {
   const [provider, setProvider] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
   const [model, setModel] = useState('');
+  const [planUrl, setPlanUrl] = useState('');
   const [copied, setCopied] = useState(false);
 
   const login = program.login || {};
@@ -161,12 +164,26 @@ export const BrainLogin: React.FC<{ program: AcpProgram }> = ({ program }) => {
   const usable = login.state === 'signed_in' || login.state === 'api_key';
   const takesKey = Boolean(login.api_key) || providers.length > 0;
   const chosen = provider || providers[0]?.id || '';
+  const plan = chosen === 'qwen-token-plan' || login.kind === 'qwen-plan';
+  const own = login.kind === 'qwen' && !plan;
+  const refused = providers.filter((p) => p.refused);
 
   return (
     <div className="brain-login">
       {signing?.error && (
         <div className="alert-box" role="alert">
           {t('That did not work: {error}', { error: serverText(reason(signing.error)) })}
+        </div>
+      )}
+
+      {!signing?.error && refused.length > 0 && (
+        <div className="alert-box" role="alert">
+          {t('{name} did not accept the key. Paste a new one.', { name: refused.map((p) => p.name).join(', ') })}
+        </div>
+      )}
+      {!signing?.error && login.failing && (
+        <div className="alert-box" role="alert">
+          {t('This account signed in, but Google gives it no answer in Gemini CLI. Use Antigravity with the same account, or add a Gemini API key.')}
         </div>
       )}
 
@@ -210,6 +227,7 @@ export const BrainLogin: React.FC<{ program: AcpProgram }> = ({ program }) => {
               if (!keyOpen) {
                 setBaseUrl(login.baseUrl || '');
                 setModel(login.model || '');
+                setPlanUrl(login.planUrl || PLAN_ADDRESS);
               }
               setKeyOpen((on) => !on);
             }}
@@ -220,7 +238,7 @@ export const BrainLogin: React.FC<{ program: AcpProgram }> = ({ program }) => {
         )}
         <button type="button" className="btn btn-sm" disabled={busy} onClick={() => run('acp.check', {}, t('Could not check the brain'))}>
           <Check size={13} />
-          <span>{login.kind === 'qwen' ? t('Test session') : t('Check that it answers')}</span>
+          <span>{login.kind === 'qwen' || login.kind === 'qwen-plan' ? t('Test session') : t('Check that it answers')}</span>
         </button>
       </div>
 
@@ -233,15 +251,18 @@ export const BrainLogin: React.FC<{ program: AcpProgram }> = ({ program }) => {
             const args = {
               key: key.trim(),
               ...(chosen ? { provider: chosen } : {}),
-              ...(login.kind === 'qwen' ? { baseUrl: baseUrl.trim(), model: model.trim() } : {}),
+              ...(own ? { baseUrl: baseUrl.trim(), model: model.trim() } : {}),
+              ...(plan ? { baseUrl: planUrl.trim() } : {}),
             };
             if (await run('acp.api_key', args, t('Could not save the key'))) {
               setKey('');
               setKeyOpen(false);
+              // A saved key says nothing yet: ask right away whether it works.
+              await run('acp.check', {}, t('Could not check the brain'));
             }
           }}
         >
-          {providers.length > 0 && (
+          {providers.length > 1 && (
             <div className="field">
               <label className="field-label" htmlFor={`${id}-provider`}>
                 {t('Provider')}
@@ -249,13 +270,32 @@ export const BrainLogin: React.FC<{ program: AcpProgram }> = ({ program }) => {
               <select id={`${id}-provider`} className="select" value={chosen} onChange={(e) => setProvider(e.target.value)}>
                 {providers.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.connected ? t('{name} (connected)', { name: p.name }) : p.name}
+                    {p.refused ? t('{name} (refused)', { name: p.name }) : p.connected ? t('{name} (connected)', { name: p.name }) : p.name}
                   </option>
                 ))}
               </select>
             </div>
           )}
-          {login.kind === 'qwen' && (
+          {plan && (
+            <details className="field">
+              <summary className="field-label">{t('Advanced')}</summary>
+              <label className="field-label" htmlFor={`${id}-plan-url`}>
+                {t('Base URL')}
+              </label>
+              <input
+                id={`${id}-plan-url`}
+                className="input mono"
+                type="url"
+                inputMode="url"
+                autoComplete="url"
+                spellCheck={false}
+                value={planUrl}
+                onChange={(e) => setPlanUrl(e.target.value)}
+              />
+              <span className="field-hint">{t('Weave fetches the models of your plan with this key. You pick one per agent.')}</span>
+            </details>
+          )}
+          {own && (
             <>
               <div className="field">
                 <label className="field-label" htmlFor={`${id}-base-url`}>
@@ -303,7 +343,7 @@ export const BrainLogin: React.FC<{ program: AcpProgram }> = ({ program }) => {
               value={key}
               onChange={(e) => setKey(e.target.value)}
             />
-            <span className="field-hint">{t('The provider bills use of a key separately from a subscription.')}</span>
+            <span className="field-hint">{plan ? t('Use the key of your Token Plan, not a regular Alibaba key.') : t('The provider bills use of a key separately from a subscription.')}</span>
           </div>
           <div className="brain-login-row">
             <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !key.trim()}>

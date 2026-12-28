@@ -78,7 +78,7 @@ fn after(i: Instance, sha: String) ! Error {
     let conversation = str_at(at(c, "value"), "conversation") ?? String()
     // A new cid: the sends the instance had seen came with it.
     let servers = try say(mut app, conversation, "m_2", "/servers")
-    try check(servers.contains("KEY=s3cret-value"), "and the secrets, which still open with the key that came too")
+    try check(servers.contains("KEY=•••••"), "and the secrets, which still open with the key that came too: only one that opens can be hidden in a reply")
     app.close()
 }
 

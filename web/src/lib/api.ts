@@ -191,18 +191,22 @@ export async function uploadFile(
   return data as UploadedFile;
 }
 
-export async function fetchAuthBlobUrl(
-  baseUrl: string,
-  token: string,
-  sha: string,
-  thumb = false
-): Promise<string> {
+/** The bytes of a stored file. */
+export async function fetchAuthBlob(baseUrl: string, token: string, sha: string, thumb = false): Promise<Blob> {
   const suffix = thumb ? '?thumb' : '';
   const url = `${normalizeBaseUrl(baseUrl)}/files/${encodeURIComponent(sha)}${suffix}`;
   const res = await fetch(url, {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!res.ok) throw new Error(t('Could not load file ({status})', { status: res.status }));
-  const blob = await res.blob();
-  return URL.createObjectURL(blob);
+  return res.blob();
+}
+
+export async function fetchAuthBlobUrl(
+  baseUrl: string,
+  token: string,
+  sha: string,
+  thumb = false
+): Promise<string> {
+  return URL.createObjectURL(await fetchAuthBlob(baseUrl, token, sha, thumb));
 }

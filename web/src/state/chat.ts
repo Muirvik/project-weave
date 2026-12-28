@@ -128,6 +128,11 @@ function live(state: ChatState, frame: WsFrame): ChatResult {
     const card = frame.card as Record<string, unknown>;
     return { state: changeBlock(state, run, index, () => ({ kind: 'card', card })), gap: false };
   }
+  if (frame.t === 'view') {
+    const view = frame.view as MessageBlock['view'];
+    if (!view) return { state, gap: false };
+    return { state: changeBlock(state, run, index, () => ({ kind: 'view', view })), gap: false };
+  }
 
   let gap = false;
   const kind = (text(frame.kind) as MessageBlock['kind']) || 'text';
@@ -188,13 +193,19 @@ function event(state: ChatState, frame: WsFrame): ChatResult {
     return { state: { ...state, messagesByConv: { ...state.messagesByConv, [conversation]: left } }, gap: false };
   }
 
-  if (kind === 'conversation.deleted') {
+  if (kind === 'conversation.deleted' || kind === 'conversation.cleared') {
     const id = String(frame.conversation || '');
+    const runs = Object.fromEntries(Object.entries(state.runs).filter(([, run]) => run.conversation !== id));
+    const tools = Object.fromEntries(Object.entries(state.tools).filter(([, call]) => state.runs[call.run]?.conversation !== id));
+    const approvals = Object.fromEntries(Object.entries(state.approvals).filter(([, approval]) => state.runs[approval.run]?.conversation !== id));
     return {
       state: {
         ...state,
-        messagesByConv: without(state.messagesByConv, id),
+        messagesByConv: kind === 'conversation.cleared' ? { ...state.messagesByConv, [id]: [] } : without(state.messagesByConv, id),
         moreByConv: without(state.moreByConv, id),
+        runs,
+        tools,
+        approvals,
       },
       gap: false,
     };
@@ -219,7 +230,9 @@ function event(state: ChatState, frame: WsFrame): ChatResult {
     if (run && reply) {
       const status = (text(frame.status) as Message['status']) || 'done';
       const error = text(frame.error);
-      if (reply.status === 'streaming' && reply.blocks.length === 0 && status === 'done') {
+      // Still streaming at a good end: the server kept no reply, as when the
+      // message went on in a thread of its own. What was shown goes too.
+      if (reply.status === 'streaming' && status === 'done') {
         const list = next.messagesByConv[run.conversation].filter((m) => m.id !== reply.id);
         next = { ...next, messagesByConv: { ...next.messagesByConv, [run.conversation]: list } };
       } else {
@@ -308,6 +321,79 @@ function event(state: ChatState, frame: WsFrame): ChatResult {
     return { state: answerApproval(state, String(frame.call || ''), Boolean(frame.allow)), gap: false };
   }
 
+  if (kind === 'view.changed') {
+    const messageId = String(frame.message || '');
+    const viewId = String(frame.view || '');
+    if (!messageId || !viewId) return same;
+    for (const [convId, list] of Object.entries(state.messagesByConv)) {
+      const msg = list.find((m) => m.id === messageId);
+      if (!msg) continue;
+      let changed = false;
+      const blocks = msg.blocks.map((block) => {
+        if (block.kind !== 'view' || !block.view || block.view.id !== viewId) return block;
+        changed = true;
+        const next = { ...block.view } as Record<string, unknown>;
+        for (const key of ['rev', 'v', 'tree', 'state', 'data', 'stopped', 'asks', 'data_errors', 'reminders', 'sounds', 'seqs', 'live', 'picture', 'picture_dark', 'answered']) {
+          if (frame[key] !== undefined) next[key] = frame[key];
+        }
+        return { ...block, view: next as unknown as MessageBlock['view'] };
+      });
+      if (changed) return { state: putMessage(state, convId, { ...msg, blocks }), gap: false };
+    }
+    return same;
+  }
+
+  if (kind === 'app.changed') {
+    const appId = String(frame.app || '');
+    if (!appId) return same;
+    let nextState = state;
+    for (const [convId, list] of Object.entries(state.messagesByConv)) {
+      for (const msg of list) {
+        let changed = false;
+        const blocks = msg.blocks.map((block) => {
+          if (block.kind !== 'view' || !block.view || block.view.app?.id !== appId) return block;
+          changed = true;
+          if (frame.view && typeof frame.view === 'object') {
+            return { ...block, view: { ...(frame.view as Record<string, unknown>), id: block.view.id } as unknown as MessageBlock['view'] };
+          }
+          const next = { ...block.view } as Record<string, unknown>;
+          for (const key of ['rev', 'v', 'tree', 'state', 'data', 'stopped', 'asks', 'data_errors', 'reminders', 'sounds', 'seqs']) {
+            if (frame[key] !== undefined) next[key] = frame[key];
+          }
+          return { ...block, view: next as unknown as MessageBlock['view'] };
+        });
+        if (changed) nextState = putMessage(nextState, convId, { ...msg, blocks });
+      }
+    }
+    return { state: nextState, gap: false };
+  }
+
+  if (kind === 'app.removed') {
+    const appId = String(frame.app || '');
+    if (!appId) return same;
+    let nextState = state;
+    for (const [convId, list] of Object.entries(state.messagesByConv)) {
+      for (const msg of list) {
+        let changed = false;
+        const blocks = msg.blocks.map((block) => {
+          if (block.kind === 'view' && block.view?.app?.id === appId) {
+            changed = true;
+            const copy = { ...block.view };
+            delete copy.app;
+            return { ...block, view: copy };
+          }
+          if (block.kind === 'app' && block.app?.id === appId) {
+            changed = true;
+            return { ...block, app: { ...block.app, gone: true } };
+          }
+          return block;
+        });
+        if (changed) nextState = putMessage(nextState, convId, { ...msg, blocks });
+      }
+    }
+    return { state: nextState, gap: false };
+  }
+
   return same;
 }
 
@@ -328,7 +414,24 @@ export function snapshotChat(messages: Message[], conversations: Conversation[],
 }
 
 export function applyChatFrame(state: ChatState, frame: WsFrame): ChatResult {
-  if (frame.t === 'delta' || frame.t === 'plan' || frame.t === 'card') return live(state, frame);
+  if (frame.t === 'delta' || frame.t === 'plan' || frame.t === 'card' || frame.t === 'view') return live(state, frame);
+  if (frame.t === 'live') {
+    const messageId = String(frame.message || '');
+    const viewId = String(frame.view || '');
+    if (!messageId || !viewId) return { state, gap: false };
+    for (const [convId, list] of Object.entries(state.messagesByConv)) {
+      const msg = list.find((m) => m.id === messageId);
+      if (!msg) continue;
+      let changed = false;
+      const blocks = msg.blocks.map((block) => {
+        if (block.kind !== 'view' || !block.view || block.view.id !== viewId || !block.view.live) return block;
+        changed = true;
+        return { ...block, view: { ...block.view, live: { ...block.view.live, updating: Boolean(frame.updating) } } };
+      });
+      if (changed) return { state: putMessage(state, convId, { ...msg, blocks }), gap: false };
+    }
+    return { state, gap: false };
+  }
   if (frame.t === 'event') return event(state, frame);
   if (frame.t === 'synced') {
     let next: ChatState = { ...state, runs: {} };

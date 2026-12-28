@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import type { UploadedFile } from '../types/protocol';
+import type { DraftFile } from './inlineFiles';
 
 export interface DraftReply {
   message: string;
@@ -8,7 +8,7 @@ export interface DraftReply {
 
 export interface Draft {
   text: string;
-  files: UploadedFile[];
+  files: DraftFile[];
   reply: DraftReply | null;
   uploading: number;
   error: string;
@@ -18,7 +18,7 @@ export interface Draft {
 
 export const EMPTY_DRAFT: Draft = Object.freeze({
   text: '',
-  files: [] as UploadedFile[],
+  files: [] as DraftFile[],
   reply: null,
   uploading: 0,
   error: '',
