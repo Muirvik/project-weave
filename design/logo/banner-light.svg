@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 72" fill="none">
-  <rect x="4" y="4" width="64" height="64" rx="14" fill="#F2ECE3" stroke="#C6B9A7" stroke-width="2"/>
-  <path d="M20 24C28 24 30 48 38 48C46 48 48 24 54 24" stroke="#9E5C1B" stroke-width="5.2" stroke-linecap="round"/>
-  <path d="M18 48C24 48 28 24 36 24C44 24 46 48 52 48" stroke="#1D1815" stroke-width="5.2" stroke-linecap="round" stroke-opacity="0.92"/>
-  <circle cx="36" cy="36" r="3.4" fill="#9E5C1B"/>
-  <text x="86" y="46" fill="#1D1815" font-family="Plus Jakarta Sans, -apple-system, sans-serif" font-size="34" font-weight="700" letter-spacing="-0.03em">Project Weave</text>
-</svg>

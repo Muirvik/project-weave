@@ -1,165 +1,29 @@
 [package]
-name = "loom-desktop"
-version = "0.2.0-dev"
-edition = "2021"
-# The code. The name and the icons it builds in from design/logo aren't MIT (TRADEMARKS.md).
-license = "MIT"
-publish = false
+name = "weave-desktop"
+version = "0.1.0"
+edition = "2024"
 
-[[bin]]
-name = "loom"
-path = "src/main.rs"
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
 
 [dependencies]
-auto-launch = "0.6.0"
-base64 = "0.23.1"
-qrcode = { version = "0.15.0", default-features = false }
-iana-time-zone = "0.1.65"
-sys-locale = "0.3.2"
-chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
-# GPUI Kit pins the GPUI it's built on and re-exports it, with gpui-base and
-# gpui-component, so this one pin keeps them all in step. Pinned exactly:
-# GPUI is pre-1.0, so take each new version on purpose, at the latest.
-gpui-kit = "=0.10.0"
-lyon = "1.0.19"
-png = "0.18.1"
-image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
-# Every JPEG the app shows: Chrome on Linux writes them as a scan per color, which
-# image's JPEG decoder, zune-jpeg 0.5.15, and so GPUI's, draws as green stripes.
-jpeg-decoder = { version = "0.3.2", default-features = false }
-raw-window-handle = "0.6"
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
-xcap = "0.9.10"
-async-channel = "2.5.0"
-futures-lite = "2.6.1"
-# The mic, for loom's own dictation (src/voice.rs): WASAPI on Windows, Core Audio on a
-# Mac. The core does the rest with what it records.
-cpal = "0.18.2"
-# Draws what GPUI's paths can't in a view's drawings: blurs, shadows, blend modes, every
-# gradient and pixels, on the CPU into a picture (src/weft/raster.rs). Already GPUI's, through resvg.
-tiny-skia = "0.11.4"
-# A person's sound files in a view (src/weft/audio.rs): WAV, MP3, OGG, FLAC and M4A,
-# decoded in Rust. MPL-2.0, used as published.
-symphonia = { version = "0.6.1", default-features = false, features = ["wav", "pcm", "mp3", "ogg", "vorbis", "flac", "isomp4", "aac"] }
-# An agent's computer screen as H.264 (src/computer_ui.rs, LOO-805): Cisco's OpenH264,
-# built from its source. BSD-2-Clause.
-openh264 = "0.9.10"
-# The mouse and keys an agent uses on this PC (src/pc_control.rs, LOO-858): SendInput on
-# Windows, CGEvent on a Mac, XTest on X11 and Wayland's virtual pointer and keyboard. MIT.
-enigo = { version = "0.6.1", default-features = false }
+iana-time-zone = "0.1"
+open = "5"
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-notification = "2"
+tauri-plugin-single-instance = "2"
+ureq = { version = "2", default-features = false, features = ["native-tls", "json"] }
+url = "2"
 
-[features]
-# Frame timing in perf.log in the data folder (src/perf.rs), for measuring the app.
-perf = []
+[lints.rust]
+unsafe_code = "forbid"
 
 [profile.release]
 lto = "thin"
-
-# Every crate but loom's own, in a debug build and its tests: no debug info, and no
-# incremental compilation, which pays only while a crate is being changed. That halves
-# a worktree's build (CONTRIBUTING.md, "Several worktrees"), and is what CI builds them
-# with already, so its caches stay as they are.
-[profile.dev.package."*"]
-debug = false
-incremental = false
-
-[target."cfg(windows)".dependencies]
-webview2-com = "0.39.1"
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_System_WinRT", "Win32_UI_Shell", "Win32_Storage_FileSystem", "Foundation", "Data_Xml_Dom", "Security_Credentials_UI", "UI_Notifications"] }
-windows-future = "0.3.2"
-windows-core = "0.62"
-windows-sys = { version = "0.61.2", features = ["Win32_Graphics_Dwm", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_System_Power", "Win32_System_LibraryLoader", "Win32_Graphics_Gdi", "Win32_System_Registry", "Win32_Media_Audio", "Win32_UI_Shell", "Win32_Globalization"] }
-
-[build-dependencies]
-winresource = "0.1.34"
-
-[target.'cfg(all(not(windows), not(target_os = "macos")))'.dependencies]
-notify-rust = "4.19.0"
-# The update's swap (src/swap.rs), as on a Mac.
-libc = "0.2.191"
-
-# The tray on Linux (src/shell.rs, `sni`): a StatusNotifierItem over D-Bus, which the
-# bar draws, with no GTK. On zbus and async-io, as notify-rust is.
-[target.'cfg(target_os = "linux")'.dependencies]
-ksni = { version = "0.3.8", default-features = false, features = ["async-io", "blocking"] }
-# The mouse and keys on X11 and Hyprland (src/pc_control/linux.rs), and X11's windows.
-enigo = { version = "0.6.1", default-features = false, features = ["x11rb", "wayland"] }
-x11rb = "0.13"
-
-# The tray, and panels' web views (src/panel.rs). Not on Linux, where tray-icon needs
-# GTK's loop, which GPUI doesn't run, and wry's WebKitGTK can't go in a Wayland window:
-# the Linux app has its own tray, and its panels' web views are each a `loom-web` of
-# their own (web/, src/panel_linux.rs), so it links no GTK or WebKitGTK.
-[target.'cfg(not(target_os = "linux"))'.dependencies]
-tray-icon = "0.26.1"
-wry = "0.57.3"
-
-# The window, the Dock, keeping the Mac awake, dictation, notifications with their
-# sound, and loom's sounds through NSSound (src/mac.rs), and a colour picked from the
-# screen with NSColorSampler (src/eyedropper.rs), through the same objc2 crates GPUI's
-# macOS platform uses.
-[target.'cfg(target_os = "macos")'.dependencies]
-libc = "0.2.191"
-# A Mac's windows and the person's own presses, for the mouse and keys (src/pc_control/macos.rs),
-# as enigo reaches them.
-core-graphics = "0.25"
-core-foundation = "0.10"
-block2 = "0.6.2"
-objc2 = "0.6.5"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-core-foundation", "NSApplication", "NSColor", "NSColorSampler", "NSColorSpace", "NSImage", "NSResponder", "NSRunningApplication", "NSScreen", "NSSound", "NSView", "NSWindow"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "NSArray", "NSBundle", "NSData", "NSDate", "NSDictionary", "NSError", "NSGeometry", "NSObject", "NSProcessInfo", "NSRunLoop", "NSSet", "NSString", "NSURL", "NSValue"] }
-# A view's video, decoded (src/weft/video.rs).
-objc2-av-foundation = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "objc2-core-media", "AVAsset", "AVAssetReader", "AVAssetReaderOutput", "AVAssetTrack", "AVMediaFormat"] }
-objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCGTypes"] }
-objc2-core-media = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-video", "CMBase", "CMSampleBuffer", "CMTime", "CMTimeRange"] }
-objc2-core-video = { version = "0.3.2", default-features = false, features = ["std", "CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVReturn"] }
-objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter"] }
-# A panel's web view (src/panel.rs): its content rule list, data store and settings.
-objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "WKContentRuleList", "WKContentRuleListStore", "WKPreferences", "WKUserContentController", "WKWebViewConfiguration", "WKWebsiteDataStore"] }
-
-# The composer's tests drive its editor in GPUI's test platform (`composer_tests` in
-# src/app.rs): the same GPUI, with what tests need.
-[dev-dependencies]
-gpui = { package = "gpui-pre", version = "=0.3.12", features = ["test-support"] }
-
-# GPUI's Windows platform, as 0.3.12 with five changes (marked "loom:"): its vsync thread
-# doesn't tell a hidden or minimised window to paint at every vblank, and looks five times
-# a second while no window is on screen; it tells a window on screen to paint only when it
-# has something new to draw; its shader draws an image moved by a transformation; it
-# shows the system's pan cursors; and its shaders draw what's inside a transform, the last
-# three as gpui-pre below asks. vendor/README.md says more.
-[patch.crates-io]
-gpui-pre-windows = { path = "vendor/gpui-pre-windows" }
-# GPUI Base, as 0.10.0 with five changes (marked "loom:"): an inline <span> in Markdown can
-# give its text a color and weight, for an agent's name where a message mentions it; a
-# link in such a span keeps that colour, with a light background of it under the pointer;
-# an emoji drawn as a picture (a `loom-emoji` source) is one character to the selection,
-# highlighted as the words beside it, and copies as its alt text; a picture in a line of
-# text shows its link's tooltip, for the emoji card; and an input tells a token's renderer
-# its selection's colour while that selection shows over it, for the composer's pieces.
-# And a text of loom's own takes its place in the window's selection in paint order, for
-# a view's words. vendor/README.md has them all.
-gpui-base = { path = "vendor/gpui-base" }
-# GPUI, as 0.3.12 with three changes (marked "loom:"): an image can be drawn rotated, as an
-# SVG icon can, through Window::paint_image_transformed, for the tilted cards of a message's
-# pictures; Window::set_pan_cursor shows a browser's middle-button scrolling cursors over
-# every other, with Window::hovered_cursor_style saying what's under the pointer; and text
-# wrapped at one width doesn't answer for its size at another, so a reply's bubble takes
-# the chat's width. Its Metal and wgpu renderers below draw the rotated image on the Mac
-# and on Linux. And everything painted inside Window::with_transform is drawn through its
-# 3 × 3 matrix, turned, scaled, skewed or in perspective, with presses mapped back through
-# it, for Weft's transforms. And a text can give its widest word as its least width, as
-# CSS does, so a view's words in a row shrink and wrap.
-gpui-pre = { path = "vendor/gpui-pre" }
-# GPUI's Metal renderer, as 0.3.12 with the same changes (marked "loom:") in its shaders.
-gpui-pre-apple = { path = "vendor/gpui-pre-apple" }
-# GPUI's wgpu renderer, as 0.3.12 with the same changes (marked "loom:") in its shaders.
-gpui-pre-wgpu = { path = "vendor/gpui-pre-wgpu" }
-# GPUI's macOS platform, as 0.3.12 with one change (marked "loom:"): it draws the cursors
-# of a browser's middle-button scrolling, which macOS hasn't got, for GPUI's PanCursor.
-gpui-pre-macos = { path = "vendor/gpui-pre-macos" }
-# GPUI's Linux platform, as 0.3.12 with one change (marked "loom:"): a window can be
-# hidden and shown again, unmapped and mapped on Wayland and X11 (Window::set_hidden),
-# for loom to keep running in the tray with its window closed.
-gpui-pre-linux = { path = "vendor/gpui-pre-linux" }
+codegen-units = 4
+strip = true

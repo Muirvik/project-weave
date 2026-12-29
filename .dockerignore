@@ -1,7 +1,5 @@
-# The image needs only server/ and shared/, and the pinned Calx with its installer.
-*
-!server/
-!shared/
-!.calx-version
-!.github/actions/calx/install.sh
-server/box/*.test.mjs
+.git
+.test
+**/target
+**/node_modules
+web/dist

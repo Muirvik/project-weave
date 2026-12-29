@@ -1,0 +1,760 @@
+#!/usr/bin/env bash
+# Installs Weave on a Linux computer or server, one question at a time.
+#
+#   curl -fsSL https://raw.githubusercontent.com/Muirvik/project-weave/main/install.sh | bash
+#
+# or, from a copy of the source:  ./install.sh
+# Afterwards the same program is there as `weave-server` (status, update, backup, uninstall).
+# Everything lives in ~/.local/share/weave-server and in Docker volumes that start with "weave".
+set -euo pipefail
+
+REPO=${WEAVE_REPO:-Muirvik/project-weave}
+DOWNLOADS=${WEAVE_DOWNLOADS:-https://github.com/$REPO/releases/latest/download}
+SOURCE=${WEAVE_SOURCE:-https://github.com/$REPO/archive/refs/heads/main.tar.gz}
+BASE=${WEAVE_DIR:-$HOME/.local/share/weave-server}
+UNIT=weave-server.service
+UNITS=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
+
+# ---- words ----------------------------------------------------------------
+
+case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in nl*) LANGUAGE="nl" ;; *) LANGUAGE="en" ;; esac
+t() { if [ "$LANGUAGE" = nl ]; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
+bold='' plain='' red=''
+if [ -t 1 ]; then bold=$'\e[1m' plain=$'\e[0m' red=$'\e[31m'; fi
+say() { printf '%s\n' "$(t "$1" "$2")"; }
+head_() { printf '\n%s%s%s\n' "$bold" "$(t "$1" "$2")" "$plain"; }
+die() { printf '\n%s%s%s\n' "$red" "$(t "$1" "$2")" "$plain" >&2; exit 1; }
+
+usage() {
+  say "Gebruik: install.sh [keuzes]           installeren, met vragen
+        weave-server status             draait Weave, en op welk adres
+        weave-server link               het adres, en de startlink zolang er geen eigenaar is
+        weave-server start | stop
+        weave-server backup             kopie van je gegevens maken
+        weave-server update             nieuwste versie, met vooraf een kopie
+        weave-server uninstall          Weave weghalen, je gegevens blijven staan
+        weave-server uninstall --erase-data   ook alle gegevens wissen
+
+Keuzes, voor installeren zonder vragen:
+  --yes                      geen vragen, wat je niet noemt krijgt de aanbevolen keuze
+  --place pc|server          alleen op deze computer, of ook vanaf andere apparaten
+  --rights shielded|full     elke AI een eigen afgeschermde computer, of volledige rechten
+  --reach domain|proxy|home  eigen webadres met https, eigen proxy, of alleen het thuisnetwerk
+  --domain NAAM              webadres, bij domain en proxy
+  --bind IP  --proxy IP      bij proxy: waar Weave luistert en waar de proxy staat (of: --proxy here)
+  --port NUMMER              standaard 8790
+  --programs yes|no          bij volledige rechten: ontbrekende AI-programma's installeren
+  --lang nl|en" "Usage: install.sh [choices]             install, with questions
+       weave-server status              is Weave running, and at which address
+       weave-server link                the address, and the start link while there is no owner
+       weave-server start | stop
+       weave-server backup              make a copy of your data
+       weave-server update              newest version, with a copy made first
+       weave-server uninstall           remove Weave, your data stays
+       weave-server uninstall --erase-data   erase all data too
+
+Choices, to install without questions:
+  --yes                      no questions, anything you leave out gets the recommended choice
+  --place pc|server          only on this computer, or from other devices too
+  --rights shielded|full     a shielded computer for each AI, or full rights
+  --reach domain|proxy|home  own web address with https, own proxy, or only the home network
+  --domain NAME              web address, with domain and proxy
+  --bind IP  --proxy IP      with proxy: where Weave listens and where the proxy is (or: --proxy here)
+  --port NUMBER              8790 unless you say otherwise
+  --programs yes|no          with full rights: install missing AI programs
+  --lang nl|en"
+}
+
+# ---- questions ------------------------------------------------------------
+
+YES=0
+# With `curl | bash` the script itself is the input, so the keyboard is /dev/tty.
+if [ "$YES" = 0 ] && ! { : </dev/tty; } 2>/dev/null; then NO_KEYBOARD=1; else NO_KEYBOARD=0; fi
+
+need_keyboard() {
+  [ "$NO_KEYBOARD" = 0 ] || die "Er is geen toetsenbord om vragen te beantwoorden. Geef --yes en je keuzes mee, zie --help." \
+    "There is no keyboard to answer questions. Pass --yes and your choices, see --help."
+}
+
+# pick VARIABLE "question" "value|text" ...: the first one is the recommended choice.
+pick() {
+  local var=$1 question=$2 n=0 answer; shift 2
+  [ -z "${!var:-}" ] || return 0
+  if [ "$YES" = 1 ]; then printf -v "$var" '%s' "${1%%|*}"; return 0; fi
+  need_keyboard
+  printf '\n%s%s%s\n' "$bold" "$question" "$plain"
+  local option
+  for option in "$@"; do n=$((n + 1)); printf '  %s. %s\n' "$n" "${option#*|}"; done
+  while :; do
+    printf '%s [1] ' "$(t "Je keuze" "Your choice")"
+    read -r answer </dev/tty || die "Gestopt." "Stopped."
+    answer=${answer:-1}
+    if [[ $answer =~ ^[0-9]$ ]] && [ "$answer" -ge 1 ] && [ "$answer" -le "$n" ]; then
+      option=${!answer}
+      printf -v "$var" '%s' "${option%%|*}"
+      return 0
+    fi
+    say "Typ een nummer van 1 tot $n." "Type a number from 1 to $n."
+  done
+}
+
+# fill VARIABLE "question" "default" check_function
+fill() {
+  local var=$1 question=$2 standard=$3 check=$4 answer
+  if [ -n "${!var:-}" ]; then
+    "$check" "${!var}" || die "Dit klopt niet: ${!var}" "This is not right: ${!var}"
+    return 0
+  fi
+  if [ "$YES" = 1 ]; then
+    [ -n "$standard" ] || die "Er ontbreekt een keuze: $question Zie --help." "A choice is missing: $question See --help."
+    printf -v "$var" '%s' "$standard"
+    return 0
+  fi
+  need_keyboard
+  while :; do
+    printf '\n%s%s%s%s ' "$bold" "$question" "$plain" "${standard:+ [$standard]}"
+    read -r answer </dev/tty || die "Gestopt." "Stopped."
+    answer=${answer:-$standard}
+    if [ -n "$answer" ] && "$check" "$answer"; then printf -v "$var" '%s' "$answer"; return 0; fi
+    say "Dat klopt niet, probeer het nog eens." "That is not right, please try again."
+  done
+}
+
+agree() {
+  local answer
+  [ "$YES" = 0 ] || return 0
+  need_keyboard
+  printf '\n%s [%s] ' "$(t "$1" "$2")" "$(t "J/n" "Y/n")"
+  read -r answer </dev/tty || return 1
+  case "$answer" in ''|[jJyY]*) return 0 ;; *) return 1 ;; esac
+}
+
+is_ip() { [[ $1 =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; }
+is_proxy() { [ "$1" = here ] || is_ip "$1"; }
+is_domain() { [[ $1 =~ ^([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+[a-zA-Z0-9-]{2,}$ ]] && ! is_ip "$1"; }
+one_of() { local v=$1; shift; local x; for x in "$@"; do [ "$v" != "$x" ] || return 0; done; return 1; }
+
+# ---- this computer --------------------------------------------------------
+
+have() { command -v "$1" >/dev/null 2>&1; }
+port_used() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null || { have ss && [ -n "$(ss -Hltn "sport = :$1" 2>/dev/null)" ]; }; }
+own_ip() {
+  local ip
+  ip=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -1) || true
+  [ -n "$ip" ] || ip=$(hostname -I 2>/dev/null | awk '{print $1}') || true
+  printf '%s' "${ip:-127.0.0.1}"
+}
+own_zone() {
+  local zone
+  zone=$(timedatectl show -p Timezone --value 2>/dev/null || true)
+  [ -n "$zone" ] || zone=$(cat /etc/timezone 2>/dev/null || true)
+  [ -n "$zone" ] || zone=$(readlink -f /etc/localtime 2>/dev/null | sed -n 's|.*/zoneinfo/||p' || true)
+  [[ $zone =~ ^[A-Za-z0-9_+/-]+$ ]] && printf '%s' "$zone" || printf 'Etc/UTC'
+}
+as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
+
+DOCKER=()
+docker_ready() {
+  have docker || return 1
+  if docker info >/dev/null 2>&1; then DOCKER=(docker); return 0; fi
+  # Not in the docker group: ask for it with sudo, as you would do by hand.
+  if [ "$(id -u)" != 0 ] && have sudo && sudo docker info >/dev/null 2>&1; then DOCKER=(sudo docker); return 0; fi
+  return 1
+}
+need_docker() {
+  if ! docker_ready; then
+    if have docker; then
+      agree "Docker staat erop, maar draait niet. Nu starten? (sudo systemctl enable --now docker)" \
+        "Docker is installed, but not running. Start it now? (sudo systemctl enable --now docker)" ||
+        die "Zonder Docker gaat het niet verder." "This cannot continue without Docker."
+      as_root systemctl enable --now docker
+    else
+      local how="curl -fsSL https://get.docker.com | sudo sh"
+      ! have pacman || how="sudo pacman -S docker docker-compose docker-buildx"
+      agree "Docker ontbreekt. Weave gebruikt het om alles klaar te zetten. Nu installeren? ($how)" \
+        "Docker is missing. Weave uses it to get everything ready. Install it now? ($how)" ||
+        die "Zonder Docker gaat het niet verder." "This cannot continue without Docker."
+      say "Docker installeren ..." "Installing Docker ..."
+      as_root true
+      mkdir -p "$BASE"; chmod 700 "$BASE"
+      if have pacman; then
+        quietly as_root pacman -S --needed --noconfirm docker docker-compose docker-buildx
+      else
+        local script; script=$(mktemp)
+        curl -fsSL https://get.docker.com -o "$script"
+        quietly as_root sh "$script"
+        rm -f "$script"
+      fi
+      as_root systemctl enable --now docker >/dev/null 2>&1
+    fi
+    docker_ready || die "Docker antwoordt niet. Kijk met: sudo systemctl status docker" "Docker does not answer. Look with: sudo systemctl status docker"
+  fi
+  "${DOCKER[@]}" compose version >/dev/null 2>&1 ||
+    die "Docker Compose ontbreekt. Installeer het pakket docker-compose-plugin (of docker-compose) en start opnieuw." \
+      "Docker Compose is missing. Install the package docker-compose-plugin (or docker-compose) and start again."
+}
+
+# ---- settings -------------------------------------------------------------
+
+KEYS=(LANGUAGE PLACE RIGHTS REACH DOMAIN BIND PROXY PORT TAG OLD_TAG NET ZONE PROJECT)
+save() {
+  local k
+  mkdir -p "$BASE"; chmod 700 "$BASE"
+  for k in "${KEYS[@]}"; do printf '%s=%q\n' "$k" "${!k:-}"; done >"$BASE/settings.new"
+  mv "$BASE/settings.new" "$BASE/settings"
+}
+load() {
+  [ -f "$BASE/settings" ] || die "Weave is hier nog niet geinstalleerd." "Weave is not installed here yet."
+  local language=${ASKED_LANGUAGE:-}
+  # shellcheck disable=SC1091
+  . "$BASE/settings"
+  LANGUAGE=${language:-$LANGUAGE}
+}
+
+public_url() {
+  case "$REACH" in domain|proxy) printf 'https://%s' "$DOMAIN" ;; esac
+}
+address() {
+  case "$REACH" in
+    domain|proxy) public_url ;;
+    home) printf 'http://%s:%s' "$(own_ip)" "$PORT" ;;
+    *) printf 'http://127.0.0.1:%s' "$PORT" ;;
+  esac
+}
+inside() { if [ "$BIND" = 0.0.0.0 ]; then printf 'http://127.0.0.1:%s' "$PORT"; else printf 'http://%s:%s' "$BIND" "$PORT"; fi; }
+
+# Runs deploy/install.sh of the current version with the kept choices.
+stack() {
+  local extra="" lift=() proxy=$PROXY
+  if [ -n "$NET" ]; then extra=net; fi
+  if [ "$REACH" = domain ]; then extra="net https"; proxy=$NET.2; elif [ "$PROXY" = here ]; then proxy=$NET.1; fi
+  [ "${DOCKER[0]}" != sudo ] || lift=(sudo)
+  "${lift[@]}" env WEAVE_TAG="$TAG" WEAVE_PROJECT="$PROJECT" WEAVE_PORT="$PORT" WEAVE_BIND="$BIND" WEAVE_PROXY="$proxy" \
+    WEAVE_PUBLIC_URL="$(public_url)" WEAVE_ZONE="$ZONE" WEAVE_NET="$NET" WEAVE_DOMAIN="$DOMAIN" WEAVE_TLS="${WEAVE_TLS:-}" \
+    WEAVE_EXTRA="$extra" "$BASE/app/deploy/install.sh" shielded "$@"
+}
+# The web address in front of a Weave with full rights.
+outside() {
+  local lift=()
+  [ "${DOCKER[0]}" != sudo ] || lift=(sudo)
+  "${lift[@]}" env WEAVE_PROJECT="$PROJECT" WEAVE_PORT="$PORT" WEAVE_DOMAIN="$DOMAIN" WEAVE_TLS="${WEAVE_TLS:-}" \
+    docker compose -f "$BASE/app/deploy/compose.outside.yml" -p "$PROJECT" "$@"
+}
+user_units() { XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)} systemctl --user "$@"; }
+
+begin() {
+  if [ "$RIGHTS" = shielded ]; then stack up --quiet-pull; else
+    user_units start "$UNIT"
+    if [ "$REACH" = domain ]; then outside up -d; fi
+  fi
+}
+halt() {
+  if [ "$RIGHTS" = shielded ]; then stack stop; else
+    if [ "$REACH" = domain ]; then outside stop; fi
+    user_units stop "$UNIT"
+  fi
+}
+healthy() {
+  for _ in $(seq 1 "${1:-60}"); do
+    ! curl -fsS --max-time 3 "$(inside)/health" >/dev/null 2>&1 || { front; return 0; }
+    sleep 1
+  done
+  return 1
+}
+
+# The https part starts a moment later than Weave itself; it may take longer when the certificate is new.
+front() {
+  [ "$REACH" = domain ] || return 0
+  for _ in $(seq 1 10); do
+    ! curl -ksS --max-time 2 --resolve "$DOMAIN:443:127.0.0.1" "https://$DOMAIN/health" >/dev/null 2>&1 || return 0
+    sleep 1
+  done
+}
+
+start_code() {
+  if [ "$RIGHTS" = shielded ]; then
+    "${DOCKER[@]}" exec "$PROJECT-weave-1" cat /data/setup-code 2>/dev/null || true
+  else
+    cat "$BASE/data/setup-code" 2>/dev/null || true
+  fi
+}
+
+show_link() {
+  local code; code=$(start_code)
+  if [ -n "$code" ]; then
+    head_ "Open deze link om te beginnen:" "Open this link to begin:"
+    printf '\n  %s/#code=%s&rights=%s\n\n' "$(address)" "$code" "$RIGHTS"
+    say "Je maakt daar de eigenaar aan, koppelt een AI en maakt je eerste agent.
+De link werkt een keer. Deel hem met niemand: wie hem gebruikt, wordt eigenaar." \
+      "There you create the owner, connect an AI and make your first agent.
+The link works once. Do not share it: whoever uses it becomes the owner."
+  else
+    head_ "Weave staat op:" "Weave is at:"
+    printf '\n  %s\n\n' "$(address)"
+  fi
+}
+
+# ---- getting Weave --------------------------------------------------------
+
+# Puts a new version in $BASE/app.new, ready to use.
+fetch() {
+  local new=$BASE/app.new here="" pack sum
+  mkdir -p "$BASE"; chmod 700 "$BASE"
+  rm -rf "$new"; mkdir -p "$new"
+  if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then here=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd); fi
+  if [ -n "$here" ] && [ "$here" != "$BASE/app" ] && [ -f "$here/deploy/compose.shielded.yml" ]; then
+    head_ "Weave uit $here gebruiken" "Using Weave from $here"
+    if [ -f "$here/RELEASE" ]; then tar -C "$here" -cf - . | tar -C "$new" -xf -; return; fi
+    tar -C "$here" --exclude=./.git --exclude=./.test --exclude=target --exclude=node_modules --exclude=./web/dist -cf - . | tar -C "$new" -xf -
+  else
+    head_ "Weave ophalen" "Getting Weave"
+    pack=$BASE/download.tar.gz
+    if curl -fsSL --retry 2 -o "$pack" "$DOWNLOADS/weave-linux-x64.tar.gz" 2>/dev/null; then
+      sum=$(curl -fsSL --retry 2 "$DOWNLOADS/SHA256SUMS" | awk '$2 ~ /^\*?weave-linux-x64\.tar\.gz$/ {print $1}') || true
+      if [ -z "$sum" ] || [ "$sum" != "$(sha256sum "$pack" | cut -d' ' -f1)" ]; then
+        rm -f "$pack"
+        die "De download klopt niet met zijn controlegetal. Er is niets veranderd." "The download does not match its checksum. Nothing has changed."
+      fi
+      tar -C "$new" --strip-components=1 -xzf "$pack"
+      rm -f "$pack"
+      return
+    fi
+    curl -fsSL --retry 2 -o "$pack" "$SOURCE" ||
+      die "Ophalen lukt niet. Is er internet?" "The download failed. Is there an internet connection?"
+    tar -C "$new" --strip-components=1 -xzf "$pack"
+    rm -f "$pack"
+  fi
+  build_source "$new"
+}
+
+build_source() {
+  local new=$1 box memory jobs
+  need_docker
+  memory=$(awk '/^(MemAvailable|SwapFree):/ {n += $2} END {print int(n / 1024)}' /proc/meminfo)
+  if [ "$memory" -lt 2500 ]; then
+    agree "Er is maar $memory MB geheugen vrij en bouwen vraagt ongeveer 2500 MB. Toch proberen?" \
+      "Only $memory MB of memory is free and building needs about 2500 MB. Try anyway?" || die "Gestopt." "Stopped."
+  fi
+  say "Er is nog geen kant-en-klare download, dus Weave wordt hier gebouwd. Dat duurt vaak 5 tot 20 minuten." \
+    "There is no ready-made download yet, so Weave is built here. That often takes 5 to 20 minutes."
+  jobs=$((memory / 1200)); [ "$jobs" -ge 1 ] || jobs=1
+  [ "$jobs" -le "$(nproc)" ] || jobs=$(nproc)
+  quietly "${DOCKER[@]}" build --build-arg "JOBS=$jobs" -f "$new/deploy/source.Dockerfile" -t "weave-source:$NEW_TAG" "$new"
+  box=$("${DOCKER[@]}" create "weave-source:$NEW_TAG")
+  mkdir -p "$new/target/release"
+  "${DOCKER[@]}" cp -q "$box:/weave" "$new/target/release/weave"
+  "${DOCKER[@]}" cp -q "$box:/web" "$new/web/dist"
+  "${DOCKER[@]}" rm "$box" >/dev/null
+  "${DOCKER[@]}" image rm "weave-source:$NEW_TAG" >/dev/null 2>&1 || true
+  [ "${DOCKER[0]}" != sudo ] || sudo chown -R "$(id -u):$(id -g)" "$new"
+}
+
+# Long work goes to a log; only when it fails do you see the end of it.
+quietly() {
+  local log=$BASE/install.log pid
+  "$@" >"$log" 2>&1 & pid=$!
+  while kill -0 "$pid" 2>/dev/null; do [ ! -t 1 ] || printf '.'; sleep 3; done
+  [ ! -t 1 ] || printf '\n'
+  if ! wait "$pid"; then
+    tail -25 "$log" >&2
+    die "Dit is niet gelukt. Alles staat in $log" "This did not work. The full log is in $log"
+  fi
+}
+
+images() {
+  local lift=()
+  head_ "De programma's voor de agents klaarzetten (ongeveer 3,5 GB)" "Getting the programs for the agents ready (about 3.5 GB)"
+  [ "${DOCKER[0]}" != sudo ] || lift=(sudo)
+  quietly "${lift[@]}" env WEAVE_TAG="$NEW_TAG" "$BASE/app.new/deploy/build.sh"
+}
+
+swap_in() {
+  rm -rf "$BASE/app.old"
+  [ ! -d "$BASE/app" ] || mv "$BASE/app" "$BASE/app.old"
+  mv "$BASE/app.new" "$BASE/app"
+}
+
+command_link() {
+  mkdir -p "$HOME/.local/bin"
+  chmod +x "$BASE/app/install.sh"
+  ln -sfn "$BASE/app/install.sh" "$HOME/.local/bin/weave-server"
+}
+
+# ---- full rights: AI programs and the service -----------------------------
+
+AI_PROGRAMS=(claude-agent-acp codex-acp antigravity opencode qwen)
+brain_path() { printf '%s' "$BASE/programs/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"; }
+
+get_program() { # name url sha256 files...
+  local name=$1 url=$2 sum=$3 file; shift 3
+  local dir=$BASE/programs/$name pack=$BASE/programs/$name.tar.gz
+  mkdir -p "$dir" "$BASE/programs/bin"
+  curl -fsSL --retry 3 -o "$pack" "$url"
+  if ! echo "$sum  $pack" | sha256sum -c - >/dev/null 2>&1; then rm -f "$pack"; return 1; fi
+  tar -xzf "$pack" -C "$dir"; rm -f "$pack"
+  for file in "$@"; do ln -sfn "$dir/$file" "$BASE/programs/bin/$file"; done
+}
+
+# The same versions and checksums as deploy/Dockerfile; test/all.mjs compares them.
+programs() {
+  local p missing=() path; path=$(brain_path)
+  for p in "${AI_PROGRAMS[@]}"; do PATH="$path:$PATH" have "$p" || missing+=("$p"); done
+  [ ${#missing[@]} -gt 0 ] || return 0
+  if [ -z "$PROGRAMS" ]; then
+    if agree "Deze AI-programma's ontbreken nog: ${missing[*]}. Nu installeren in $BASE/programs?" \
+      "These AI programs are missing: ${missing[*]}. Install them in $BASE/programs now?"; then PROGRAMS=yes; else PROGRAMS=no; fi
+  fi
+  [ "$PROGRAMS" = yes ] || return 0
+  for p in "${missing[@]}"; do
+    say "  $p ..." "  $p ..."
+    case "$p" in
+      claude-agent-acp)
+        get_program claude https://github.com/agentclientprotocol/claude-agent-acp/releases/download/v0.120.1/claude-agent-acp-linux-x64.tar.gz \
+          2822464cf5d98510b2e46c8dee2586e0947236dc78f5e28d3cd47ea698a2327f claude-agent-acp claude ;;
+      antigravity)
+        get_program antigravity https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.2-5702762789470208/linux-x64/cli_linux_x64.tar.gz \
+          5d27b2b25f8a142815bf412d9a0bbde5e0cba4839f04616e6032f142b190736a antigravity ;;
+      opencode)
+        get_program opencode https://github.com/anomalyco/opencode/releases/download/v2.6.7/opencode-linux-x64.tar.gz \
+          528ca8f31e1260ac12e3a1898227637fec5254fd0286f0b56dbe740b8ba87217 opencode ;;
+      codex-acp) npm_program @agentclientprotocol/codex-acp@2.18.0 codex-acp codex ;;
+      qwen) npm_program @qwen-code/qwen-code@0.33.1 qwen ;;
+    esac || say "  $p is niet gelukt. Weave werkt ook zonder; probeer het later met: weave-server update" \
+      "  $p did not work. Weave works without it; try again later with: weave-server update"
+  done
+}
+
+# Two of the AI programs need Node.js 22 or newer. If it is not there, Weave gets its own copy, only for itself.
+own_node() {
+  local path found name=node-v24.24.0-linux-x64 c; path=$(brain_path):$PATH
+  found=$(PATH="$path" node --version 2>/dev/null || true); found=${found#v}; found=${found%%.*}
+  if [[ $found =~ ^[0-9]+$ ]] && [ "$found" -ge 22 ] && PATH="$path" have npm; then return 0; fi
+  get_program node "https://nodejs.org/dist/v24.24.0/$name.tar.gz" dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937 || return 1
+  for c in node npm npx; do ln -sfn "$BASE/programs/node/$name/bin/$c" "$BASE/programs/bin/$c"; done
+}
+
+npm_program() { # package commands...
+  local package=$1 c found; shift
+  own_node || return 1
+  mkdir -p "$BASE/programs/bin"
+  PATH="$(brain_path):$PATH" npm install --prefix "$BASE/programs/npm" --no-audit --no-fund --silent "$package" || return 1
+  for c in "$@"; do
+    found=$BASE/programs/npm/node_modules/.bin/$c
+    [ ! -e "$found" ] || ln -sfn "$found" "$BASE/programs/bin/$c"
+  done
+}
+
+toml() { # key value: replaces one line of weave.toml
+  local value=${2//\\/\\\\}; value=${value//&/\\&}; value=${value//|/\\|}
+  sed -i "s|^$1 = .*|$1 = $value|" "$BASE/weave.toml"
+}
+service() {
+  local proxy=$PROXY
+  case "$proxy" in here|'') proxy=127.0.0.1 ;; esac
+  if [ ! -f "$BASE/weave.toml" ]; then
+    cp "$BASE/app/deploy/weave-full.toml" "$BASE/weave.toml"
+    chmod 600 "$BASE/weave.toml"
+    toml container false
+  fi
+  toml listen "\"$BIND:$PORT\""
+  toml data "\"$BASE/data\""
+  toml web "\"$BASE/app/web/dist\""
+  toml zone "\"$ZONE\""
+  toml trusted_proxy "\"$proxy\""
+  toml public_url "\"$(public_url)\""
+  mkdir -p "$BASE/data" "$UNITS"; chmod 700 "$BASE/data"
+  "$BASE/app/target/release/weave" check "$BASE/weave.toml" >/dev/null || return 1
+  cat >"$UNITS/$UNIT" <<UNIT_END
+[Unit]
+Description=Weave, your own AI agents
+After=network-online.target
+
+[Service]
+ExecStart="$BASE/app/target/release/weave" serve "$BASE/weave.toml"
+Environment="PATH=$(brain_path)"
+WorkingDirectory=%h
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
+UNIT_END
+  user_units daemon-reload || die "systemd werkt hier niet voor je gebruiker. Log gewoon in als die gebruiker (geen su) en probeer opnieuw." \
+    "systemd does not work for your user here. Sign in as that user directly (not with su) and try again."
+  user_units enable "$UNIT" >/dev/null 2>&1
+  if [ "$PLACE" = server ]; then
+    # Without this the service stops when you sign out of the server.
+    loginctl enable-linger "$(id -un)" 2>/dev/null || as_root loginctl enable-linger "$(id -un)"
+  fi
+}
+
+# ---- your data ------------------------------------------------------------
+
+LAST_BACKUP=""
+backup() {
+  local file; file=$BASE/backups/$(date +%Y%m%d-%H%M%S).tar.gz
+  mkdir -p "$BASE/backups"; chmod 700 "$BASE/backups"
+  (umask 077
+    if [ "$RIGHTS" = shielded ]; then
+      "${DOCKER[@]}" run --rm -u 0 --entrypoint tar -v "$PROJECT-data:/data:ro" "weave-eigen:$TAG" -C /data --exclude=./run -czf - . >"$file"
+    else
+      tar -C "$BASE/data" --exclude=./run -czf - . >"$file"
+    fi)
+  gzip -t "$file" || die "De kopie van je gegevens is niet goed. Er is niets veranderd." "The copy of your data is not right. Nothing has changed."
+  LAST_BACKUP=$file
+  say "Kopie van je gegevens: $file" "Copy of your data: $file"
+}
+put_back() { # file
+  if [ "$RIGHTS" = shielded ]; then
+    "${DOCKER[@]}" run --rm -i -u 0 --entrypoint sh -v "$PROJECT-data:/data" "weave-eigen:$TAG" \
+      -c 'find /data -mindepth 1 -maxdepth 1 ! -name run -exec rm -rf {} + && tar -C /data -xzpf -' <"$1"
+  else
+    find "$BASE/data" -mindepth 1 -maxdepth 1 ! -name run -exec rm -rf {} +
+    tar -C "$BASE/data" -xzpf "$1"
+  fi
+}
+
+# ---- commands -------------------------------------------------------------
+
+free_net() {
+  local used n
+  used=$({ ip -4 route 2>/dev/null; "${DOCKER[@]}" network ls -q | xargs -r "${DOCKER[@]}" network inspect -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}'; } || true)
+  for n in $(seq 80 119); do
+    # Also not inside a wider range, such as 10.0.0.0/8 or 10.213.0.0/16.
+    if ! grep -qE "(^|[^0-9.])10\.(0\.0\.0/([89]|1[0-5])|213\.($n\.|0\.0/1))" <<<"$used"; then printf '10.213.%s' "$n"; return; fi
+  done
+  die "Er is geen vrij intern netwerk te vinden." "No free internal network was found."
+}
+
+install() {
+  [ "$(uname -s)" = Linux ] || die "Dit script is voor Linux. Voor Windows is er WeaveSetup, zie de README." "This script is for Linux. For Windows there is WeaveSetup, see the README."
+  [ "$(uname -m)" = x86_64 ] || die "Weave werkt nu alleen op computers met een 64-bits Intel- of AMD-processor (x86_64)." "Weave only works on computers with a 64-bit Intel or AMD processor (x86_64) for now."
+  local p; for p in curl tar gzip sha256sum awk sed; do have "$p" || die "Het programma $p ontbreekt. Installeer het en start opnieuw." "The program $p is missing. Install it and start again."; done
+  [ ! -f "$BASE/settings" ] || die "Weave staat er al. Gebruik: weave-server update, status of uninstall." "Weave is already installed. Use: weave-server update, status or uninstall."
+
+  head_ "Weave installeren" "Installing Weave"
+  [ "$YES" = 1 ] || say "Een paar vragen, daarna gaat het vanzelf. Enter kiest steeds nummer 1." "A few questions, then it runs by itself. Enter picks number 1 each time."
+
+  pick PLACE "$(t "Waar gebruik je Weave?" "Where will you use Weave?")" \
+    "pc|$(t "Alleen op deze computer" "Only on this computer")" \
+    "server|$(t "Ook vanaf mijn telefoon en andere computers (deze computer is de server)" "From my phone and other computers too (this computer is the server)")"
+  one_of "$PLACE" pc server || die "--place is pc of server." "--place is pc or server."
+  pick RIGHTS "$(t "Wat mogen de AI-programma's?" "What may the AI programs do?")" \
+    "shielded|$(t "Afgeschermd: elke agent krijgt een eigen computer in Docker en kan niet bij jouw bestanden" "Shielded: each agent gets its own computer in Docker and cannot reach your files")" \
+    "full|$(t "Volledige rechten: agents werken als jouw gebruiker en kunnen bij al je bestanden en programma's" "Full rights: agents work as your user and can reach all your files and programs")"
+  one_of "$RIGHTS" shielded full || die "--rights is shielded of full." "--rights is shielded or full."
+  if [ "$RIGHTS" = full ] && [ "$(id -u)" = 0 ]; then
+    die "Volledige rechten als root is te gevaarlijk: een agent zou de hele server kunnen wissen. Maak een gewone gebruiker, log daarmee in en start opnieuw. Of kies afgeschermd." \
+      "Full rights as root is too dangerous: an agent could erase the whole server. Create a normal user, sign in as that user and start again. Or choose shielded."
+  fi
+  BIND_ASKED=$BIND BIND=127.0.0.1
+  if [ "$PLACE" = server ]; then
+    pick REACH "$(t "Hoe bereiken je andere apparaten deze server?" "How will your other devices reach this server?")" \
+      "domain|$(t "Via een eigen webadres, met automatisch https (het adres moet al naar deze server wijzen)" "Through my own web address, with automatic https (the address must already point to this server)")" \
+      "home|$(t "Alleen in mijn thuisnetwerk of VPN, zonder https" "Only in my home network or VPN, without https")" \
+      "proxy|$(t "Via mijn eigen reverse proxy (Caddy, nginx, Traefik)" "Through my own reverse proxy (Caddy, nginx, Traefik)")"
+    one_of "$REACH" domain home proxy || die "--reach is domain, home of proxy." "--reach is domain, home or proxy."
+    case "$REACH" in
+      domain|proxy)
+        DOMAIN=${DOMAIN#https://}; DOMAIN=${DOMAIN%/}
+        fill DOMAIN "$(t "Welk webadres? Bijvoorbeeld weave.example.com:" "Which web address? For example weave.example.com:")" "" is_domain ;;
+      home) BIND=0.0.0.0 ;;
+    esac
+    if [ "$REACH" = proxy ]; then
+      fill PROXY "$(t "Op welk IP-adres staat de proxy? Typ here als hij op deze computer draait:" "At which IP address is the proxy? Type here if it runs on this computer:")" here is_proxy
+      if [ "$PROXY" != here ]; then
+        BIND=$BIND_ASKED
+        fill BIND "$(t "Op welk adres van deze computer moet Weave luisteren?" "On which address of this computer should Weave listen?")" "$(own_ip)" is_ip
+      fi
+    else PROXY=""; fi
+    if [ "$REACH" = domain ]; then
+      local n; for n in 80 443; do
+        ! port_used "$n" || die "Poort $n is al in gebruik, dus hier draait al een webserver. Kies \"eigen reverse proxy\" en laat die naar Weave wijzen." \
+          "Port $n is in use, so a web server already runs here. Choose \"my own reverse proxy\" and point it to Weave."
+      done
+      have getent && ! getent hosts "$DOMAIN" >/dev/null && say "Let op: $DOMAIN wijst nog nergens heen. Stel dat eerst in bij je domeinnaam, anders komt er geen https." \
+        "Note: $DOMAIN does not point anywhere yet. Set that up at your domain provider first, otherwise there will be no https."
+    fi
+  else REACH="" DOMAIN="" PROXY=""; fi
+
+  if [ -n "$PORT" ]; then
+    [[ $PORT =~ ^[0-9]+$ ]] && [ "$PORT" -ge 1024 ] && [ "$PORT" -le 65535 ] || die "--port is een getal van 1024 tot 65535." "--port is a number from 1024 to 65535."
+    ! port_used "$PORT" || die "Poort $PORT is al in gebruik." "Port $PORT is in use."
+  else
+    PORT=8790; while port_used "$PORT"; do PORT=$((PORT + 1)); done
+  fi
+
+  ZONE=$(own_zone)
+  PROJECT=${WEAVE_PROJECT:-weave}
+  NEW_TAG=0.1.0-$(date +%Y%m%d%H%M%S)
+  if [ "$RIGHTS" = shielded ] || [ "$REACH" = domain ]; then need_docker; fi
+  if [ "$RIGHTS" = shielded ]; then
+    if [ -n "$("${DOCKER[@]}" ps -aq --filter "label=com.docker.compose.project=$PROJECT")" ]; then
+      die "Er draait al iets met de naam $PROJECT in Docker. Kies een andere naam: WEAVE_PROJECT=weave2 $0" "Something named $PROJECT already runs in Docker. Choose another name: WEAVE_PROJECT=weave2 $0"
+    fi
+    if [ "$REACH" = domain ] || [ "$PROXY" = here ]; then NET=$(free_net); fi
+  fi
+  local room; room=$(df -Pm "$HOME" | awk 'NR == 2 {print $4}')
+  [ "$room" -ge 12000 ] || agree "Er is maar $room MB vrij op de schijf en Weave vraagt ongeveer 12000 MB. Toch doorgaan?" \
+    "Only $room MB is free on the disk and Weave needs about 12000 MB. Continue anyway?" || die "Gestopt." "Stopped."
+
+  fetch
+  if [ "$RIGHTS" = shielded ]; then images; fi
+  swap_in
+  TAG=$NEW_TAG
+  if [ "$RIGHTS" = full ]; then
+    head_ "AI-programma's" "AI programs"
+    programs
+    service
+  fi
+  save
+  command_link
+  head_ "Weave starten" "Starting Weave"
+  begin >"$BASE/install.log" 2>&1 || { tail -20 "$BASE/install.log" >&2; die "Starten lukt niet." "Starting failed."; }
+  healthy || die "Weave antwoordt niet. Kijk met: weave-server status" "Weave does not answer. Look with: weave-server status"
+  if [ "$REACH" = domain ]; then
+    local ok=0
+    for _ in $(seq 1 30); do ! curl -fsS --max-time 4 "https://$DOMAIN/health" >/dev/null 2>&1 || { ok=1; break; }; sleep 2; done
+    [ "$ok" = 1 ] || say "Let op: https://$DOMAIN antwoordt nog niet. Kijk of het adres naar deze server wijst en of poort 80 en 443 open staan. Weave blijft het zelf proberen." \
+      "Note: https://$DOMAIN does not answer yet. Check that the address points to this server and that ports 80 and 443 are open. Weave keeps trying by itself."
+  fi
+  if [ "$REACH" = proxy ]; then
+    say "Laat je proxy https://$DOMAIN doorsturen naar $(inside), met WebSocket en X-Forwarded-For en X-Forwarded-Proto. Bij Caddy gaat dat vanzelf." \
+      "Let your proxy forward https://$DOMAIN to $(inside), with WebSocket and X-Forwarded-For and X-Forwarded-Proto. Caddy does that by itself."
+  fi
+  if [ "$REACH" = home ]; then
+    say "Zonder https is het verkeer in je netwerk te lezen, en telefoonmeldingen werken niet. Zet deze poort niet open naar internet." \
+      "Without https the traffic can be read inside your network, and phone notifications do not work. Do not open this port to the internet."
+  fi
+  show_link
+  say "Later: weave-server status, update of uninstall ($HOME/.local/bin/weave-server)." "Later: weave-server status, update or uninstall ($HOME/.local/bin/weave-server)."
+  if [ "$PLACE" = pc ] && [ "$YES" = 0 ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && have xdg-open; then
+    xdg-open "$(address)/#code=$(start_code)&rights=$RIGHTS" >/dev/null 2>&1 || true
+  fi
+}
+
+update() {
+  local before
+  NEW_TAG=0.1.0-$(date +%Y%m%d%H%M%S)
+  fetch
+  if [ "$RIGHTS" = shielded ]; then images; fi
+  head_ "Bijwerken" "Updating"
+  halt >/dev/null 2>&1 || true
+  if ! (backup); then begin >/dev/null 2>&1; exit 1; fi
+  LAST_BACKUP=$(ls -1 "$BASE"/backups/*.tar.gz | tail -1)
+  before=$TAG
+  swap_in
+  local older=$OLD_TAG
+  TAG=$NEW_TAG OLD_TAG=$before
+  if { [ "$RIGHTS" = shielded ] || { programs && service; }; } && begin >"$BASE/install.log" 2>&1 && healthy; then
+    save
+    command_link
+    # Only images that this script made itself, two versions back.
+    if [ -n "$older" ] && [ "$RIGHTS" = shielded ]; then
+      "${DOCKER[@]}" image rm "weave-boxes:$older" "weave-box:$older" "weave-eigen:$older" >/dev/null 2>&1 || true
+    fi
+    ls -1 "$BASE"/backups/*.tar.gz | head -n -5 | xargs -r rm -f
+    say "Bijgewerkt." "Updated."
+    show_link
+    return
+  fi
+  tail -15 "$BASE/install.log" >&2
+  say "De nieuwe versie start niet. De vorige komt terug, met je gegevens van zojuist." "The new version does not start. The previous one comes back, with your data from just now."
+  halt >/dev/null 2>&1 || true
+  rm -rf "$BASE/app.failed"; mv "$BASE/app" "$BASE/app.failed"; mv "$BASE/app.old" "$BASE/app"
+  TAG=$before OLD_TAG=$older
+  put_back "$LAST_BACKUP"
+  if [ "$RIGHTS" = full ]; then service; fi
+  begin >/dev/null 2>&1 && healthy || die "Ook de vorige versie start niet. Je gegevens staan in $LAST_BACKUP" "The previous version does not start either. Your data is in $LAST_BACKUP"
+  if [ "$RIGHTS" = shielded ]; then "${DOCKER[@]}" image rm "weave-boxes:$NEW_TAG" "weave-box:$NEW_TAG" "weave-eigen:$NEW_TAG" >/dev/null 2>&1 || true; fi
+  die "Bijwerken is niet gelukt; je vorige versie draait weer." "The update failed; your previous version runs again."
+}
+
+status() {
+  if healthy 2; then say "Weave draait op $(address)" "Weave is running at $(address)"; else
+    say "Weave draait niet. Start met: weave-server start" "Weave is not running. Start it with: weave-server start"
+    if [ "$RIGHTS" = shielded ]; then stack logs --tail 15 --no-color 2>/dev/null || true; else journalctl --user -u "$UNIT" -n 15 --no-pager 2>/dev/null || true; fi
+    return 1
+  fi
+}
+
+uninstall() {
+  local typed
+  if [ "$ERASE" = 1 ]; then
+    if [ "$YES" = 0 ]; then
+      need_keyboard
+      printf '%s ' "$(t "Dit wist al je agents, gesprekken en gekoppelde accounts, ook de kopieen. Typ WIS om door te gaan:" "This erases all your agents, chats and connected accounts, including the copies. Type ERASE to continue:")"
+      read -r typed </dev/tty
+      one_of "$typed" WIS ERASE || die "Er is niets veranderd." "Nothing has changed."
+    fi
+  else
+    agree "Weave weghalen? Je gegevens blijven staan." "Remove Weave? Your data stays." || die "Er is niets veranderd." "Nothing has changed."
+  fi
+  if [ "$RIGHTS" = shielded ]; then
+    # The computers of the agents are made by Weave itself, so compose does not know them.
+    "${DOCKER[@]}" ps -aq --filter "name=^$PROJECT-box-" | xargs -r "${DOCKER[@]}" rm -f >/dev/null
+    stack down
+    "${DOCKER[@]}" network ls -q --filter "name=^$PROJECT-box-" | xargs -r "${DOCKER[@]}" network rm >/dev/null
+    if [ "$ERASE" = 1 ]; then
+      "${DOCKER[@]}" volume ls -q --filter "name=^$PROJECT-(data|tools|boxes|https|box-.*)$" | xargs -r "${DOCKER[@]}" volume rm >/dev/null
+    fi
+    for typed in "$TAG" "$OLD_TAG"; do
+      [ -z "$typed" ] || "${DOCKER[@]}" image rm "weave-boxes:$typed" "weave-box:$typed" "weave-eigen:$typed" >/dev/null 2>&1 || true
+    done
+  else
+    user_units disable --now "$UNIT" >/dev/null 2>&1 || true
+    rm -f "$UNITS/$UNIT"
+    user_units daemon-reload || true
+    if [ "$REACH" = domain ]; then if [ "$ERASE" = 1 ]; then outside down -v; else outside down; fi; fi
+  fi
+  rm -f "$HOME/.local/bin/weave-server"
+  if [ "$ERASE" = 1 ]; then
+    rm -rf "$BASE"
+    say "Weave en alle gegevens zijn weg." "Weave and all data are gone."
+  else
+    rm -rf "$BASE/app" "$BASE/app.old" "$BASE/app.new" "$BASE/app.failed"
+    mv "$BASE/settings" "$BASE/settings.old"
+    say "Weave is weg. Je gegevens staan er nog; installeer je opnieuw met dezelfde keuzes, dan gaat alles verder waar je was." \
+      "Weave is gone. Your data is still there; install again with the same choices and everything continues where you left off."
+  fi
+}
+
+main() {
+  local command=install
+  PLACE="" RIGHTS="" REACH="" DOMAIN="" BIND="" PROXY="" PORT="" TAG="" OLD_TAG="" NET="" ZONE="" PROJECT="" PROGRAMS="" ERASE=0 NEW_TAG=""
+  [ -z "${WEAVE_LANG:-}" ] || LANGUAGE=$WEAVE_LANG
+  if [ "$(basename "$0")" = weave-server ]; then command=help; fi
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      install|update|status|link|start|stop|backup|uninstall|help) command=$1 ;;
+      -h|--help) command=help ;;
+      -y|--yes) YES=1 ;;
+      --erase-data) ERASE=1 ;;
+      --place|--rights|--reach|--domain|--bind|--proxy|--port|--programs|--lang)
+        [ $# -ge 2 ] || die "Na $1 hoort nog iets." "Something is missing after $1."
+        case "$1" in
+          --lang) one_of "$2" nl en || die "--lang is nl of en." "--lang is nl or en."; LANGUAGE=$2 ASKED_LANGUAGE=$2 ;;
+          --programs) one_of "$2" yes no || die "--programs is yes of no." "--programs is yes or no."; PROGRAMS=$2 ;;
+          *) local name=${1#--}; printf -v "${name^^}" '%s' "$2" ;;
+        esac
+        shift ;;
+      *) usage >&2; die "Onbekend: $1" "Unknown: $1" ;;
+    esac
+    shift
+  done
+  case "$command" in
+    help) usage; return ;;
+    install) install; return ;;
+  esac
+  load
+  if [ "$RIGHTS" = shielded ] || [ "$REACH" = domain ]; then need_docker; fi
+  case "$command" in
+    start) begin; healthy && show_link ;;
+    stop) halt; say "Weave is gestopt." "Weave has stopped." ;;
+    link) show_link ;;
+    *) "$command" ;;
+  esac
+}
+
+# The whole file is read before anything runs, so a broken download does nothing.
+main "$@"

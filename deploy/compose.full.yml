@@ -1,0 +1,76 @@
+# Full-rights setup inside Docker: no Docker socket and no boxes service.
+# Full rights only reach this container and its data volume, not the host computer.
+# For local files and programs on your computer, run Weave directly or use the desktop app.
+# Variables: WEAVE_TAG (same version for all images), WEAVE_PROJECT, WEAVE_PORT, WEAVE_PUBLIC_URL (for phone notifications).
+name: ${WEAVE_PROJECT:-weave-full}
+services:
+  weave:
+    image: weave-eigen:${WEAVE_TAG:-0.1.0}
+    user: "1000:1000"
+    ports:
+      - "127.0.0.1:${WEAVE_PORT:-8790}:8790"
+    volumes:
+      - data:/data
+    configs:
+      - source: weave-config
+        target: /etc/weave/weave.toml
+    restart: unless-stopped
+volumes:
+  data:
+    name: ${WEAVE_PROJECT:-weave-full}-data
+configs:
+  weave-config:
+    content: |
+      listen = "0.0.0.0:8790"
+      data = "/data"
+      web = "/srv/web"
+      zone = "${WEAVE_ZONE:-Europe/Amsterdam}"
+      trusted_proxy = "127.0.0.1"
+      max_upload_mb = 64
+
+      [rights]
+      mode = "full"
+      container = true
+
+      [work]
+      most = 12
+      idle_minutes = 10
+      silent_minutes = 30
+      hops = 6
+
+      [push]
+      public_url = "${WEAVE_PUBLIC_URL:-}"
+
+      [[brain]]
+      id = "claude"
+      name = "Claude"
+      command = "claude-agent-acp"
+
+      [[brain]]
+      id = "codex"
+      name = "Codex"
+      command = "codex-acp"
+
+      [[brain]]
+      id = "antigravity"
+      name = "Antigravity"
+      command = "antigravity"
+      args = ["acp"]
+
+      [[brain]]
+      id = "opencode"
+      name = "OpenCode"
+      command = "opencode"
+      args = ["acp"]
+
+      [[brain]]
+      id = "qwen"
+      name = "Qwen"
+      command = "qwen"
+      args = ["--acp"]
+
+      [[brain]]
+      id = "qwen_token_plan"
+      name = "Qwen Token Plan"
+      command = "qwen"
+      args = ["--acp"]

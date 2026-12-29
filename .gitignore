@@ -1,49 +1,5 @@
-# Calx build output
-build/
-
-# Rust (desktop/)
 target/
-
-# Swift and Xcode (ios/)
-DerivedData/
-xcuserdata/
-*.xcuserstate
-.build/
-.swiftpm/
-
-# Node, for the site and web app
 node_modules/
 web/dist/
-
-# Local data from running an instance in development
-/data/
-/.env
-/weave.env
-*.db
-*.db-wal
-*.db-shm
-
-# Logs
-*.log
-
-# Editors and systems
-.vscode/
-.idea/
-.DS_Store
-Thumbs.db
-
-# Build output v0.1 left on disk, until it's deleted by hand
-/src-tauri/
-/setup/
-/site/.next/
-/site/out/
-/site/next-env.d.ts
-/site/tsconfig.tsbuildinfo
-
-# The iPhone app's Xcode project, generated from ios/project.yml
-/ios/Loom.xcodeproj/
-
-# Weft eval runs (tests/weft/evals/run.calx); last.md is kept
-/tests/weft/evals/results/
-
-*.tsbuildinfo
+.test/
+*.pkg.tar.zst

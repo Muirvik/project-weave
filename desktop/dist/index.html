@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Weave</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="page">
+    <header class="top">
+      <img src="icon.png" alt="" width="44" height="44">
+      <div>
+        <h1>Weave</h1>
+        <p id="tagline"></p>
+      </div>
+      <button id="lang" class="quiet" type="button" aria-label="Language">English</button>
+    </header>
+
+    <p id="startup" class="alert bad" role="alert" hidden></p>
+    <p id="saved" class="hint" hidden></p>
+    <div id="progress" class="progress" role="status" hidden>
+      <b id="progress-title"></b>
+      <p id="progress-text"></p>
+    </div>
+
+    <section class="choice">
+      <h2 id="choose-title"></h2>
+      <div class="cards">
+        <article class="card">
+          <h3 id="existing-title"></h3>
+          <p id="existing-lead" class="lead"></p>
+          <label class="field"><span id="address-label"></span>
+            <input id="address" type="text" inputmode="url" autocomplete="url" placeholder="https://weave.example.com" spellcheck="false">
+          </label>
+          <label class="field"><span id="code-label"></span>
+            <input id="code" type="text" autocomplete="off" autocapitalize="characters" maxlength="12" placeholder="XXXX-XXXX" spellcheck="false">
+          </label>
+          <p id="code-note" class="hint"></p>
+          <div class="row">
+            <button id="test" type="button"></button>
+            <button id="connect" type="button" class="main"></button>
+          </div>
+          <p id="test-result" class="result" role="status"></p>
+          <p id="existing-error" class="alert bad" role="alert"></p>
+        </article>
+
+        <article class="card">
+          <h3 id="local-title"></h3>
+          <p id="local-lead" class="lead"></p>
+          <fieldset class="rights">
+            <legend id="rights-legend"></legend>
+            <label class="pick">
+              <input type="radio" name="rights" value="full" checked>
+              <span><b id="full-name"></b><small id="full-note"></small></span>
+            </label>
+            <label class="pick" id="shielded-pick">
+              <input type="radio" name="rights" value="shielded">
+              <span><b id="shielded-name"></b><small id="shielded-note"></small></span>
+            </label>
+            <p id="docker-note" class="hint"></p>
+            <div id="shield-box" hidden>
+              <button id="prepare-shielded" type="button"></button>
+            </div>
+          </fieldset>
+          <label class="check">
+            <input id="network" type="checkbox">
+            <span><b id="network-name"></b><small id="network-note"></small></span>
+          </label>
+          <div class="programs">
+            <div class="programs-head">
+              <h4 id="programs-title"></h4>
+              <button id="rescan" type="button" class="quiet small"></button>
+            </div>
+            <ul id="program-list"></ul>
+          </div>
+          <p id="local-error" class="alert bad" role="alert"></p>
+          <div class="row end">
+            <button id="start-local" type="button" class="main"></button>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="options">
+      <h2 id="options-title"></h2>
+      <label class="check">
+        <input id="keep" type="checkbox">
+        <span><b id="keep-name"></b><small id="keep-note"></small></span>
+      </label>
+      <label class="check">
+        <input id="autostart" type="checkbox">
+        <span><b id="autostart-name"></b><small id="autostart-note"></small></span>
+      </label>
+      <p id="later" class="hint"></p>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

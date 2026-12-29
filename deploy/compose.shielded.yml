@@ -1,0 +1,136 @@
+# Shielded setup: only boxes gets the Docker socket; the web server never does.
+# Variables: WEAVE_TAG (version of all three images), WEAVE_PROJECT (names and
+# volumes), WEAVE_PUBLIC_URL (https address, for phone notifications), WEAVE_PORT, WEAVE_BIND, WEAVE_PROXY, DOCKER_GID. deploy/install.sh finds the socket group.
+name: ${WEAVE_PROJECT:-weave-shielded}
+services:
+  boxes:
+    build:
+      context: .
+      dockerfile: boxes.Dockerfile
+      args:
+        BASE: weave-eigen:${WEAVE_TAG:-0.1.0}
+    image: weave-boxes:${WEAVE_TAG:-0.1.0}
+    user: "1000:1000"
+    group_add:
+      - "${DOCKER_GID:?Set DOCKER_GID to the group of /var/run/docker.sock or run deploy/install.sh}"
+    environment:
+      WEAVE_TOOLS_VOLUME: ${WEAVE_PROJECT:-weave-shielded}-tools
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - boxes:/boxes
+    configs:
+      - source: boxes-config
+        target: /etc/weave/boxes.toml
+    healthcheck:
+      disable: true
+    restart: unless-stopped
+  weave:
+    image: weave-eigen:${WEAVE_TAG:-0.1.0}
+    user: "1000:1000"
+    depends_on:
+      - boxes
+    ports:
+      - "${WEAVE_BIND:-127.0.0.1}:${WEAVE_PORT:-8790}:8790"
+    environment:
+      # Address of the reverse proxy; empty keeps trusted_proxy from the config.
+      WEAVE_PROXY: ${WEAVE_PROXY:-}
+    volumes:
+      - data:/data
+      - tools:/data/run
+      - boxes:/boxes
+    configs:
+      - source: weave-config
+        target: /etc/weave/weave.toml
+    restart: unless-stopped
+volumes:
+  data:
+    name: ${WEAVE_PROJECT:-weave-shielded}-data
+  tools:
+    name: ${WEAVE_PROJECT:-weave-shielded}-tools
+  boxes:
+    name: ${WEAVE_PROJECT:-weave-shielded}-boxes
+configs:
+  weave-config:
+    content: |
+      listen = "0.0.0.0:8790"
+      data = "/data"
+      web = "/srv/web"
+      zone = "${WEAVE_ZONE:-Europe/Amsterdam}"
+      trusted_proxy = "127.0.0.1"
+      max_upload_mb = 64
+
+      [rights]
+      mode = "shielded"
+      container = true
+
+      [boxes]
+      image = "weave-box:${WEAVE_TAG:-0.1.0}"
+      name_prefix = "${WEAVE_PROJECT:-weave-shielded}-box"
+      memory_mb = 1024
+      cpus = 2.0
+      pids = 256
+      disk_mb = 1024
+      guard_ms = 2000
+      tools_volume = "${WEAVE_PROJECT:-weave-shielded}-tools"
+      socket = "/boxes/boxes.sock"
+
+      [work]
+      most = 12
+      idle_minutes = 10
+      silent_minutes = 30
+      hops = 6
+
+      [push]
+      public_url = "${WEAVE_PUBLIC_URL:-}"
+
+      [[brain]]
+      id = "claude"
+      name = "Claude"
+      command = "claude-agent-acp"
+
+      [[brain]]
+      id = "codex"
+      name = "Codex"
+      command = "codex-acp"
+
+      [[brain]]
+      id = "antigravity"
+      name = "Antigravity"
+      command = "antigravity"
+      args = ["acp"]
+
+      [[brain]]
+      id = "opencode"
+      name = "OpenCode"
+      command = "opencode"
+      args = ["acp"]
+
+      [[brain]]
+      id = "qwen"
+      name = "Qwen"
+      command = "qwen"
+      args = ["--acp"]
+
+      [[brain]]
+      id = "qwen_token_plan"
+      name = "Qwen Token Plan"
+      command = "qwen"
+      args = ["--acp"]
+  boxes-config:
+    content: |
+      listen = "127.0.0.1:1"
+      data = "/data"
+      web = "/srv/web"
+      zone = "${WEAVE_ZONE:-Europe/Amsterdam}"
+      trusted_proxy = "127.0.0.1"
+
+      [boxes]
+      image = "weave-box:${WEAVE_TAG:-0.1.0}"
+      name_prefix = "${WEAVE_PROJECT:-weave-shielded}-box"
+      memory_mb = 1024
+      cpus = 2.0
+      pids = 256
+      disk_mb = 1024
+      guard_ms = 2000
+      tools_volume = "${WEAVE_PROJECT:-weave-shielded}-tools"
+      socket = "/boxes/boxes.sock"

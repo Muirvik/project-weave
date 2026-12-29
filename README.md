@@ -1,104 +1,153 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="design/logo/banner-dark.svg">
-    <img alt="Project Weave" src="design/logo/banner-light.svg" width="340">
-  </picture>
-</p>
+# Weave
 
-[Nederlands](README.nl.md)
+Your own team of AI agents, on your own computer. You make agents, give each one an AI (Claude, ChatGPT/Codex, Antigravity, Qwen or OpenCode), and talk to them in the browser, in the desktop app or on your phone. They can work with files, run programs, keep a memory, use skills, follow routines and work together in groups.
 
-**Project Weave** is a self-hosted, web-first AI agent workspace based on [loom](https://github.com/aaen-studios/loom) (MIT), adding a full responsive **Web Application / PWA** (`web/`) on top of the high-performance Calx server and wire protocol (v1/v2).
+Weave is written in Rust: one server program, a web app and a desktop app. Your chats and keys stay on the computer where you install it.
 
-## What Project Weave adds
+[Nederlands](#nederlands) | [English](#english)
 
-- **Full Web Application & PWA (`web/`):** Runs in any modern desktop or mobile browser (Windows, macOS, Linux, Android, iOS) with zero native build required.
-- **Complete Protocol v2 Client:** Connects natively to `/api/*` and `/ws` with UTF-8 streaming deltas, collapsible reasoning and tool blocks, interactive approval and secret-request cards, file uploads, group chats, branches, and reconnect catch-up.
-- **Live Agent Browser & Takeover in the Browser:** Streams binary JPEG `browser.frame` updates from the agent's headless Chromium and lets you click, scroll, and type directly to handle logins or CAPTCHAs.
-- **Sealed Secrets Vault UI (including TOTP 2FA):** Manage passwords, API keys, payment cards, notes, and `otpauth://totp/` authenticator seeds (encrypted with XChaCha20-Poly1305) with per-site rules and zero raw exposure to the LLM.
-- **Multi-User Isolation & Invites:** Create owner and member accounts via one-time invite links (`/#invite=...`), with separate chats, agents, memory, routines, and sealed vaults per person.
-- **Hearthlight Atelier Theme:** Calm dark-first UI (with light mode toggle), WCAG AA/AAA verified contrast, accessible keyboard controls, and mobile drawer navigation.
-- **Single-Command Docker Compose Stack:** `compose.yaml` launches the Weave server and the `weave-web` reverse-proxy + SPA together on one port.
+---
 
-## Project status
+## Nederlands
 
-| Part | Status |
-| --- | --- |
-| `server/` (Calx server) | Ready to use, with the fork's safety patches |
-| `web/` (web application / PWA) | Ready to use |
-| Docker Compose (`compose.yaml`) | Ready to use |
-| `desktop/` | Upstream / work in progress, still named `loom` |
-| `ios/` | Upstream / work in progress, still `no.aaenz.loom` |
-| `site/` | Upstream / work in progress, not MIT: contains Aaen Studios' all-rights-reserved text and pictures (`site/LICENSE.md`), do not publish as Project Weave |
+### Kies waar Weave draait
 
-## Quick start (Docker Compose)
+| | Linux-pc | Server | Windows 10/11 |
+|---|---|---|---|
+| Installeren | Eén opdracht | Eén opdracht | Installatieprogramma |
+| Op deze computer gebruiken | ✓ | ✓ | ✓ |
+| Thuis op je telefoon en andere computers | ✓ | ✓ | ✓ |
+| Buitenshuis, met een eigen webadres | ✓ | ✓ | nee |
+| Elke AI afgeschermd in een eigen Docker-computer | ✓ | ✓ | nee |
+
+### Linux-pc of server
 
 ```bash
-docker compose up -d --build
-docker compose logs weave   # copy the one-time owner setup code
+curl -fsSL https://raw.githubusercontent.com/Muirvik/project-weave/main/install.sh -o weave-install.sh
+bash weave-install.sh
 ```
 
-Then open `http://127.0.0.1:8790` in your browser, paste the setup code, and create your owner account.
+Het script stelt een paar vragen (Enter kiest steeds het eerste antwoord):
 
-To expose on a custom bind address or port:
+1. **Waar?** Je eigen pc of een server.
+2. **Rechten?** *Afgeschermd*: elke agent werkt in een eigen, afgesloten Docker-computer. *Volledig*: de agents werken rechtstreeks op je computer, met jouw bestanden en programma's.
+3. **Bereik?** Een eigen webadres (https gaat vanzelf), je thuisnetwerk, of achter een webserver die je al hebt.
+
+Aan het eind krijg je een startlink. Open die: je maakt de eigenaar aan, koppelt een AI en maakt je eerste agent.
+
+Je hebt een 64-bit Linux-computer nodig (x86-64) met ongeveer 10 GB vrije ruimte. Docker wordt op jouw akkoord geïnstalleerd als het ontbreekt. Zolang er geen kant-en-klare download is, bouwt het script Weave zelf uit de broncode. Dat duurt vaak 5 tot 20 minuten.
+
+Daarna beheer je Weave met `weave-server`:
 
 ```bash
-WEAVE_BIND=0.0.0.0 WEAVE_PORT=8790 docker compose up -d --build
+weave-server status      # draait hij, en op welk adres
+weave-server link        # de startlink opnieuw tonen
+weave-server backup      # back-up maken
+weave-server update      # bijwerken, met een back-up vooraf
+weave-server uninstall   # weghalen; je gegevens blijven staan
 ```
 
-> Note: Running in Docker supports owner agents out of the box. For multi-user per-member container sandboxes (rootless Podman + network fence), run the server binary directly on your Linux host with `--sandboxes podman` and point `weave-web` at it.
+### Windows
 
-The Compose stack has no sandboxes by default: the `weave` service gets no Docker or Podman socket and no `--sandboxes` flag, so only the owner's agents run. To enable sandboxes manually, run the server binary on the host with `--sandboxes podman` (rootless Podman with pasta) or `--sandboxes docker` (the `docker` group user), set `WEAVE_SANDBOX_IMAGE` to the image to run sandboxes from, and point `weave-web` at the host server instead of the `weave` service.
+Zie [Weave op Windows](docs/windows.md). Weave werkt daar rechtstreeks op je computer, met volledige rechten.
 
-`weave-web` waits for the `weave` service's healthcheck (`service_healthy`) before starting, so the first request does not hit a 502.
+### Verbinden met je Weave
 
-### Your first agents
+Ga in Weave naar **Instellingen > Apparaat koppelen** en maak een koppelcode. Die werkt één keer, tien minuten lang.
 
-1. **Install a brain.** Open **Brains & MCP**, choose **Browse ACP Registry** and install Claude Agent or Codex.
-2. **Sign in.** Choose **Sign in** on its card and open the page it shows. Claude gives you a code to paste back, Codex gives you a code to enter there. An API key works too.
-3. **Create your agents** with **+** at the top of the menu, one per role, each with its own instructions.
-4. **Put them together** in a group chat. `@Name` asks one of them, `@everyone` asks all of them, and without an `@` Weave picks who answers.
+- **Telefoon:** scan de QR-code met de camera. Op een iPhone kies je daarna in Safari *Deel > Zet op beginscherm*, dan opent Weave als een app.
+- **Desktop-app (Linux en Windows):** kies *Verbind met een bestaande Weave* en plak de koppellink.
+- **Andere browser:** open het adres, kies *Koppelcode gebruiken* en typ de code.
 
-Codex signs in with a device code. If ChatGPT refuses it, turn on device code sign-in in your ChatGPT security settings.
+Je kunt ook gewoon inloggen met je naam en wachtwoord. Gekoppelde apparaten zie je in Instellingen, en je kunt ze daar weer afmelden.
 
-The `weave-data` volume holds your data. The `weave-home` volume holds the sign-ins and sessions of the brains, so they survive an update.
+Een eigen iPhone-app is er nog niet. De serverkant is er klaar voor, zie [een eigen app verbinden](docs/app.md).
 
-### Behind a reverse proxy
+### Veiligheid
 
-Set `WEAVE_PROXY` to the address the proxy connects from (one IP address or CIDR range), next to `WEAVE_BIND` and `WEAVE_PORT` in `.env`. Weave then takes the client address and https from that proxy only, so visitors do not share one sign-in limit. The proxy must pass the original `Host` header, send `X-Forwarded-For` and `X-Forwarded-Proto`, support WebSockets and allow uploads of 64 MB.
+- Met volledige rechten kan een agent alles wat jij op die computer kunt. Kies dat alleen als je dat wilt.
+- Zet Weave niet zonder https op het open internet. Kies in het script een eigen webadres, dan wordt https geregeld.
+- Binnen je thuisnetwerk is de verbinding niet versleuteld. Gebruik dat alleen in een netwerk dat je vertrouwt.
 
-## Languages
+---
 
-The web app speaks English and Dutch. It starts in the language of your browser. The EN / NL switch on the sign-in screen and at the bottom of the menu changes it at once. The Dutch texts live in `web/src/i18n/nl.ts` and `web/src/i18n/server.nl.ts`; a text without a translation shows in English.
+## English
 
-## Upstream defaults (safety)
+### Choose where Weave runs
 
-Automatic Loom updates and Loom installers are disabled for safety in this fork. The server still keeps upstream defaults for its optional services, all overridable by environment:
+| | Linux PC | Server | Windows 10/11 |
+|---|---|---|---|
+| Install | One command | One command | Installer |
+| Use it on this computer | ✓ | ✓ | ✓ |
+| At home, on your phone and other computers | ✓ | ✓ | ✓ |
+| Away from home, with your own web address | ✓ | ✓ | no |
+| Each AI shielded in its own Docker computer | ✓ | ✓ | no |
 
-- `LOOM_SHOP` (default `https://shop.loom.rip`): component shop address. Set it to your own shop or leave the shop unused.
-- `LOOM_TILES` (default `https://tiles.loom.rip/v4/{z}/{x}/{y}.mvt`): map tile address template.
-- `LOOM_URL` (default `https://push.loom.rip`): push relay address.
-- `WEAVE_SANDBOX_IMAGE`: sandbox image, used only when the server runs with `--sandboxes`.
-
-Do not rely on the upstream `loom.rip` services being available or trusted: they belong to Aaen Studios.
-
-## Local web development
+### Linux PC or server
 
 ```bash
-cd web
-npm install
-WEAVE_SERVER_URL=http://127.0.0.1:8790 npm run dev
+curl -fsSL https://raw.githubusercontent.com/Muirvik/project-weave/main/install.sh -o weave-install.sh
+bash weave-install.sh
 ```
 
-Open `http://127.0.0.1:5173`. You can also click **Open preview** on the sign-in screen (or open `/?demo=1`) to inspect the interface offline with sample data.
+The script asks a few questions (Enter always picks the first answer):
 
-## Architecture
+1. **Where?** Your own PC or a server.
+2. **Rights?** *Shielded*: each agent works in its own closed Docker computer. *Full*: the agents work directly on your computer, with your files and programs.
+3. **Reach?** Your own web address (https is automatic), your home network, or behind a web server you already have.
 
-| Layer | Technology | Role |
-| --- | --- | --- |
-| **Web App (`web/`)** | React 19, TypeScript, Vite, Nginx | Responsive SPA/PWA talking natively to `/api/*` and `/ws` (protocol v2) |
-| **Server (`server/`)** | Calx, SQLite, XChaCha20-Poly1305 | Multi-user accounts, ACP agent runner, sealed vault + TOTP, routines, headless browser |
-| **Protocol (`protocol/`)** | HTTP/1.1 + WebSocket (JSON + binary frames) | Single contract shared by web, desktop, and mobile clients |
+At the end you get a start link. Open it to create the owner, connect an AI and make your first agent.
 
-## License & Attribution
+You need a 64-bit Linux computer (x86-64) with about 10 GB of free space. If Docker is missing, the script offers to install it. As long as there is no ready-made download, the script builds Weave from source, which often takes 5 to 20 minutes.
 
-Project Weave is forked from [aaen-studios/loom](https://github.com/aaen-studios/loom) under the [MIT License](LICENSE) (Copyright (c) 2026 Aaen Studios). Project Weave is an independent fork with its own name, logo, and web client and is not affiliated with or endorsed by Aaen Studios. See [NOTICE](NOTICE).
+Afterwards you manage Weave with `weave-server`:
+
+```bash
+weave-server status      # is it running, and at which address
+weave-server link        # show the start link again
+weave-server backup      # make a back-up
+weave-server update      # update, with a back-up first
+weave-server uninstall   # remove it; your data stays
+```
+
+### Windows
+
+See [Weave on Windows](docs/windows.md). There Weave works directly on your computer, with full rights.
+
+### Connect to your Weave
+
+In Weave, go to **Settings > Pair a device** and make a pairing code. It works once, for ten minutes.
+
+- **Phone:** scan the QR code with the camera. On an iPhone, then choose *Share > Add to Home Screen* in Safari, and Weave opens like an app.
+- **Desktop app (Linux and Windows):** choose *Connect to an existing Weave* and paste the pairing link.
+- **Another browser:** open the address, choose *Use a pairing code* and type the code.
+
+You can also sign in with your name and password. Settings lists the paired devices, and you can sign them out there.
+
+There is no iPhone app of its own yet. The server is ready for one, see [connecting your own app](docs/app.md).
+
+### Safety
+
+- With full rights an agent can do everything you can do on that computer. Choose that only if you want it.
+- Do not put Weave on the open internet without https. Choose your own web address in the script and https is taken care of.
+- Inside your home network the connection is not encrypted. Use it only in a network you trust.
+
+---
+
+## Build it yourself
+
+You need Docker, or Rust with the `wasm32-unknown-unknown` target, `wasm-bindgen-cli` 0.2.131 and `binaryen`.
+
+```bash
+cargo build --release -p weave      # the server
+web/build.sh                        # the web app, in web/dist
+cargo test                          # tests of the shared code and the server
+node test/all.mjs target/release/weave   # the real server with a fake AI
+target/release/weave serve weave.toml
+```
+
+The desktop app is a separate crate in `desktop`. On Arch and CachyOS, name the source folder `weave-eigen`, copy `packaging/PKGBUILD` to the folder that holds it and run `makepkg -s` there. For Windows use `packaging/windows/build.sh`.
+
+## License
+
+[MIT](LICENSE)

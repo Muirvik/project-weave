@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Weave
+Comment=Your own AI agents
+Exec=weave-desktop
+Icon=weave-desktop
+Terminal=false
+Categories=Network;Office;

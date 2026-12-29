@@ -1,0 +1,10 @@
+# A fixed network, so that Weave knows the address of a proxy on this same computer.
+# WEAVE_NET is the start of a free range, such as 172.29.87.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${WEAVE_NET:?Set WEAVE_NET, or run install.sh}.0/24
+          gateway: ${WEAVE_NET}.1
+          # Below .128 the addresses stay free for the proxy.
+          ip_range: ${WEAVE_NET}.128/25

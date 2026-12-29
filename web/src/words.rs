@@ -1,0 +1,554 @@
+//! What the app says, in Dutch and English, side by side so that neither is forgotten.
+
+use std::cell::Cell;
+
+use js_sys::{Date, Object, Reflect};
+use leptos::prelude::window;
+use weave_shared::{Fault, Time};
+
+thread_local! {
+    static DUTCH: Cell<bool> = const { Cell::new(true) };
+}
+
+/// Picks the language, once. A change loads the page again.
+pub fn pick() {
+    let kept = kept("language").or_else(|| {
+        Reflect::get(&window(), &"__WEAVE_DESKTOP_LANG__".into())
+            .ok()
+            .and_then(|v| v.as_string())
+    });
+    let dutch = kept.map(|l| l == "nl").unwrap_or_else(|| {
+        window()
+            .navigator()
+            .language()
+            .is_none_or(|l| l.starts_with("nl"))
+    });
+    DUTCH.set(dutch);
+    if let Some(root) = leptos::prelude::document().document_element() {
+        let _ = root.set_attribute("lang", if dutch { "nl" } else { "en" });
+    }
+}
+
+pub fn dutch() -> bool {
+    DUTCH.get()
+}
+
+pub fn t(nl: &'static str, en: &'static str) -> &'static str {
+    if dutch() { nl } else { en }
+}
+
+pub fn language() -> &'static str {
+    if dutch() { "nl" } else { "en" }
+}
+
+pub fn kept(key: &str) -> Option<String> {
+    window().local_storage().ok()??.get_item(key).ok()?
+}
+
+pub fn keep(key: &str, value: &str) {
+    if let Ok(Some(s)) = window().local_storage() {
+        let _ = if value.is_empty() {
+            s.remove_item(key)
+        } else {
+            s.set_item(key, value)
+        };
+    }
+}
+
+pub fn fault(f: &Fault) -> String {
+    match f {
+        Fault::Gone => t("Dit bestaat niet meer.", "This no longer exists."),
+        Fault::Empty => t("Er ontbreekt nog iets.", "Something is still missing."),
+        Fault::TooLong => t(
+            "Dit is te lang of te groot.",
+            "This is too long or too large.",
+        ),
+        Fault::Most(n) => {
+            return format!(
+                "{} {n} {}",
+                t(
+                    "Dit is te lang: gebruik hooguit",
+                    "This is too long: use at most"
+                ),
+                t("tekens.", "characters.")
+            );
+        }
+        Fault::NoBrain => t(
+            "Kies eerst een geldige AI voor deze agent.",
+            "Choose a valid AI for this agent first.",
+        ),
+        Fault::WrongPassword => t(
+            "Dat klopt niet. Controleer wat je invulde.",
+            "That is not right. Check what you entered.",
+        ),
+        Fault::BadCode => t(
+            "Deze koppelcode klopt niet of is verlopen. Maak een nieuwe code op je andere apparaat.",
+            "This pairing code is wrong or has expired. Make a new code on your other device.",
+        ),
+        Fault::WeakPassword => t(
+            "Kies een wachtwoord van 10 tekens of meer.",
+            "Choose a password of 10 characters or more.",
+        ),
+        Fault::BadTime => t(
+            "Deze tijd kan niet, of is al voorbij.",
+            "This time is not possible, or already over.",
+        ),
+        Fault::LastMember => t(
+            "Een kanaal heeft minstens één agent nodig.",
+            "A channel needs at least one agent.",
+        ),
+        Fault::TooMany => t(
+            "Te veel tegelijk. Wacht een minuut.",
+            "Too much at once. Wait a minute.",
+        ),
+        Fault::Other(text) if text == "offline" => {
+            t("Geen verbinding met Weave.", "No connection to Weave.")
+        }
+        Fault::Other(text) => return detail(text),
+    }
+    .into()
+}
+
+/// What Weave itself says in English. Words of an AI program stay as they are.
+fn detail(text: &str) -> String {
+    let dutch = match text {
+        "the program stopped" => "Het programma is gestopt.",
+        "the upload stopped halfway" => "Het versturen van het bestand stopte halverwege.",
+        "the upload was too slow" => "Het versturen van het bestand ging te langzaam.",
+        "the file could not be saved" => "Het bestand kon niet worden bewaard.",
+        "Weave could not read or write its data" => "Weave kon de gegevens niet lezen of bewaren.",
+        "it gave no session" => "Het gesprek kon niet beginnen.",
+        "Authentication required" => "Inloggen is nodig.",
+        "the rights of Weave are not set or cannot be read" => {
+            "De rechten van Weave zijn niet ingesteld of niet leesbaar."
+        }
+        "this AI account is not connected" => "Dit AI-account is nog niet verbonden.",
+        "this account is not connected" => "Dit AI-account is nog niet verbonden.",
+        "the account changed while it was being checked; check it again" => {
+            "Het account veranderde tijdens de controle. Controleer het nog een keer."
+        }
+        "this AI account does not fit this brain" => "Dit account past niet bij dit AI-programma.",
+        "this AI account does not fit this brain." => "Dit account past niet bij dit AI-programma.",
+        "this service uses an API key in Weave; add a key instead of a browser login" => {
+            "Deze dienst gebruikt in Weave een sleutel. Voeg een sleutel toe in plaats van een browserlogin."
+        }
+        "this service uses an API key" => "Deze dienst gebruikt een sleutel.",
+        "a secret is missing from the vault" => "Een geheim ontbreekt in de kluis.",
+        "a secret is not text" => "Een geheim in de kluis is geen tekst.",
+        "a secret could not be read" => "Een geheim in de kluis kon niet worden gelezen.",
+        "a secret name is uppercase letters, numbers and underscores" => {
+            "Een naam van een geheim gebruikt hoofdletters, cijfers en liggende streepjes."
+        }
+        "a secret name is uppercase letters, numbers and underscores." => {
+            "Een naam van een geheim gebruikt hoofdletters, cijfers en liggende streepjes."
+        }
+        "the login program is not waiting for a code" => {
+            "Het inlogprogramma wacht niet op een code."
+        }
+        "this login is still waiting" => "Deze login is nog bezig.",
+        "the login is empty" => "De login is leeg.",
+        "the login took too long; start it again" => {
+            "Het inloggen duurde te lang. Start het opnieuw."
+        }
+        "the login was stopped by a restart; start it again" => {
+            "Weave startte opnieuw tijdens het inloggen. Start het opnieuw."
+        }
+        "Qwen needs both a service address and a model" => {
+            "Vul voor Qwen een adres van de dienst en een model in."
+        }
+        "choose one of the known providers" => "Kies een van de bekende aanbieders.",
+        "the service address must start with https:// or http://" => {
+            "Het adres van de dienst moet beginnen met https:// of http://."
+        }
+        "only a login can be retried" => "Alleen een login kan opnieuw worden gestart.",
+        "this agent may not use this SSH server" => {
+            "Deze agent mag deze SSH-server niet gebruiken."
+        }
+        "the server key is not checked yet; fetch the key of the server first" => {
+            "De sleutel van de server is nog niet gecontroleerd. Haal eerst de sleutel van de server op."
+        }
+        "the host key does not match what the server offers; check the fingerprint" => {
+            "De sleutel wijkt af van wat de server aanbiedt. Controleer de vingerafdruk."
+        }
+        _ if text.starts_with("the server key changed;") => {
+            "De sleutel van de server is veranderd. Maak verbinding pas na controle van de nieuwe sleutel."
+        }
+        "the vault key is missing while encrypted secrets or logins exist; restore keys/vault.key from a back-up" => {
+            "De sleutel van de kluis ontbreekt terwijl er versleutelde gegevens zijn. Zet keys/vault.key terug uit een back-up."
+        }
+        "the vault key is missing" => {
+            "De sleutel van de kluis ontbreekt. Zet keys/vault.key terug uit een back-up."
+        }
+        "the vault key is damaged" => "De sleutel van de kluis is beschadigd.",
+        "the vault key is damaged; restore keys/vault.key from a back-up" => {
+            "De sleutel van de kluis is beschadigd. Zet keys/vault.key terug uit een back-up."
+        }
+        "the shielded computer is not available; start weave boxes" => {
+            "De afgeschermde computer is niet beschikbaar. Start weave boxes."
+        }
+        "the computer is full" => "De schijf van de computer is vol.",
+        "its computer was not made yet" => "De computer van deze agent bestaat nog niet.",
+        "its computer is not running" => "De computer van deze agent staat niet aan.",
+        "the boxes part did not answer in time" => "De computer reageerde niet op tijd.",
+        "the boxes part closed the connection" => "De computer sloot de verbinding.",
+        "docker is not available: No such file or directory (os error 2)" => {
+            "Docker is niet gevonden. Start weave boxes op een computer met Docker."
+        }
+        _ if text.starts_with("the computer image ") => {
+            "De image voor afgeschermde computers is niet gevonden. Draai weave-server update, of installeer Weave opnieuw."
+        }
+        "a skill name uses lowercase letters, digits and hyphens, up to 64" => {
+            "Een naam van een skill gebruikt kleine letters, cijfers en streepjes, hooguit 64 tekens."
+        }
+        _ if text.starts_with("a skill description is") => "Een beschrijving is 1 tot 300 tekens.",
+        _ if text.starts_with("a skill text is") => "De tekst van een skill is te lang of leeg.",
+        _ if text.starts_with("a skill named ") => "Er bestaat al een skill met deze naam.",
+        _ if text.starts_with("a library path") || text.starts_with("the library has") => {
+            "De bibliotheek heeft een onveilig pad. Deze skill kan niet worden gelezen."
+        }
+        "SKILL.md must start with ---, then name and description, then ---" => {
+            "SKILL.md moet beginnen met ---, dan een naam en beschrijving, en dan ---."
+        }
+        "SKILL.md is missing the closing --- after name and description" => {
+            "In SKILL.md ontbreekt de afsluitende --- na naam en beschrijving."
+        }
+        "SKILL.md is not valid UTF-8" => "SKILL.md is geen geldige tekst.",
+        _ if text.starts_with("SKILL.md must be") => "SKILL.md is te groot of leeg.",
+        "the zip has an unsafe path" => "De zip bevat een onveilig pad.",
+        "the zip has a path outside its folder" => "De zip bevat een pad buiten de eigen map.",
+        "the zip contains a symbolic link" => {
+            "De zip bevat een symbolische koppeling. Dat mag niet."
+        }
+        "the zip contains a special file" => "De zip bevat een bijzonder bestand. Dat mag niet.",
+        "a password protected zip is not supported" => {
+            "Een zip met een wachtwoord wordt niet ondersteund."
+        }
+        "the zip has more than one SKILL.md" => "De zip bevat meer dan een SKILL.md.",
+        "the zip has no SKILL.md" => "De zip bevat geen SKILL.md.",
+        "this is not a readable zip file" => "Dit is geen leesbare zip.",
+        _ if text.starts_with("the zip is larger than")
+            || text.starts_with("the zip unpacks much larger") =>
+        {
+            "De zip is te groot of zou te ver uitpakken."
+        }
+        _ if text.starts_with("a file in the zip is larger") => {
+            "Een bestand in de zip is te groot."
+        }
+        _ if text.starts_with("a zip may have at most") => "De zip bevat te veel bestanden.",
+        _ if text.starts_with("a zip must be") => "De zip is te groot of leeg.",
+        "this device has no push subscription" => "Dit toestel heeft nog geen pushabonnement.",
+        "the push subscription has expired" => {
+            "Dit toestel was niet meer aangemeld. Zet meldingen opnieuw aan."
+        }
+        "the push subscription could not be read" | "the push key is not available" => {
+            "De sleutel in de kluis kon niet worden gelezen. Zet meldingen opnieuw aan."
+        }
+        "address is not public" | "address could not be resolved" => {
+            "Het adres van de pushdienst is niet bereikbaar."
+        }
+        "timeout" | "connection failed" | "secure connection failed" => {
+            "De pushdienst was niet bereikbaar."
+        }
+        _ if text.starts_with("the push service answered") => "De pushdienst weigerde de melding.",
+        _ if text.starts_with("GitHub answered") || text == "the skill could not be read" => {
+            "Deze skill kon niet bij GitHub worden opgehaald."
+        }
+        "that library skill is too large" => "Deze skill is te groot.",
+        "the zip has the same file twice" => "De zip bevat twee keer hetzelfde bestand.",
+        "a file in the zip is damaged" | "a file in the zip could not be read" => {
+            "Een bestand in de zip is beschadigd."
+        }
+        "notifications are off for this device" => "Meldingen staan uit op dit toestel.",
+        _ if text.starts_with("a push address")
+            || text.starts_with("the push host")
+            || text.starts_with("the push address") =>
+        {
+            "Het adres van de pushdienst is ongeldig of niet openbaar."
+        }
+        _ if text.starts_with("the push public key")
+            || text.starts_with("the push auth secret") =>
+        {
+            "De sleutels van het pushabonnement zijn ongeldig."
+        }
+        _ if text.starts_with("the skill could not be fetched from GitHub") => {
+            "Deze skill kon niet bij GitHub worden opgehaald."
+        }
+        _ if text.starts_with("no public address is set for Weave") => {
+            "Er is nog geen openbaar adres voor push ingesteld. Zet [push] public_url in weave.toml."
+        }
+        _ => return text.into(),
+    };
+    if self::dutch() { dutch } else { text }.into()
+}
+
+/// Turns a raw failure line into one ordinary sentence. Raw text stays available
+/// separately, behind "More details".
+pub fn plain_error(raw: &str) -> String {
+    let lower = raw.to_lowercase();
+    if lower.contains("permission denied") || lower.contains("publickey") {
+        t(
+            "De server weigerde de sleutel van deze agent.",
+            "The server refused this agent's key.",
+        )
+        .into()
+    } else if lower.contains("connection refused") || lower.contains("no route to host") {
+        t(
+            "De server is niet bereikbaar op dit adres en deze poort.",
+            "The server cannot be reached at this address and port.",
+        )
+        .into()
+    } else if lower.contains("timed out") || lower.contains("timeout") {
+        t(
+            "De server antwoordde niet op tijd.",
+            "The server did not answer in time.",
+        )
+        .into()
+    } else if lower.contains("host key") || lower.contains("identification has changed") {
+        t(
+            "De sleutel van de server klopt niet.",
+            "The server's host key does not match.",
+        )
+        .into()
+    } else if lower.contains("own network is closed") || lower.contains("own network open") {
+        t(
+            "De server is niet bereikbaar omdat het eigen netwerk van deze agent dicht staat. Zet Eigen netwerk open aan.",
+            "The server cannot be reached because this agent's own network is closed. Turn on Own network open.",
+        )
+        .into()
+    } else {
+        t(
+            "De verbinding testen lukte niet.",
+            "Testing the connection failed.",
+        )
+        .into()
+    }
+}
+
+/// A notice in a message: what it means, and the detail when there is one.
+pub fn notice(text: &str) -> (String, String) {
+    let (code, detail) = text.split_once(' ').unwrap_or((text, ""));
+    let means = match code {
+        "#stopped" => t("Gestopt", "Stopped"),
+        "#restarted" => t(
+            "Weave startte opnieuw tijdens dit antwoord. Vraag het gerust nog eens.",
+            "Weave restarted during this answer. Just ask again.",
+        ),
+        "#empty" => t(
+            "Er kwam geen antwoord. Probeer het nog eens.",
+            "There was no answer. Try again.",
+        ),
+        "#refused" => t(
+            "Het AI-model wil dit niet beantwoorden.",
+            "The AI does not want to answer this.",
+        ),
+        "#limit" => t(
+            "Het antwoord was te lang en is afgebroken. Zeg \"ga verder\" voor de rest.",
+            "The answer was too long and got cut off. Say \"go on\" for the rest.",
+        ),
+        "#not_saved" => t(
+            "Dit antwoord kon niet worden bewaard en is weg zodra je de app opnieuw opent.",
+            "This answer could not be saved, and is gone once you open the app again.",
+        ),
+        "#silent" => t(
+            "Het AI-model gaf geen teken van leven meer en is gestopt.",
+            "The AI gave no sign of life any more and was stopped.",
+        ),
+        "#hops" => t(
+            "De agents wachten op jou, zodat ze elkaar niet eindeloos blijven aanspreken.",
+            "The agents wait for you, so that they do not keep calling each other.",
+        ),
+        "#sign_in" => t(
+            "Deze AI is nog niet gekoppeld. Koppel hem onder AI-accounts en kies hem daarna bij Agent aanpassen.",
+            "This AI is not connected yet. Connect it under AI accounts, then choose it under Edit agent.",
+        ),
+        "#no_brain" => t(
+            "Deze agent heeft nog geen geldige AI. Open Agent aanpassen en kies een AI.",
+            "This agent has no valid AI yet. Open Edit agent and choose an AI.",
+        ),
+        "#brain" => t(
+            "Het AI-programma gaf een fout.",
+            "The AI program gave an error.",
+        ),
+        "#box" => t(
+            "De afgeschermde computer kon niet starten.",
+            "The shielded computer could not start.",
+        ),
+        "#rights" => t(
+            "De rechten zijn niet ingesteld of niet leesbaar. Er start niets tot de eigenaar dit in de instellingen kiest.",
+            "The rights are not set or cannot be read. Nothing starts until the owner chooses in the settings.",
+        ),
+        "#vault" => t(
+            "De kluis of het AI-account kon niet worden gebruikt.",
+            "The vault or AI account could not be used.",
+        ),
+        _ => return (text.into(), String::new()),
+    };
+    (means.into(), self::detail(detail))
+}
+
+// Time
+
+fn date(at: Time) -> Date {
+    Date::new(&(at as f64).into())
+}
+
+pub fn now() -> Time {
+    Date::now() as Time
+}
+
+fn say(at: Time, how: &[(&str, &str)]) -> String {
+    let options = Object::new();
+    for (k, v) in how {
+        let _ = Reflect::set(&options, &(*k).into(), &(*v).into());
+    }
+    date(at)
+        .to_locale_string(t("nl-NL", "en-GB"), &options)
+        .into()
+}
+
+fn day(at: Time) -> i64 {
+    let d = date(at);
+    (at - (d.get_timezone_offset() * 60_000.0) as i64).div_euclid(86_400_000)
+}
+
+pub fn clock(at: Time) -> String {
+    say(at, &[("hour", "2-digit"), ("minute", "2-digit")])
+}
+
+/// `Vandaag`, `Gisteren` or a date.
+pub fn day_name(at: Time) -> String {
+    match day(now()) - day(at) {
+        0 => t("Vandaag", "Today").into(),
+        1 => t("Gisteren", "Yesterday").into(),
+        2..=6 => say(at, &[("weekday", "long")]),
+        n if n < 300 => say(at, &[("day", "numeric"), ("month", "long")]),
+        _ => say(
+            at,
+            &[("day", "numeric"), ("month", "long"), ("year", "numeric")],
+        ),
+    }
+}
+
+pub fn same_day(a: Time, b: Time) -> bool {
+    day(a) == day(b)
+}
+
+/// Short, for a list: the time today, and the day before that.
+pub fn short(at: Time) -> String {
+    match day(now()) - day(at) {
+        0 => clock(at),
+        1..=6 => say(at, &[("weekday", "short")]),
+        _ => say(at, &[("day", "numeric"), ("month", "short")]),
+    }
+}
+
+const MOMENT: [(&str, &str); 5] = [
+    ("weekday", "short"),
+    ("day", "numeric"),
+    ("month", "short"),
+    ("hour", "2-digit"),
+    ("minute", "2-digit"),
+];
+
+pub fn moment(at: Time) -> String {
+    say(at, &MOMENT)
+}
+
+/// The same moment on the clock of another time zone.
+pub fn moment_in(at: Time, zone: &str) -> String {
+    let mut how = MOMENT.to_vec();
+    if !zone.is_empty() {
+        how.push(("timeZone", zone));
+    }
+    say(at, &how)
+}
+
+/// For `<input type="datetime-local">` in a time zone, and back.
+pub fn field(at: Time, zone: &str) -> String {
+    let options = Object::new();
+    let how = [
+        ("year", "numeric"),
+        ("month", "2-digit"),
+        ("day", "2-digit"),
+        ("hour", "2-digit"),
+        ("minute", "2-digit"),
+        ("timeZone", zone),
+    ];
+    for (k, v) in how.iter().filter(|(_, v)| !v.is_empty()) {
+        let _ = Reflect::set(&options, &(*k).into(), &(*v).into());
+    }
+    // Swedish writes it as 2026-12-28 14:05.
+    String::from(date(at).to_locale_string("sv-SE", &options)).replace(' ', "T")
+}
+
+pub fn from_field(text: &str, zone: &str) -> Option<Time> {
+    let utc = |text: &str| {
+        let at = Date::new(&format!("{}:00Z", text.get(..16)?).into()).get_time();
+        (!at.is_nan()).then_some(at as Time)
+    };
+    let asked = utc(text)?;
+    let mut at = asked;
+    // Twice, for a time close to the start or end of summer time.
+    for _ in 0..2 {
+        at = asked - (utc(&field(at, zone))? - at / 60_000 * 60_000);
+    }
+    Some(at)
+}
+
+pub fn size(bytes: u64) -> String {
+    match bytes {
+        0..1000 => format!("{bytes} B"),
+        1000..1_000_000 => format!("{} KB", bytes / 1000),
+        _ => {
+            let mb = format!("{:.1} MB", bytes as f64 / 1e6);
+            if dutch() { mb.replace('.', ",") } else { mb }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn errors_are_plain_sentences_and_never_show_internal_prefixes() {
+        let refused =
+            plain_error("weave: ssh: connect to host 192.0.2.1 port 22: Connection refused");
+        assert!(!refused.to_lowercase().contains("weave:"), "{refused}");
+        assert!(!refused.to_lowercase().contains("ssh:"), "{refused}");
+        assert!(
+            refused.to_lowercase().contains("bereik") || refused.to_lowercase().contains("reach"),
+            "{refused}"
+        );
+        let key = plain_error("weave: ssh: tester@host: Permission denied (publickey).");
+        assert!(
+            key.to_lowercase().contains("weiger") || key.to_lowercase().contains("refused"),
+            "{key}"
+        );
+        let panic = plain_error("weave: something strange at run (/app/x.js:1:1)");
+        assert!(!panic.contains("at run"), "{panic}");
+    }
+
+    #[test]
+    fn notice_has_a_plain_meaning_and_keeps_raw_detail_separate() {
+        let (means, detail) =
+            notice("#brain the program stopped: Error: boom\n    at run (/app/x.js:1:1)");
+        assert!(means.contains("fout") || means.contains("error"), "{means}");
+        assert!(!means.contains("at run"), "{means}");
+        assert!(detail.contains("at run"), "{detail}");
+    }
+
+    #[test]
+    fn sign_in_and_missing_brain_notices_tell_the_user_what_to_do() {
+        let (sign_in, _) = notice("#sign_in Authentication required");
+        assert!(
+            sign_in.contains("AI-accounts") || sign_in.contains("AI accounts"),
+            "{sign_in}"
+        );
+        let (no_brain, _) = notice("#no_brain ");
+        assert!(
+            no_brain.contains("Agent aanpassen") || no_brain.contains("Edit agent"),
+            "{no_brain}"
+        );
+    }
+}

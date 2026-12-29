@@ -1,0 +1,40 @@
+[package]
+name = "weave"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+weave-shared.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+argon2 = "0.5"
+aes-gcm = "0.10"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws", "json", "query"] }
+base64 = "0.22"
+chacha20poly1305 = "=0.10.1"
+brotli = "8"
+bytes = "1"
+flate2 = "1"
+hkdf = "0.12"
+hmac = "0.12"
+fs2 = "0.4"
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+getrandom = "0.3"
+httpdate = "1"
+jiff = { version = "0.2", features = ["tzdb-bundle-always"] }
+p256 = { version = "0.13", features = ["ecdh", "ecdsa"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "io-std", "fs", "time", "signal", "sync", "process"] }
+tokio-util = { version = "0.7", features = ["io"] }
+toml = "0.9"
+ureq = { version = "2", default-features = false, features = ["tls"] }
+url = "2"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["process"] }
+
+[lints]
+workspace = true

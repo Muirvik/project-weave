@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Weave</title>
+<meta name="description" content="Weave: je eigen agents, op je eigen server.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-title" content="Weave">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<script src="/assets/HASH/theme.js"></script>
+<script src="/assets/HASH/push.js"></script>
+<link rel="stylesheet" href="/assets/HASH/style.css">
+<link rel="preload" href="/assets/HASH/weave_bg.wasm" as="fetch" type="application/wasm" crossorigin>
+<link rel="modulepreload" href="/assets/HASH/weave.js">
+<link rel="preload" href="/assets/HASH/fonts/Geist-Regular.ttf" as="font" type="font/ttf" crossorigin>
+<script type="module" src="/assets/HASH/start.js"></script>
+</head>
+<body>
+<div id="app"><main class="splash"></main></div>
+<div id="broken" hidden><p>Weave liep vast. Je berichten zijn bewaard. / Weave got stuck. Your messages are safe.</p><button type="button">Laad opnieuw / Reload</button></div>
+<noscript>Weave heeft JavaScript nodig. / Weave needs JavaScript.</noscript>
+</body>
+</html>

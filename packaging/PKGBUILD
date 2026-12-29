@@ -1,0 +1,45 @@
+# Builds the Weave desktop app and local server package from the source folder weave-eigen.
+pkgname=weave-desktop
+pkgver=0.1.0
+pkgrel=23
+pkgdesc="Weave desktop app and local web server with AI agents"
+arch=('x86_64')
+url="https://github.com/Muirvik/project-weave"
+license=('MIT')
+depends=('gtk3' 'webkit2gtk-4.1' 'libsoup3' 'openssl' 'librsvg' 'libayatana-appindicator' 'glib2' 'pango' 'cairo' 'gdk-pixbuf2' 'xdg-utils' 'openssh')
+makedepends=('cargo' 'rust' 'pkgconf' 'base-devel')
+source=()
+options=('!strip' '!lto')
+
+build() {
+  cd "$startdir/weave-eigen"
+  if [ ! -f web/dist/index.html ]; then
+    echo "ERROR: web/dist/index.html ontbreekt." >&2
+    echo "Draai eerst in de bronmap: web/build.sh." >&2
+    echo "Dat bouwt de web-app met wasm32-unknown-unknown, wasm-bindgen-cli 0.2.131 en binaryen (wasm-opt)." >&2
+    return 1
+  fi
+  if [ -n "$(find web/src web/static -newer web/dist/index.html -print -quit 2>/dev/null)" ]; then
+    echo "ERROR: web/dist is ouder dan de web-broncode." >&2
+    echo "Draai eerst web/build.sh en bouw daarna opnieuw." >&2
+    return 1
+  fi
+  cargo build --release --locked -p weave --target-dir "$srcdir/weave-target"
+  cd desktop
+  cargo build --release --manifest-path Cargo.toml --target-dir "$srcdir/weave-target"
+}
+
+package() {
+  install -Dm755 "$srcdir/weave-target/release/weave" "$pkgdir/usr/bin/weave"
+  install -Dm755 "$srcdir/weave-target/release/weave-desktop" "$pkgdir/usr/bin/weave-desktop"
+  mkdir -p "$pkgdir/usr/share/weave"
+  cp -r "$startdir/weave-eigen/web/dist" "$pkgdir/usr/share/weave/web"
+  chmod -R a+rX "$pkgdir/usr/share/weave/web"
+  install -Dm644 "$startdir/weave-eigen/packaging/weave-desktop.desktop" "$pkgdir/usr/share/applications/weave-desktop.desktop"
+  install -Dm644 "$startdir/weave-eigen/desktop/icons/icon.png" "$pkgdir/usr/share/icons/hicolor/192x192/apps/weave-desktop.png"
+  mkdir -p "$pkgdir/usr/share/weave/deploy"
+  for f in Dockerfile box.Dockerfile qwen-token-plan.json boxes.toml weave-shielded.toml weave-full.toml; do
+    install -Dm644 "$startdir/weave-eigen/deploy/$f" "$pkgdir/usr/share/weave/deploy/$f"
+  done
+  install -Dm644 "$startdir/weave-eigen/weave.toml" "$pkgdir/usr/share/weave/deploy/weave.toml"
+}

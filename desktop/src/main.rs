@@ -1,601 +1,1501 @@
-// A window, not a console program: no console opens beside it.
-#![windows_subsystem = "windows"]
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+//! The Weave desktop app: a small native window with the web app, a local server
+//! option, a tray icon and notifications for answers or permission questions.
 
-//! loom for Windows, macOS and Linux: a GPUI window over the Calx core, which it links.
-//! The app draws screens and reaches the system; everything else is the core's
-//! (docs/architecture.md, "Architecture").
+mod autostart;
+mod buildbox;
+mod config;
+mod local;
+mod programs;
 
-mod app;
-mod autoscroll;
-mod core;
-mod emoji;
-mod eyedropper;
-mod inline_page;
-#[cfg(test)]
-mod key_select_tests;
-mod loops;
-#[cfg(target_os = "macos")]
-mod mac;
-mod meter;
-mod model;
-mod motion;
-// On Linux each panel is a `loom-web` of its own, and loom links no web view
-// (panel_linux.rs).
-#[cfg_attr(target_os = "linux", path = "panel_linux.rs")]
-mod panel;
-// What a panel is everywhere, and what its web view is held to, which `loom-web` takes in
-// too (desktop/web).
-mod panel_common;
-#[cfg_attr(target_os = "linux", allow(dead_code))]
-mod panel_policy;
-mod panel_test;
-mod pc_control;
-mod perf;
-mod place;
-mod prefs;
-mod rail;
-mod screen_video;
-mod shell;
-mod signin;
-mod single;
-mod smooth;
-mod sound;
-#[cfg(any(target_os = "macos", target_os = "linux", test))]
-mod swap;
-mod system_check;
-mod thread;
-#[path = "../../design/generated/tokens.rs"]
-#[allow(dead_code)]
-mod tokens;
-#[cfg(test)]
-mod transform_tests;
-mod view_menu;
-mod voice;
-mod wake;
-mod weft;
-mod zoom;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use std::borrow::Cow;
+use serde::Serialize;
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_notification::NotificationExt;
+use url::Url;
 
-use gpui_kit::component::{Theme, ThemeMode, TitleBar};
-use gpui_kit::*;
+use config::{DesktopConfig, t};
+use local::LocalServer;
 
-use crate::app::{Loom, Palette};
-
-const FONTS: [&[u8]; 5] = [
-    include_bytes!("../assets/fonts/Geist-Regular.ttf"),
-    include_bytes!("../assets/fonts/Geist-Medium.ttf"),
-    include_bytes!("../assets/fonts/Geist-SemiBold.ttf"),
-    include_bytes!("../assets/fonts/GeistMono-Regular.ttf"),
-    include_bytes!("../assets/fonts/GeistMono-Medium.ttf"),
-];
-
-/// GPUI Kit's widgets in loom's colours, so inputs and Markdown match the rest.
-pub fn theme(cx: &mut App, dark: bool) {
-    Theme::change(
-        if dark {
-            ThemeMode::Dark
-        } else {
-            ThemeMode::Light
-        },
-        None,
-        cx,
-    );
-    // From the theme as it is here, as GPUI Kit's own Markdown style was made.
-    tables_scroll(cx);
-    let p = Palette::new(dark);
-    let t = Theme::global_mut(cx);
-    t.font_family = prefs::ui_font().into();
-    t.mono_font_family = prefs::mono_font().into();
-    t.font_size = px(tokens::size::BODY);
-    t.mono_font_size = px(tokens::size::SMALL);
-    t.radius = px(tokens::radius::INPUT);
-    t.radius_lg = px(tokens::radius::CARD);
-    t.shadow = false;
-    t.focus_ring = false;
-    let c = &mut t.colors;
-    c.background = p.bg;
-    c.foreground = p.ink;
-    c.muted = p.raised;
-    c.muted_foreground = p.ink_3;
-    c.border = p.line_strong;
-    c.input = p.line_strong;
-    c.ring = p.line_strong;
-    c.accent = p.hover;
-    c.accent_foreground = p.ink;
-    c.popover = p.raised;
-    c.popover_foreground = p.ink;
-    c.primary = p.button;
-    c.primary_foreground = p.button_ink;
-    c.secondary = p.raised_2;
-    c.secondary_foreground = p.ink;
-    c.caret = p.ink;
-    c.link = p.ink;
-    c.scrollbar = gpui_kit::transparent_black();
-    c.scrollbar_thumb = p.line_strong;
-    let mut sel = p.ink;
-    sel.a = 0.18;
-    c.selection = sel;
-}
-
-/// Markdown in loom's colours, as GPUI Kit's theme would make it, but with each table
-/// keeping its columns wide enough to wrap only between words and scrolling sideways in
-/// its bubble once they don't fit, rather than squeezing them till words break letter by
-/// letter (LOO-534). In place of the one `Theme::change` installs, made the same way.
-fn tables_scroll(cx: &mut App) {
-    use gpui_kit::base::TextViewDefaults;
-    let style = markdown_style(cx);
-    TextViewDefaults::global(cx).with_style(style).install(cx);
-}
-
-/// The style every text view's Markdown has (`tables_scroll`), for a view that changes a
-/// little of it, as What's new does.
-pub(crate) fn markdown_style(cx: &App) -> gpui_kit::base::TextViewStyle {
-    use gpui_kit::base::TextViewStyle;
-    let t = Theme::global(cx).clone();
-    let radius = t.semantic_tokens().radius.md;
-    let mut table = StyleRefinement::default();
-    table.corner_radii.top_left = Some(radius.into());
-    table.corner_radii.top_right = Some(radius.into());
-    table.corner_radii.bottom_left = Some(radius.into());
-    table.corner_radii.bottom_right = Some(radius.into());
-    let code_block = StyleRefinement {
-        corner_radii: table.corner_radii.clone(),
-        ..Default::default()
-    };
-    table.overflow.x = Some(Overflow::Scroll);
-    let c = &t.colors;
-    TextViewStyle::default()
-        .with_foreground(c.foreground)
-        .with_muted_foreground(c.muted_foreground)
-        .with_link(c.link)
-        .with_selection(c.selection)
-        .with_code_background(c.muted)
-        .with_border(c.border)
-        .with_code_block(code_block)
-        .with_table(table)
-        .with_table_head(
-            StyleRefinement::default()
-                .bg(c.table_head)
-                .text_color(c.table_head_foreground),
-        )
-        .with_table_row_hover(c.table_hover)
-        .with_inline_code(HighlightStyle {
-            background_color: Some(c.accent),
-            ..Default::default()
-        })
-        .with_dark(t.is_dark())
-}
-
-/// This build's version: the release's, when CI builds one, and Cargo's otherwise.
-pub const VERSION: &str = match option_env!("LOOM_VERSION") {
-    Some(v) => v,
-    None => env!("CARGO_PKG_VERSION"),
-};
-
-fn main() {
-    #[cfg(target_os = "macos")]
-    if std::env::args().nth(1).as_deref() == Some("--check-voice-runtime") {
-        std::process::exit(core::check_voice_runtime());
+const LINK_SCRIPT: &str = r#"(function () {
+  function outside(href) {
+    try {
+      var u = new URL(href, location.href);
+      return (u.protocol === 'http:' || u.protocol === 'https:' || u.protocol === 'mailto:') && u.origin !== location.origin;
+    } catch (e) { return false; }
+  }
+  document.addEventListener('click', function (e) {
+    var a = e.target && e.target.closest ? e.target.closest('a') : null;
+    if (!a || !a.href) return;
+    if (outside(a.href)) {
+      e.preventDefault();
+      e.stopPropagation();
+      window.location.href = a.href;
     }
-    // On Linux: Wayland, or X11 where Wayland's socket isn't there (shell.rs).
-    #[cfg(target_os = "linux")]
-    shell::pick_display();
-    // Opened from the Finder or the Dock, a Mac app has only the system's own PATH.
-    #[cfg(target_os = "macos")]
-    mac::take_login_path();
-    perf::start();
-    // Started by an agent of the instance in this app, for loom's own tools.
-    if std::env::args().nth(1).as_deref() == Some("mcp") {
-        std::process::exit(core::mcp());
-    }
-    // The panel break-out test, which CI runs.
-    if std::env::args().nth(1).as_deref() == Some("--panel-test") {
-        let out = std::env::args()
-            .nth(2)
-            .unwrap_or_else(|| String::from("panel-test.json"));
-        panel_test::run(out.into());
-        return;
-    }
-    // An update on a Mac or on Linux: this new loom puts itself in the old one's place
-    // (swap.rs).
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    if std::env::args().nth(1).as_deref() == Some("--swap") {
-        std::process::exit(swap::run());
-    }
-    // Whether this loom would take the update in a disk image, as it checks one before it
-    // goes in (swap.rs), which CI runs on a release's.
-    #[cfg(target_os = "macos")]
-    if std::env::args().nth(1).as_deref() == Some("--check-update") {
-        std::process::exit(swap::check_update());
-    }
-    // One loom to a data folder: started again, it shows the loom running and ends.
-    let background = std::env::args().any(|a| a == "--background");
-    let data = app::data_dir();
-    // A loom:// link that adds this device waits for whichever loom has the folder.
-    if let Some(link) = single::link_in_args() {
-        single::keep_link(std::path::Path::new(&data), &link);
-    }
-    match single::claim(std::path::Path::new(&data), !background, single::WAIT) {
-        single::Start::First(owner) => single::keep(owner),
-        single::Start::Running => return,
-    }
-    // Run from an AppImage, loom puts itself in the person's launchers (shell.rs).
-    #[cfg(target_os = "linux")]
-    shell::add_to_launchers();
-    app::start_first_core();
-    let application = gpui_kit::application().with_assets(AppAssets);
-    // Opened again from the Dock or Finder while it runs: the window comes back.
-    #[cfg(target_os = "macos")]
-    application.on_reopen(|_| single::reopened());
-    // A loom:// link opened while it runs, or that opened it (Info.plist names the scheme).
-    #[cfg(target_os = "macos")]
-    {
-        let folder = data.clone();
-        application.on_open_urls(move |urls| {
-            if let Some(link) = urls.iter().find(|u| single::is_link(u)) {
-                single::opened_link(std::path::Path::new(&folder), link);
-            }
-        });
-    }
-    application.run(|cx| {
-        gpui_kit::init(cx);
-        app::bind_page_keys(cx);
-        app::bind_composer_keys(cx);
-        app::bind_app_keys(cx);
-        // A loom started while this one stops runs as soon as this one has let go.
-        cx.on_app_quit(|_| {
-            single::let_go();
-            async {}
-        })
-        .detach();
-        shell::hear_notifications(cx);
-        #[cfg(target_os = "macos")]
-        menus::set(cx);
-        let fonts: Vec<Cow<'static, [u8]>> = FONTS.iter().map(|f| Cow::Borrowed(*f)).collect();
-        if let Err(e) = cx.text_system().add_fonts(fonts) {
-            eprintln!("loom: the fonts didn't load: {e}");
+  }, true);
+  window.open = function (u) {
+    if (u) { window.location.href = String(u); }
+    return null;
+  };
+})();"#;
+
+const NOTIFY_SCRIPT: &str = r#"(function () {
+  var questions = 0;
+  var unread = 0;
+  function counts() {
+    var q = document.querySelectorAll('.questions .question').length;
+    var u = 0;
+    document.querySelectorAll('.line .new').forEach(function (e) {
+      var n = parseInt(e.textContent || '0', 10);
+      if (!isNaN(n)) u += n;
+    });
+    return { q: q, u: u };
+  }
+  function reset() {
+    var c = counts();
+    questions = c.q;
+    unread = c.u;
+  }
+  function chatId() {
+    var m = location.pathname.match(/\/chat\/([^\/?#]+)/);
+    return m ? decodeURIComponent(m[1]) : '';
+  }
+  function ping(kind) {
+    try {
+      var name = '';
+      var chat = chatId();
+      var text = '';
+      if (kind === 'question') {
+        var b = document.querySelector('.questions .question b');
+        if (b) name = b.textContent.trim();
+      } else {
+        var badge = document.querySelector('.line .new');
+        if (badge) {
+          var row = badge.closest('.line');
+          if (row) {
+            var n = row.querySelector('.name');
+            if (n) name = n.textContent.trim();
+            var href = row.getAttribute('href') || '';
+            var m = href.match(/\/chat\/([^\/?#]+)/);
+            if (m) chat = decodeURIComponent(m[1]);
+          }
         }
-        let kept = prefs::Prefs::load(&app::data_dir());
-        prefs::use_fonts(&kept);
-        let dark = kept.dark(!matches!(
-            cx.window_appearance(),
-            WindowAppearance::Light | WindowAppearance::VibrantLight
-        ));
-        theme(cx, dark);
-        let bounds = Bounds::centered(None, size(px(1120.), px(760.)), cx);
-        // On Linux the window opens where it was, as GPUI places it (place.rs); Windows and
-        // the Mac put it there once it's made (app.rs).
-        #[cfg(target_os = "linux")]
-        let window_bounds = shell::opening_bounds(
-            place::Place::load(&app::data_dir()),
-            bounds,
-            &shell::screens_of(cx),
-        );
-        #[cfg(not(target_os = "linux"))]
-        let window_bounds = WindowBounds::Windowed(bounds);
-        let (window, _) = gpui_kit::open_window(
-            WindowOptions {
-                window_bounds: Some(window_bounds),
-                // As narrow as the rail beside the chat at its narrowest: below the
-                // whole sidebar's room, the sidebar is a rail (rail.rs).
-                window_min_size: Some(size(px(tokens::layout::RAIL + app::CHAT_LEAST), px(480.))),
-                titlebar: Some(TitlebarOptions {
-                    title: Some("loom".into()),
-                    // A Mac's traffic lights, in the middle of the title bar's height
-                    // (app.rs, LIGHTS). Windows has none.
-                    traffic_light_position: Some(point(px(app::LIGHTS.0), px(app::LIGHTS.1))),
-                    ..TitleBar::title_bar_options()
-                }),
-                app_owns_titlebar_drag: true,
-                // On Linux, the window's Wayland app id and X11 class: what launchers and
-                // the compositor match to loom.desktop (scripts/linux.calx).
-                app_id: Some("loom".into()),
-                // A build for measuring opens hidden, and shows itself off screen
-                // behind what the person is doing (app.rs): GPUI centers a window
-                // whose place is off every screen. On a Mac, loom started at login
-                // opens hidden too, in the menu bar.
-                focus: !cfg!(feature = "perf") && !hidden_at_start(),
-                show: !cfg!(feature = "perf") && !hidden_at_start(),
-                ..Default::default()
-            },
-            cx,
-            |window, cx| cx.new(|cx| Loom::new(window, cx)),
+        var last = document.querySelector('.theirs .md');
+        if (last) text = last.textContent.trim().slice(0, 300);
+      }
+      window.location.href = 'https://weave-notify.invalid/' + kind
+        + '?name=' + encodeURIComponent(name)
+        + '&chat=' + encodeURIComponent(chat)
+        + '&text=' + encodeURIComponent(text);
+    } catch (e) {}
+  }
+  document.addEventListener('visibilitychange', reset);
+  window.addEventListener('blur', reset);
+  window.addEventListener('focus', reset);
+  function start() {
+    reset();
+    new MutationObserver(function () {
+      var c = counts();
+      if (c.q > questions) ping('question');
+      else if (c.u > unread) ping('answer');
+      questions = c.q;
+      unread = c.u;
+    }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', start);
+  } else {
+    start();
+  }
+})();"#;
+
+struct Inner {
+    config: Option<DesktopConfig>,
+    local: Option<LocalServer>,
+    allowed_origin: Option<String>,
+    allowed_login_origin: Option<String>,
+    initial_target: Option<String>,
+    wizard_url: String,
+    startup_error: String,
+    retry: bool,
+    opening: bool,
+    progress: String,
+    last_notification: String,
+    local_db: Option<std::path::PathBuf>,
+    last_answers: Option<(std::path::PathBuf, i64, i64)>,
+    quitting: bool,
+    keep_tray: bool,
+}
+
+struct AppState {
+    inner: Mutex<Inner>,
+}
+
+impl AppState {
+    fn keep_tray(&self) -> bool {
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .keep_tray
+    }
+    fn quitting(&self) -> bool {
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .quitting
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StateView {
+    mode: String,
+    url: String,
+    rights: String,
+    network: bool,
+    keep_tray: bool,
+    autostart: bool,
+    lang: String,
+    version: String,
+    startup_error: String,
+    retry: bool,
+    opening: bool,
+    progress: String,
+    last_notification: String,
+    notify_text: bool,
+    programs: Vec<programs::ProgramInfo>,
+    docker: programs::DockerStatus,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ConnInfo {
+    url: String,
+    version: String,
+    setup: bool,
+    signed_in: bool,
+    rights: String,
+    needs_login: bool,
+    login_domain: String,
+    login_host: String,
+    login_url: String,
+}
+
+fn origin_of(raw: &str) -> Option<String> {
+    let url = Url::parse(raw).ok()?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return None;
+    }
+    let origin = url.origin().ascii_serialization();
+    (origin != "null").then_some(origin)
+}
+
+fn internal_url(url: &Url) -> bool {
+    if url.scheme() == "tauri" {
+        return true;
+    }
+    if matches!(url.scheme(), "http" | "https") && url.host_str() == Some("tauri.localhost") {
+        return true;
+    }
+    matches!(url.scheme(), "about" | "data" | "blob")
+}
+
+fn external_allowed(url: &Url) -> bool {
+    matches!(url.scheme(), "http" | "https" | "mailto")
+}
+
+fn notification_allowed_text(app: &AppHandle) -> bool {
+    app.try_state::<AppState>().is_some_and(|state| {
+        state
+            .inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .config
+            .as_ref()
+            .is_some_and(|c| c.notify_text)
+    })
+}
+
+fn show_notification(
+    app: &AppHandle,
+    question: bool,
+    agent: Option<&str>,
+    text: Option<&str>,
+    chat: Option<&str>,
+) {
+    let who = agent.map(str::trim).filter(|w| !w.is_empty());
+    let title = match (who, question) {
+        (Some(who), true) => format!(
+            "{who} {}",
+            t("vraagt om toestemming", "asks for permission")
+        ),
+        (Some(who), false) => format!("{who} {}", t("heeft geantwoord", "answered")),
+        (None, true) => t(
+            "Weave vraagt om toestemming.",
+            "Weave asks for your permission.",
         )
-        .expect("failed to open the window");
-        // The window is put in its place as it's made (app.rs), when GPUI can't yet
-        // hear that it moved or resized, so it would go on laying out for the size it
-        // had: a build for measuring, made hidden at Windows' default size, then drew
-        // its chat and composer off the bottom of the window until it was next resized.
-        // Now it reads its size again.
-        window
-            .update(cx, |_, window, cx| window.bounds_changed(cx))
-            .ok();
-        if !cfg!(feature = "perf") && !hidden_at_start() {
-            cx.activate(true);
+        .to_string(),
+        (None, false) => {
+            t("Weave heeft een nieuw antwoord.", "Weave has a new answer.").to_string()
+        }
+    };
+    let body = if notification_allowed_text(app) {
+        text.map(str::trim)
+            .filter(|b| !b.is_empty())
+            .map(|b| b.chars().take(300).collect::<String>())
+    } else {
+        None
+    };
+    let mut builder = app.notification().builder().title(&title);
+    if let Some(body) = &body {
+        builder = builder.body(body);
+    }
+    if let Some(chat) = chat.filter(|c| !c.trim().is_empty()) {
+        builder = builder.extra("chat", chat.to_string());
+    }
+    let result = builder.show();
+    eprintln!(
+        "weave-desktop: notification: {title}{}",
+        body.as_ref().map(|b| format!(": {b}")).unwrap_or_default()
+    );
+    if let Err(e) = result {
+        eprintln!("weave-desktop: notification error: {e}");
+    }
+    if let Some(state) = app.try_state::<AppState>() {
+        let mut inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.last_notification = match body {
+            Some(body) => format!("{title}: {body}"),
+            None => title,
+        };
+    }
+}
+
+fn open_ro(path: &std::path::Path) -> Option<rusqlite::Connection> {
+    let db = rusqlite::Connection::open_with_flags(
+        path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .ok()?;
+    let _ = db.busy_timeout(Duration::from_millis(200));
+    Some(db)
+}
+
+fn agent_name(db: &rusqlite::Connection, id: &str) -> String {
+    db.query_row("SELECT data FROM agent WHERE id = ?1", [id], |r| {
+        r.get::<_, String>(0)
+    })
+    .ok()
+    .and_then(|data| serde_json::from_str::<serde_json::Value>(&data).ok())
+    .and_then(|v| v["name"].as_str().map(str::to_string))
+    .unwrap_or_else(|| id.to_string())
+}
+
+fn local_counts(path: &std::path::Path) -> Option<(i64, i64)> {
+    let db = open_ro(path)?;
+    let answers: i64 = db
+        .query_row(
+            r#"SELECT count(*) FROM message WHERE state = '"done"' AND author LIKE '{"agent":%'"#,
+            [],
+            |r| r.get(0),
+        )
+        .ok()?;
+    let questions: i64 = db
+        .query_row("SELECT count(*) FROM question", [], |r| r.get(0))
+        .unwrap_or(0);
+    Some((answers, questions))
+}
+
+fn local_latest_answer(path: &std::path::Path) -> Option<(String, String, String)> {
+    let db = open_ro(path)?;
+    let (author, chat, parts): (String, String, String) = db
+        .query_row(
+            r#"SELECT author, chat, parts FROM message WHERE state = '"done"' AND author LIKE '{"agent":%' ORDER BY ready DESC LIMIT 1"#,
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .ok()?;
+    let author: serde_json::Value = serde_json::from_str(&author).ok()?;
+    let id = author["agent"].as_str()?;
+    let name = agent_name(&db, id);
+    let parts: serde_json::Value = serde_json::from_str(&parts).ok()?;
+    let text = parts
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find_map(|p| p["text"].as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    Some((name, text, chat))
+}
+
+fn local_latest_question(path: &std::path::Path) -> Option<(String, String, String)> {
+    let db = open_ro(path)?;
+    let data: String = db
+        .query_row(
+            "SELECT data FROM question ORDER BY rowid DESC LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .ok()?;
+    let value: serde_json::Value = serde_json::from_str(&data).ok()?;
+    let who = value["agent"].as_str()?.to_string();
+    let name = agent_name(&db, &who);
+    let chat = value["chat"].as_str().unwrap_or("").to_string();
+    let title = value["title"].as_str().unwrap_or("").to_string();
+    Some((name, title, chat))
+}
+
+fn spawn_answer_watcher(app: AppHandle) {
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(Duration::from_millis(600));
+            if app.state::<AppState>().quitting() {
+                break;
+            }
+            let db_path = {
+                let state = app.state::<AppState>();
+                let inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+                inner.local_db.clone()
+            };
+            let Some(path) = db_path else {
+                continue;
+            };
+            let Some((answers, questions)) = local_counts(&path) else {
+                continue;
+            };
+            let away = app.get_webview_window("main").is_none_or(|w| {
+                !w.is_visible().unwrap_or(true) || !w.is_focused().unwrap_or(false)
+            });
+            let (new_question, new_answer) = {
+                let state = app.state::<AppState>();
+                let mut inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+                let next = match inner.last_answers {
+                    Some((ref p, a, q)) if p == &path => {
+                        let nq = questions > q;
+                        let na = answers > a;
+                        (nq, na)
+                    }
+                    _ => (false, false),
+                };
+                inner.last_answers = Some((path.clone(), answers, questions));
+                next
+            };
+            if away && new_question {
+                let (name, title, chat) = local_latest_question(&path)
+                    .unwrap_or_else(|| (String::new(), String::new(), String::new()));
+                show_notification(
+                    &app,
+                    true,
+                    (!name.is_empty()).then_some(name.as_str()),
+                    (!title.is_empty()).then_some(title.as_str()),
+                    (!chat.is_empty()).then_some(chat.as_str()),
+                );
+            } else if away && new_answer {
+                let (name, text, chat) = local_latest_answer(&path)
+                    .unwrap_or_else(|| (String::new(), String::new(), String::new()));
+                show_notification(
+                    &app,
+                    false,
+                    (!name.is_empty()).then_some(name.as_str()),
+                    (!text.is_empty()).then_some(text.as_str()),
+                    (!chat.is_empty()).then_some(chat.as_str()),
+                );
+            }
         }
     });
 }
 
-/// Whether the window starts hidden: on a Mac, loom started at login or by an update
-/// in the background, which goes straight to the menu bar. Windows hides its window
-/// once it's made (app.rs).
-fn hidden_at_start() -> bool {
-    cfg!(target_os = "macos") && std::env::args().any(|a| a == "--background")
+fn navigation_allowed(app: &AppHandle, url: &Url) -> bool {
+    if internal_url(url) {
+        return true;
+    }
+    if !matches!(url.scheme(), "http" | "https") {
+        return false;
+    }
+    let state = app.state::<AppState>();
+    let inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+    let origin = url.origin().ascii_serialization();
+    inner.allowed_origin.as_deref() == Some(origin.as_str())
+        || inner.allowed_login_origin.as_deref() == Some(origin.as_str())
 }
 
-/// A Mac's menus, and their keys: loom's (hide, quit), Edit for the composer and
-/// fields, and Window. ⌘W closes the window as its red button does, into the menu bar.
-#[cfg(target_os = "macos")]
-mod menus {
-    use super::shell;
-    use gpui_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
-    use gpui_kit::{App, KeyBinding, Menu, MenuItem, OsAction, Window};
+fn navigate_window(app: &AppHandle, target: &str) -> Result<(), String> {
+    let url = Url::parse(target).map_err(|e| e.to_string())?;
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| t("Het venster ontbreekt.", "The window is missing.").to_string())?;
+    window.navigate(url).map_err(|e| e.to_string())?;
+    let _ = window.show();
+    let _ = window.set_focus();
+    Ok(())
+}
 
-    gpui_kit::actions!(
-        loom,
-        [Quit, Hide, HideOthers, ShowAll, Close, Minimize, Zoom]
-    );
-
-    fn on_window(cx: &mut App, f: fn(&mut Window)) {
-        if let Some(w) = cx.active_window() {
-            let _ = w.update(cx, |_, window, _| f(window));
-        }
+fn open_chat(app: &AppHandle, chat: &str) {
+    let base = {
+        let state = app.state::<AppState>();
+        let inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner
+            .config
+            .as_ref()
+            .map(|c| c.url.clone())
+            .unwrap_or_default()
+    };
+    let base = if base.is_empty() {
+        app.state::<AppState>()
+            .inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .allowed_origin
+            .clone()
+            .unwrap_or_default()
+    } else {
+        base
+    };
+    if base.is_empty()
+        || !chat
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return;
     }
+    show_window(app);
+    let _ = navigate_window(app, &format!("{base}/chat/{chat}"));
+}
 
-    pub fn set(cx: &mut App) {
-        cx.on_action(|_: &Quit, cx| cx.quit());
-        cx.on_action(|_: &Hide, cx| cx.hide());
-        cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
-        cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
-        cx.on_action(|_: &Close, cx| {
-            if !shell::keeps_in_tray() {
-                cx.quit();
-                return;
+fn show_window(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(window) = handle.get_webview_window("main") {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    });
+}
+
+fn open_wizard(app: &AppHandle) {
+    let wizard = {
+        let state = app.state::<AppState>();
+        let mut inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+        // Opened on purpose, so nothing may lead away from this page by itself.
+        inner.retry = false;
+        inner.startup_error.clear();
+        inner.wizard_url.clone()
+    };
+    let _ = navigate_window(app, &wizard);
+}
+
+fn stop_local(app: &AppHandle) {
+    let server = {
+        let state = app.state::<AppState>();
+        let mut inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.local_db = None;
+        inner.last_answers = None;
+        inner.local.take()
+    };
+    if let Some(mut server) = server {
+        server.stop();
+    }
+}
+
+fn quit_app(app: &AppHandle) {
+    {
+        let state = app.state::<AppState>();
+        let mut inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.quitting = true;
+    }
+    stop_local(app);
+    std::process::exit(0);
+}
+
+fn menu_action(app: &AppHandle, id: &str) {
+    match id {
+        "show" => show_window(app),
+        "wizard" => open_wizard(app),
+        "quit" => quit_app(app),
+        _ => {}
+    }
+}
+
+fn friendly_http_error(err: ureq::Error) -> String {
+    let raw = err.to_string();
+    eprintln!("weave-desktop: http error: {raw}");
+    let lower = raw.to_lowercase();
+    if lower.contains("certificate") || lower.contains("unknown issuer") || lower.contains("tls") {
+        return t(
+            "Het beveiligingscertificaat van dit adres klopt niet. Weave slaat certificaatfouten nooit over.",
+            "The security certificate of this address is not valid. Weave never skips certificate errors.",
+        )
+        .into();
+    }
+    if lower.contains("timed out") || lower.contains("timeout") {
+        return t(
+            "De server antwoordde niet op tijd.",
+            "The server did not answer in time.",
+        )
+        .into();
+    }
+    t(
+        "De server is niet bereikbaar. Controleer het adres.",
+        "The server cannot be reached. Check the address.",
+    )
+    .into()
+}
+
+fn host_label(url: &Url) -> String {
+    let host = url.host_str().unwrap_or("").to_string();
+    let default = if url.scheme() == "https" { 443 } else { 80 };
+    match url.port() {
+        Some(port) if port != default => format!("{host}:{port}"),
+        _ => host,
+    }
+}
+
+fn login_conn(origin: &str, target: &Url) -> ConnInfo {
+    ConnInfo {
+        url: origin.to_string(),
+        version: String::new(),
+        setup: false,
+        signed_in: false,
+        rights: String::new(),
+        needs_login: true,
+        login_domain: target.origin().ascii_serialization(),
+        login_host: host_label(target),
+        login_url: target.to_string(),
+    }
+}
+
+fn follow_get(
+    agent: &ureq::Agent,
+    origin: &str,
+    path: &str,
+) -> Result<Result<ureq::Response, ConnInfo>, String> {
+    let mut url = Url::parse(&format!("{origin}{path}")).map_err(|e| e.to_string())?;
+    for _ in 0..6 {
+        let response = agent
+            .get(url.as_str())
+            .call()
+            .map_err(friendly_http_error)?;
+        let status = response.status();
+        if (300..400).contains(&status) {
+            let location = response.header("location").ok_or_else(|| {
+                t(
+                    "De server stuurt door zonder nieuw adres.",
+                    "The server redirects without a new address.",
+                )
+                .to_string()
+            })?;
+            let next = url.join(location).map_err(|_| {
+                t(
+                    "De doorverwijzing van de server is niet geldig.",
+                    "The redirect of the server is not valid.",
+                )
+                .to_string()
+            })?;
+            if !matches!(next.scheme(), "http" | "https") {
+                return Err(t(
+                    "De server stuurt naar een onveilig adres.",
+                    "The server redirects to an unsafe address.",
+                )
+                .to_string());
             }
-            on_window(cx, |w| shell::show_window(shell::hwnd(w), false));
+            if next.origin().ascii_serialization() != origin {
+                return Ok(Err(login_conn(origin, &next)));
+            }
+            url = next;
+            continue;
+        }
+        return Ok(Ok(response));
+    }
+    Err(t(
+        "Te veel doorverwijzingen van de server.",
+        "Too many redirects from the server.",
+    )
+    .to_string())
+}
+
+/// Splits a pairing link or an address with a separate code. A bare name gets
+/// https, and an address in the own network http, because it has no certificate.
+fn split_pair(raw: &str, code: &str) -> (String, String) {
+    let (address, mut found) = match raw.trim().split_once("#pair=") {
+        Some((a, c)) => (a.trim_end_matches('/'), clean_code(c)),
+        None => (raw.trim(), String::new()),
+    };
+    if found.is_empty() {
+        found = clean_code(code);
+    }
+    if address.is_empty() || address.contains("://") {
+        return (address.into(), found);
+    }
+    let near = Url::parse(&format!("http://{address}")).is_ok_and(|u| match u.host() {
+        Some(url::Host::Ipv4(ip)) => ip.is_private() || ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback() || ip.is_unique_local(),
+        Some(url::Host::Domain(d)) => d == "localhost",
+        None => false,
+    });
+    let scheme = if near { "http" } else { "https" };
+    (format!("{scheme}://{address}"), found)
+}
+
+fn clean_code(raw: &str) -> String {
+    raw.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .take(16)
+        .collect::<String>()
+        .to_ascii_uppercase()
+}
+
+fn check_weave(raw: &str) -> Result<ConnInfo, String> {
+    let text = raw.trim().trim_end_matches('/');
+    if text.is_empty() {
+        return Err(t("Vul een adres in.", "Enter an address.").into());
+    }
+    let url = Url::parse(text).map_err(|_| {
+        t(
+            "Vul een volledig adres in, bijvoorbeeld https://weave.example.com",
+            "Enter a full address, for example https://weave.example.com",
+        )
+        .to_string()
+    })?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(t(
+            "Het adres moet met http:// of https:// beginnen.",
+            "The address must start with http:// or https://",
+        )
+        .into());
+    }
+    if url.host_str().is_none() {
+        return Err(t(
+            "Het adres heeft geen servernaam.",
+            "The address has no host name.",
+        )
+        .into());
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(t(
+            "Zet geen naam of wachtwoord in het adres.",
+            "Do not put a user name or password in the address.",
+        )
+        .into());
+    }
+    if url.query().is_some() || url.fragment().is_some() {
+        return Err(t(
+            "Gebruik alleen het adres van Weave, zonder extra tekens.",
+            "Use only the Weave address, without extra parts.",
+        )
+        .into());
+    }
+    if !matches!(url.path(), "" | "/") {
+        return Err(t(
+            "Gebruik alleen het adres van Weave, zonder pad.",
+            "Use only the Weave address, without a path.",
+        )
+        .into());
+    }
+    let origin = url.origin().ascii_serialization();
+    if origin == "null" {
+        return Err(t("Het adres is niet geldig.", "The address is not valid.").into());
+    }
+    let connector = ureq::native_tls::TlsConnector::new().map_err(|e| e.to_string())?;
+    let agent = ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(6))
+        .redirects(0)
+        .tls_connector(std::sync::Arc::new(connector))
+        .build();
+    let health = match follow_get(&agent, &origin, "/health")? {
+        Ok(response) => response,
+        Err(login) => return Ok(login),
+    };
+    if health.status() != 200 {
+        return Err(format!(
+            "{} {}",
+            t(
+                "Weave antwoordt niet goed op /health. Status:",
+                "Weave does not answer well on /health. Status:"
+            ),
+            health.status()
+        ));
+    }
+    let hello = match follow_get(&agent, &origin, "/api/hello")? {
+        Ok(response) => response,
+        Err(login) => return Ok(login),
+    };
+    if hello.status() != 200 {
+        return Err(format!(
+            "{} {}",
+            t(
+                "Weave antwoordt niet goed op /api/hello. Status:",
+                "Weave does not answer well on /api/hello. Status:"
+            ),
+            hello.status()
+        ));
+    }
+    let value: serde_json::Value = hello.into_json().map_err(|_| {
+        t(
+            "Dit adres is geen Weave-server.",
+            "This address is not a Weave server.",
+        )
+        .to_string()
+    })?;
+    let signed_in = value["signed_in"].as_bool().ok_or_else(|| {
+        t(
+            "Dit adres is geen Weave-server.",
+            "This address is not a Weave server.",
+        )
+        .to_string()
+    })?;
+    let setup = value["setup"].as_bool().unwrap_or(false);
+    let version = value["version"].as_str().unwrap_or("").to_string();
+    let rights = value["rights"].as_str().unwrap_or("").to_string();
+    Ok(ConnInfo {
+        url: origin,
+        version,
+        setup,
+        signed_in,
+        rights,
+        needs_login: false,
+        login_domain: String::new(),
+        login_host: String::new(),
+        login_url: String::new(),
+    })
+}
+
+/// Opens the address once a Weave answers there.
+fn open_when_ready(app: &AppHandle, address: &str) -> Result<(), String> {
+    let here = {
+        let state = app.state::<AppState>();
+        let inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.local.is_some()
+    };
+    // The server on this computer already answered when it started.
+    if !here {
+        check_weave(address)?;
+    }
+    navigate_window(app, address)
+}
+
+fn not_reached(address: &str, problem: &str) -> String {
+    format!(
+        "{} {address}. {problem} {}",
+        t("Geen verbinding met", "No connection with"),
+        t("Staat die computer aan?", "Is that computer on?",)
+    )
+}
+
+fn update_config(app: &AppHandle, cfg: DesktopConfig) -> Result<(), String> {
+    autostart::set(cfg.autostart)?;
+    config::save(&cfg)?;
+    let state = app.state::<AppState>();
+    let mut inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+    inner.keep_tray = cfg.keep_tray;
+    inner.allowed_origin = origin_of(&cfg.url);
+    inner.allowed_login_origin = (!cfg.login_origin.is_empty()).then(|| cfg.login_origin.clone());
+    inner.initial_target = Some(cfg.url.clone());
+    inner.startup_error.clear();
+    inner.retry = false;
+    inner.config = Some(cfg);
+    Ok(())
+}
+
+fn set_progress(app: &AppHandle, text: impl Into<String>) {
+    if let Some(state) = app.try_state::<AppState>() {
+        let mut inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.progress = text.into();
+    }
+}
+
+#[tauri::command]
+async fn desktop_state(app: AppHandle) -> StateView {
+    let (
+        mode,
+        url,
+        rights,
+        network,
+        keep_tray,
+        autostart,
+        lang,
+        version,
+        startup_error,
+        retry,
+        opening,
+        progress,
+        last_notification,
+        notify_text,
+    ) = {
+        let state = app.state::<AppState>();
+        let inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let cfg = inner.config.clone().unwrap_or_default();
+        (
+            cfg.mode,
+            cfg.url,
+            cfg.rights,
+            cfg.network,
+            inner.keep_tray,
+            autostart::is_enabled(),
+            if config::dutch() { "nl" } else { "en" }.to_string(),
+            app.package_info().version.to_string(),
+            inner.startup_error.clone(),
+            inner.retry,
+            inner.opening,
+            inner.progress.clone(),
+            inner.last_notification.clone(),
+            cfg.notify_text,
+        )
+    };
+    let (programs, docker) =
+        tauri::async_runtime::spawn_blocking(|| (programs::detect(), programs::docker_status()))
+            .await
+            .unwrap_or_else(|_| (Vec::new(), programs::docker_status()));
+    StateView {
+        mode,
+        url,
+        rights,
+        network,
+        keep_tray,
+        autostart,
+        lang,
+        version,
+        startup_error,
+        retry,
+        opening,
+        progress,
+        last_notification,
+        notify_text,
+        programs,
+        docker,
+    }
+}
+
+#[tauri::command]
+async fn test_connection(address: String) -> Result<ConnInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || check_weave(&split_pair(&address, "").0))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn choose_existing(
+    app: AppHandle,
+    address: String,
+    code: String,
+    keep_tray: bool,
+    autostart: bool,
+    allow_login: Option<String>,
+) -> Result<ConnInfo, String> {
+    let (address, code) = split_pair(&address, &code);
+    let info = tauri::async_runtime::spawn_blocking(move || check_weave(&address))
+        .await
+        .map_err(|e| e.to_string())??;
+    if info.needs_login && allow_login.as_deref() != Some(info.login_domain.as_str()) {
+        return Err(format!(
+            "{} {} {}",
+            t(
+                "Deze Weave stuurt naar het logindomein",
+                "This Weave redirects to the login domain"
+            ),
+            info.login_host,
+            t(
+                "Bevestig eerst dit ene domein.",
+                "Confirm this single domain first."
+            )
+        ));
+    }
+    stop_local(&app);
+    let notify_text = {
+        let state = app.state::<AppState>();
+        let inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.config.as_ref().is_some_and(|c| c.notify_text)
+    };
+    let cfg = DesktopConfig {
+        mode: "existing".into(),
+        url: info.url.clone(),
+        rights: String::new(),
+        keep_tray,
+        autostart,
+        login_origin: if info.needs_login {
+            info.login_domain.clone()
+        } else {
+            String::new()
+        },
+        notify_text,
+        ..Default::default()
+    };
+    update_config(&app, cfg)?;
+    // The code goes along once and is never saved.
+    if code.is_empty() {
+        navigate_window(&app, &info.url)?;
+    } else {
+        navigate_window(&app, &format!("{}/#pair={code}", info.url))?;
+    }
+    Ok(info)
+}
+
+#[tauri::command]
+async fn choose_local(
+    app: AppHandle,
+    rights: String,
+    network: bool,
+    keep_tray: bool,
+    autostart: bool,
+) -> Result<(), String> {
+    if rights != "full" && rights != "shielded" {
+        return Err(t(
+            "Kies volledige rechten of afgeschermd.",
+            "Choose full rights or shielded.",
+        )
+        .into());
+    }
+    set_progress(
+        &app,
+        t("Weave start: controleren", "Starting Weave: checking"),
+    );
+    if rights == "shielded" {
+        let docker = tauri::async_runtime::spawn_blocking(programs::docker_status)
+            .await
+            .map_err(|e| e.to_string())?;
+        if !docker.available || !docker.image {
+            set_progress(&app, "");
+            return Err(if config::dutch() {
+                docker.explanation_nl
+            } else {
+                docker.explanation_en
+            });
+        }
+    }
+    stop_local(&app);
+    let (notify_text, preferred) = {
+        let state = app.state::<AppState>();
+        let inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+        (
+            inner.config.as_ref().is_some_and(|c| c.notify_text),
+            inner.config.as_ref().map(|c| c.port).unwrap_or(0),
+        )
+    };
+    let app_for_progress = app.clone();
+    let rights_for_start = rights.clone();
+    let started = tauri::async_runtime::spawn_blocking(move || {
+        let detected = if rights_for_start == "shielded" {
+            programs::box_programs()
+        } else {
+            programs::detect()
+        };
+        local::start(&rights_for_start, &detected, preferred, network, |text| {
+            set_progress(&app_for_progress, text);
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let server = match started {
+        Ok(server) => server,
+        Err(e) => {
+            set_progress(&app, "");
+            return Err(e);
+        }
+    };
+    let url = server.url.clone();
+    let port = server.port;
+    let cfg = DesktopConfig {
+        mode: "local".into(),
+        url: origin_of(&url).unwrap_or_default(),
+        rights,
+        network,
+        keep_tray,
+        autostart,
+        port,
+        notify_text,
+        ..Default::default()
+    };
+    if let Err(e) = autostart::set(cfg.autostart) {
+        let mut server = server;
+        server.stop();
+        set_progress(&app, "");
+        return Err(e);
+    }
+    if let Err(e) = config::save(&cfg) {
+        let mut server = server;
+        server.stop();
+        set_progress(&app, "");
+        return Err(e);
+    }
+    {
+        let state = app.state::<AppState>();
+        let mut inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.config = Some(cfg);
+        inner.local_db = Some(server.db_path.clone());
+        inner.last_answers = None;
+        inner.local = Some(server);
+        inner.allowed_origin = origin_of(&url);
+        inner.allowed_login_origin = None;
+        inner.initial_target = Some(url.clone());
+        inner.keep_tray = keep_tray;
+        inner.startup_error.clear();
+        inner.progress = String::new();
+    }
+    navigate_window(&app, &url)
+}
+
+#[tauri::command]
+async fn prepare_shielded(app: AppHandle) -> Result<(), String> {
+    if cfg!(windows) {
+        return Err(t(
+            "Afgeschermd draaien op Windows is nog niet getest met Docker Desktop.",
+            "Shielded mode on Windows has not been tested with Docker Desktop.",
+        )
+        .into());
+    }
+    let app_for_progress = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        buildbox::prepare_shielded(|text| set_progress(&app_for_progress, text))
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    match result {
+        Ok(()) => {
+            set_progress(&app, "");
+            Ok(())
+        }
+        Err(e) => {
+            set_progress(&app, "");
+            Err(e)
+        }
+    }
+}
+
+/// The start screen asks this while the saved Weave does not answer.
+#[tauri::command]
+async fn open_saved(app: AppHandle) -> Result<(), String> {
+    let url = {
+        let state = app.state::<AppState>();
+        let inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner
+            .config
+            .as_ref()
+            .filter(|c| inner.retry && c.mode == "existing")
+            .map(|c| c.url.clone())
+    }
+    .ok_or("nothing to open")?;
+    let handle = app.clone();
+    let address = url.clone();
+    tauri::async_runtime::spawn_blocking(move || check_weave(&address))
+        .await
+        .map_err(|e| e.to_string())??;
+    {
+        let state = handle.state::<AppState>();
+        let mut inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if !inner.retry {
+            return Err("stopped".into());
+        }
+        inner.retry = false;
+        inner.startup_error.clear();
+    }
+    navigate_window(&handle, &url)
+}
+
+/// The user is busy on the start screen, so the page stays where it is.
+#[tauri::command]
+fn stop_retry(app: AppHandle) {
+    let state = app.state::<AppState>();
+    let mut inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+    inner.retry = false;
+}
+
+#[tauri::command]
+fn show_wizard(app: AppHandle) {
+    open_wizard(&app);
+}
+
+fn startup(app: &tauri::App) {
+    let state = app.state::<AppState>();
+    let mut saved = {
+        let inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.config.clone()
+    };
+    let mut initial_target = None;
+    let mut allowed_origin = None;
+    let mut local = None;
+    let mut startup_error = String::new();
+    if let Some(cfg) = &saved {
+        if cfg.mode == "local" {
+            let rights = if cfg.rights == "shielded" {
+                "shielded"
+            } else {
+                "full"
+            };
+            let detected = if rights == "shielded" {
+                programs::box_programs()
+            } else {
+                programs::detect()
+            };
+            let preferred = saved.as_ref().map(|c| c.port).unwrap_or(0);
+            match local::start(rights, &detected, preferred, cfg.network, |_| {}) {
+                Ok(server) => {
+                    initial_target = Some(server.url.clone());
+                    allowed_origin = origin_of(&server.url);
+                    if let Some(current) = &mut saved
+                        && let Some(origin) = &allowed_origin
+                    {
+                        current.url = origin.clone();
+                        current.port = server.port;
+                        let _ = config::save(current);
+                    }
+                    local = Some(server);
+                }
+                Err(e) => {
+                    startup_error = e;
+                    saved = None;
+                }
+            }
+        } else if cfg.mode == "existing" {
+            if let Some(origin) = origin_of(&cfg.url) {
+                initial_target = Some(cfg.url.clone());
+                allowed_origin = Some(origin);
+            } else {
+                startup_error = t(
+                    "Het bewaarde adres is niet geldig.",
+                    "The saved address is not valid.",
+                )
+                .into();
+                saved = None;
+            }
+        }
+    }
+    let mut inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+    inner.keep_tray = saved.as_ref().is_some_and(|c| c.keep_tray);
+    inner.config = saved;
+    inner.local_db = local.as_ref().map(|s| s.db_path.clone());
+    inner.last_answers = None;
+    inner.local = local;
+    inner.allowed_login_origin = inner
+        .config
+        .as_ref()
+        .map(|c| c.login_origin.clone())
+        .filter(|v| !v.is_empty());
+    inner.allowed_origin = allowed_origin;
+    inner.opening = initial_target.is_some();
+    inner.initial_target = initial_target;
+    inner.startup_error = startup_error;
+    inner.progress.clear();
+}
+
+fn desktop_init_script(notify_text: bool) -> String {
+    let lang = if config::dutch() { "nl" } else { "en" };
+    format!(
+        "(function(){{try{{if(!localStorage.getItem('language'))localStorage.setItem('language','{lang}');}}catch(e){{}}window.__WEAVE_DESKTOP__=true;window.__WEAVE_DESKTOP_LANG__='{lang}';window.__WEAVE_DESKTOP_NOTIFY_TEXT__={notify_text};}})();"
+    )
+}
+
+fn create_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let handle = app.handle().clone();
+    let minimized = std::env::args().any(|a| a == "--minimized");
+    let notify_text = {
+        let state = app.state::<AppState>();
+        let inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.config.as_ref().is_some_and(|c| c.notify_text)
+    };
+    let first_load = Arc::new(AtomicBool::new(false));
+    let load_handle = handle.clone();
+    let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+        .title("Weave")
+        .inner_size(1280.0, 820.0)
+        .min_inner_size(640.0, 480.0)
+        .visible(!minimized)
+        .initialization_script(LINK_SCRIPT)
+        .initialization_script(NOTIFY_SCRIPT)
+        .initialization_script(desktop_init_script(notify_text))
+        .on_page_load(move |webview, payload| {
+            if payload.event() == tauri::webview::PageLoadEvent::Finished
+                && !first_load.swap(true, Ordering::SeqCst)
+            {
+                let start_url = webview
+                    .url()
+                    .map(|u| u.to_string())
+                    .unwrap_or_else(|_| "tauri://localhost/index.html".into());
+                if let Some(state) = load_handle.try_state::<AppState>() {
+                    let mut inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    inner.wizard_url = start_url;
+                }
+                let app = load_handle.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(40));
+                    let target = {
+                        let state = app.state::<AppState>();
+                        let mut inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+                        inner.initial_target.take()
+                    };
+                    let Some(target) = target else { return };
+                    let opened = open_when_ready(&app, &target);
+                    app.state::<AppState>()
+                        .inner
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .opening = false;
+                    let Err(problem) = opened else { return };
+                    // A dead address would leave a bare error page. Show the
+                    // start screen with the reason, and keep trying from there.
+                    let wizard = {
+                        let state = app.state::<AppState>();
+                        let mut inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+                        inner.startup_error = not_reached(&target, &problem);
+                        inner.retry = true;
+                        inner.wizard_url.clone()
+                    };
+                    let _ = navigate_window(&app, &wizard);
+                });
+            }
+        })
+        .on_navigation(move |url| {
+            if url.host_str() == Some("weave-notify.invalid") {
+                let path = url.path().trim_matches('/');
+                if path == "wizard" {
+                    let app = handle.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_millis(60));
+                        open_wizard(&app);
+                    });
+                    return false;
+                }
+                if path == "setting/notify_text" {
+                    let value = url
+                        .query_pairs()
+                        .find(|(k, _)| k == "value")
+                        .is_some_and(|(_, v)| v == "1");
+                    if let Some(state) = handle.try_state::<AppState>() {
+                        let mut inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+                        if let Some(cfg) = inner.config.as_mut() {
+                            cfg.notify_text = value;
+                            let _ = config::save(cfg);
+                        }
+                    }
+                    return false;
+                }
+                let away = handle.get_webview_window("main").is_none_or(|w| {
+                    !w.is_visible().unwrap_or(true) || !w.is_focused().unwrap_or(false)
+                });
+                let local = handle.try_state::<AppState>().is_some_and(|state| {
+                    state
+                        .inner
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .local_db
+                        .is_some()
+                });
+                if away && !local {
+                    let param = |key: &str| {
+                        url.query_pairs()
+                            .find(|(k, _)| k == key)
+                            .map(|(_, v)| v.to_string())
+                            .unwrap_or_default()
+                    };
+                    let name = param("name");
+                    let chat = param("chat");
+                    let text = param("text");
+                    show_notification(
+                        &handle,
+                        path == "question",
+                        (!name.is_empty()).then_some(name.as_str()),
+                        (!text.is_empty()).then_some(text.as_str()),
+                        (!chat.is_empty()).then_some(chat.as_str()),
+                    );
+                }
+                return false;
+            }
+            if navigation_allowed(&handle, url) {
+                true
+            } else {
+                if external_allowed(url) {
+                    let target = url.as_str().to_string();
+                    std::thread::spawn(move || {
+                        let _ = open::that(target);
+                    });
+                }
+                false
+            }
+        })
+        .build()?;
+    fit_to_screen(&window);
+    Ok(())
+}
+
+/// The window size that fits in the free part of the screen, in logical pixels.
+/// The margin leaves room for the title bar and borders.
+fn fitting_size(work_width: f64, work_height: f64) -> (f64, f64) {
+    (
+        (work_width - 32.0).clamp(640.0, 1280.0),
+        (work_height - 64.0).clamp(480.0, 820.0),
+    )
+}
+
+/// Small laptops (or a large text scale) have less room than the default size:
+/// without this the message box ends up behind the taskbar.
+fn fit_to_screen(window: &tauri::WebviewWindow) {
+    let Ok(Some(monitor)) = window.primary_monitor() else {
+        return;
+    };
+    let scale = monitor.scale_factor();
+    let area = monitor.work_area();
+    let room: tauri::LogicalSize<f64> = area.size.to_logical(scale);
+    let (width, height) = fitting_size(room.width, room.height);
+    if (width, height) == (1280.0, 820.0) {
+        return;
+    }
+    let _ = window.set_size(tauri::LogicalSize::new(width, height));
+    let x = f64::from(area.position.x) / scale + (room.width - width) / 2.0;
+    let y = f64::from(area.position.y) / scale + 8.0;
+    let _ = window.set_position(tauri::LogicalPosition::new(x, y));
+}
+
+fn create_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let show = MenuItem::with_id(
+        app,
+        "show",
+        t("Weave tonen", "Show Weave"),
+        true,
+        None::<&str>,
+    )?;
+    let wizard = MenuItem::with_id(
+        app,
+        "wizard",
+        t("Verbinding wijzigen...", "Change connection..."),
+        true,
+        None::<&str>,
+    )?;
+    let quit = MenuItem::with_id(app, "quit", t("Afsluiten", "Quit"), true, None::<&str>)?;
+    let sep = PredefinedMenuItem::separator(app)?;
+    let menu = Menu::with_items(app, &[&show, &wizard, &sep, &quit])?;
+    let mut builder = TrayIconBuilder::with_id("main")
+        .menu(&menu)
+        .tooltip("Weave")
+        .on_menu_event(|app, event| menu_action(app, event.id.as_ref()))
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_window(tray.app_handle());
+            }
         });
-        cx.on_action(|_: &Minimize, cx| on_window(cx, |w| w.minimize_window()));
-        cx.on_action(|_: &Zoom, cx| on_window(cx, |w| w.zoom_window()));
-        cx.bind_keys([
-            KeyBinding::new("cmd-q", Quit, None),
-            KeyBinding::new("cmd-h", Hide, None),
-            KeyBinding::new("alt-cmd-h", HideOthers, None),
-            KeyBinding::new("cmd-w", Close, None),
-            KeyBinding::new("cmd-m", Minimize, None),
-        ]);
-        cx.set_menus([
-            Menu::new("loom").items([
-                MenuItem::action("Hide loom", Hide),
-                MenuItem::action("Hide Others", HideOthers),
-                MenuItem::action("Show All", ShowAll),
-                MenuItem::separator(),
-                MenuItem::action("Quit loom", Quit),
-            ]),
-            Menu::new("Edit").items([
-                MenuItem::os_action("Undo", Undo, OsAction::Undo),
-                MenuItem::os_action("Redo", Redo, OsAction::Redo),
-                MenuItem::separator(),
-                MenuItem::os_action("Cut", Cut, OsAction::Cut),
-                MenuItem::os_action("Copy", Copy, OsAction::Copy),
-                MenuItem::os_action("Paste", Paste, OsAction::Paste),
-                MenuItem::action("Paste as Plain Text", crate::app::PastePlain),
-                MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
-            ]),
-            Menu::new("Window").items([
-                MenuItem::action("Minimize", Minimize),
-                MenuItem::action("Zoom", Zoom),
-                MenuItem::separator(),
-                MenuItem::action("Close", Close),
-            ]),
-        ]);
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
     }
+    builder.build(app)?;
+    Ok(())
 }
 
-// The icons loom uses beyond GPUI Kit's own, from the same Lucide set.
-gpui_kit::assets::icon_assets!(
-    ExtraIcons,
-    [
-        Paperclip,
-        PanelLeft,
-        FileText,
-        Settings,
-        ArrowLeft,
-        ArrowRight,
-        Dices,
-        Pencil,
-        Activity,
-        Brain,
-        RotateCcw,
-        // The server's disk, in Storage on This server (app.rs, `storage_group`).
-        HardDrive,
-        // Move back, on a group chat member's backup card (member_backup_view.rs).
-        Undo2,
-        Trash,
-        Hand,
-        ShieldCheck,
-        Zap,
-        Check,
-        // A plan's step still to do, on its card while the turn runs (app.rs, `block`).
-        CircleDashed,
-        CircleUserRound,
-        Clock,
-        CalendarDays,
-        BookOpen,
-        Bot,
-        Plug,
-        Spool,
-        Puzzle,
-        Smartphone,
-        Users,
-        Monitor,
-        CircleFadingArrowUp,
-        // What's new, in the quick switcher's actions (whatsnew_ui.rs).
-        Sparkles,
-        Truck,
-        Power,
-        LogOut,
-        Globe,
-        // An agent's computer: Take control (computer_ui.rs).
-        Mouse,
-        X,
-        ListTodo,
-        Pause,
-        Play,
-        Pin,
-        PinOff,
-        CornerDownRight,
-        Reply,
-        TextQuote,
-        MessageCircleQuestionMark,
-        // A chat's name on an ask's card (app.rs, ask_lines).
-        MessageCircle,
-        GitBranch,
-        AppWindow,
-        Sheet,
-        SquareTerminal,
-        SlidersHorizontal,
-        Minus,
-        Square,
-        Copy,
-        Laptop,
-        Server,
-        Download,
-        Package,
-        KeyRound,
-        Import,
-        Table2,
-        Folder,
-        ExternalLink,
-        Bell,
-        BellOff,
-        Palette,
-        MessageSquare,
-        // Settings › Chat apps (chat_apps.rs).
-        MessagesSquare,
-        ArrowRightLeft,
-        Lightbulb,
-        ArrowUpRight,
-        Lock,
-        LockOpen,
-        Image,
-        ClipboardPaste,
-        // Copy from computer, in its panel's menu (computer_ui.rs).
-        ClipboardCopy,
-        ClipboardPen,
-        FileClock,
-        FolderInput,
-        FolderOutput,
-        FolderPlus,
-        // The emoji picker's smiley, its tabs and Settings → Emoji's Add.
-        FaceSlightlySmiling,
-        Sticker,
-        Leaf,
-        Apple,
-        Plane,
-        Volleyball,
-        Flag,
-        ImagePlus,
-        // Acta beside the chat: Boards in the + menu and its board picker, and Make a card.
-        Layers,
-        LayersPlus,
-        // Settings › Voice: a service's tile; and live mode's Text and Mute.
-        Cloud,
-        TextAlignStart,
-        MicOff,
-        // The Secrets page's kinds; a first use in a command takes Terminal, below. Its
-        // menu's Export and Import, the face check on Export with values, and what an
-        // import skipped.
-        Key,
-        CreditCard,
-        StickyNote,
-        ArrowUpFromLine,
-        ArrowDownToLine,
-        ScanFace,
-        CircleMinus,
-        // A reply's steps: the kinds the others here don't draw (app.rs, step_ico).
-        Terminal,
-        Code,
-        Mail,
-        FilePen,
-        NotebookPen,
-        AudioLines,
-        Wrench,
-        // A routine's card in the chat (routine_card_view.rs).
-        Repeat,
-        Funnel,
-        // The Shop tab and the shop's cards: Publish…, Verified's mark, what a package can
-        // do, and the tab's empty state (shop_ui.rs, shop_card_view.rs).
-        Upload,
-        BadgeCheck,
-        Brush,
-        MousePointerClick,
-        Table,
-        Store,
-        // A view's menu (view_menu.rs).
-        ImageDown,
-        // A saved app's head: its small window and full screen (apps_ui.rs).
-        PictureInPicture2,
-        Maximize2,
-        Minimize2,
-        // The chat header's chip while a view plays, and muted (app.rs, sound_chip), and
-        // a video's bar (weft/draw/players.rs).
-        Volume2,
-        VolumeX,
-        // A video's full screen (weft/draw/players.rs).
-        Fullscreen,
-        // A view's colour, picked from the screen (weft/draw/colour.rs).
-        Pipette,
-        // A bug in loom an agent offers to report (bug_view.rs).
-        Bug
-    ]
-);
-
-/// loom's mark, the knot, beside the wordmark (design/logo/README.md).
-const KNOT: &str = "logo/knot.svg";
-
-/// GPUI Kit's assets, loom's extra icons, its mark, and the SVGs that come while it runs.
-struct AppAssets;
-
-/// SVGs that come while loom runs, by asset path, such as each brain's icon from the ACP
-/// Registry, which the instance fetches.
-static RUNTIME_SVGS: std::sync::LazyLock<
-    std::sync::RwLock<std::collections::HashMap<String, Vec<u8>>>,
-> = std::sync::LazyLock::new(Default::default);
-
-/// Keeps `svg` as the asset at `path`, unless it's there already, and gives the path.
-pub fn runtime_svg(path: &str, svg: &str) -> SharedString {
-    if let Ok(mut m) = RUNTIME_SVGS.write() {
-        m.entry(path.to_string())
-            .or_insert_with(|| svg.as_bytes().to_vec());
-    }
-    SharedString::from(path.to_string())
+fn main() {
+    let saved = config::load();
+    let keep_tray = saved.as_ref().is_some_and(|c| c.keep_tray);
+    let state = AppState {
+        inner: Mutex::new(Inner {
+            config: saved,
+            local: None,
+            allowed_origin: None,
+            allowed_login_origin: None,
+            initial_target: None,
+            wizard_url: String::new(),
+            startup_error: String::new(),
+            retry: false,
+            opening: false,
+            progress: String::new(),
+            last_notification: String::new(),
+            local_db: None,
+            last_answers: None,
+            quitting: false,
+            keep_tray,
+        }),
+    };
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_window(app);
+        }))
+        .plugin(tauri_plugin_notification::init())
+        .manage(state)
+        .invoke_handler(tauri::generate_handler![
+            desktop_state,
+            test_connection,
+            choose_existing,
+            choose_local,
+            prepare_shielded,
+            show_wizard,
+            open_saved,
+            stop_retry
+        ])
+        .setup(|app| {
+            startup(app);
+            create_tray(app)?;
+            create_window(app)?;
+            let action_app = app.handle().clone();
+            let _ = app.notification().on_action(move |action| {
+                if matches!(action.action_id(), "tap" | "default" | "Open") {
+                    let chat = action
+                        .notification()
+                        .and_then(|n| n.extra().get("chat"))
+                        .and_then(|v| v.as_str())
+                        .map(str::to_string);
+                    if let Some(chat) = chat {
+                        open_chat(&action_app, &chat);
+                    }
+                }
+            });
+            spawn_answer_watcher(app.handle().clone());
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let app = window.app_handle();
+                let state = app.state::<AppState>();
+                if state.keep_tray() && !state.quitting() {
+                    api.prevent_close();
+                    let _ = window.hide();
+                } else {
+                    api.prevent_close();
+                    quit_app(app);
+                }
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("Weave desktop could not start");
+    app.run(|app_handle, event| {
+        if let RunEvent::Exit = event {
+            stop_local(app_handle);
+        }
+    });
 }
 
-impl AssetSource for AppAssets {
-    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        if path == KNOT {
-            return Ok(Some(Cow::Borrowed(include_bytes!(
-                "../../design/logo/knot.svg"
-            ))));
-        }
-        if let Some(bytes) = ExtraIcons.load(path)? {
-            return Ok(Some(bytes));
-        }
-        if let Some(bytes) = RUNTIME_SVGS.read().ok().and_then(|m| m.get(path).cloned()) {
-            return Ok(Some(Cow::Owned(bytes)));
-        }
-        gpui_kit::assets::Assets.load(path)
+#[cfg(test)]
+mod window_tests {
+    use super::{fitting_size, split_pair};
+
+    #[test]
+    fn a_pairing_link_becomes_an_address_and_a_code() {
+        let pair = |a: &str, c: &str| {
+            let (a, c) = split_pair(a, c);
+            format!("{a} {c}")
+        };
+        let link = "https://weave.example.com/#pair=abcd-2345";
+        assert_eq!(pair(link, ""), "https://weave.example.com ABCD2345");
+        assert_eq!(
+            pair(" weave.example.com ", "ABCD 2345"),
+            "https://weave.example.com ABCD2345"
+        );
+        assert_eq!(pair("192.168.1.20:8790", ""), "http://192.168.1.20:8790 ");
+        assert_eq!(pair("localhost:8790", ""), "http://localhost:8790 ");
+        assert_eq!(pair("8.8.8.8", ""), "https://8.8.8.8 ");
+        assert_eq!(pair("", "ABCD-2345"), " ABCD2345");
     }
 
-    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
-        let mut paths = gpui_kit::assets::Assets.list(path)?;
-        paths.extend(ExtraIcons.list(path)?);
-        if KNOT.starts_with(path) {
-            paths.push(KNOT.into());
-        }
-        paths.sort();
-        paths.dedup();
-        Ok(paths)
+    #[test]
+    fn window_fits_small_and_large_screens() {
+        assert_eq!(fitting_size(2560.0, 1392.0), (1280.0, 820.0));
+        assert_eq!(fitting_size(1280.0, 752.0), (1248.0, 688.0));
+        assert_eq!(fitting_size(1093.0, 566.0), (1061.0, 502.0));
+        assert_eq!(fitting_size(500.0, 300.0), (640.0, 480.0));
     }
 }

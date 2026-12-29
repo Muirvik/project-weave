@@ -1,4 +1,0 @@
-# Root for the agents where Weave lets them (docs/accounts.md, "What agents may do here").
-# Without the setting, they're started so that sudo can't work at all.
-Defaults:node !requiretty, env_keep += "WEAVE_PACKAGES DEBIAN_FRONTEND"
-node ALL=(ALL:ALL) NOPASSWD: ALL

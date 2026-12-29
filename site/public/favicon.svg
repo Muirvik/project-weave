@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" stroke-width="3.95" stroke-linecap="round" stroke-linejoin="round">
-  <style>path { stroke: #111113 } @media (prefers-color-scheme: dark) { path { stroke: #ededee } }</style>
-  <mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32">
-    <rect width="32" height="32" fill="white"/>
-    <path d="M8.4 13C8.4 19.7 17.6 25.55 24 25.55H26.6" style="stroke: black" stroke-width="7.25"/>
-  </mask>
-  <path d="M5.4 25.55H8C14.4 25.55 23.6 19.7 23.6 13" mask="url(#m)"/>
-  <path d="M23.6 13C23.6 8.6 20.55 5.5 16 5.5S8.4 8.6 8.4 13C8.4 19.7 17.6 25.55 24 25.55H26.6"/>
-</svg>

@@ -1,0 +1,24 @@
+# The same web address and certificate for a Weave that runs directly on this computer.
+name: ${WEAVE_PROJECT:-weave-https}
+services:
+  https:
+    image: caddy:2-alpine
+    network_mode: host
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile"]
+    volumes:
+      - https:/data
+    configs:
+      - source: https-config
+        target: /etc/caddy/Caddyfile
+    restart: unless-stopped
+volumes:
+  https:
+    name: ${WEAVE_PROJECT:-weave-https}-https
+configs:
+  https-config:
+    content: |
+      ${WEAVE_DOMAIN:?Set WEAVE_DOMAIN} {
+        ${WEAVE_TLS:-}
+        encode gzip
+        reverse_proxy 127.0.0.1:${WEAVE_PORT:?Set WEAVE_PORT}
+      }

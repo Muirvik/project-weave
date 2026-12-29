@@ -1,0 +1,461 @@
+//! Every address of Weave. The app talks over `/ws`; only signing in and files go
+//! over plain requests.
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use axum::Router;
+use axum::body::{Body, Bytes};
+use axum::extract::ws::{Message as Frame, WebSocket, WebSocketUpgrade};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Json, Path, Query, Request, State};
+use axum::http::header::{self, HeaderMap, HeaderValue};
+use axum::http::{Method, StatusCode};
+use axum::middleware::{Next, from_fn, from_fn_with_state};
+use axum::routing::{get, post};
+use futures_util::{SinkExt, StreamExt};
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
+use tokio::sync::watch;
+use weave_shared::*;
+
+use crate::hub::{Hub, db, trimmed};
+use crate::reply::{Reply, guard, json, reply, set, word};
+use crate::visitor::{Limiter, Visitor, same_origin, visitor};
+use crate::web::{Web, part};
+use crate::{auth, files, skills};
+
+pub struct App {
+    pub hub: Arc<Hub>,
+    pub web: Web,
+    logins: Limiter,
+    hooks: Limiter,
+    /// True once Weave is stopping, so that open sockets let go.
+    closing: watch::Receiver<bool>,
+}
+
+impl App {
+    pub fn new(hub: Arc<Hub>, web: Web, closing: watch::Receiver<bool>) -> App {
+        App {
+            hub,
+            web,
+            logins: Limiter::new(1.0 / 12.0, 5.0),
+            hooks: Limiter::new(1.0, 20.0),
+            closing,
+        }
+    }
+
+    fn who(&self, peer: SocketAddr, headers: &HeaderMap) -> Visitor {
+        visitor(peer.ip(), self.hub.config.trusted_proxy, headers)
+    }
+}
+
+type Shared = State<Arc<App>>;
+type Peer = ConnectInfo<SocketAddr>;
+
+pub fn routes(app: Arc<App>) -> Router {
+    // Everything here needs a device that is signed in.
+    let own = Router::new()
+        .route("/ws", get(socket))
+        .route(
+            "/files",
+            get(page).post(upload).layer(DefaultBodyLimit::disable()),
+        )
+        .route("/files/{id}/{name}", get(download))
+        .route(
+            "/skills/import",
+            post(skill_import).layer(DefaultBodyLimit::max(3 << 20)),
+        )
+        .layer(from_fn_with_state(app.clone(), signed_in));
+    let small = DefaultBodyLimit::max(64 << 10);
+    Router::new()
+        .route("/api/hello", get(hello))
+        .route("/api/login", post(login).layer(small))
+        .route("/api/setup", post(setup).layer(small))
+        .route("/api/pair", post(pair).layer(small))
+        .route("/api/logout", post(logout))
+        .route("/hooks/{key}", post(hook).layer(small))
+        .route("/health", get(|| async { word(StatusCode::OK, "ok\n") }))
+        .merge(own)
+        .fallback(page)
+        .layer(from_fn(every))
+        .with_state(app)
+}
+
+/// For every request: nothing from another site, and the safe headers on the answer.
+async fn every(request: Request, next: Next) -> Reply {
+    let changes = !matches!(*request.method(), Method::GET | Method::HEAD);
+    let hook = request.uri().path().starts_with("/hooks/");
+    let mut r = if changes && !hook && !same_origin(request.headers()) {
+        word(StatusCode::FORBIDDEN, "Wrong origin.\n")
+    } else {
+        next.run(request).await
+    };
+    guard(r.headers_mut());
+    r
+}
+
+#[derive(Clone)]
+struct Device(String);
+
+async fn signed_in(State(app): Shared, mut request: Request, next: Next) -> Reply {
+    match auth::device(&app.hub, request.headers()) {
+        Some(id) => {
+            request.extensions_mut().insert(Device(id));
+            next.run(request).await
+        }
+        None => word(StatusCode::UNAUTHORIZED, "Sign in first.\n"),
+    }
+}
+
+async fn page(
+    State(app): Shared,
+    method: Method,
+    uri: axum::http::Uri,
+    headers: HeaderMap,
+) -> Reply {
+    app.web.answer(&method, uri.path(), &headers)
+}
+
+fn no(status: StatusCode, why: Fault) -> Reply {
+    json(status, &why)
+}
+
+async fn hello(State(app): Shared, headers: HeaderMap) -> Reply {
+    let setup = app.hub.store.setting("owner").is_ok_and(|o| o.is_none());
+    let signed_in = auth::device(&app.hub, &headers).is_some();
+    json(
+        StatusCode::OK,
+        &Hello {
+            setup,
+            signed_in,
+            version: env!("CARGO_PKG_VERSION").into(),
+            rights: app.hub.config.rights.mode.unwrap_or(RightsMode::Shielded),
+            container: app.hub.config.rights.container,
+        },
+    )
+}
+
+fn welcome(app: &App, with: &SignIn, who: Visitor) -> Result<Reply, Fault> {
+    let key = auth::sign_in(&app.hub, &with.device)?;
+    if with.key {
+        return Ok(json(StatusCode::OK, &DeviceKey { key }));
+    }
+    let cookie = auth::device_cookie(&key, who);
+    let mut r = json(StatusCode::OK, &());
+    r.headers_mut().insert(
+        header::SET_COOKIE,
+        HeaderValue::from_str(&cookie).expect("hex and fixed words"),
+    );
+    Ok(r)
+}
+
+async fn login(
+    State(app): Shared,
+    ConnectInfo(peer): Peer,
+    headers: HeaderMap,
+    Json(with): Json<SignIn>,
+) -> Reply {
+    let who = app.who(peer, &headers);
+    if !app.logins.allow(who.address) {
+        return no(StatusCode::TOO_MANY_REQUESTS, Fault::TooMany);
+    }
+    match auth::check(&app.hub, Some(&with.name), with.password.clone()).await {
+        Ok(true) => {
+            welcome(&app, &with, who).unwrap_or_else(|f| no(StatusCode::INTERNAL_SERVER_ERROR, f))
+        }
+        Ok(false) => no(StatusCode::UNAUTHORIZED, Fault::WrongPassword),
+        Err(f) => no(StatusCode::INTERNAL_SERVER_ERROR, f),
+    }
+}
+
+async fn setup(
+    State(app): Shared,
+    ConnectInfo(peer): Peer,
+    headers: HeaderMap,
+    Json(with): Json<SignIn>,
+) -> Reply {
+    let who = app.who(peer, &headers);
+    if !app.logins.allow(who.address) {
+        return no(StatusCode::TOO_MANY_REQUESTS, Fault::TooMany);
+    }
+    let done = async {
+        match auth::setup_code(&app.hub) {
+            Ok(Some(code)) if code == with.code.trim().to_lowercase() => {}
+            Ok(Some(_)) => return Err(Fault::WrongPassword),
+            _ => return Err(Fault::Gone),
+        }
+        let mode = with
+            .mode
+            .or(app.hub.config.rights.mode)
+            .ok_or(Fault::Other("choose shielded or full rights".into()))?;
+        let name = trimmed(&with.name, 60)?;
+        let hash = auth::hash(with.password.clone()).await?;
+        // Two at the same time: the first one is the owner.
+        if !db(app.hub.store.claim(&name, &hash))? {
+            return Err(Fault::Gone);
+        }
+        db(app.hub.store.set("rights_mode", Some(mode.as_str())))?;
+        let _ = auth::setup_code(&app.hub);
+        welcome(&app, &with, who)
+    };
+    done.await
+        .unwrap_or_else(|f| no(StatusCode::BAD_REQUEST, f))
+}
+
+/// Signs in with a code that a signed-in device shows.
+async fn pair(
+    State(app): Shared,
+    ConnectInfo(peer): Peer,
+    headers: HeaderMap,
+    Json(with): Json<SignIn>,
+) -> Reply {
+    let who = app.who(peer, &headers);
+    if !app.logins.allow(who.address) {
+        return no(StatusCode::TOO_MANY_REQUESTS, Fault::TooMany);
+    }
+    if let Err(f) = auth::use_pair_code(&app.hub, &with.code) {
+        return no(StatusCode::UNAUTHORIZED, f);
+    }
+    welcome(&app, &with, who).unwrap_or_else(|f| no(StatusCode::INTERNAL_SERVER_ERROR, f))
+}
+
+async fn logout(State(app): Shared, ConnectInfo(peer): Peer, headers: HeaderMap) -> Reply {
+    if let Some(id) = auth::device(&app.hub, &headers) {
+        let _ = app.hub.store.drop_device(&id);
+        app.hub.live().close(|d| d == id);
+    }
+    let mut r = json(StatusCode::OK, &());
+    let gone = auth::cookie("", 0, app.who(peer, &headers));
+    r.headers_mut().insert(
+        header::SET_COOKIE,
+        HeaderValue::from_str(&gone).expect("fixed words"),
+    );
+    r
+}
+
+/// Another program starts a routine. The address itself is the secret.
+async fn hook(
+    State(app): Shared,
+    ConnectInfo(peer): Peer,
+    Path(key): Path<String>,
+    headers: HeaderMap,
+    data: Bytes,
+) -> Reply {
+    if !app.hooks.allow(app.who(peer, &headers).address) {
+        return word(StatusCode::TOO_MANY_REQUESTS, "Too many.\n");
+    }
+    let list = app.hub.store.all::<Routine>().unwrap_or_default();
+    let Some(r) = list
+        .into_iter()
+        .find(|r| r.on && r.when == When::Called && r.hook.as_deref() == Some(key.as_str()))
+    else {
+        return word(StatusCode::NOT_FOUND, "Not found.\n");
+    };
+    match app
+        .hub
+        .run_routine(r, Some(&String::from_utf8_lossy(&data)))
+    {
+        Ok(()) => word(StatusCode::ACCEPTED, "Started.\n"),
+        Err(_) => word(StatusCode::INTERNAL_SERVER_ERROR, "Failed.\n"),
+    }
+}
+
+// Files
+
+#[derive(serde::Deserialize)]
+struct Named {
+    name: String,
+}
+
+#[derive(serde::Deserialize)]
+struct ImportAsk {
+    kind: String,
+}
+
+/// Reads a SKILL.md or a zip and shows what is in it. Nothing is added or run here.
+async fn skill_import(State(_app): Shared, Query(with): Query<ImportAsk>, body: Bytes) -> Reply {
+    match skills::preview_import(&with.kind, &body) {
+        Ok(preview) => json(StatusCode::OK, &preview),
+        Err(why) => no(StatusCode::BAD_REQUEST, Fault::Other(why)),
+    }
+}
+
+/// Saves a file under the hash of what is in it. As long as bytes keep coming it may
+/// take all the time it needs.
+async fn upload(State(app): Shared, Query(with): Query<Named>, body: Body) -> Reply {
+    let pieces = body
+        .into_data_stream()
+        .map(|p| p.map_err(|e| e.to_string()));
+    match files::save(&app.hub, &with.name, pieces).await {
+        Ok(file) => json(StatusCode::OK, &file),
+        Err(why) => {
+            let status = match why {
+                Fault::TooLong => StatusCode::PAYLOAD_TOO_LARGE,
+                Fault::TooMany => StatusCode::TOO_MANY_REQUESTS,
+                _ => StatusCode::BAD_REQUEST,
+            };
+            no(status, why)
+        }
+    }
+}
+
+/// Types that a browser may show. Anything else, such as a web page that an agent made,
+/// is only saved: it would run with the rights of Weave.
+fn shown(mime: &str) -> bool {
+    matches!(
+        mime,
+        "image/png"
+            | "image/jpeg"
+            | "image/webp"
+            | "image/gif"
+            | "application/pdf"
+            | "audio/mpeg"
+            | "audio/wav"
+            | "video/mp4"
+    ) || mime.starts_with("text/plain")
+}
+
+async fn download(
+    State(app): Shared,
+    Path((id, name)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Reply {
+    let gone = || word(StatusCode::NOT_FOUND, "Not found.\n");
+    let Ok(Some(size)) = app.hub.store.file(&id) else {
+        return gone();
+    };
+    let Ok(mut file) = tokio::fs::File::open(app.hub.file_path(&id)).await else {
+        return gone();
+    };
+    let tag = format!("\"{id}\"");
+    if headers
+        .get(header::IF_NONE_MATCH)
+        .is_some_and(|v| v.as_bytes() == tag.as_bytes())
+    {
+        return reply(StatusCode::NOT_MODIFIED, "text/plain", "");
+    }
+    let mime = crate::web::mime_of(&name);
+    let range = headers
+        .get(header::RANGE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|r| part(r, size as usize));
+    let (status, from, long) = match range {
+        Some(Err(())) => return word(StatusCode::RANGE_NOT_SATISFIABLE, ""),
+        Some(Ok((from, to))) => (
+            StatusCode::PARTIAL_CONTENT,
+            from as u64,
+            (to - from + 1) as u64,
+        ),
+        None => (StatusCode::OK, 0, size),
+    };
+    if from > 0 && file.seek(std::io::SeekFrom::Start(from)).await.is_err() {
+        return gone();
+    }
+    let body = Body::from_stream(tokio_util::io::ReaderStream::with_capacity(
+        file.take(long),
+        64 << 10,
+    ));
+    let mut r = reply(status, mime, body);
+    set(
+        &mut r,
+        header::CACHE_CONTROL,
+        "private, max-age=31536000, immutable",
+    );
+    set(&mut r, header::ACCEPT_RANGES, "bytes");
+    // Even when a file gets opened by itself, it can do nothing.
+    let policy = if mime == "application/pdf" {
+        "default-src 'none'; frame-ancestors 'self'"
+    } else {
+        "default-src 'none'; style-src 'unsafe-inline'; sandbox; frame-ancestors 'none'"
+    };
+    set(&mut r, header::CONTENT_SECURITY_POLICY, policy);
+    let how = if shown(mime) { "inline" } else { "attachment" };
+    let h = r.headers_mut();
+    h.insert(header::CONTENT_DISPOSITION, HeaderValue::from_static(how));
+    h.insert(header::CONTENT_LENGTH, HeaderValue::from(long));
+    h.insert(header::ETAG, HeaderValue::from_str(&tag).expect("a hash"));
+    if status == StatusCode::PARTIAL_CONTENT {
+        let range = format!("bytes {from}-{}/{size}", from + long - 1);
+        h.insert(
+            header::CONTENT_RANGE,
+            HeaderValue::from_str(&range).expect("numbers"),
+        );
+    }
+    r
+}
+
+// The app
+
+async fn socket(
+    State(app): Shared,
+    axum::Extension(Device(device)): axum::Extension<Device>,
+    headers: HeaderMap,
+    up: WebSocketUpgrade,
+) -> Reply {
+    if !same_origin(&headers) {
+        return word(StatusCode::FORBIDDEN, "Wrong origin.\n");
+    }
+    up.max_message_size(2 << 20)
+        .on_upgrade(move |ws| talk(app, device, ws))
+}
+
+/// A phone that lost its connection says nothing. This is how long Weave waits for a sign.
+const PING: Duration = Duration::from_secs(25);
+
+async fn talk(app: Arc<App>, device: String, ws: WebSocket) {
+    let (mut out, mut inn) = ws.split();
+    let (id, mut lines) = app.hub.join(device.clone());
+    let mut closing = app.closing.clone();
+    let heard = Arc::new(std::sync::Mutex::new(Instant::now()));
+    let writing = {
+        let heard = heard.clone();
+        async move {
+            let mut ping = tokio::time::interval(PING);
+            loop {
+                let frame = tokio::select! {
+                    line = lines.recv() => match line {
+                        Some(l) => Frame::Text(l.as_ref().into()),
+                        None => break,
+                    },
+                    _ = ping.tick() => {
+                        if heard.lock().is_ok_and(|h| h.elapsed() > PING * 3) {
+                            break;
+                        }
+                        Frame::Ping(Bytes::new())
+                    }
+                    _ = closing.wait_for(|c| *c) => break,
+                };
+                // One that takes nothing any more must not hold its place for ever.
+                match tokio::time::timeout(PING, out.send(frame)).await {
+                    Ok(Ok(())) => {}
+                    _ => return,
+                }
+            }
+            let _ =
+                tokio::time::timeout(Duration::from_secs(1), out.send(Frame::Close(None))).await;
+        }
+    };
+    let reading = async {
+        while let Some(Ok(frame)) = inn.next().await {
+            if let Ok(mut h) = heard.lock() {
+                *h = Instant::now();
+            }
+            let Frame::Text(text) = frame else { continue };
+            // An app from before an update can ask something that does not exist any more.
+            let Ok(call) = serde_json::from_str::<Call>(&text) else {
+                break;
+            };
+            if matches!(call.ask, Ask::Brain { .. }) {
+                let (hub, device) = (app.hub.clone(), device.clone());
+                tokio::spawn(async move { hub.handle(id, &device, call).await });
+            } else {
+                app.hub.handle(id, &device, call).await;
+            }
+        }
+    };
+    tokio::select! {
+        _ = writing => {}
+        _ = reading => {}
+    }
+    app.hub.leave(id);
+}

@@ -1,0 +1,1700 @@
+//! AI accounts: official login commands in a fresh home, keys, and bringing only the
+//! login files to an agent without sharing its settings folder.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::Arc;
+use std::time::Duration;
+
+use base64::Engine;
+use serde::{Deserialize, Serialize};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+use tokio::process::{Child, ChildStdin, Command};
+use tokio::sync::{mpsc, oneshot};
+use weave_shared::{
+    Account, AccountKind, AccountStatus, Agent, Fault, RightsMode, Secret, Service,
+};
+
+use crate::hub::{Hub, db};
+use crate::reply::random;
+use crate::store::Store;
+use crate::vault::Vault;
+use crate::{boxes, clock};
+
+pub struct LoginHandle {
+    pub stdin: Option<ChildStdin>,
+    pub kill: Option<oneshot::Sender<()>>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum Payload {
+    Files {
+        files: BTreeMap<String, String>,
+    },
+    Key {
+        key: String,
+        #[serde(default)]
+        base_url: String,
+        #[serde(default)]
+        model: String,
+        #[serde(default)]
+        provider: String,
+    },
+}
+
+fn strip_ansi(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                for n in chars.by_ref() {
+                    if ('@'..='~').contains(&n) {
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        if c == '\r' || ('\u{2800}'..='\u{28ff}').contains(&c) {
+            continue;
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Login programs write their progress to the page, so hide credential fields before storing
+/// or publishing their output. Some CLIs print JSON, others print `access_token=...` lines.
+fn sanitize_login_output(text: &str) -> String {
+    let clean = strip_ansi(text);
+    if let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&clean) {
+        fn hide(value: &mut serde_json::Value, field: Option<&str>) {
+            if field.is_some_and(token_field) {
+                *value = serde_json::Value::String("[hidden]".into());
+                return;
+            }
+            match value {
+                serde_json::Value::Array(items) => {
+                    for item in items {
+                        hide(item, field);
+                    }
+                }
+                serde_json::Value::Object(items) => {
+                    for (key, item) in items {
+                        hide(item, Some(key));
+                    }
+                }
+                _ => {}
+            }
+        }
+        hide(&mut value, None);
+        return serde_json::to_string(&value).unwrap_or_else(|_| "[login output hidden]".into());
+    }
+
+    let mut out = String::with_capacity(clean.len());
+    let mut copied = 0;
+    let chars: Vec<(usize, char)> = clean.char_indices().collect();
+    for (index, (at, ch)) in chars.iter().enumerate() {
+        if *ch != '=' && *ch != ':' {
+            continue;
+        }
+        let start = chars[..index]
+            .iter()
+            .rposition(|(_, c)| c.is_whitespace() || "{[(,;?".contains(*c))
+            .map_or(0, |n| chars[n].0 + chars[n].1.len_utf8());
+        let field = clean[start..*at].trim_matches(['"', '\'', '`']);
+        if !token_field(field) || start < copied {
+            continue;
+        }
+        let mut value_start = at + ch.len_utf8();
+        while clean[value_start..].starts_with([' ', '\t', '"', '\'', '`']) {
+            value_start += clean[value_start..].chars().next().unwrap().len_utf8();
+        }
+        let is_header = matches!(
+            field
+                .chars()
+                .filter(char::is_ascii_alphanumeric)
+                .collect::<String>()
+                .to_ascii_lowercase()
+                .as_str(),
+            "authorization" | "cookie" | "setcookie"
+        );
+        let value_end = clean[value_start..]
+            .char_indices()
+            .find(|(_, c)| {
+                if is_header {
+                    *c == ',' || *c == ';' || *c == '\n' || *c == '\r'
+                } else {
+                    c.is_whitespace() || "&;,}]".contains(*c) || *c == '"' || *c == '\''
+                }
+            })
+            .map_or(clean.len(), |(n, _)| value_start + n);
+        if value_start == value_end {
+            continue;
+        }
+        out.push_str(&clean[copied..value_start]);
+        out.push_str("[hidden]");
+        copied = value_end;
+    }
+    out.push_str(&clean[copied..]);
+    out
+}
+
+fn last_chars(text: &str, most: usize) -> String {
+    if text.len() <= most {
+        return text.to_string();
+    }
+    let mut at = text.len() - most;
+    while !text.is_char_boundary(at) {
+        at += 1;
+    }
+    text[at..].to_string()
+}
+
+fn private_environment_name(name: &std::ffi::OsStr) -> bool {
+    let name = name.to_string_lossy().to_ascii_uppercase();
+    name.starts_with("WEAVE_")
+        || [
+            "_KEY",
+            "KEY_",
+            "TOKEN",
+            "SECRET",
+            "PASSWORD",
+            "CREDENTIAL",
+            "AUTH",
+            "COOKIE",
+            "SSH_AUTH_SOCK",
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "ALL_PROXY",
+        ]
+        .iter()
+        .any(|part| name.contains(part))
+}
+
+fn inherit_account_environment(cmd: &mut Command) {
+    for (name, value) in std::env::vars_os() {
+        if !private_environment_name(&name) {
+            cmd.env(name, value);
+        }
+    }
+}
+
+#[cfg(windows)]
+fn quote_cmd_arg(text: &str) -> String {
+    format!("\"{}\"", text.replace('"', "\\\""))
+}
+
+#[cfg(windows)]
+fn program_command(program: &str, args: &[&str]) -> Command {
+    use std::os::windows::process::CommandExt;
+    let path_env = std::env::var_os("PATH").unwrap_or_default();
+    let mut found: Option<PathBuf> = None;
+    let has_sep = program.contains('\\') || program.contains('/');
+    let candidates: Vec<PathBuf> = if has_sep {
+        let base = PathBuf::from(program);
+        let has_known_ext = base.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+            ["exe", "cmd", "bat"]
+                .iter()
+                .any(|k| e.eq_ignore_ascii_case(k))
+        });
+        if has_known_ext {
+            vec![base]
+        } else {
+            ["exe", "cmd", "bat"]
+                .iter()
+                .map(|ext| PathBuf::from(format!("{program}.{ext}")))
+                .collect()
+        }
+    } else {
+        std::env::split_paths(&path_env)
+            .flat_map(|dir| {
+                ["exe", "cmd", "bat"]
+                    .iter()
+                    .map(move |ext| dir.join(format!("{program}.{ext}")))
+            })
+            .collect()
+    };
+    for c in candidates {
+        if c.is_file() {
+            found = Some(c);
+            break;
+        }
+    }
+    let Some(path) = found else {
+        let mut cmd = Command::new(program);
+        cmd.args(args);
+        return cmd;
+    };
+    let is_script = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"));
+    if is_script {
+        let path_text = path.to_string_lossy().to_string();
+        let mut line = quote_cmd_arg(&path_text);
+        for a in args {
+            line.push(' ');
+            line.push_str(&quote_cmd_arg(a));
+        }
+        let mut cmd = Command::new("cmd.exe");
+        cmd.raw_arg(format!("/D /S /C \"{line}\""));
+        cmd.creation_flags(0x0800_0000);
+        cmd
+    } else {
+        let mut cmd = Command::new(&path);
+        cmd.args(args);
+        cmd.creation_flags(0x0800_0000);
+        cmd
+    }
+}
+
+#[cfg(not(windows))]
+fn program_command(program: &str, args: &[&str]) -> Command {
+    let mut cmd = Command::new(program);
+    cmd.args(args);
+    cmd
+}
+
+#[cfg(windows)]
+fn windows_login_program(service: Service) -> bool {
+    let _ = service;
+    true
+}
+
+fn login_command(service: Service) -> Result<(&'static str, Vec<&'static str>), String> {
+    match service {
+        Service::Claude => Ok(("claude", vec!["auth", "login"])),
+        Service::Codex => Ok(("codex", vec!["login", "--device-auth"])),
+        Service::Antigravity => Ok(("antigravity", vec!["login", "--no-browser"])),
+        Service::Opencode => Ok((
+            "opencode",
+            vec!["auth", "login", "openai", "--method", "chatgpt-headless"],
+        )),
+        Service::Qwen | Service::QwenTokenPlan => Err(
+            "this service uses an API key in Weave; add a key instead of a browser login".into(),
+        ),
+    }
+}
+
+fn workspace(hub: &Hub, id: &str) -> PathBuf {
+    hub.config.data.join("accounts").join(id)
+}
+
+fn login_home(hub: &Hub, id: &str) -> PathBuf {
+    workspace(hub, id).join("home")
+}
+
+fn make_private_dir(path: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700));
+    }
+    Ok(())
+}
+
+fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        make_private_dir(dir)?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(path)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        use std::io::Write;
+        file.write_all(bytes)
+            .and_then(|_| file.flush())
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::write(path, bytes).map_err(|e| e.to_string())
+    }
+}
+
+fn b64(bytes: &[u8]) -> String {
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+fn unb64(text: &str) -> Result<Vec<u8>, String> {
+    base64::engine::general_purpose::STANDARD
+        .decode(text)
+        .map_err(|_| "the login data is damaged".to_string())
+}
+
+/// How long one interactive login may take.
+const LOGIN_LIMIT: Duration = Duration::from_secs(15 * 60);
+
+/// Marks logins that a restart cut off as failed and removes their temporary folders.
+pub fn recover_startup(hub: &Hub) -> Result<(), Fault> {
+    for mut a in db(hub.store.all::<Account>())? {
+        if a.kind != AccountKind::Login {
+            continue;
+        }
+        if a.status == AccountStatus::Pending {
+            a.status = AccountStatus::Problem;
+            a.problem = "the login was stopped by a restart; start it again".into();
+            a.detail.clear();
+            db(hub.store.put(&a))?;
+            hub.live().publish(weave_shared::Event::Account(a.clone()));
+        }
+        if a.status == AccountStatus::Problem {
+            let _ = std::fs::remove_dir_all(workspace(hub, &a.id));
+        }
+    }
+    let _ = std::fs::remove_dir_all(hub.config.data.join("checks"));
+    Ok(())
+}
+
+pub async fn start_login(hub: &Arc<Hub>, service: Service, name: &str) -> Result<Account, Fault> {
+    if let Err(why) = login_command(service) {
+        return Err(Fault::Other(why));
+    }
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 60 {
+        return Err(Fault::Empty);
+    }
+    let id = random(8);
+    let home = login_home(hub, &id);
+    for sub in [
+        "",
+        ".claude",
+        ".codex",
+        ".config",
+        ".local/share",
+        ".local/state",
+        ".cache",
+        ".qwen",
+        ".gemini",
+    ] {
+        make_private_dir(&home.join(sub)).map_err(Fault::Other)?;
+    }
+    let now = clock::now();
+    let account = Account {
+        id: id.clone(),
+        service,
+        name: name.to_string(),
+        kind: AccountKind::Login,
+        status: AccountStatus::Pending,
+        at: now,
+        generation: 0,
+        ..Default::default()
+    };
+    db(hub.store.put(&account))?;
+    hub.live()
+        .publish(weave_shared::Event::Account(account.clone()));
+
+    let (program, args) = login_command(service).map_err(Fault::Other)?;
+    let mut cmd = program_command(program, &args);
+    cmd.env_clear();
+    inherit_account_environment(&mut cmd);
+    cmd.env("HOME", &home)
+        .env("TERM", "dumb")
+        .env("NO_BROWSER", "1")
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("XDG_DATA_HOME", home.join(".local/share"))
+        .env("XDG_STATE_HOME", home.join(".local/state"))
+        .env("XDG_CACHE_HOME", home.join(".cache"))
+        .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+        .env("CODEX_HOME", home.join(".codex"))
+        .env("ANTIGRAVITY_GEMINI_DIR", home.join(".gemini"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    #[cfg(unix)]
+    cmd.process_group(0);
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(workspace(hub, &id));
+            if db(hub.store.drop_pending_account(&id, account.generation)).unwrap_or(false) {
+                hub.live().publish(weave_shared::Event::AccountGone { id });
+            }
+            return Err(Fault::Other(format!("{program}: {e}")));
+        }
+    };
+    let stdin = child.stdin.take();
+    let (kill_tx, kill_rx) = oneshot::channel();
+    if let Some(handle) = hub.logins.lock().await.insert(
+        id.clone(),
+        LoginHandle {
+            stdin,
+            kill: Some(kill_tx),
+        },
+    ) {
+        if let Some(mut old) = handle.stdin {
+            let _ = old.shutdown().await;
+        }
+        if let Some(k) = handle.kill {
+            let _ = k.send(());
+        }
+    }
+    let hub2 = hub.clone();
+    tokio::spawn(async move {
+        let outcome = run_login(&hub2, &id, service, child, &home, kill_rx, LOGIN_LIMIT).await;
+        if let Some(result) = outcome {
+            let workspace_dir = workspace(&hub2, &id);
+            let payload = result.and_then(|files| {
+                let data =
+                    serde_json::to_vec(&Payload::Files { files }).map_err(|e| e.to_string())?;
+                hub2.vault
+                    .seal("account", &data)
+                    .map_err(|f| format!("{f:?}"))
+            });
+            if let Some(mut a) = db(hub2.store.get::<Account>(&id)).ok().flatten() {
+                let expected_generation = a.generation;
+                match &payload {
+                    Ok(_) => {
+                        a.status = AccountStatus::Connected;
+                        a.detail.clear();
+                        a.problem.clear();
+                        a.note.clear();
+                        a.checked = Some(clock::now());
+                        a.generation = a.generation.saturating_add(1);
+                    }
+                    Err(e) => {
+                        a.status = AccountStatus::Problem;
+                        a.problem = hub2.redact(&last_chars(e, 500));
+                    }
+                }
+                if db(hub2.store.finish_pending_account(
+                    &a,
+                    expected_generation,
+                    payload.as_deref().ok(),
+                ))
+                .unwrap_or(false)
+                {
+                    hub2.refresh_redactions();
+                    hub2.live().publish(weave_shared::Event::Account(a));
+                }
+            }
+            let _ = std::fs::remove_dir_all(workspace_dir);
+        }
+    });
+    Ok(account)
+}
+
+async fn run_login(
+    hub: &Arc<Hub>,
+    id: &str,
+    service: Service,
+    mut child: Child,
+    home: &Path,
+    mut kill_rx: oneshot::Receiver<()>,
+    limit: Duration,
+) -> Option<Result<BTreeMap<String, String>, String>> {
+    #[cfg(unix)]
+    let pid = child.id().and_then(rustix_pid);
+    #[cfg(windows)]
+    let task_pid = child.id();
+    let (tx, mut rx) = mpsc::channel::<String>(128);
+    let mut reads = Vec::new();
+    if let Some(out) = child.stdout.take() {
+        let tx = tx.clone();
+        reads.push(tokio::spawn(async move {
+            let mut lines = tokio::io::BufReader::new(out).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                if tx.send(line).await.is_err() {
+                    break;
+                }
+            }
+        }));
+    }
+    if let Some(err) = child.stderr.take() {
+        let tx = tx.clone();
+        reads.push(tokio::spawn(async move {
+            let mut lines = tokio::io::BufReader::new(err).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                if tx.send(line).await.is_err() {
+                    break;
+                }
+            }
+        }));
+    }
+    drop(tx);
+    let mut detail = String::new();
+    let mut update = |line: String| {
+        let clean = sanitize_login_output(&line);
+        if clean.trim().is_empty() {
+            return;
+        }
+        detail.push_str(clean.trim_end());
+        detail.push('\n');
+        detail = last_chars(&detail, 8000);
+        if let Some(mut a) = db(hub.store.get::<Account>(id)).ok().flatten() {
+            if a.status != AccountStatus::Pending {
+                return;
+            }
+            a.detail = detail.clone();
+            if db(hub.store.update_pending_account(&a)).unwrap_or(false) {
+                hub.live().publish(weave_shared::Event::Account(a));
+            }
+        }
+    };
+    let wait = child.wait();
+    tokio::pin!(wait);
+    let mut killed = false;
+    let mut timed_out = false;
+    let mut status = None;
+    let deadline = tokio::time::Instant::now() + limit;
+    loop {
+        tokio::select! {
+            got = &mut wait => {
+                status = Some(got.map_err(|e| e.to_string()));
+                break;
+            }
+            line = rx.recv() => {
+                if let Some(line) = line {
+                    update(line);
+                }
+            }
+            _ = &mut kill_rx => {
+                killed = true;
+                #[cfg(unix)]
+                if let Some(pid) = pid {
+                    let _ = rustix::process::kill_process_group(
+                        pid,
+                        rustix::process::Signal::KILL,
+                    );
+                }
+                #[cfg(windows)]
+                if let Some(pid) = task_pid {
+                    use std::os::windows::process::CommandExt;
+                    let _ = std::process::Command::new("taskkill")
+                        .args(["/PID", &pid.to_string(), "/T", "/F"])
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .creation_flags(0x0800_0000)
+                        .status();
+                }
+                let _ = wait.await;
+                break;
+            }
+            _ = tokio::time::sleep_until(deadline) => {
+                timed_out = true;
+                #[cfg(unix)]
+                if let Some(pid) = pid {
+                    let _ = rustix::process::kill_process_group(
+                        pid,
+                        rustix::process::Signal::KILL,
+                    );
+                }
+                #[cfg(windows)]
+                if let Some(pid) = task_pid {
+                    use std::os::windows::process::CommandExt;
+                    let _ = std::process::Command::new("taskkill")
+                        .args(["/PID", &pid.to_string(), "/T", "/F"])
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .creation_flags(0x0800_0000)
+                        .status();
+                }
+                let _ = wait.await;
+                break;
+            }
+        }
+    }
+    let _ = tokio::time::timeout(Duration::from_millis(500), async {
+        for r in reads {
+            let _ = r.await;
+        }
+    })
+    .await;
+    while let Ok(line) = rx.try_recv() {
+        update(line);
+    }
+    hub.logins.lock().await.remove(id);
+    if killed {
+        return None;
+    }
+    if timed_out {
+        return Some(Err("the login took too long; start it again".into()));
+    }
+    let status = match status {
+        Some(Ok(s)) => s,
+        Some(Err(e)) => return Some(Err(format!("the login program failed: {e}"))),
+        None => return Some(Err("the login program stopped".into())),
+    };
+    if !status.success() {
+        let why = detail
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("the login program stopped");
+        return Some(Err(last_chars(why, 400)));
+    }
+    Some(capture(service, home))
+}
+
+#[cfg(unix)]
+fn rustix_pid(pid: u32) -> Option<rustix::process::Pid> {
+    rustix::process::Pid::from_raw(pid as i32)
+}
+
+fn read_auth_file(path: &Path) -> Option<String> {
+    let bytes = std::fs::read(path).ok()?;
+    (bytes.len() <= (256 << 10)).then(|| b64(&bytes))
+}
+
+fn capture(service: Service, home: &Path) -> Result<BTreeMap<String, String>, String> {
+    let mut files = BTreeMap::new();
+    match service {
+        Service::Claude => {
+            let path = home.join(".claude/.credentials.json");
+            let data = read_auth_file(&path)
+                .ok_or("the login finished but Claude wrote no credentials")?;
+            files.insert(".credentials.json".into(), data);
+        }
+        Service::Codex => {
+            let path = home.join(".codex/auth.json");
+            let data =
+                read_auth_file(&path).ok_or("the login finished but Codex wrote no auth.json")?;
+            files.insert("auth.json".into(), data);
+        }
+        Service::Opencode => {
+            let path = home.join(".local/share/opencode/auth.json");
+            let data = read_auth_file(&path)
+                .ok_or("the login finished but OpenCode wrote no auth.json")?;
+            files.insert("auth.json".into(), data);
+        }
+        Service::Antigravity => {
+            let mut stack = vec![(home.to_path_buf(), 0usize)];
+            while let Some((dir, depth)) = stack.pop() {
+                if depth > 5 {
+                    continue;
+                }
+                let Ok(list) = std::fs::read_dir(&dir) else {
+                    continue;
+                };
+                for entry in list.flatten() {
+                    let path = entry.path();
+                    let name = entry.file_name().to_string_lossy().to_string();
+                    if path.is_dir() {
+                        if !matches!(
+                            name.as_str(),
+                            "cache" | "conversations" | "logs" | "brain" | "node_modules"
+                        ) {
+                            stack.push((path, depth + 1));
+                        }
+                    } else if let Ok(rel) = path.strip_prefix(home) {
+                        let key = rel.to_string_lossy().replace('\\', "/");
+                        let lower = key.to_lowercase();
+                        if key == ".gemini/antigravity-cli/settings.json"
+                            || key == ".gemini/antigravity-cli/hooks.json"
+                        {
+                            continue;
+                        }
+                        if ["auth", "cred", "oauth", "token", "keyring"]
+                            .iter()
+                            .any(|w| lower.contains(w))
+                            && let Some(data) = read_auth_file(&path)
+                        {
+                            files.insert(key, data);
+                        }
+                    }
+                }
+            }
+            if files.is_empty() {
+                return Err("the login finished but no credentials were found".into());
+            }
+        }
+        Service::Qwen | Service::QwenTokenPlan => {
+            return Err("this service uses an API key".into());
+        }
+    }
+    Ok(files)
+}
+
+/// The providers for which a key account can be added for OpenCode.
+pub fn provider_env(provider: &str) -> Option<&'static str> {
+    match provider.trim().to_ascii_lowercase().as_str() {
+        "openai" => Some("OPENAI_API_KEY"),
+        "anthropic" => Some("ANTHROPIC_API_KEY"),
+        "google" => Some("GEMINI_API_KEY"),
+        "openrouter" => Some("OPENROUTER_API_KEY"),
+        "deepseek" => Some("DEEPSEEK_API_KEY"),
+        "xai" => Some("XAI_API_KEY"),
+        "groq" => Some("GROQ_API_KEY"),
+        "mistral" => Some("MISTRAL_API_KEY"),
+        "together" => Some("TOGETHER_API_KEY"),
+        "fireworks" => Some("FIREWORKS_API_KEY"),
+        "cerebras" => Some("CEREBRAS_API_KEY"),
+        "cohere" => Some("COHERE_API_KEY"),
+        _ => None,
+    }
+}
+
+fn clean_base_url(text: &str) -> Result<String, Fault> {
+    let url = text.trim().trim_end_matches('/').to_string();
+    if url.is_empty() {
+        return Ok(url);
+    }
+    let ok = (url.starts_with("https://") || url.starts_with("http://"))
+        && url.len() <= 500
+        && !url.chars().any(char::is_whitespace)
+        && !url.chars().any(char::is_control);
+    if !ok {
+        return Err(Fault::Other(
+            "the service address must start with https:// or http://".into(),
+        ));
+    }
+    Ok(url)
+}
+
+pub async fn add_key(
+    hub: &Arc<Hub>,
+    service: Service,
+    name: &str,
+    key: &str,
+    base_url: &str,
+    model: &str,
+    provider: &str,
+) -> Result<Account, Fault> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 60 {
+        return Err(Fault::Empty);
+    }
+    let key = key.trim();
+    if key.is_empty() || key.len() > 16_384 || key.chars().any(char::is_control) {
+        return Err(Fault::Empty);
+    }
+    let base_url = clean_base_url(base_url)?;
+    let model = model.trim().to_string();
+    if model.len() > 200 || model.chars().any(char::is_control) {
+        return Err(Fault::Other("the model name is not valid".into()));
+    }
+    let provider = if service == Service::Opencode {
+        let p = if provider.trim().is_empty() {
+            "openai".to_string()
+        } else {
+            provider.trim().to_ascii_lowercase()
+        };
+        if provider_env(&p).is_none() {
+            return Err(Fault::Other("choose one of the known providers".into()));
+        }
+        p
+    } else {
+        String::new()
+    };
+    if service == Service::Qwen && (base_url.is_empty() || model.is_empty()) {
+        return Err(Fault::Other(
+            "Qwen needs both a service address and a model".into(),
+        ));
+    }
+    let id = random(8);
+    let data = serde_json::to_vec(&Payload::Key {
+        key: key.into(),
+        base_url: base_url.clone(),
+        model: model.clone(),
+        provider: provider.clone(),
+    })
+    .map_err(|e| Fault::Other(e.to_string()))?;
+    let sealed = hub.vault.seal("account", &data)?;
+    let now = clock::now();
+    let account = Account {
+        id: id.clone(),
+        service,
+        name: name.to_string(),
+        kind: AccountKind::Key,
+        status: AccountStatus::Connected,
+        at: now,
+        checked: Some(now),
+        generation: 1,
+        base_url,
+        model,
+        provider,
+        note:
+            "Only the stored key was checked; the service was not asked yet. Press Check to ask it."
+                .into(),
+        ..Default::default()
+    };
+    db(hub.store.put_account_data(&id, &sealed))?;
+    db(hub.store.put(&account))?;
+    hub.refresh_redactions();
+    hub.live()
+        .publish(weave_shared::Event::Account(account.clone()));
+    Ok(account)
+}
+
+pub async fn send_code(hub: &Arc<Hub>, id: &str, code: &str) -> Result<(), Fault> {
+    let account: Account = db(hub.store.get(id))?.ok_or(Fault::Gone)?;
+    if account.status != AccountStatus::Pending || account.kind != AccountKind::Login {
+        return Err(Fault::Gone);
+    }
+    let mut logins = hub.logins.lock().await;
+    let handle = logins.get_mut(id).ok_or(Fault::Gone)?;
+    let stdin = handle.stdin.as_mut().ok_or(Fault::Gone)?;
+    let line = format!("{}\n", code.trim());
+    stdin
+        .write_all(line.as_bytes())
+        .await
+        .map_err(|_| Fault::Other("the login program is not waiting for a code".into()))?;
+    stdin
+        .flush()
+        .await
+        .map_err(|_| Fault::Other("the login program is not waiting for a code".into()))?;
+    Ok(())
+}
+
+pub async fn cancel(hub: &Arc<Hub>, id: &str) -> Result<(), Fault> {
+    if let Some(handle) = hub.logins.lock().await.remove(id)
+        && let Some(k) = handle.kill
+    {
+        let _ = k.send(());
+    }
+    if db(hub.store.drop_pending_account(id, 0))? {
+        hub.live()
+            .publish(weave_shared::Event::AccountGone { id: id.into() });
+    }
+    let _ = std::fs::remove_dir_all(workspace(hub, id));
+    hub.refresh_redactions();
+    Ok(())
+}
+
+/// Starts a fresh login with the same service and name after a failure.
+pub async fn retry(hub: &Arc<Hub>, id: &str) -> Result<Account, Fault> {
+    let old: Account = db(hub.store.get(id))?.ok_or(Fault::Gone)?;
+    if old.kind != AccountKind::Login {
+        return Err(Fault::Other("only a login can be retried".into()));
+    }
+    if let Some(handle) = hub.logins.lock().await.remove(id)
+        && let Some(k) = handle.kill
+    {
+        let _ = k.send(());
+    }
+    let _ = std::fs::remove_dir_all(workspace(hub, id));
+    db(hub.store.drop_account(id))?;
+    hub.refresh_redactions();
+    hub.live()
+        .publish(weave_shared::Event::AccountGone { id: id.into() });
+    start_login(hub, old.service, &old.name).await
+}
+
+pub async fn check(hub: &Arc<Hub>, id: &str) -> Result<Account, Fault> {
+    let mut a: Account = db(hub.store.get(id))?.ok_or(Fault::Gone)?;
+    let before = a.clone();
+    if a.status == AccountStatus::Pending {
+        return Err(Fault::Other("this login is still waiting".into()));
+    }
+    let result = match load_payload(hub, id) {
+        Ok(payload) => check_payload(hub, &mut a, payload).await,
+        Err(e) => Err(match e {
+            Fault::Other(t) => t,
+            other => format!("{other:?}"),
+        }),
+    };
+    a.checked = Some(clock::now());
+    match result {
+        Ok(note) => {
+            a.status = AccountStatus::Connected;
+            a.problem.clear();
+            a.note = note;
+        }
+        Err(why) => {
+            a.status = AccountStatus::Problem;
+            a.problem = hub.redact(&last_chars(&why, 500));
+            a.note.clear();
+        }
+    }
+    if !db(hub.store.put_account_if_unchanged(&before, &a))? {
+        return if db(hub.store.get::<Account>(id))?.is_none() {
+            Err(Fault::Gone)
+        } else {
+            Err(Fault::Other(
+                "the account changed while it was being checked; check it again".into(),
+            ))
+        };
+    }
+    hub.live().publish(weave_shared::Event::Account(a.clone()));
+    Ok(a)
+}
+
+/// Only the name changes: the generation stays, so no agent starts again or signs in again.
+pub fn rename(hub: &Hub, id: &str, name: &str) -> Result<Account, Fault> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(Fault::Empty);
+    }
+    if name.chars().count() > 60 || name.chars().any(char::is_control) {
+        return Err(Fault::TooLong);
+    }
+    let before: Account = db(hub.store.get(id))?.ok_or(Fault::Gone)?;
+    if before.status == AccountStatus::Pending {
+        return Err(Fault::Other("this login is still waiting".into()));
+    }
+    let account = db(hub.store.rename_account(id, name))?.ok_or(Fault::Gone)?;
+    hub.live()
+        .publish(weave_shared::Event::Account(account.clone()));
+    Ok(account)
+}
+
+fn check_command(service: Service) -> Option<(&'static str, Vec<&'static str>)> {
+    match service {
+        Service::Claude => Some(("claude", vec!["auth", "status", "--json"])),
+        Service::Codex => Some(("codex", vec!["login", "status"])),
+        Service::Opencode => Some((
+            "opencode",
+            vec!["auth", "list", "--format", "json", "--standalone"],
+        )),
+        Service::Antigravity | Service::Qwen | Service::QwenTokenPlan => None,
+    }
+}
+
+fn command_env(cmd: &mut Command, home: &Path, service: Service) {
+    cmd.env_clear();
+    inherit_account_environment(cmd);
+    cmd.env("HOME", home)
+        .env("TERM", "dumb")
+        .env("NO_BROWSER", "1")
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("XDG_DATA_HOME", home.join(".local/share"))
+        .env("XDG_STATE_HOME", home.join(".local/state"))
+        .env("XDG_CACHE_HOME", home.join(".cache"))
+        .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+        .env("CODEX_HOME", home.join(".codex"))
+        .env("ANTIGRAVITY_GEMINI_DIR", home.join(".gemini"));
+    let _ = service;
+}
+
+async fn run_check_command(service: Service, home: &Path) -> Result<(bool, String), String> {
+    let (program, args) = check_command(service).ok_or("no status command")?;
+    let mut cmd = program_command(program, &args);
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    command_env(&mut cmd, home, service);
+    #[cfg(unix)]
+    cmd.process_group(0);
+    let child = cmd
+        .spawn()
+        .map_err(|e| format!("{program} is not available: {e}"))?;
+    let output = match tokio::time::timeout(Duration::from_secs(25), child.wait_with_output()).await
+    {
+        Ok(Ok(output)) => output,
+        Ok(Err(e)) => return Err(format!("{program}: {e}")),
+        Err(_) => return Err(format!("{program} did not answer in time")),
+    };
+    let text = clean_command_output(&output.stdout, &output.stderr);
+    Ok((output.status.success(), text))
+}
+
+fn clean_command_output(stdout: &[u8], stderr: &[u8]) -> String {
+    sanitize_login_output(&format!(
+        "{}\n{}",
+        String::from_utf8_lossy(stdout),
+        String::from_utf8_lossy(stderr)
+    ))
+}
+
+async fn check_models(base_url: &str, key: &str) -> Result<String, String> {
+    let url = format!("{}/models", base_url.trim_end_matches('/'));
+    let escaped = key.replace('\\', "\\\\").replace('"', "\\\"");
+    let config = format!("header = \"Authorization: Bearer {escaped}\"\n");
+    let mut cmd = Command::new("curl");
+    cmd.args([
+        "--silent",
+        "--show-error",
+        "--fail",
+        "--max-time",
+        "15",
+        "--config",
+        "-",
+        &url,
+    ])
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .kill_on_drop(true);
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("the service could not be asked: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(config.as_bytes()).await;
+        let _ = stdin.shutdown().await;
+    }
+    let output = match tokio::time::timeout(Duration::from_secs(20), child.wait_with_output()).await
+    {
+        Ok(Ok(output)) => output,
+        Ok(Err(e)) => return Err(format!("the service could not be asked: {e}")),
+        Err(_) => return Err("the service did not answer in time".into()),
+    };
+    if output.status.success() {
+        Ok(format!(
+            "The service answered the model list request at {url}."
+        ))
+    } else {
+        let why = String::from_utf8_lossy(&output.stderr)
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("no answer")
+            .trim()
+            .to_string();
+        Err(format!("The service did not accept the key: {why}"))
+    }
+}
+
+async fn check_payload(hub: &Hub, a: &mut Account, payload: Payload) -> Result<String, String> {
+    match payload {
+        Payload::Key {
+            key,
+            base_url,
+            model: _,
+            provider: _,
+        } => {
+            if key.trim().is_empty() {
+                return Err("the key is empty".into());
+            }
+            if !base_url.trim().is_empty() {
+                return check_models(&base_url, &key).await;
+            }
+            Ok("Only the stored key was checked. No service address was set, so the service itself was not asked; this does not prove the key works.".into())
+        }
+        Payload::Files { files } => {
+            if files.is_empty() {
+                return Err("the login is empty".into());
+            }
+            let mut bytes_map = BTreeMap::new();
+            for (name, value) in &files {
+                let bytes = unb64(value)?;
+                if bytes.is_empty() {
+                    return Err("the login is empty".into());
+                }
+                bytes_map.insert(name.clone(), bytes);
+            }
+            if a.service == Service::Antigravity {
+                return Ok("Only the stored credential files were checked. Antigravity has no separate status command, so the service itself was not asked; this does not prove the token works.".into());
+            }
+            let temp = hub.config.data.join("checks").join(random(6));
+            make_private_dir(&temp)?;
+            for (name, bytes) in &bytes_map {
+                let path = full_file_path(&temp, a.service, name)?;
+                write_private(&path, bytes)?;
+            }
+            let result = run_check_command(a.service, &temp).await;
+            let _ = std::fs::remove_dir_all(&temp);
+            let (ok, output) = result?;
+            let trimmed = output.trim();
+            if !ok {
+                let why = trimmed
+                    .lines()
+                    .rev()
+                    .find(|l| !l.trim().is_empty())
+                    .unwrap_or("the program refused the login");
+                return Err(format!("the program refused the login: {why}"));
+            }
+            match a.service {
+                Service::Claude => {
+                    let value: serde_json::Value = serde_json::from_str(trimmed)
+                        .map_err(|_| "Claude gave no clear status".to_string())?;
+                    if value["loggedIn"] != true {
+                        return Err("Claude reports that nobody is logged in".into());
+                    }
+                    Ok("Claude confirmed the login with `claude auth status`.".into())
+                }
+                Service::Codex => {
+                    let lower = trimmed.to_lowercase();
+                    if lower.contains("error") || lower.contains("not logged") {
+                        return Err(format!("Codex reports a problem: {trimmed}"));
+                    }
+                    Ok("Codex confirmed the login with `codex login status`.".into())
+                }
+                Service::Opencode => {
+                    let value: serde_json::Value = serde_json::from_str(trimmed)
+                        .map_err(|_| "OpenCode gave no clear status".to_string())?;
+                    let has = value.as_array().is_some_and(|list| !list.is_empty())
+                        && trimmed.contains("openai");
+                    if !has {
+                        return Err("OpenCode has no stored OpenAI login".into());
+                    }
+                    Ok("OpenCode confirmed the login with `opencode auth list`.".into())
+                }
+                _ => Ok("The stored login was checked.".into()),
+            }
+        }
+    }
+}
+
+pub async fn delete(hub: &Arc<Hub>, id: &str) -> Result<(), Fault> {
+    if let Some(handle) = hub.logins.lock().await.remove(id)
+        && let Some(k) = handle.kill
+    {
+        let _ = k.send(());
+    }
+    let account: Account = db(hub.store.get(id))?.ok_or(Fault::Gone)?;
+    db(hub.store.drop_account(id))?;
+    let _ = std::fs::remove_dir_all(workspace(hub, id));
+    let mut used = Vec::new();
+    for mut agent in db(hub.store.all::<Agent>())? {
+        if agent.account.as_deref() == Some(id) {
+            agent.account = None;
+            db(hub.store.put(&agent))?;
+            hub.live()
+                .publish(weave_shared::Event::Agent(agent.clone()));
+            used.push(agent.id);
+        }
+    }
+    for agent in used {
+        clear_agent_login(hub, &agent, account.service).await;
+        crate::run::reset_agent(hub, &agent);
+    }
+    hub.refresh_redactions();
+    hub.live()
+        .publish(weave_shared::Event::AccountGone { id: id.into() });
+    Ok(())
+}
+
+fn load_payload(hub: &Hub, id: &str) -> Result<Payload, Fault> {
+    let sealed = db(hub.store.account_data(id))?
+        .ok_or_else(|| Fault::Other("this account has no login".into()))?;
+    let bytes = hub.vault.open("account", &sealed)?;
+    serde_json::from_slice(&bytes).map_err(|_| Fault::Other("the account data is damaged".into()))
+}
+
+fn env_name(service: Service) -> &'static str {
+    match service {
+        Service::Claude => "ANTHROPIC_API_KEY",
+        Service::Codex | Service::Opencode | Service::Qwen => "OPENAI_API_KEY",
+        Service::Antigravity => "ANTIGRAVITY_API_KEY",
+        Service::QwenTokenPlan => "QWEN_TOKEN_PLAN_API_KEY",
+    }
+}
+
+fn key_env(service: Service, provider: &str) -> &'static str {
+    if service == Service::Opencode
+        && let Some(name) = provider_env(provider)
+    {
+        return name;
+    }
+    env_name(service)
+}
+
+fn full_ai_dir(hub: &Hub, agent_id: &str, service: Service) -> PathBuf {
+    hub.folder(agent_id).join("ai").join(service.as_str())
+}
+
+fn service_env_dirs(root: &Path, service: Service) -> Vec<(String, String)> {
+    let p = |name: &str| root.join(name).display().to_string();
+    match service {
+        Service::Claude => vec![("CLAUDE_CONFIG_DIR".into(), p(".claude"))],
+        Service::Codex => vec![("CODEX_HOME".into(), p(".codex"))],
+        Service::Opencode => vec![
+            ("XDG_DATA_HOME".into(), p(".local/share")),
+            ("XDG_CONFIG_HOME".into(), p(".config")),
+            ("XDG_STATE_HOME".into(), p(".local/state")),
+            ("XDG_CACHE_HOME".into(), p(".cache")),
+        ],
+        Service::Antigravity => vec![("ANTIGRAVITY_GEMINI_DIR".into(), p(".gemini"))],
+        Service::Qwen | Service::QwenTokenPlan => vec![],
+    }
+}
+
+fn full_file_path(root: &Path, service: Service, key: &str) -> Result<PathBuf, String> {
+    let ok = match service {
+        Service::Claude => key == ".credentials.json",
+        Service::Codex | Service::Opencode => key == "auth.json",
+        Service::QwenTokenPlan => key == ".qwen/settings.json",
+        Service::Antigravity => {
+            (key.starts_with(".gemini/")
+                || key.starts_with(".config/antigravity/")
+                || key.starts_with(".local/share/antigravity/"))
+                && !key
+                    .split('/')
+                    .any(|p| p.is_empty() || p == "." || p == "..")
+                && key
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "._-/".contains(c))
+        }
+        Service::Qwen => false,
+    };
+    if !ok {
+        return Err("a login file with a name that is not allowed".into());
+    }
+    Ok(match service {
+        Service::Claude => root.join(".claude").join(key),
+        Service::Codex => root.join(".codex").join(key),
+        Service::Opencode => root.join(".local/share/opencode").join(key),
+        Service::Antigravity => root.join(key),
+        Service::QwenTokenPlan => root.join(key),
+        Service::Qwen => root.join(key),
+    })
+}
+
+fn write_full(
+    hub: &Hub,
+    agent_id: &str,
+    service: Service,
+    files: &BTreeMap<String, String>,
+) -> Result<Vec<(String, String)>, Fault> {
+    let ai = full_ai_dir(hub, agent_id, service);
+    let root = ai.clone();
+    for (key, data) in files {
+        let path = full_file_path(&root, service, key).map_err(Fault::Other)?;
+        let bytes = unb64(data).map_err(Fault::Other)?;
+        write_private(&path, &bytes).map_err(Fault::Other)?;
+    }
+    let mut env = service_env_dirs(&ai, service);
+    for (_, value) in &mut env {
+        make_private_dir(Path::new(value)).map_err(Fault::Other)?;
+    }
+    Ok(env)
+}
+
+fn read_full(
+    hub: &Hub,
+    agent_id: &str,
+    service: Service,
+    keys: &[String],
+) -> BTreeMap<String, String> {
+    let root = full_ai_dir(hub, agent_id, service);
+    let mut out = BTreeMap::new();
+    for key in keys {
+        if let Ok(path) = full_file_path(&root, service, key)
+            && let Some(data) = read_auth_file(&path)
+        {
+            out.insert(key.clone(), data);
+        }
+    }
+    out
+}
+
+/// Removes the login files of one service from an agent's own folders and its box.
+pub async fn clear_agent_login(hub: &Hub, agent_id: &str, service: Service) {
+    let _ = std::fs::remove_dir_all(full_ai_dir(hub, agent_id, service));
+    let _ = boxes::clear_login(&hub.config, agent_id, service.as_str()).await;
+}
+
+fn qwen_token_plan_file() -> Option<String> {
+    let path = Path::new("/etc/weave/qwen-token-plan.json");
+    let bytes = std::fs::read(path).ok()?;
+    Some(b64(&bytes))
+}
+
+/// Everything an agent needs from the vault and its AI account, and the env lines to
+/// start its brain with. In shielded mode the login goes only into its own computer.
+pub async fn prepare(
+    hub: &Hub,
+    agent: &Agent,
+    boxed: bool,
+) -> Result<Vec<(String, String)>, Fault> {
+    let mut env: Vec<(String, String)> = Vec::new();
+    for s in db(hub.store.all::<Secret>())? {
+        if s.agents.iter().any(|a| a == &agent.id) {
+            let sealed = db(hub.store.secret_data(&s.id))?
+                .ok_or_else(|| Fault::Other("a secret is missing from the vault".into()))?;
+            let bytes = hub.vault.open("secret", &sealed)?;
+            let value = String::from_utf8(bytes)
+                .map_err(|_| Fault::Other("a secret is not text".into()))?;
+            env.push((s.name, value));
+        }
+    }
+    let service = Service::of_brain(&agent.brain);
+    if let Some(id) = &agent.account {
+        let account: Account = db(hub.store.get(id))?.ok_or(Fault::Gone)?;
+        if account.status != AccountStatus::Connected {
+            return Err(Fault::Other("this AI account is not connected".into()));
+        }
+        if let Some(svc) = service
+            && svc != account.service
+        {
+            return Err(Fault::Other(
+                "this AI account does not fit this brain".into(),
+            ));
+        }
+        let payload = load_payload(hub, id)?;
+        let (key, mut files, base_url, model) = match payload {
+            Payload::Key {
+                key,
+                base_url,
+                model,
+                provider,
+            } => (Some((key, provider)), BTreeMap::new(), base_url, model),
+            Payload::Files { files } => (None, files, String::new(), String::new()),
+        };
+        if let Some((key, provider)) = key {
+            env.push((key_env(account.service, &provider).into(), key));
+            if account.service == Service::Qwen {
+                if !base_url.is_empty() {
+                    env.push(("OPENAI_BASE_URL".into(), base_url));
+                }
+                if !model.is_empty() {
+                    env.push(("OPENAI_MODEL".into(), model));
+                }
+            }
+        }
+        if account.service == Service::QwenTokenPlan
+            && !files.contains_key(".qwen/settings.json")
+            && let Some(template) = qwen_token_plan_file()
+        {
+            files.insert(".qwen/settings.json".into(), template);
+        }
+        if !files.is_empty() {
+            if boxed {
+                boxes::put_login(&hub.config, &agent.id, account.service.as_str(), &files)
+                    .await
+                    .map_err(|e| Fault::Other(format!("#box {e}")))?;
+                let root = Path::new(boxes::BOX_HOME);
+                for (name, value) in service_env_dirs(root, account.service) {
+                    env.push((name, value));
+                }
+            } else {
+                let dirs = write_full(hub, &agent.id, account.service, &files)?;
+                env.extend(dirs);
+            }
+        }
+    } else if !boxed
+        && !agent.local_login
+        && let Some(svc) = service
+        && !matches!(svc, Service::Qwen | Service::QwenTokenPlan)
+    {
+        // Full mode without a chosen account or local login: an empty per-agent folder,
+        // so the AI program does not pick up another login or settings by accident.
+        let ai = full_ai_dir(hub, &agent.id, svc);
+        let env_dirs = service_env_dirs(&ai, svc);
+        for (_, value) in &env_dirs {
+            make_private_dir(Path::new(value)).map_err(Fault::Other)?;
+        }
+        env.extend(env_dirs);
+    }
+    Ok(env)
+}
+
+/// The first connected account that fits this brain.
+pub fn connected(hub: &Hub, brain: &str) -> Result<Option<String>, Fault> {
+    let Some(service) = Service::of_brain(brain) else {
+        return Ok(None);
+    };
+    Ok(db(hub.store.all::<Account>())?
+        .into_iter()
+        .find(|a| a.service == service && a.status == AccountStatus::Connected)
+        .map(|a| a.id))
+}
+
+/// The account and generation an agent starts a turn with.
+pub fn account_stamp(hub: &Hub, agent: &Agent) -> Option<(String, u64)> {
+    let id = agent.account.as_ref()?;
+    let a: Account = hub.store.get(id).ok().flatten()?;
+    Some((a.id, a.generation))
+}
+
+/// A short fingerprint for the brain mark, so a changed secret or login restarts it.
+pub fn mark_for(hub: &Hub, agent: &Agent) -> String {
+    let mut parts = Vec::new();
+    if let Ok(secrets) = hub.store.all::<Secret>() {
+        for s in secrets {
+            if s.agents.iter().any(|a| a == &agent.id) {
+                parts.push(format!("{}:{}", s.name, s.updated));
+            }
+        }
+    }
+    if let Some(id) = &agent.account
+        && let Ok(Some(a)) = hub.store.get::<Account>(id)
+    {
+        parts.push(format!("{}:{}", id, a.generation));
+    }
+    parts.push(format!("local:{}", agent.local_login));
+    parts.sort();
+    parts.join(",")
+}
+
+/// Fields whose value is a credential. "state" is left out on purpose: sign-in links need it.
+fn token_field(name: &str) -> bool {
+    let n = name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect::<String>();
+    matches!(
+        n.as_str(),
+        "token"
+            | "accesstoken"
+            | "refreshtoken"
+            | "idtoken"
+            | "sessiontoken"
+            | "bearertoken"
+            | "access"
+            | "refresh"
+            | "key"
+            | "apikey"
+            | "secret"
+            | "clientsecret"
+            | "password"
+            | "credential"
+            | "credentials"
+            | "privatekey"
+            | "authorization"
+            | "authorizationcode"
+            | "cookie"
+            | "setcookie"
+            | "session"
+            | "sessionid"
+            | "csrf"
+    ) || n.ends_with("key")
+}
+
+fn collect_tokens(v: &serde_json::Value, field: Option<&str>, out: &mut Vec<String>) {
+    match v {
+        serde_json::Value::String(s) => {
+            // "session" can also hold an ordinary word, which would then vanish from every message.
+            if field.is_some_and(|f| token_field(f) && !f.eq_ignore_ascii_case("session"))
+                && (8..=8192).contains(&s.len())
+            {
+                out.push(s.clone());
+            }
+        }
+        serde_json::Value::Array(a) => a.iter().for_each(|x| collect_tokens(x, field, out)),
+        serde_json::Value::Object(o) => {
+            for (name, value) in o {
+                collect_tokens(value, Some(name), out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Real token values from stored logins and keys, so they are also removed from messages.
+pub fn secret_values(store: &Store, vault: &Vault) -> Vec<String> {
+    let mut out = Vec::new();
+    for a in store.all::<Account>().unwrap_or_default() {
+        if a.status != AccountStatus::Connected {
+            continue;
+        }
+        let Ok(Some(sealed)) = store.account_data(&a.id) else {
+            continue;
+        };
+        let Ok(bytes) = vault.open("account", &sealed) else {
+            continue;
+        };
+        let Ok(payload) = serde_json::from_slice::<Payload>(&bytes) else {
+            continue;
+        };
+        match payload {
+            Payload::Key { key, .. } => {
+                if key.len() >= 3 {
+                    out.push(key);
+                }
+            }
+            Payload::Files { files } => {
+                for (name, data) in files {
+                    let Ok(raw) = unb64(&data) else {
+                        continue;
+                    };
+                    if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&raw) {
+                        collect_tokens(&v, None, &mut out);
+                    } else if let Ok(text) = String::from_utf8(raw) {
+                        let trimmed = text.trim();
+                        let lower = name.to_lowercase();
+                        if (8..=8192).contains(&trimmed.len())
+                            && !trimmed.contains('\n')
+                            && ["auth", "cred", "oauth", "token", "key"]
+                                .iter()
+                                .any(|w| lower.contains(w))
+                        {
+                            out.push(trimmed.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// After a turn, a program may have refreshed its login. Keep the new login in the
+/// encrypted account only while the generation is still the one this turn started with.
+pub async fn sync_back(hub: &Arc<Hub>, agent_id: &str, started: Option<(String, u64)>) {
+    if let Ok(Some(agent)) = hub.store.get::<Agent>(agent_id) {
+        keep_login(hub, &agent, started).await;
+    }
+}
+
+/// The same for an agent that is not stored, such as the one that asks for the models.
+pub async fn keep_login(hub: &Arc<Hub>, agent: &Agent, started: Option<(String, u64)>) {
+    let agent_id = agent.id.as_str();
+    let Some(id) = &agent.account else {
+        return;
+    };
+    let Ok(Some(account)) = hub.store.get::<Account>(id) else {
+        return;
+    };
+    if account.kind != AccountKind::Login || account.status != AccountStatus::Connected {
+        return;
+    }
+    if started.as_ref() != Some(&(account.id.clone(), account.generation)) {
+        return;
+    }
+    let Ok(Payload::Files { files }) = load_payload(hub, id) else {
+        return;
+    };
+    let boxed = hub.rights().ok() == Some(RightsMode::Shielded);
+    let now_files = if boxed {
+        match boxes::get_login(&hub.config, agent_id, account.service.as_str()).await {
+            Ok(map) => map,
+            Err(_) => return,
+        }
+    } else {
+        let keys: Vec<String> = files.keys().cloned().collect();
+        read_full(hub, agent_id, account.service, &keys)
+    };
+    if now_files.is_empty() || now_files == files {
+        return;
+    }
+    let Ok(data) = serde_json::to_vec(&Payload::Files { files: now_files }) else {
+        return;
+    };
+    let Ok(sealed) = hub.vault.seal("account", &data) else {
+        return;
+    };
+    let Ok(updated) =
+        db(hub
+            .store
+            .update_account_if_generation(id, account.generation, &sealed, clock::now()))
+    else {
+        return;
+    };
+    if let Some(a) = updated {
+        hub.refresh_redactions();
+        hub.live().publish(weave_shared::Event::Account(a));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ansi_and_long_output_are_clean() {
+        assert_eq!(strip_ansi("\u{1b}[31mred\u{1b}[0m text"), "red text");
+        assert_eq!(strip_ansi("\u{280b} \u{2819} waiting"), "  waiting");
+        assert_eq!(last_chars("abcdef", 3), "def");
+        assert_eq!(env_name(Service::Claude), "ANTHROPIC_API_KEY");
+        assert_eq!(key_env(Service::Opencode, "anthropic"), "ANTHROPIC_API_KEY");
+        assert_eq!(key_env(Service::Opencode, "openai"), "OPENAI_API_KEY");
+    }
+
+    #[test]
+    fn login_output_redacts_plain_and_json_credentials() {
+        assert_eq!(
+            sanitize_login_output("access_token=super-secret-value"),
+            "access_token=[hidden]"
+        );
+        assert_eq!(
+            sanitize_login_output(
+                "ANTHROPIC_API_KEY=anthropic-secret AWS_SECRET_ACCESS_KEY=aws-secret"
+            ),
+            "ANTHROPIC_API_KEY=[hidden] AWS_SECRET_ACCESS_KEY=[hidden]"
+        );
+        assert_eq!(
+            sanitize_login_output(
+                r#"{"authorization":"Bearer super-secret-value","code":"ABCD-1234"}"#
+            ),
+            r#"{"authorization":"[hidden]","code":"ABCD-1234"}"#
+        );
+        assert_eq!(
+            sanitize_login_output("Authorization: Bearer super-secret-value"),
+            "Authorization: [hidden]"
+        );
+    }
+
+    #[test]
+    fn login_links_and_ordinary_words_stay_readable() {
+        for line in [
+            "Open https://login.example.test/authorize?state=abcdefgh123&client_id=weave",
+            "https://login.example.test/authorize?client_id=weave&state=abcdefgh123",
+            "state: connected",
+        ] {
+            assert_eq!(sanitize_login_output(line), line);
+        }
+        let value = serde_json::json!({
+            "state": "connected", "session": "personal", "access_token": "real-access-token"
+        });
+        let mut out = Vec::new();
+        collect_tokens(&value, None, &mut out);
+        assert_eq!(out, ["real-access-token"]);
+    }
+
+    #[test]
+    fn account_check_output_redacts_credentials_from_both_streams() {
+        let text = clean_command_output(
+            br#"{"account":"person@example.test","access_token":"check-secret"}"#,
+            b"ANTHROPIC_API_KEY=check-key-secret",
+        );
+        assert!(!text.contains("check-secret"));
+        assert!(!text.contains("check-key-secret"));
+        assert!(text.contains("[hidden]"));
+    }
+
+    #[test]
+    fn only_real_tokens_are_collected_from_login_json() {
+        let value: serde_json::Value = serde_json::from_str(
+            r#"{"token":"real-token-value","scope":"chatgpt","email":"person@example.test","tokens":{"access_token":"access-token-value","refresh_token":"refresh-token-value"},"note":"chatgpt"}"#,
+        )
+        .unwrap();
+        let mut out = Vec::new();
+        collect_tokens(&value, None, &mut out);
+        out.sort();
+        assert_eq!(
+            out,
+            [
+                "access-token-value",
+                "real-token-value",
+                "refresh-token-value"
+            ]
+        );
+        assert!(
+            !out.iter()
+                .any(|v| v.contains("chatgpt") || v.contains("example.test"))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_login_that_takes_too_long_is_stopped() {
+        let dir = std::env::temp_dir().join(format!("weave-login-{}", random(6)));
+        std::fs::create_dir_all(&dir).unwrap();
+        let text = format!(
+            "listen='127.0.0.1:1'\ndata='{}'\nweb='/w'\nzone='Europe/Amsterdam'\ntrusted_proxy='127.0.0.1'\n",
+            dir.display()
+        );
+        let hub = Arc::new(
+            Hub::new(crate::config::Config::parse(&text).unwrap(), Store::empty()).unwrap(),
+        );
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "echo waiting; sleep 5"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        #[cfg(unix)]
+        cmd.process_group(0);
+        let child = cmd.spawn().unwrap();
+        let (_tx, rx) = oneshot::channel();
+        let home = dir.join("home");
+        let outcome = run_login(
+            &hub,
+            "missing",
+            Service::Claude,
+            child,
+            &home,
+            rx,
+            Duration::from_millis(150),
+        )
+        .await;
+        let why = outcome.and_then(|r| r.err()).unwrap_or_default();
+        assert!(why.contains("too long"), "{why}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

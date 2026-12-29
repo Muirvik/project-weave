@@ -1,0 +1,779 @@
+//! The AI accounts page: a panel that asks which AI to connect, the list of accounts, and
+//! login cards with an https link, a large code and the raw output folded away.
+
+use leptos::prelude::*;
+use leptos::task::spawn_local;
+use weave_shared::*;
+
+use crate::parts::{Page, Sure};
+use crate::state::{Place, weave};
+use crate::words::t;
+
+const PROVIDERS: [(&str, &str); 12] = [
+    ("openai", "OpenAI"),
+    ("anthropic", "Anthropic"),
+    ("google", "Google"),
+    ("openrouter", "OpenRouter"),
+    ("deepseek", "DeepSeek"),
+    ("xai", "xAI"),
+    ("groq", "Groq"),
+    ("mistral", "Mistral"),
+    ("together", "Together"),
+    ("fireworks", "Fireworks"),
+    ("cerebras", "Cerebras"),
+    ("cohere", "Cohere"),
+];
+
+pub(crate) fn service_title(service: Service) -> &'static str {
+    match service {
+        Service::Claude => "Claude",
+        Service::Codex => "Codex",
+        Service::Antigravity => "Antigravity",
+        Service::Opencode => "OpenCode",
+        Service::Qwen => "Qwen",
+        Service::QwenTokenPlan => "Qwen Token Plan",
+    }
+}
+
+/// One line in the list of AIs of an agent: a program together with the login it uses.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Choice {
+    pub value: String,
+    pub label: String,
+    /// There is no login for it yet.
+    pub unlinked: bool,
+}
+
+const LOCAL: &str = "local";
+
+impl Choice {
+    fn value(brain: &str, account: &str) -> String {
+        format!("{brain}|{account}")
+    }
+
+    pub fn of(a: &Agent) -> String {
+        match &a.account {
+            Some(id) => Choice::value(&a.brain, id),
+            None if a.local_login => Choice::value(&a.brain, LOCAL),
+            None => Choice::value(&a.brain, ""),
+        }
+    }
+
+    /// The AI program, the account and whether it uses the login of this computer.
+    pub fn read(value: &str) -> (String, Option<String>, bool) {
+        let (brain, account) = value.rsplit_once('|').unwrap_or((value, ""));
+        let local = account == LOCAL;
+        let account = (!local && !account.is_empty()).then(|| account.to_string());
+        (brain.to_string(), account, local)
+    }
+}
+
+/// "Claude (Werk)", but not "Claude (Claude 2)".
+fn choice_label(brain: &str, account: &str) -> String {
+    if account.to_lowercase().starts_with(&brain.to_lowercase()) {
+        account.to_string()
+    } else {
+        format!("{brain} ({account})")
+    }
+}
+
+/// Every AI that an agent can use. What the agent has now is always in the list.
+pub fn ai_choices(brains: &[Brain], accounts: &[Account], full: bool, now: &str) -> Vec<Choice> {
+    let mut list = Vec::new();
+    for b in brains {
+        let service = Service::of_brain(&b.id);
+        let fits: Vec<&Account> = accounts
+            .iter()
+            .filter(|a| Some(a.service) == service)
+            .collect();
+        let mut linked = false;
+        for a in fits {
+            let value = Choice::value(&b.id, &a.id);
+            let label = choice_label(&b.name, &a.name);
+            if a.status == AccountStatus::Connected {
+                linked = true;
+                list.push(Choice {
+                    value,
+                    label,
+                    unlinked: false,
+                });
+            } else if value == now {
+                list.push(Choice {
+                    value,
+                    label: format!("{label}, {}", t("werkt nu niet", "does not work now")),
+                    unlinked: true,
+                });
+            }
+        }
+        let local = Choice::value(&b.id, LOCAL);
+        if service.is_some() && (full || local == now) {
+            list.push(Choice {
+                value: local,
+                label: format!(
+                    "{} ({})",
+                    b.name,
+                    t("login op deze computer", "login on this computer")
+                ),
+                unlinked: false,
+            });
+        }
+        let none = Choice::value(&b.id, "");
+        if service.is_none() {
+            list.push(Choice {
+                value: none,
+                label: b.name.clone(),
+                unlinked: false,
+            });
+        } else if !linked || none == now {
+            list.push(Choice {
+                value: none,
+                label: format!(
+                    "{} ({})",
+                    b.name,
+                    t("nog niet gekoppeld", "not connected yet")
+                ),
+                unlinked: true,
+            });
+        }
+        // The list of accounts comes in a moment after the page.
+        if Choice::read(now).0 == b.id && !list.iter().any(|c| c.value == now) {
+            list.push(Choice {
+                value: now.to_string(),
+                label: b.name.clone(),
+                unlinked: false,
+            });
+        }
+    }
+    list
+}
+
+/// What a new agent starts with: the account that was asked for, or else the first that works.
+pub fn first_choice(brains: &[Brain], accounts: &[Account], wanted: &str) -> Option<String> {
+    let of = |a: &Account| {
+        let brain = brains
+            .iter()
+            .find(|b| Service::of_brain(&b.id) == Some(a.service))?;
+        Some(Choice::value(&brain.id, &a.id))
+    };
+    let works = |a: &&Account| a.status == AccountStatus::Connected;
+    accounts
+        .iter()
+        .filter(works)
+        .find(|a| a.id == wanted)
+        .and_then(of)
+        .or_else(|| {
+            brains.iter().find_map(|b| {
+                let service = Service::of_brain(&b.id)?;
+                let a = accounts
+                    .iter()
+                    .filter(works)
+                    .find(|a| a.service == service)?;
+                Some(Choice::value(&b.id, &a.id))
+            })
+        })
+}
+
+/// "Claude", and then "Claude 2" for the next one.
+fn free_name(accounts: &[Account], service: Service) -> String {
+    let title = service_title(service);
+    let taken = |name: &str| accounts.iter().any(|a| a.name.eq_ignore_ascii_case(name));
+    if !taken(title) {
+        return title.into();
+    }
+    (2..)
+        .map(|n| format!("{title} {n}"))
+        .find(|name| !taken(name))
+        .unwrap_or_else(|| title.into())
+}
+
+/// The result of a check in plain words. The server keeps it in English.
+fn plain_note(note: &str) -> String {
+    if note.contains("confirmed the login") {
+        t("Inloggen werkt.", "Signing in works.").into()
+    } else if note.starts_with("Only the stored key was checked") {
+        t(
+            "De sleutel is bewaard. Of hij werkt, blijkt bij het eerste bericht.",
+            "The key is kept. The first message shows whether it works.",
+        )
+        .into()
+    } else if note.starts_with("Only the stored credential files") {
+        t(
+            "De login is bewaard. Of hij werkt, blijkt bij het eerste bericht.",
+            "The login is kept. The first message shows whether it works.",
+        )
+        .into()
+    } else if note == "The stored login was checked." {
+        t("De login is gecontroleerd.", "The login was checked.").into()
+    } else {
+        note.into()
+    }
+}
+
+fn can_login(service: Service) -> bool {
+    !matches!(service, Service::Qwen | Service::QwenTokenPlan)
+}
+
+fn wants_code(service: Service) -> bool {
+    matches!(service, Service::Claude | Service::Antigravity)
+}
+
+/// Finds the first https address in login output. Other schemes are never shown as a link.
+pub fn login_link(detail: &str) -> Option<String> {
+    let start = detail.find("https://")?;
+    let rest = &detail[start..];
+    let end = rest
+        .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ')' | ']' | '>'))
+        .unwrap_or(rest.len());
+    let link = rest[..end].trim_end_matches(['.', ',', ';', ':']);
+    (link.len() > "https://".len()).then(|| link.to_string())
+}
+
+/// Finds the one-time code that a login program shows, such as ABCD-1234.
+pub fn login_code(detail: &str) -> Option<String> {
+    for line in detail.lines() {
+        for raw in line.split_whitespace() {
+            let word = raw.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '-');
+            if word.len() < 4
+                || word.len() > 64
+                || word.contains("://")
+                || !word.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+            {
+                continue;
+            }
+            let has_digit = word.chars().any(|c| c.is_ascii_digit());
+            let has_letter = word.chars().any(|c| c.is_ascii_alphabetic());
+            let has_dash = word.contains('-');
+            let upper = word.chars().any(|c| c.is_ascii_uppercase());
+            if has_digit && has_letter && (has_dash || (upper && word.len() >= 6)) {
+                return Some(word.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn login_card(w: crate::state::Weave, a: Account) -> impl IntoView {
+    let detail = a.detail.clone();
+    let link = login_link(&detail);
+    let code = login_code(&detail);
+    view! {
+        <div class="login-card">
+            {link.map(|url| view! {
+                <div class="row end">
+                    <a class="button main" href=url target="_blank" rel="noopener noreferrer">{t("Inlogpagina openen", "Open sign-in page")}</a>
+                </div>
+            })}
+            {code.map(|value| {
+                let copy_value = value.clone();
+                view! {
+                    <div class="login-code">
+                        <span>{t("Code", "Code")}</span>
+                        <code>{value.clone()}</code>
+                        <button type="button" on:click=move |_| {
+                            crate::message::copy(&copy_value);
+                            w.say(t("Gekopieerd", "Copied"));
+                        }>{t("Kopieer", "Copy")}</button>
+                    </div>
+                }
+            })}
+        </div>
+    }
+}
+
+fn account_row(w: crate::state::Weave, a: Account) -> impl IntoView {
+    let id = StoredValue::new(a.id.clone());
+    let code = RwSignal::new(String::new());
+    let busy = RwSignal::new(false);
+    let pending = a.status == AccountStatus::Pending && a.kind == AccountKind::Login;
+    let login_problem = a.status == AccountStatus::Problem && a.kind == AccountKind::Login;
+    let status = match a.status {
+        AccountStatus::Connected => t("Verbonden", "Connected").to_string(),
+        AccountStatus::Pending => t("Bezig met inloggen", "Logging in").to_string(),
+        AccountStatus::Problem => t("Er is een probleem", "There is a problem").to_string(),
+    };
+    let detail = a.detail.clone();
+    let raw = a.detail.clone();
+    let problem = a.problem.clone();
+    let note = plain_note(&a.note);
+    let connected = a.status == AccountStatus::Connected;
+    let service = a.service;
+    let first_name = StoredValue::new(a.name.clone());
+    let editing = RwSignal::new(false);
+    let new_name = RwSignal::new(a.name.clone());
+    let name_input = NodeRef::<leptos::html::Input>::new();
+    Effect::new(move |_| {
+        if editing.get()
+            && let Some(input) = name_input.get()
+        {
+            let _ = input.focus();
+            input.select();
+        }
+    });
+    let rename = move || {
+        w.once(busy, async move {
+            let name = new_name.get_untracked().trim().to_string();
+            if name == first_name.get_value() {
+                editing.try_set(false);
+                return;
+            }
+            if let Some(Answer::Account(a)) = w
+                .ask(Ask::RenameAccount {
+                    id: id.get_value(),
+                    name,
+                })
+                .await
+            {
+                editing.try_set(false);
+                w.hear(Event::Account(a));
+                w.say(t("Naam aangepast", "Name changed"));
+            }
+        });
+    };
+    let users = Memo::new(move |_| {
+        w.agents.with(|l| {
+            l.iter()
+                .filter(|a| a.account.as_deref() == Some(id.get_value().as_str()))
+                .map(|a| a.name.clone())
+                .collect::<Vec<_>>()
+        })
+    });
+    let usable = Memo::new(move |_| {
+        w.brains
+            .with(|l| l.iter().any(|b| Service::of_brain(&b.id) == Some(service)))
+    });
+    let generation = a.generation;
+    let send = move || {
+        w.once(busy, async move {
+            let code_value = code.get_untracked().trim().to_string();
+            if code_value.is_empty() {
+                return;
+            }
+            if w.ask(Ask::AccountCode {
+                id: id.get_value(),
+                code: code_value,
+            })
+            .await
+            .is_some()
+            {
+                code.try_set(String::new());
+            }
+        });
+    };
+    let check = move || {
+        w.once(busy, async move {
+            if let Some(Answer::Account(a)) = w.ask(Ask::CheckAccount { id: id.get_value() }).await
+            {
+                w.hear(Event::Account(a));
+            }
+        });
+    };
+    let retry = move || {
+        w.once(busy, async move {
+            if let Some(Answer::Account(a)) = w.ask(Ask::RetryAccount { id: id.get_value() }).await
+            {
+                w.hear(Event::Account(a));
+            }
+        });
+    };
+    let cancel = move || {
+        w.once(busy, async move {
+            if w.ask(Ask::CancelAccount { id: id.get_value() })
+                .await
+                .is_some()
+            {
+                w.accounts.update(|l| l.retain(|a| a.id != id.get_value()));
+            }
+        });
+    };
+    let extra: Vec<String> = if a.kind == AccountKind::Key {
+        let mut parts = Vec::new();
+        if !a.provider.is_empty() {
+            parts.push(format!("{}: {}", t("Aanbieder", "Provider"), a.provider));
+        }
+        if !a.base_url.is_empty() {
+            parts.push(format!("{}: {}", t("Adres", "Address"), a.base_url));
+        }
+        if !a.model.is_empty() {
+            parts.push(format!("{}: {}", t("Model", "Model"), a.model));
+        }
+        parts
+    } else {
+        Vec::new()
+    };
+    view! {
+        <div class="entry account-row">
+            <div class="open">
+                <Show when=move || editing.get() fallback=move || view! { <b>{first_name.get_value()}</b> }>
+                    <form class="rename" on:submit=move |e| { e.prevent_default(); rename() }>
+                        <label class="field"><span>{t("Naam van dit AI-account", "Name of this AI account")}</span>
+                            <input node_ref=name_input type="text" required maxlength="60" autocomplete="off" bind:value=new_name
+                                on:keydown=move |e| if e.key() == "Escape" { editing.set(false) } />
+                        </label>
+                        <div class="row">
+                            <button class="main" disabled=move || busy.get()>{t("Bewaar", "Save")}</button>
+                            <button type="button" class="quiet" on:click=move |_| editing.set(false)>{t("Annuleren", "Cancel")}</button>
+                        </div>
+                    </form>
+                </Show>
+                <small class="account-meta"><span>{status}</span>{(a.name != service_title(a.service)).then(|| view! { <span>{service_title(a.service)}</span> })}</small>
+                {(a.kind == AccountKind::Key).then(|| view! {
+                    <small>{t("Sleutel bewaard in de kluis", "Key kept in the vault")}</small>
+                    {extra.into_iter().map(|line| view! { <small>{line}</small> }).collect_view()}
+                })}
+                {(!problem.is_empty()).then(|| view! { <small class="bad">{problem.clone()}</small> })}
+                {(!note.is_empty()).then(|| view! { <small>{note.clone()}</small> })}
+                {connected.then(|| view! {
+                    <small>{move || users.with(|l| if l.is_empty() {
+                        t("Nog geen agent gebruikt dit account.", "No agent uses this account yet.").to_string()
+                    } else {
+                        format!("{} {}", t("Gebruikt door", "Used by"), l.join(", "))
+                    })}</small>
+                })}
+                {(!detail.is_empty()).then(|| login_card(w, a.clone()))}
+                {pending.then(|| view! {
+                    {wants_code(a.service).then(|| view! {
+                        <small>{t("Log in op de inlogpagina en plak daarna hier de code die je krijgt.", "Sign in on the sign-in page, then paste the code you get here.")}</small>
+                        <div class="row end login-code-entry">
+                            <input type="text" autocomplete="off" aria-label=t("Code uit de browser", "Code from the browser") placeholder=t("Code uit de browser", "Code from the browser") bind:value=code />
+                            <button type="button" disabled=move || busy.get() on:click=move |_| send()>{t("Code versturen", "Send code")}</button>
+                        </div>
+                    })}
+                })}
+                {(!raw.is_empty()).then(|| view! {
+                    <details class="raw-login">
+                        <summary>{t("Ruwe uitvoer", "Raw output")}</summary>
+                        <pre class="output">{raw.clone()}</pre>
+                    </details>
+                })}
+            </div>
+            <div class="actions">
+                {(pending || login_problem).then(|| view! {
+                    <button type="button" disabled=move || busy.get() on:click=move |_| retry()>{t("Opnieuw", "Retry")}</button>
+                })}
+                {pending.then(|| view! {
+                    <button type="button" disabled=move || busy.get() on:click=move |_| cancel()>{t("Annuleren", "Cancel")}</button>
+                })}
+                {connected.then(|| view! {
+                    <Show when=move || usable.get() && users.with(Vec::is_empty)>
+                        <button type="button" class="main" on:click=move |_| {
+                            w.begin_with.set(id.get_value());
+                            w.go(Place::Agent(String::new()));
+                        }>{t("Maak een agent hiermee", "Make an agent with it")}</button>
+                    </Show>
+                })}
+                {(!pending).then(|| view! {
+                    <button type="button" aria-expanded=move || editing.get().to_string() on:click=move |_| { new_name.set(first_name.get_value()); editing.update(|e| *e = !*e) }>{t("Naam aanpassen", "Change name")}</button>
+                    <button type="button" disabled=move || busy.get() on:click=move |_| check()>{t("Controleren", "Check")}</button>
+                })}
+                {(!pending).then(|| view! {
+                    <Sure label=t("Loskoppelen", "Disconnect") ask=t("Zeker?", "Sure?") yes=move || {
+                        let id = id.get_value();
+                        spawn_local(async move { w.ask(Ask::DeleteAccount { id }).await; });
+                    } />
+                })}
+            </div>
+            <span class="hide">{generation}</span>
+        </div>
+    }
+}
+
+#[component]
+pub fn AccountsPage() -> impl IntoView {
+    let w = weave();
+    let loaded = RwSignal::new(false);
+    let refresh = move || {
+        spawn_local(async move {
+            if let Some(Answer::Accounts(list)) = w.ask(Ask::Accounts).await {
+                w.accounts.try_set(list);
+                loaded.try_set(true);
+            }
+        });
+    };
+    Effect::new(move |_| {
+        if w.online.get() {
+            refresh();
+        }
+    });
+    let adding = RwSignal::new(None::<Service>);
+    let chooser = RwSignal::new(false);
+    let key = RwSignal::new(String::new());
+    let base_url = RwSignal::new(String::new());
+    let model = RwSignal::new(String::new());
+    let provider = RwSignal::new("openai".to_string());
+    let busy = RwSignal::new(false);
+    let pick = move |service: Service| {
+        chooser.set(false);
+        adding.set(Some(service));
+        key.try_set(String::new());
+        base_url.try_set(String::new());
+        model.try_set(String::new());
+        provider.try_set("openai".to_string());
+    };
+    let close = move || {
+        adding.set(None);
+        chooser.set(false);
+    };
+    let chosen_name = move |service: Service| w.accounts.with_untracked(|l| free_name(l, service));
+    let start_login = move || {
+        let Some(service) = adding.get_untracked() else {
+            return;
+        };
+        w.once(busy, async move {
+            let chosen = chosen_name(service);
+            if let Some(Answer::Account(a)) = w
+                .ask(Ask::StartAccountLogin {
+                    service,
+                    name: chosen,
+                })
+                .await
+            {
+                w.hear(Event::Account(a));
+                adding.try_set(None);
+                chooser.try_set(false);
+                w.say(t("Login gestart", "Login started"));
+            }
+        });
+    };
+    let save_key = move || {
+        let Some(service) = adding.get_untracked() else {
+            return;
+        };
+        w.once(busy, async move {
+            let value = key.get_untracked().trim().to_string();
+            if value.is_empty() {
+                w.say(t("Vul een sleutel in.", "Enter a key."));
+                return;
+            }
+            let address = base_url.get_untracked().trim().to_string();
+            let which_model = model.get_untracked().trim().to_string();
+            if service == Service::Qwen && (address.is_empty() || which_model.is_empty()) {
+                w.say(t(
+                    "Vul voor Qwen een adres en een model in.",
+                    "Enter an address and a model for Qwen.",
+                ));
+                return;
+            }
+            let chosen = chosen_name(service);
+            if let Some(Answer::Account(a)) = w
+                .ask(Ask::AccountKey {
+                    service,
+                    name: chosen,
+                    key: value,
+                    base_url: address,
+                    model: which_model,
+                    provider: provider.get_untracked(),
+                })
+                .await
+            {
+                w.hear(Event::Account(a));
+                adding.try_set(None);
+                chooser.try_set(false);
+                key.try_set(String::new());
+                base_url.try_set(String::new());
+                model.try_set(String::new());
+                w.say(t("Sleutel bewaard in de kluis", "Key kept in the vault"));
+            }
+        });
+    };
+    // Without any account there is only one thing to do here, so the question is there at once.
+    let choosing = Memo::new(move |_| {
+        adding.get().is_none() && (chooser.get() || loaded.get() && w.accounts.with(Vec::is_empty))
+    });
+    let form = move || {
+        let Some(service) = adding.get() else {
+            return ().into_any();
+        };
+        view! {
+            <div class="add-account">
+                <h2>{t("{} koppelen", "Connect {}").replace("{}", service_title(service))}</h2>
+                <div class="form">
+                    {can_login(service).then(|| view! {
+                        <p class="hint">{t("Je logt in met je eigen account bij deze AI. Weave laat zien welke pagina je opent.", "You sign in with your own account for this AI. Weave shows which page to open.")}</p>
+                        <div class="row end">
+                            <button type="button" class="main" disabled=move || busy.get() on:click=move |_| start_login()>{t("Inloggen", "Sign in")}</button>
+                        </div>
+                    })}
+                    {(!can_login(service)).then(|| view! {
+                        <p class="hint">{t("Qwen koppel je met een sleutel. Die maak je op de website van Qwen.", "Connect Qwen with a key. You make one on the Qwen website.")}</p>
+                    })}
+                    <details class="raw-login" open=!can_login(service)>
+                        <summary class:hide=!can_login(service)>{t("Liever een sleutel gebruiken", "Use a key instead")}</summary>
+                        <div class="form">
+                            <label class="field"><span>{t("Sleutel (wordt nooit meer getoond)", "Key (never shown again)")}</span>
+                                <input type="password" autocomplete="off" bind:value=key />
+                            </label>
+                            {(service == Service::Opencode).then(|| view! {
+                                <label class="field"><span>{t("Aanbieder", "Provider")}</span>
+                                    <select bind:value=provider>
+                                        {PROVIDERS.iter().map(|(value, name)| view! { <option value=*value>{*name}</option> }).collect_view()}
+                                    </select>
+                                </label>
+                            })}
+                            {(service == Service::Qwen).then(|| view! {
+                                <label class="field"><span>{t("Adres van de dienst", "Service address")}</span>
+                                    <input type="url" placeholder="https://..." autocomplete="off" bind:value=base_url />
+                                </label>
+                                <label class="field"><span>{t("Model", "Model")}</span>
+                                    <input type="text" placeholder="qwen..." autocomplete="off" bind:value=model />
+                                </label>
+                            })}
+                            <div class="row end"><button type="button" disabled=move || busy.get() on:click=move |_| save_key()>{t("Sleutel bewaren", "Save key")}</button></div>
+                        </div>
+                    </details>
+                    <div class="row end"><button type="button" class="quiet" on:click=move |_| close()>{t("Annuleren", "Cancel")}</button></div>
+                </div>
+            </div>
+        }.into_any()
+    };
+    view! {
+        <Page title=t("AI-accounts", "AI accounts")>
+            <div class="accounts-page">
+                <p class="lead">{t("Hier koppel je de AI's die je agents gebruiken, zoals Claude of Codex. Een account is dus geen agent: je kiest het daarna bij een agent.", "Here you connect the AIs that your agents use, such as Claude or Codex. An account is not an agent: you choose it for an agent afterwards.")}</p>
+                <Show when=move || !choosing.get() && adding.get().is_none()>
+                    <div class="row end">
+                        <button type="button" class="main" on:click=move |_| chooser.set(true)>{t("AI koppelen", "Connect an AI")}</button>
+                    </div>
+                </Show>
+                <Show when=move || choosing.get()>
+                    <div class="add-account">
+                        <h2>{t("Welke AI wil je koppelen?", "Which AI do you want to connect?")}</h2>
+                        <div class="row end service-pick">
+                            {[Service::Claude, Service::Codex, Service::Antigravity, Service::Opencode, Service::Qwen, Service::QwenTokenPlan]
+                                .into_iter()
+                                .map(|s| view! {
+                                    <button type="button" on:click=move |_| pick(s)>{service_title(s)}</button>
+                                }).collect_view()}
+                            <Show when=move || chooser.get()>
+                                <button type="button" class="quiet" on:click=move |_| close()>{t("Annuleren", "Cancel")}</button>
+                            </Show>
+                        </div>
+                    </div>
+                </Show>
+                {form}
+                <div class="list"><For each=move || w.accounts.get() key=|a| (a.id.clone(), a.name.clone(), a.status, a.detail.clone(), a.problem.clone(), a.note.clone(), a.generation, a.base_url.clone(), a.model.clone(), a.provider.clone()) let:a>
+                    {account_row(w, a)}
+                </For></div>
+            </div>
+        </Page>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_https_links_and_real_codes_are_found() {
+        assert_eq!(
+            login_link("Open https://example.invalid/claude and paste"),
+            Some("https://example.invalid/claude".into())
+        );
+        assert_eq!(login_link("Open http://example.invalid/code"), None);
+        assert_eq!(login_link("javascript:alert(1)"), None);
+        assert_eq!(
+            login_code("Open https://example.invalid/code\nCode ABCD-1234").as_deref(),
+            Some("ABCD-1234")
+        );
+        assert_eq!(
+            login_code("Enter code: OPEN-1234").as_deref(),
+            Some("OPEN-1234")
+        );
+        assert_eq!(login_code("Paste code here if prompted"), None);
+    }
+
+    fn brain(id: &str, name: &str) -> Brain {
+        Brain {
+            id: id.into(),
+            name: name.into(),
+            ..Default::default()
+        }
+    }
+
+    fn account(id: &str, name: &str, service: Service, status: AccountStatus) -> Account {
+        Account {
+            id: id.into(),
+            name: name.into(),
+            service,
+            status,
+            ..Default::default()
+        }
+    }
+
+    fn values(list: &[Choice]) -> Vec<&str> {
+        list.iter().map(|c| c.value.as_str()).collect()
+    }
+
+    #[test]
+    fn an_ai_and_its_login_are_one_choice() {
+        let brains = [brain("claude", "Claude"), brain("codex", "Codex")];
+        let accounts = [
+            account("a1", "Werk", Service::Claude, AccountStatus::Connected),
+            account("a2", "Claude 2", Service::Claude, AccountStatus::Connected),
+            account("a3", "Stuk", Service::Claude, AccountStatus::Problem),
+        ];
+        let list = ai_choices(&brains, &accounts, false, "claude|a1");
+        assert_eq!(values(&list), ["claude|a1", "claude|a2", "codex|"]);
+        assert_eq!(list[0].label, "Claude (Werk)");
+        assert_eq!(list[1].label, "Claude 2");
+        assert!(list[2].unlinked && !list[0].unlinked);
+        // The login of the computer itself only exists with full rights.
+        let full = ai_choices(&brains, &accounts, true, "claude|a1");
+        assert!(values(&full).contains(&"claude|local"));
+        // What an agent has now never disappears from the list.
+        for now in ["claude|", "claude|a3", "claude|gone", "claude|local"] {
+            assert!(values(&ai_choices(&brains, &accounts, false, now)).contains(&now));
+        }
+    }
+
+    #[test]
+    fn a_choice_is_read_back_as_it_was_written() {
+        for (account, local_login) in [(None, false), (None, true), (Some("a1".to_string()), false)]
+        {
+            let a = Agent {
+                brain: "my|claude".into(),
+                account: account.clone(),
+                local_login,
+                ..Default::default()
+            };
+            assert_eq!(
+                Choice::read(&Choice::of(&a)),
+                ("my|claude".into(), account, local_login)
+            );
+        }
+    }
+
+    #[test]
+    fn a_new_agent_starts_with_an_ai_that_works() {
+        let brains = [brain("claude", "Claude"), brain("codex", "Codex")];
+        let accounts = [
+            account("a1", "Stuk", Service::Claude, AccountStatus::Problem),
+            account("a2", "Codex", Service::Codex, AccountStatus::Connected),
+            account("a3", "Codex 2", Service::Codex, AccountStatus::Connected),
+        ];
+        let first = |wanted| first_choice(&brains, &accounts, wanted);
+        assert_eq!(first("").as_deref(), Some("codex|a2"));
+        assert_eq!(first("a3").as_deref(), Some("codex|a3"));
+        assert_eq!(first("a1").as_deref(), Some("codex|a2"));
+        assert_eq!(first_choice(&brains, &[], ""), None);
+    }
+
+    #[test]
+    fn a_new_account_gets_a_free_name() {
+        let mut list = vec![];
+        assert_eq!(free_name(&list, Service::Claude), "Claude");
+        list.push(account(
+            "a",
+            "Claude",
+            Service::Claude,
+            AccountStatus::Connected,
+        ));
+        list.push(account(
+            "b",
+            "Claude 3",
+            Service::Claude,
+            AccountStatus::Connected,
+        ));
+        assert_eq!(free_name(&list, Service::Claude), "Claude 2");
+        assert_eq!(free_name(&list, Service::Codex), "Codex");
+    }
+}

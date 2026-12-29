@@ -1,0 +1,289 @@
+//! One owner, with a password. Every device that signs in gets a key of its own in a
+//! cookie. The store keeps only a hash of it.
+
+use std::sync::Arc;
+
+use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
+use argon2::{Algorithm, Argon2, Params, Version};
+use axum::http::header::{self, HeaderMap};
+use tokio::sync::Semaphore;
+use weave_shared::{Fault, Pairing, Time};
+
+use crate::hub::{Hub, db};
+use crate::reply::{random, sha};
+use crate::{clock, visitor::Visitor};
+
+const DAY: Time = 86_400_000;
+/// A device that was not used for this long has to sign in again.
+const KEEP_DAYS: i64 = 90;
+
+/// Checking a password takes 64 MB of memory on purpose, so only two at a time.
+static CHECKS: Semaphore = Semaphore::const_new(2);
+
+fn argon() -> Argon2<'static> {
+    Argon2::new(
+        Algorithm::Argon2id,
+        Version::V0x13,
+        Params::new(65_536, 3, 1, None).expect("fixed and valid"),
+    )
+}
+
+pub async fn hash(password: String) -> Result<String, Fault> {
+    if password.chars().count() < 10 || password.len() > 1000 {
+        return Err(Fault::WeakPassword);
+    }
+    let _place = CHECKS.acquire().await;
+    let done = tokio::task::spawn_blocking(move || {
+        let mut raw = [0u8; 16];
+        getrandom::fill(&mut raw).ok()?;
+        let salt = SaltString::encode_b64(&raw).ok()?;
+        Some(
+            argon()
+                .hash_password(password.as_bytes(), &salt)
+                .ok()?
+                .to_string(),
+        )
+    });
+    done.await
+        .ok()
+        .flatten()
+        .ok_or(Fault::Other("the password could not be kept".into()))
+}
+
+pub async fn check(hub: &Hub, name: Option<&str>, password: String) -> Result<bool, Fault> {
+    let (Some(owner), Some(kept)) = (
+        db(hub.store.setting("owner"))?,
+        db(hub.store.setting("password"))?,
+    ) else {
+        return Ok(false);
+    };
+    if password.len() > 1000 {
+        return Ok(false);
+    }
+    let same = name.is_none_or(|n| n.trim().to_lowercase() == owner.to_lowercase());
+    let _place = CHECKS.acquire().await;
+    let right = tokio::task::spawn_blocking(move || {
+        PasswordHash::new(&kept)
+            .is_ok_and(|h| argon().verify_password(password.as_bytes(), &h).is_ok())
+    });
+    Ok(right.await.unwrap_or(false) && same)
+}
+
+pub async fn change(hub: &Hub, old: String, new: String) -> Result<(), Fault> {
+    if !check(hub, None, old).await? {
+        return Err(Fault::WrongPassword);
+    }
+    let new = hash(new).await?;
+    db(hub.store.set("password", Some(&new)))
+}
+
+/// Signs a device in and gives its key.
+pub fn sign_in(hub: &Hub, device: &str) -> Result<String, Fault> {
+    let (key, now) = (random(32), clock::now());
+    db(hub.store.drop_old_devices(now - KEEP_DAYS * DAY))?;
+    let device: String = device
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(60)
+        .collect();
+    db(hub
+        .store
+        .add_device(&sha(key.as_bytes()), &random(8), &device, now))?;
+    Ok(key)
+}
+
+pub fn device_cookie(key: &str, who: Visitor) -> String {
+    cookie(key, KEEP_DAYS * 86_400, who)
+}
+
+/// `Strict`: another site can never let the browser use this cookie.
+pub fn cookie(key: &str, seconds: i64, who: Visitor) -> String {
+    let secure = if who.https { "; Secure" } else { "" };
+    format!("weave={key}; Path=/; Max-Age={seconds}; HttpOnly; SameSite=Strict{secure}")
+}
+
+/// The key of a device: an app sends it by itself, a browser has it in the cookie.
+fn key(headers: &HeaderMap) -> Option<&str> {
+    let named = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "));
+    if named.is_some() {
+        return named.map(str::trim);
+    }
+    let all = headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok());
+    all.flat_map(|v| v.split(';'))
+        .find_map(|c| c.trim().strip_prefix("weave="))
+}
+
+/// The device behind a request, when it is signed in.
+pub fn device(hub: &Hub, headers: &HeaderMap) -> Option<String> {
+    let hash = sha(key(headers)?.as_bytes());
+    let (id, seen) = hub.store.device(&hash).ok()??;
+    let now = clock::now();
+    if now - seen > KEEP_DAYS * DAY {
+        return None;
+    }
+    if now - seen > 10 * 60_000 {
+        let _ = hub.store.touch_device(&hash, now);
+    }
+    Some(id)
+}
+
+/// Letters and numbers that nobody mixes up when reading them from another screen.
+const SIGNS: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+const PAIR_SIGNS: usize = 8;
+const PAIR_TIME: Time = 10 * 60_000;
+/// Wrong tries, from all addresses together, before the code is taken back.
+const PAIR_TRIES: u32 = 10;
+
+/// A pairing code that waits for its device. Only a hash of it is kept, in memory.
+pub struct Waiting {
+    hash: String,
+    until: Time,
+    wrong: u32,
+}
+
+/// The same code, however it was typed: `abcd 2345` is `ABCD2345`.
+fn plain(code: &str) -> String {
+    code.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .take(PAIR_SIGNS + 1)
+        .map(|c| c.to_ascii_uppercase())
+        .collect()
+}
+
+/// Makes the one code that can sign in another device, in place of an older one.
+pub fn pair_code(hub: &Hub) -> Pairing {
+    let mut raw = [0u8; PAIR_SIGNS];
+    getrandom::fill(&mut raw).expect("the system gives random bytes");
+    let code: String = raw
+        .iter()
+        .map(|b| SIGNS[usize::from(b % 32)] as char)
+        .collect();
+    let until = clock::now() + PAIR_TIME;
+    hub.live().pairing = Some(Waiting {
+        hash: sha(code.as_bytes()),
+        until,
+        wrong: 0,
+    });
+    let (a, b) = code.split_at(PAIR_SIGNS / 2);
+    Pairing {
+        code: format!("{a}-{b}"),
+        until,
+    }
+}
+
+/// Uses up the pairing code when this is it.
+pub fn use_pair_code(hub: &Hub, code: &str) -> Result<(), Fault> {
+    take(&mut hub.live().pairing, &plain(code), clock::now())
+}
+
+fn take(waiting: &mut Option<Waiting>, code: &str, now: Time) -> Result<(), Fault> {
+    let Some(w) = waiting.as_mut().filter(|w| now < w.until) else {
+        *waiting = None;
+        return Err(Fault::BadCode);
+    };
+    if w.hash == sha(code.as_bytes()) {
+        *waiting = None;
+        return Ok(());
+    }
+    w.wrong += 1;
+    if w.wrong >= PAIR_TRIES {
+        *waiting = None;
+    }
+    Err(Fault::BadCode)
+}
+
+/// Before the first sign-in there is no owner yet. Only someone who can read the files
+/// or the log of the server knows this code, so nobody else can claim it.
+pub fn setup_code(hub: &Arc<Hub>) -> Result<Option<String>, String> {
+    let path = hub.config.data.join("setup-code");
+    if hub
+        .store
+        .setting("owner")
+        .map_err(|e| e.to_string())?
+        .is_some()
+    {
+        let _ = std::fs::remove_file(path);
+        return Ok(None);
+    }
+    if let Ok(code) = std::fs::read_to_string(&path)
+        && code.trim().len() == 16
+    {
+        return Ok(Some(code.trim().to_string()));
+    }
+    let code = random(8);
+    std::fs::write(&path, &code).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(Some(code))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_password_of_the_old_weave_still_works() {
+        // The same kind of hash: Argon2id, 64 MB.
+        let salt = SaltString::encode_b64(b"0123456789abcdef").unwrap();
+        let made = argon()
+            .hash_password(b"correct horse", &salt)
+            .unwrap()
+            .to_string();
+        assert!(made.starts_with("$argon2id$v=19$m=65536"));
+        let kept = PasswordHash::new(&made).unwrap();
+        assert!(
+            Argon2::default()
+                .verify_password(b"correct horse", &kept)
+                .is_ok()
+        );
+        assert!(
+            Argon2::default()
+                .verify_password(b"wrong horse", &kept)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn the_cookie() {
+        let mut h = HeaderMap::new();
+        h.insert("cookie", "a=b; weave=xyz; c=d".parse().unwrap());
+        assert_eq!(key(&h), Some("xyz"));
+        h.insert("cookie", "notweave=xyz".parse().unwrap());
+        assert_eq!(key(&h), None);
+        h.insert("authorization", "Bearer abc".parse().unwrap());
+        assert_eq!(key(&h), Some("abc"));
+        h.insert("authorization", "Basic abc".parse().unwrap());
+        assert_eq!(key(&h), None);
+    }
+
+    #[test]
+    fn a_pairing_code_works_once_and_not_for_long() {
+        let new = || {
+            Some(Waiting {
+                hash: sha(b"ABCD2345"),
+                until: 100,
+                wrong: 0,
+            })
+        };
+        let code = plain(" abcd-2345\n");
+        let mut w = new();
+        assert_eq!(take(&mut w, "ABCD2346", 1), Err(Fault::BadCode));
+        assert_eq!(take(&mut w, &code, 1), Ok(()));
+        assert_eq!(take(&mut w, &code, 1), Err(Fault::BadCode));
+        assert_eq!(take(&mut new(), &code, 100), Err(Fault::BadCode));
+        // Something added to the right code is still wrong.
+        assert_eq!(
+            take(&mut new(), &plain("ABCD2345X"), 1),
+            Err(Fault::BadCode)
+        );
+        let mut w = new();
+        for _ in 0..PAIR_TRIES {
+            assert!(take(&mut w, "", 1).is_err());
+        }
+        assert_eq!(take(&mut w, &code, 1), Err(Fault::BadCode));
+    }
+}

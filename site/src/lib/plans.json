@@ -1,9 +1,0 @@
-[
-	{ "id": "claude-acp", "name": "Claude" },
-	{ "id": "codex-acp", "name": "ChatGPT" },
-	{ "id": "grok-build", "name": "xAI" },
-	{ "id": "github-copilot-cli", "name": "Copilot" },
-	{ "id": "kiro", "name": "Kiro" },
-	{ "id": "kimi-code", "name": "Kimi" },
-	{ "id": "glm-acp-agent", "name": "GLM" }
-]

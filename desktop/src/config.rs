@@ -1,0 +1,238 @@
+//! Settings and paths of the desktop app, kept in the user's own home folder.
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DesktopConfig {
+    /// "local" or "existing".
+    pub mode: String,
+    pub url: String,
+    /// "full" or "shielded" for a local server.
+    pub rights: String,
+    /// Whether other devices in the home network may reach the local server.
+    pub network: bool,
+    pub keep_tray: bool,
+    pub autostart: bool,
+    /// Port the local server last used, so browser settings stay on the same address.
+    pub port: u16,
+    /// Extra login domain the user allowed in the window, such as Authelia.
+    pub login_origin: String,
+    /// Whether notification bodies include the answer text.
+    pub notify_text: bool,
+}
+
+fn env_path(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
+pub fn home_dir() -> PathBuf {
+    env_path("HOME")
+        .or_else(|| env_path("USERPROFILE"))
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+pub fn config_dir() -> PathBuf {
+    if cfg!(windows) {
+        env_path("APPDATA")
+            .unwrap_or_else(home_dir)
+            .join("weave-desktop")
+    } else {
+        env_path("XDG_CONFIG_HOME")
+            .unwrap_or_else(|| home_dir().join(".config"))
+            .join("weave-desktop")
+    }
+}
+
+pub fn config_file() -> PathBuf {
+    env_path("WEAVE_DESKTOP_CONFIG").unwrap_or_else(|| config_dir().join("config.json"))
+}
+
+pub fn data_dir() -> PathBuf {
+    if cfg!(windows) {
+        env_path("LOCALAPPDATA")
+            .or_else(|| env_path("APPDATA"))
+            .unwrap_or_else(home_dir)
+            .join("Weave")
+    } else {
+        env_path("XDG_DATA_HOME")
+            .unwrap_or_else(|| home_dir().join(".local").join("share"))
+            .join("weave")
+    }
+}
+
+pub fn web_dir() -> PathBuf {
+    if let Some(given) = env_path("WEAVE_DESKTOP_WEB") {
+        return given;
+    }
+    if cfg!(windows)
+        && let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        let next = dir.join("web");
+        if next.join("index.html").is_file() {
+            return next;
+        }
+    }
+    PathBuf::from("/usr/share/weave/web")
+}
+
+pub fn deploy_dir() -> PathBuf {
+    if let Some(given) = env_path("WEAVE_DESKTOP_DEPLOY") {
+        return given;
+    }
+    if cfg!(windows)
+        && let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        let next = dir.join("deploy");
+        if next.is_dir() {
+            return next;
+        }
+    }
+    PathBuf::from("/usr/share/weave/deploy")
+}
+
+/// The installed web app next to the package; on Windows a sibling folder is used.
+pub fn appdata_dir() -> Option<PathBuf> {
+    env_path("APPDATA")
+}
+
+pub fn localappdata_dir() -> Option<PathBuf> {
+    env_path("LOCALAPPDATA")
+}
+
+pub fn weave_bin() -> PathBuf {
+    if let Some(given) = env_path("WEAVE_DESKTOP_WEAVE_BIN") {
+        return given;
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        let next = dir.join(if cfg!(windows) { "weave.exe" } else { "weave" });
+        if next.exists() {
+            return next;
+        }
+    }
+    PathBuf::from("weave")
+}
+
+pub fn load() -> Option<DesktopConfig> {
+    let text = std::fs::read_to_string(config_file()).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+pub fn save(config: &DesktopConfig) -> Result<(), String> {
+    let path = config_file();
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+        }
+    }
+    let text = serde_json::to_string_pretty(config).map_err(|e| e.to_string())?;
+    let temp = path.with_extension("json.tmp");
+    std::fs::write(&temp, text).map_err(|e| format!("{}: {e}", temp.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o600));
+    }
+    std::fs::rename(&temp, &path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Picks Dutch when the system language starts with nl, English otherwise.
+pub fn dutch() -> bool {
+    if let Ok(given) = std::env::var("WEAVE_DESKTOP_LANG") {
+        return given.to_lowercase().starts_with("nl");
+    }
+    for name in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+        if let Ok(value) = std::env::var(name)
+            && !value.is_empty()
+        {
+            return value.to_lowercase().starts_with("nl");
+        }
+    }
+    false
+}
+
+pub fn t(nl: &'static str, en: &'static str) -> &'static str {
+    if dutch() { nl } else { en }
+}
+
+/// The time zone of this computer, in the form that weave.toml expects.
+pub fn system_zone() -> String {
+    zone_from(
+        std::env::var("TZ").ok().as_deref(),
+        iana_time_zone::get_timezone().ok().as_deref(),
+    )
+}
+
+pub fn zone_from(tz: Option<&str>, from_system: Option<&str>) -> String {
+    if let Some(raw) = tz {
+        let name = raw.trim().trim_start_matches(':');
+        if !name.is_empty()
+            && !name.starts_with('/')
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "/_-+".contains(c))
+        {
+            return name.to_string();
+        }
+    }
+    if let Some(name) = from_system {
+        let name = name.trim();
+        if !name.is_empty() {
+            return name.to_string();
+        }
+    }
+    "UTC".into()
+}
+
+/// Makes a path safe to put in a TOML string.
+pub fn toml_string(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paths_are_escaped_for_toml() {
+        assert_eq!(toml_string("a\"b\\c"), "\"a\\\"b\\\\c\"");
+    }
+
+    #[test]
+    fn system_time_zone_is_used_with_safe_fallback() {
+        assert_eq!(
+            zone_from(Some("America/New_York"), Some("Europe/Berlin")),
+            "America/New_York"
+        );
+        assert_eq!(
+            zone_from(Some(":/etc/localtime"), Some("Europe/Berlin")),
+            "Europe/Berlin"
+        );
+        assert_eq!(zone_from(None, Some("Asia/Tokyo")), "Asia/Tokyo");
+        assert_eq!(zone_from(None, None), "UTC");
+        let zone = system_zone();
+        assert!(!zone.is_empty() && !zone.contains(' '));
+    }
+}
