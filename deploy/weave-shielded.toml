@@ -11,7 +11,7 @@ mode = "shielded"
 container = true
 
 [boxes]
-image = "weave-box:0.1.0"
+image = "weave-box:0.1.1"
 name_prefix = "weave-box"
 memory_mb = 1024
 cpus = 2.0

@@ -244,7 +244,7 @@ try {
   ], [true, true, true]);
 
   // Making it yours, and signing in
-  is('a new Weave', await (await fetch(`${base}/api/hello`)).json(), { setup: true, signed_in: false, version: '0.1.0', rights: 'shielded', container: false });
+  is('a new Weave', await (await fetch(`${base}/api/hello`)).json(), { setup: true, signed_in: false, version: '0.1.1', rights: 'shielded', container: false });
   is('no socket without a device', (await fetch(`${base}/ws`)).status, 401);
   is('no upload without a device', (await post('/files?name=a', 'x')).status, 401);
   const code = readFileSync(`${root}/data/setup-code`, 'utf8');

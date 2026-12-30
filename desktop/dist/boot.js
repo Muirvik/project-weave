@@ -1,114 +1,87 @@
-// Startup weaving screen controller for the desktop start page (loaded right before app.js).
+// The startup screen: runs the show from awaken.js, shows trouble, and opens the app when it is ready.
+// The desktop start page uses an exact copy of this file.
 (function () {
   var root = document.documentElement;
   var boot = document.getElementById("boot");
   if (!boot) return;
-  var brand = window.__WEAVE_BRAND__ || { name: "Weave", color: "#6c86ea", threads: ["#6c86ea", "#38a889", "#e08a3c", "#9a75e6"] };
-  var dutch = function () { return root.lang !== "en"; };
-  var t = function (nl, en) { return dutch() ? nl : en; };
+  var brand = window.__WEAVE_BRAND__;
+  var t = function (nl, en) { return root.lang === "en" && en ? en : nl; };
+  var get = function (id) { return document.getElementById(id); };
+  var status = get("boot-status"), errorBox = get("boot-error"), retry = get("boot-retry");
+  var finished = false, failed = false, again = null, slow = null;
 
-  var nameEl = document.getElementById("boot-name");
-  var statusEl = document.getElementById("boot-status");
-  var errorBox = document.getElementById("boot-error");
-  var errorText = document.getElementById("boot-error-text");
-  var retryBtn = document.getElementById("boot-retry");
-
-  if (nameEl) nameEl.textContent = brand.name;
+  get("boot-name").textContent = brand.name;
   boot.style.setProperty("--brand", brand.color);
-  var threads = brand.threads || [];
-  for (var i = 0; i < 4; i++) {
-    if (threads[i]) boot.style.setProperty("--t" + (i + 1), threads[i]);
+  retry.textContent = t("Opnieuw proberen", "Try again");
+  setStatus("Opstarten...", "Starting...");
+
+  var mode = root.dataset.boot;
+  var show = mode === "still" || document.hidden ? null : window.__weaveAwaken({
+    boot: boot, brand: brand, mode: mode, hold: !!window.__WEAVE_START_PAGE__, onReveal: open, onEnd: close
+  });
+
+  function watch(ms) {
+    clearTimeout(slow);
+    slow = setTimeout(function () {
+      if (finished || failed) return;
+      boot.dataset.slow = "1";
+      setStatus("Het laden duurt iets langer dan normaal...", "Loading is taking a bit longer than usual...");
+    }, ms);
   }
-  if (statusEl) statusEl.textContent = t("Opstarten...", "Starting...");
-  if (retryBtn) retryBtn.textContent = t("Opnieuw proberen", "Try again");
 
-  var finished = false;
-  var failed = false;
-  var retryHandler = null;
-  var finishTimer = null;
-  var hideTimer = null;
-  var now = function () {
-    return (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
-  };
-  var startedAt = typeof window.__WEAVE_BOOT_T0__ === "number" ? window.__WEAVE_BOOT_T0__ : now();
+  function setStatus(nl, en) {
+    if (!finished && !failed) status.textContent = t(nl, en);
+  }
 
-  function reveal(immediate) {
-    if (finishTimer) { clearTimeout(finishTimer); finishTimer = null; }
-    if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
-    try { sessionStorage.setItem("weave_boot_seen", "1"); } catch (e) {}
-    var mode = root.dataset.boot || "full";
-    if (immediate || mode === "reduced" || mode === "short") {
-      root.dataset.appReady = "1";
-    } else {
-      root.dataset.appReady = "entering";
-      setTimeout(function () { root.dataset.appReady = "1"; }, 550);
-    }
-    if (immediate || mode === "reduced") {
-      boot.hidden = true;
-      boot.setAttribute("aria-hidden", "true");
-      return;
-    }
-    boot.classList.add("out");
-    var exitMs = mode === "full" ? 270 : 160;
-    hideTimer = setTimeout(function () {
-      boot.hidden = true;
-      boot.setAttribute("aria-hidden", "true");
-    }, exitMs);
+  function trouble(on) {
+    failed = on;
+    if (on) boot.dataset.state = "error"; else delete boot.dataset.state;
+    errorBox.hidden = !on;
+    status.hidden = on;
+  }
+
+  function fail(nl, en, onRetry) {
+    if (finished) return;
+    if (typeof en === "function") { onRetry = en; en = nl; }
+    trouble(true);
+    get("boot-error-text").textContent = t(nl, en);
+    again = onRetry;
+    if (show) show.rest();
+  }
+
+  function open() {
+    // The big show is for the first start in a while; after that the short one is enough.
+    try { if (mode === "full" && show) localStorage.setItem("weave_boot_full", Date.now()); } catch (e) {}
+    root.dataset.appReady = mode === "full" ? "entering" : "1";
+    if (mode === "full") setTimeout(function () { root.dataset.appReady = "1"; }, 700);
+  }
+
+  function close() {
+    boot.hidden = true;
+    boot.setAttribute("aria-hidden", "true");
   }
 
   function done(immediate) {
     if (finished) return;
+    trouble(false);
     finished = true;
-    failed = false;
-    delete boot.dataset.state;
-    if (errorBox) errorBox.hidden = true;
-    var mode = root.dataset.boot || "full";
-    var minShow = (!immediate && mode === "full") ? 950 : 0;
-    var left = Math.max(0, minShow - (now() - startedAt));
-    if (left <= 16) reveal(immediate);
-    else finishTimer = setTimeout(function () { reveal(false); }, left);
+    clearTimeout(slow);
+    if (show && immediate !== true) return show.finish();
+    open();
+    if (mode === "still" || immediate === true) return close();
+    boot.classList.add("out");
+    setTimeout(close, 180);
   }
 
-  function setStatus(text) {
-    if (finished || failed) return;
-    if (statusEl && text) {
-      statusEl.hidden = false;
-      statusEl.textContent = text;
-      boot.dataset.slow = "1";
-    }
-  }
+  retry.addEventListener("click", function () {
+    if (!again) return location.reload();
+    trouble(false);
+    setStatus("Opnieuw verbinden...", "Reconnecting...");
+    boot.dataset.slow = "1";
+    watch(5000);
+    try { again(); } catch (e) { location.reload(); }
+  });
 
-  function setError(text, onRetry) {
-    if (finished) return;
-    failed = true;
-    boot.dataset.state = "error";
-    if (statusEl) statusEl.hidden = true;
-    if (errorText) errorText.textContent = text;
-    if (errorBox) errorBox.hidden = false;
-    retryHandler = typeof onRetry === "function" ? onRetry : null;
-  }
-
-  if (retryBtn) {
-    retryBtn.addEventListener("click", function () {
-      if (retryHandler) {
-        failed = false;
-        delete boot.dataset.state;
-        if (errorBox) errorBox.hidden = true;
-        if (statusEl) {
-          statusEl.hidden = false;
-          statusEl.textContent = t("Opnieuw proberen...", "Trying again...");
-        }
-        retryHandler();
-      } else {
-        location.reload();
-      }
-    });
-  }
-
-  window.__weaveBoot = {
-    status: setStatus,
-    fail: setError,
-    done: done,
-    isFinished: function () { return finished; }
-  };
+  watch(mode === "full" ? 3400 : 2400);
+  window.__weaveBoot = { status: setStatus, fail: fail, done: done, isFinished: function () { return finished; } };
 })();

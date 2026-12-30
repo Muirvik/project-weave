@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds weave.exe, weave-desktop.exe and WeaveSetup-0.1.0.exe from one command.
+# Builds weave.exe, weave-desktop.exe and WeaveSetup-0.1.1.exe from one command.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out=${WEAVE_WIN_OUT:-"$root/.test/windows-build"}
@@ -44,10 +44,10 @@ if [ ! -f "$out/webview2/MicrosoftEdgeWebView2Setup.exe" ]; then
 fi
 cp "$out/webview2/MicrosoftEdgeWebView2Setup.exe" "$out/payload/MicrosoftEdgeWebView2Setup.exe"
 printf 'Weave Windows build %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$out/payload/build.txt"
-docker exec "$container" sh -c 'rm -rf /work/payload /work/WeaveSetup-0.1.0.exe' >/dev/null
+docker exec "$container" sh -c 'rm -rf /work/payload /work/WeaveSetup-0.1.1.exe' >/dev/null
 docker cp "$out/payload" "$container:/work/payload" >/dev/null
 docker cp "$root/packaging/windows/stop-weave.ps1" "$container:/work/stop-weave.ps1" >/dev/null
 docker cp "$root/packaging/windows/installer.nsi" "$container:/work/installer.nsi" >/dev/null
 docker exec "$container" sh -c 'cd /work && makensis /work/installer.nsi >/tmp/nsis.log 2>&1; rc=$?; tail -12 /tmp/nsis.log; exit $rc'
-docker cp "$container:/work/WeaveSetup-0.1.0.exe" "$out/WeaveSetup-0.1.0.exe" >/dev/null
-ls -lh "$out/WeaveSetup-0.1.0.exe"
+docker cp "$container:/work/WeaveSetup-0.1.1.exe" "$out/WeaveSetup-0.1.1.exe" >/dev/null
+ls -lh "$out/WeaveSetup-0.1.1.exe"

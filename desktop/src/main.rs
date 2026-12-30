@@ -1492,6 +1492,22 @@ mod window_tests {
     }
 
     #[test]
+    fn the_start_page_plays_the_same_show_as_the_web_app() {
+        for (web, desktop) in [
+            (
+                include_str!("../../web/static/awaken.js"),
+                include_str!("../dist/awaken.js"),
+            ),
+            (
+                include_str!("../../web/static/boot.js"),
+                include_str!("../dist/boot.js"),
+            ),
+        ] {
+            assert!(web == desktop, "copy web/static to desktop/dist again");
+        }
+    }
+
+    #[test]
     fn window_fits_small_and_large_screens() {
         assert_eq!(fitting_size(2560.0, 1392.0), (1280.0, 820.0));
         assert_eq!(fitting_size(1280.0, 752.0), (1248.0, 688.0));

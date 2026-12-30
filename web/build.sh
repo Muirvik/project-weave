@@ -15,7 +15,7 @@ if [ "$profile" = web ]; then
   wasm-opt -Oz --strip-debug --strip-producers --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --enable-reference-types --enable-multivalue --converge dist/work/weave_bg.wasm -o dist/work/small.wasm
   mv dist/work/small.wasm dist/work/weave_bg.wasm
 fi
-cp -R static/fonts static/style.css static/brand.js static/boot.js static/start.js static/theme.js static/push.js dist/work/
+cp -R static/fonts static/style.css static/brand.js static/awaken.js static/boot.js static/start.js static/theme.js static/push.js dist/work/
 # A new name for every version, so that browsers may keep the files for good.
 hash=$(cd dist/work && find . -type f | sort | xargs sha256sum | sha256sum | cut -c1-12)
 mkdir dist/assets

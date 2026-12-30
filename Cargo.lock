@@ -2929,7 +2929,7 @@ dependencies = [
 
 [[package]]
 name = "weave"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -2963,7 +2963,7 @@ dependencies = [
 
 [[package]]
 name = "weave-shared"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -2971,7 +2971,7 @@ dependencies = [
 
 [[package]]
 name = "weave-web"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "futures-channel",
  "gloo-net",

@@ -1,8 +1,8 @@
-# Image for shielded computers. Build after deploy/image.sh weave-eigen:0.1.0:
-#   docker build -f deploy/box.Dockerfile -t weave-box:0.1.0 deploy
+# Image for shielded computers. Build after deploy/image.sh weave-eigen:0.1.1:
+#   docker build -f deploy/box.Dockerfile -t weave-box:0.1.1 deploy
 # It has the same brains and weave program, plus sudo for the user agent inside.
 # The box never gets the Weave data folder or the Docker socket.
-ARG BASE=weave-eigen:0.1.0
+ARG BASE=weave-eigen:0.1.1
 FROM ${BASE}
 USER root
 RUN (userdel -r node || true) && (groupdel node || true) && \

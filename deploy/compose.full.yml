@@ -5,7 +5,7 @@
 name: ${WEAVE_PROJECT:-weave-full}
 services:
   weave:
-    image: weave-eigen:${WEAVE_TAG:-0.1.0}
+    image: weave-eigen:${WEAVE_TAG:-0.1.1}
     user: "1000:1000"
     ports:
       - "127.0.0.1:${WEAVE_PORT:-8790}:8790"

@@ -8,8 +8,8 @@ services:
       context: .
       dockerfile: boxes.Dockerfile
       args:
-        BASE: weave-eigen:${WEAVE_TAG:-0.1.0}
-    image: weave-boxes:${WEAVE_TAG:-0.1.0}
+        BASE: weave-eigen:${WEAVE_TAG:-0.1.1}
+    image: weave-boxes:${WEAVE_TAG:-0.1.1}
     user: "1000:1000"
     group_add:
       - "${DOCKER_GID:?Set DOCKER_GID to the group of /var/run/docker.sock or run deploy/install.sh}"
@@ -25,7 +25,7 @@ services:
       disable: true
     restart: unless-stopped
   weave:
-    image: weave-eigen:${WEAVE_TAG:-0.1.0}
+    image: weave-eigen:${WEAVE_TAG:-0.1.1}
     user: "1000:1000"
     depends_on:
       - boxes
@@ -64,7 +64,7 @@ configs:
       container = true
 
       [boxes]
-      image = "weave-box:${WEAVE_TAG:-0.1.0}"
+      image = "weave-box:${WEAVE_TAG:-0.1.1}"
       name_prefix = "${WEAVE_PROJECT:-weave-shielded}-box"
       memory_mb = 1024
       cpus = 2.0
@@ -125,7 +125,7 @@ configs:
       trusted_proxy = "127.0.0.1"
 
       [boxes]
-      image = "weave-box:${WEAVE_TAG:-0.1.0}"
+      image = "weave-box:${WEAVE_TAG:-0.1.1}"
       name_prefix = "${WEAVE_PROJECT:-weave-shielded}-box"
       memory_mb = 1024
       cpus = 2.0

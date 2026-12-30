@@ -624,7 +624,7 @@ install() {
   ZONE=$(own_zone)
   PROJECT=${WEAVE_PROJECT:-weave}
   check_project
-  NEW_TAG=0.1.0-$(date +%Y%m%d%H%M%S%N)
+  NEW_TAG=0.1.1-$(date +%Y%m%d%H%M%S%N)
   if [ "$RIGHTS" = shielded ] || [ "$REACH" = domain ]; then need_docker; fi
   if [ "$RIGHTS" = shielded ]; then
     if [ -n "$("${DOCKER[@]}" ps -aq --filter "label=com.docker.compose.project=$PROJECT")" ]; then
@@ -696,7 +696,7 @@ recover_update() {
 
 update() (
   local before=$TAG older=$OLD_TAG swapping=0 started=0 copies
-  NEW_TAG=0.1.0-$(date +%Y%m%d%H%M%S%N)
+  NEW_TAG=0.1.1-$(date +%Y%m%d%H%M%S%N)
   fetch
   if [ "$RIGHTS" = shielded ]; then images; fi
   head_ "Bijwerken" "Updating"

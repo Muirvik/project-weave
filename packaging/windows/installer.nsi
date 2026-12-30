@@ -2,10 +2,10 @@ Unicode True
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 !define APPNAME "Weave"
-!define VERSION "0.1.0"
+!define VERSION "0.1.1"
 
 Name "Weave"
-OutFile "WeaveSetup-0.1.0.exe"
+OutFile "WeaveSetup-0.1.1.exe"
 InstallDir "$LOCALAPPDATA\Programs\Weave"
 InstallDirRegKey HKCU "Software\Weave" "InstallDir"
 BrandingText "Weave"
