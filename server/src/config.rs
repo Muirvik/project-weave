@@ -1,11 +1,11 @@
-//! `kobot.toml`: every setting in one place, checked at the start.
+//! `taltho.toml`: every setting in one place, checked at the start.
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 
-use kobot_shared::RightsMode;
 use serde::Deserialize;
+use taltho_shared::RightsMode;
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -40,7 +40,7 @@ pub struct Rights {
     pub container: bool,
 }
 
-/// The settings of `kobot boxes`. The web server never sends images or mounts itself:
+/// The settings of `taltho boxes`. The web server never sends images or mounts itself:
 /// only this small separate part knows them.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -56,15 +56,15 @@ pub struct Boxes {
     pub guard_ms: u64,
     /// A Docker volume with the tools socket, mounted read-only in each computer.
     pub tools_volume: Option<String>,
-    /// Where `kobot boxes` listens. Without this it is next to the data folder.
+    /// Where `taltho boxes` listens. Without this it is next to the data folder.
     pub socket: Option<PathBuf>,
 }
 
 impl Default for Boxes {
     fn default() -> Self {
         Boxes {
-            image: "kobot-box:3b".into(),
-            name_prefix: "kobot-box".into(),
+            image: "taltho-box:3b".into(),
+            name_prefix: "taltho-box".into(),
             memory_mb: 1024,
             cpus: 2.0,
             pids: 256,
@@ -80,7 +80,7 @@ impl Default for Boxes {
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Push {
-    /// The public https address of this Kobot, used as VAPID contact. Never an e-mail address.
+    /// The public https address of this Taltho, used as VAPID contact. Never an e-mail address.
     pub public_url: Option<String>,
 }
 
@@ -129,7 +129,7 @@ impl Config {
             .unwrap_or_else(|| self.data.join("boxes.sock"))
     }
 
-    /// The address that other devices in the same network can use. Empty when Kobot only
+    /// The address that other devices in the same network can use. Empty when Taltho only
     /// listens on this computer, or when a container hides the real address.
     pub fn near(&self) -> String {
         if self.rights.container || self.listen.ip().is_loopback() {
@@ -216,18 +216,18 @@ impl Config {
         Ok(c)
     }
 
-    /// Reads `path`. KOBOT_PROXY replaces `trusted_proxy`: that address belongs to one
+    /// Reads `path`. TALTHO_PROXY replaces `trusted_proxy`: that address belongs to one
     /// machine, so it stays out of the file.
     pub fn load(path: &Path) -> Result<Config, String> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let mut c = Config::parse(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-        if let Ok(given) = std::env::var("KOBOT_PROXY")
+        if let Ok(given) = std::env::var("TALTHO_PROXY")
             && !given.trim().is_empty()
         {
             c.trusted_proxy = given
                 .trim()
                 .parse()
-                .map_err(|_| "KOBOT_PROXY is one IP address".to_string())?;
+                .map_err(|_| "TALTHO_PROXY is one IP address".to_string())?;
         }
         for b in &c.brain {
             b.secrets()?;
@@ -270,7 +270,7 @@ mod tests {
 
     #[test]
     fn the_file_in_the_repo_works() {
-        let c = Config::parse(include_str!("../../kobot.toml")).unwrap();
+        let c = Config::parse(include_str!("../../taltho.toml")).unwrap();
         assert_eq!((c.work.most, c.brain.len()), (12, 6));
         assert_eq!(c.rights.mode, Some(RightsMode::Shielded));
         assert!(!c.rights.container);
@@ -285,7 +285,7 @@ mod tests {
                 "qwen_token_plan"
             ]
         );
-        let boxed = Config::parse(include_str!("../../deploy/kobot-full.toml")).unwrap();
+        let boxed = Config::parse(include_str!("../../deploy/taltho-full.toml")).unwrap();
         assert!(boxed.rights.container);
         assert_eq!(boxed.brain.len(), 6);
     }

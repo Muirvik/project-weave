@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Kobot
+Name=Taltho
 Comment=Your own AI agents
-Exec=kobot-desktop
-Icon=kobot-desktop
+Exec=taltho-desktop
+Icon=taltho-desktop
 Terminal=false
 Categories=Network;Office;

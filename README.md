@@ -1,8 +1,10 @@
-# Kobot
+# Taltho
+
+![A ship sails into a harbour at sunrise, with the winged T of Taltho above it](docs/taltho.svg)
 
 Your own team of AI agents, on your own computer. You make agents, give each one an AI (Claude, ChatGPT/Codex, Antigravity, Qwen or OpenCode), and talk to them in the browser, in the desktop app or on your phone. They can work with files, run programs, keep a memory, use skills, follow routines and work together in groups.
 
-Kobot is written in Rust: one server program, a web app and a desktop app. Your chats and keys stay on the computer where you install it.
+Taltho is written in Rust: one server program, a web app and a desktop app. Your chats and keys stay on the computer where you install it.
 
 [Nederlands](#nederlands) | [English](#english)
 
@@ -10,7 +12,7 @@ Kobot is written in Rust: one server program, a web app and a desktop app. Your 
 
 ## Nederlands
 
-### Kies waar Kobot draait
+### Kies waar Taltho draait
 
 | | Linux-pc | Server | Windows 11 |
 |---|---|---|---|
@@ -23,8 +25,8 @@ Kobot is written in Rust: one server program, a web app and a desktop app. Your 
 ### Linux-pc of server
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Muirvik/kobot/main/install.sh -o kobot-install.sh
-bash kobot-install.sh
+curl -fsSL https://raw.githubusercontent.com/Muirvik/taltho/main/install.sh -o taltho-install.sh
+bash taltho-install.sh
 ```
 
 Het script stelt een paar vragen (Enter kiest steeds het eerste antwoord):
@@ -35,32 +37,32 @@ Het script stelt een paar vragen (Enter kiest steeds het eerste antwoord):
 
 Aan het eind krijg je een startlink. Open die: je maakt de eigenaar aan, koppelt een AI en maakt je eerste agent.
 
-Je hebt een 64-bit Linux-computer nodig (x86-64) met ongeveer 12 GB vrije ruimte. Docker wordt op jouw akkoord geïnstalleerd als het ontbreekt. Zolang er geen kant-en-klare download is, bouwt het script Kobot zelf uit de broncode. Dat duurt vaak 5 tot 20 minuten.
+Je hebt een 64-bit Linux-computer nodig (x86-64) met ongeveer 12 GB vrije ruimte. Docker wordt op jouw akkoord geïnstalleerd als het ontbreekt. Zolang er geen kant-en-klare download is, bouwt het script Taltho zelf uit de broncode. Dat duurt vaak 5 tot 20 minuten.
 
-Daarna beheer je Kobot met `kobot-server`:
+Daarna beheer je Taltho met `taltho-server`:
 
 ```bash
-kobot-server status      # draait hij, en op welk adres
-kobot-server link        # de startlink opnieuw tonen
-kobot-server backup      # back-up maken (korte onderbreking)
-kobot-server update      # bijwerken, met een back-up vooraf
-kobot-server uninstall   # weghalen; je gegevens blijven staan
+taltho-server status      # draait hij, en op welk adres
+taltho-server link        # de startlink opnieuw tonen
+taltho-server backup      # back-up maken (korte onderbreking)
+taltho-server update      # bijwerken, met een back-up vooraf
+taltho-server uninstall   # weghalen; je gegevens blijven staan
 ```
 
 De back-up bevat de servergegevens, inclusief de kluissleutel. Bewaar de kopie privé. Werkmappen van afgeschermde agents staan in afzonderlijke Docker-volumes en vallen buiten deze kopie.
 
-**Had je Weave?** Zo heette Kobot tot versie 0.2.0. Voer het installatiecommando hierboven nog eens uit. Het vindt je Weave, vraagt of je wilt overzetten en neemt je agents, gesprekken, logins en adres mee. De oude gegevens blijven als kopie staan. De desktop-app zet je over door de nieuwe versie te installeren.
+**Had je deze app al onder een vorige naam (tot versie 0.3.0)?** Voer het installatiecommando hierboven nog eens uit. Het vindt je installatie, vraagt of je wilt overzetten en neemt je agents, gesprekken, logins en adres mee. De oude gegevens blijven als kopie staan. De desktop-app zet je over door de nieuwe versie te installeren.
 
 ### Windows 11
 
-Zie [Kobot op Windows](docs/windows.md). Kobot werkt daar rechtstreeks op je computer, met volledige rechten.
+Zie [Taltho op Windows](docs/windows.md). Taltho werkt daar rechtstreeks op je computer, met volledige rechten.
 
-### Verbinden met je Kobot
+### Verbinden met je Taltho
 
-Ga in Kobot naar **Instellingen > Apparaat koppelen** en maak een koppelcode. Die werkt één keer, tien minuten lang.
+Ga in Taltho naar **Instellingen > Apparaat koppelen** en maak een koppelcode. Die werkt één keer, tien minuten lang.
 
-- **Telefoon:** scan de QR-code met de camera. Op een iPhone kies je daarna in Safari *Deel > Zet op beginscherm*, dan opent Kobot als een app.
-- **Desktop-app (Linux en Windows):** kies *Verbind met een bestaande Kobot* en plak de koppellink.
+- **Telefoon:** scan de QR-code met de camera. Op een iPhone kies je daarna in Safari *Deel > Zet op beginscherm*, dan opent Taltho als een app.
+- **Desktop-app (Linux en Windows):** kies *Verbind met een bestaande Taltho* en plak de koppellink.
 - **Andere browser:** open het adres, kies *Koppelcode gebruiken* en typ de code.
 
 Je kunt ook gewoon inloggen met je naam en wachtwoord. Gekoppelde apparaten zie je in Instellingen, en je kunt ze daar weer afmelden.
@@ -70,14 +72,14 @@ Een eigen iPhone-app is er nog niet. De serverkant is er klaar voor, zie [een ei
 ### Veiligheid
 
 - Met volledige rechten kan een agent alles wat jij op die computer kunt. Kies dat alleen als je dat wilt.
-- Zet Kobot niet zonder https op het open internet. Kies in het script een eigen webadres, dan wordt https geregeld.
+- Zet Taltho niet zonder https op het open internet. Kies in het script een eigen webadres, dan wordt https geregeld.
 - Binnen je thuisnetwerk is de verbinding niet versleuteld. Gebruik dat alleen in een netwerk dat je vertrouwt.
 
 ---
 
 ## English
 
-### Choose where Kobot runs
+### Choose where Taltho runs
 
 | | Linux PC | Server | Windows 11 |
 |---|---|---|---|
@@ -90,8 +92,8 @@ Een eigen iPhone-app is er nog niet. De serverkant is er klaar voor, zie [een ei
 ### Linux PC or server
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Muirvik/kobot/main/install.sh -o kobot-install.sh
-bash kobot-install.sh
+curl -fsSL https://raw.githubusercontent.com/Muirvik/taltho/main/install.sh -o taltho-install.sh
+bash taltho-install.sh
 ```
 
 The script asks a few questions (Enter always picks the first answer):
@@ -102,32 +104,32 @@ The script asks a few questions (Enter always picks the first answer):
 
 At the end you get a start link. Open it to create the owner, connect an AI and make your first agent.
 
-You need a 64-bit Linux computer (x86-64) with about 12 GB of free space. If Docker is missing, the script offers to install it. As long as there is no ready-made download, the script builds Kobot from source, which often takes 5 to 20 minutes.
+You need a 64-bit Linux computer (x86-64) with about 12 GB of free space. If Docker is missing, the script offers to install it. As long as there is no ready-made download, the script builds Taltho from source, which often takes 5 to 20 minutes.
 
-Afterwards you manage Kobot with `kobot-server`:
+Afterwards you manage Taltho with `taltho-server`:
 
 ```bash
-kobot-server status      # is it running, and at which address
-kobot-server link        # show the start link again
-kobot-server backup      # make a back-up (brief interruption)
-kobot-server update      # update, with a back-up first
-kobot-server uninstall   # remove it; your data stays
+taltho-server status      # is it running, and at which address
+taltho-server link        # show the start link again
+taltho-server backup      # make a back-up (brief interruption)
+taltho-server update      # update, with a back-up first
+taltho-server uninstall   # remove it; your data stays
 ```
 
 The backup includes server data and the vault key. Keep it private. Shielded agents have separate Docker volumes for their work folders. Back those up separately.
 
-**Did you have Weave?** That was the name of Kobot until version 0.2.0. Run the install command above again. It finds your Weave, asks if you want to move over and takes your agents, chats, logins and address along. The old data stays as a copy. For the desktop app, install the new version.
+**Did you already have this app under an earlier name (until version 0.3.0)?** Run the install command above again. It finds your installation, asks if you want to move over and takes your agents, chats, logins and address along. The old data stays as a copy. For the desktop app, install the new version.
 
 ### Windows 11
 
-See [Kobot on Windows](docs/windows.md). There Kobot works directly on your computer, with full rights.
+See [Taltho on Windows](docs/windows.md). There Taltho works directly on your computer, with full rights.
 
-### Connect to your Kobot
+### Connect to your Taltho
 
-In Kobot, go to **Settings > Pair a device** and make a pairing code. It works once, for ten minutes.
+In Taltho, go to **Settings > Pair a device** and make a pairing code. It works once, for ten minutes.
 
-- **Phone:** scan the QR code with the camera. On an iPhone, then choose *Share > Add to Home Screen* in Safari, and Kobot opens like an app.
-- **Desktop app (Linux and Windows):** choose *Connect to an existing Kobot* and paste the pairing link.
+- **Phone:** scan the QR code with the camera. On an iPhone, then choose *Share > Add to Home Screen* in Safari, and Taltho opens like an app.
+- **Desktop app (Linux and Windows):** choose *Connect to an existing Taltho* and paste the pairing link.
 - **Another browser:** open the address, choose *Use a pairing code* and type the code.
 
 You can also sign in with your name and password. Settings lists the paired devices, and you can sign them out there.
@@ -137,7 +139,7 @@ There is no iPhone app of its own yet. The server is ready for one, see [connect
 ### Safety
 
 - With full rights an agent can do everything you can do on that computer. Choose that only if you want it.
-- Do not put Kobot on the open internet without https. Choose your own web address in the script and https is taken care of.
+- Do not put Taltho on the open internet without https. Choose your own web address in the script and https is taken care of.
 - Inside your home network the connection is not encrypted. Use it only in a network you trust.
 
 ---
@@ -147,16 +149,16 @@ There is no iPhone app of its own yet. The server is ready for one, see [connect
 You need Docker, or Rust with the `wasm32-unknown-unknown` target, `wasm-bindgen-cli` 0.2.131 and `binaryen`.
 
 ```bash
-cargo build --release -p kobot      # the server
+cargo build --release -p taltho      # the server
 web/build.sh                        # the web app, in web/dist
 cargo test                          # tests of the shared code and the server
-node test/all.mjs target/release/kobot   # the real server with a fake AI
-target/release/kobot check kobot.toml    # validate the container configuration
+node test/all.mjs target/release/taltho   # the real server with a fake AI
+target/release/taltho check taltho.toml    # validate the container configuration
 ```
 
-The supplied `kobot.toml` is for containers. It uses `/data` and `/srv/web` and listens on all interfaces. For a local installation, run `bash install.sh` and choose **Only on this computer**. Use `kobot-server link` to see the one-time setup link. A manually configured server stores the code in `setup-code` in its data directory.
+The supplied `taltho.toml` is for containers. It uses `/data` and `/srv/web` and listens on all interfaces. For a local installation, run `bash install.sh` and choose **Only on this computer**. Use `taltho-server link` to see the one-time setup link. A manually configured server stores the code in `setup-code` in its data directory.
 
-The desktop app is a separate crate in `desktop`. On Arch and CachyOS, name the source folder `kobot`, copy `packaging/PKGBUILD` to the folder that holds it and run `makepkg -s` there. For Windows use `packaging/windows/build.sh`.
+The desktop app is a separate crate in `desktop`. On Arch and CachyOS, name the source folder `taltho`, copy `packaging/PKGBUILD` to the folder that holds it and run `makepkg -s` there. For Windows use `packaging/windows/build.sh`.
 
 ## License
 

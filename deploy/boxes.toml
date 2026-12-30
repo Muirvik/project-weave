@@ -1,4 +1,4 @@
-# Settings for `kobot boxes` only. It talks to Docker and knows no web or data.
+# Settings for `taltho boxes` only. It talks to Docker and knows no web or data.
 listen = "127.0.0.1:1"
 data = "/data"
 web = "/srv/web"
@@ -6,12 +6,12 @@ zone = "Europe/Amsterdam"
 trusted_proxy = "127.0.0.1"
 
 [boxes]
-image = "kobot-box:0.2.0"
-name_prefix = "kobot-box"
+image = "taltho-box:0.3.0"
+name_prefix = "taltho-box"
 memory_mb = 1024
 cpus = 2.0
 pids = 256
 disk_mb = 1024
 guard_ms = 2000
-tools_volume = "kobot-shielded-tools"
+tools_volume = "taltho-shielded-tools"
 socket = "/boxes/boxes.sock"

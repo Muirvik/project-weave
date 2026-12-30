@@ -2,64 +2,59 @@
 <html lang="nl">
 <head>
 <meta charset="utf-8">
-<title>Kobot</title>
+<title>Taltho</title>
 <meta name="description" content="Je eigen AI-agents, op je eigen server.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
-<meta name="apple-mobile-web-app-title" content="Kobot">
+<meta name="theme-color" content="#fcf8f0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b1c20" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-title" content="Taltho">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.ico" sizes="16x16 32x32 48x48">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon-180.png">
-<script src="/assets/HASH/brand.js"></script>
-<script src="/assets/HASH/theme.js"></script>
 <style>
-:root{color-scheme:light dark;--boot-bg:light-dark(#fff,#0b0b0c);--boot-ink:light-dark(#111113,#ededee);--boot-soft:light-dark(#52525b,#a6a6b0);--boot-bad:light-dark(#b8301c,#ff7a6b);--boot-line:light-dark(#e4e4e8,#222226);--boot-face:#0b0b0c}
+:root{color-scheme:light dark;--boot-bg:#0b1c20;--boot-ink:#fff5e3;--boot-soft:#ffdfbd;--boot-bad:#ffb6a7}
 [data-theme=dark]{color-scheme:dark}[data-theme=light]{color-scheme:light}
-html,body{margin:0;background:var(--boot-bg);color:var(--boot-ink)}
-.boot{position:fixed;inset:0;z-index:20;overflow:hidden;display:grid;place-items:center;padding:1.5rem;background:var(--boot-bg);color:var(--boot-ink);font:400 .9375rem/1.5 Geist,system-ui,sans-serif;transition:opacity .18s ease-out}
-.boot[hidden]{display:none!important}
+html{margin:0;background:#0b1c20;color:var(--boot-ink)}
+body{margin:0}
+html:has(.boot:not([hidden],.out)){overflow:hidden;background:#0b1c20}
+.boot{position:fixed;inset:0;z-index:20;overflow:hidden;display:grid;place-items:center;padding:1.5rem;background:var(--boot-bg);color:var(--boot-ink);font:400 .9375rem/1.5 Geist,system-ui,sans-serif;transition:opacity .2s ease-out;isolation:isolate}
+.boot[hidden],.boot-error[hidden],.boot-status[hidden]{display:none!important}
 .boot.out{opacity:0;pointer-events:none}
-.boot-stage{display:grid;justify-items:center;gap:.875rem;text-align:center;max-width:22rem;z-index:2}
-.boot-mark{width:6.25rem;height:6.25rem;overflow:visible;display:block}
-.boot-body{fill:var(--brand,#6c86ea)}
-.boot-eye{fill:var(--boot-face);transform-box:fill-box;transform-origin:center}
-.boot-smile{fill:none;stroke:var(--boot-face);stroke-width:3.6;stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:0}
-.boot-lines{display:grid;justify-items:center;gap:.3rem;min-height:3.25rem}
-.boot-name{font-size:1.625rem;line-height:1.3;font-weight:600;letter-spacing:-.02em;margin:0;white-space:nowrap}
-.boot-status{margin:0;font-size:.875rem;color:var(--boot-soft);opacity:0;transition:opacity .3s}
+.boot-stage{display:grid;justify-items:center;gap:clamp(.25rem,1.2vh,.75rem);text-align:center;max-width:22rem;z-index:2}
+.boot-mark{width:clamp(4rem,14vmin,9rem);color:var(--brand,#ffb57d);display:block}
+.boot-lines{display:grid;justify-items:center;gap:.45rem}
+.boot-name{font:bold clamp(2.5rem,7.8vmin,5rem)/1 Georgia,"Times New Roman",serif;letter-spacing:-.04em;margin:0}
+.boot-status{margin:0;font-size:.875rem;color:var(--boot-soft);opacity:0;transition:opacity .2s}
 .boot[data-slow="1"] .boot-status,[data-boot=still] .boot-status{opacity:1}
-[data-boot=full] .boot:not(.show) .boot-stage{animation:boot-in .2s ease-out both}
-.boot-sky{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-.boot .boot-agent{position:absolute;left:0;top:0;width:100px;height:100px;margin:0;pointer-events:none}
-.boot-error[hidden]{display:none}
+.harbor{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.boot.show .boot-stage{transform:translateY(-16vh)}
+@media (max-height:400px){.boot.show .boot-stage{transform:translateY(-8vh)}.boot-mark{width:3.25rem}.boot-name{font-size:2rem}}
+.boot.show .boot-name{text-shadow:0 2px 5px #0b1c2066}
+.boot.show .boot-status{background:#0b1c20;padding:.25rem .75rem;border-radius:.5rem}
 .boot-error{display:grid;justify-items:center;gap:.75rem;margin-top:.25rem}
-.boot-error p{margin:0;font-size:.875rem;color:var(--boot-bad);text-wrap:pretty}
-.boot-error button{min-height:2.25rem;padding:.4375rem 1rem;border-radius:8px;border:1px solid var(--boot-ink);background:var(--boot-ink);color:var(--boot-bg);font:500 .875rem/1.2 Geist,system-ui,sans-serif;cursor:pointer}
-.boot-error button:focus-visible{outline:2px solid var(--boot-ink);outline-offset:2px}
-.boot[data-state=error] .boot-smile{opacity:.45}
-@keyframes boot-in{0%{opacity:0}}
+.boot-error p{margin:0;font-size:.9375rem;color:var(--boot-bad);text-wrap:pretty}
+.boot-error button{min-height:2.5rem;padding:.5rem 1rem;border-radius:8px;border:0;background:var(--brand,#ffb57d);color:var(--boot-bg);font:500 .9rem/1.2 Geist,system-ui,sans-serif;cursor:pointer}
+.boot-error button:focus-visible{outline:2px solid var(--boot-ink);outline-offset:3px}
+.boot[data-state=error]{overflow-y:auto}
 @media (prefers-reduced-motion:reduce){.boot,.boot *{animation:none!important;transition:none!important}}
 </style>
+<script src="/assets/HASH/brand.js"></script>
+<script src="/assets/HASH/theme.js"></script>
 <script src="/assets/HASH/push.js"></script>
 <link rel="stylesheet" href="/assets/HASH/style.css">
-<link rel="preload" href="/assets/HASH/kobot_bg.wasm" as="fetch" type="application/wasm" crossorigin>
-<link rel="modulepreload" href="/assets/HASH/kobot.js">
+<link rel="preload" href="/assets/HASH/taltho_bg.wasm" as="fetch" type="application/wasm" crossorigin>
+<link rel="modulepreload" href="/assets/HASH/taltho.js">
 <link rel="preload" href="/assets/HASH/fonts/Geist-Regular.ttf" as="font" type="font/ttf" crossorigin>
 <script type="module" src="/assets/HASH/start.js"></script>
 </head>
 <body>
 <div id="boot" class="boot" role="status" aria-live="polite">
   <div class="boot-stage">
-    <svg class="boot-mark" viewBox="0 0 120 120" aria-hidden="true">
-      <path class="boot-body" d="M60 28C82 28 92 40 92 60S82 92 60 92 28 82 28 60 38 28 60 28Z"/>
-      <g class="boot-face">
-        <ellipse class="boot-eye boot-eye-l" cx="49.5" cy="57.5" rx="4.2" ry="6.6"/>
-        <ellipse class="boot-eye boot-eye-r" cx="70.5" cy="57.5" rx="4.2" ry="6.6"/>
-        <path class="boot-smile" pathLength="100" d="M51.5 72Q60 79 68.5 72"/>
-      </g>
-    </svg>
+    <svg class="boot-mark" viewBox="0 0 64 64" aria-hidden="true">
+        <path fill="currentColor" d="M0 8H64C61 16 56 19 47 19H38V43L32 58 26 43V19H17C8 19 3 16 0 8ZM7 23H22V33C15 32 10 29 7 23ZM57 23H42V33C49 32 54 29 57 23Z"/>
+      </svg>
     <div class="boot-lines">
       <p id="boot-name" class="boot-name"></p>
       <p id="boot-status" class="boot-status"></p>
@@ -71,8 +66,8 @@ html,body{margin:0;background:var(--boot-bg);color:var(--boot-ink)}
   </div>
 </div>
 <div id="app"></div>
-<div id="broken" hidden><p>Kobot liep vast. Je berichten zijn bewaard. / Kobot got stuck. Your messages are safe.</p><button type="button">Laad opnieuw / Reload</button></div>
-<noscript>Kobot heeft JavaScript nodig. / Kobot needs JavaScript.</noscript>
+<div id="broken" hidden><p>Taltho liep vast. Je berichten zijn bewaard. / Taltho got stuck. Your messages are safe.</p><button type="button">Laad opnieuw / Reload</button></div>
+<noscript>Taltho heeft JavaScript nodig. / Taltho needs JavaScript.</noscript>
 <script src="/assets/HASH/awaken.js"></script>
 <script src="/assets/HASH/boot.js"></script>
 </body>

@@ -1,11 +1,11 @@
 # Stop only programs belonging to this installation, including during updates.
 param([Parameter(Mandatory=$true)][string]$InstallDir)
 $ErrorActionPreference = 'Stop'
-foreach ($name in 'kobot-desktop', 'kobot') {
+foreach ($name in 'taltho-desktop', 'taltho') {
     $expected = Join-Path $InstallDir "$name.exe"
     foreach ($process in Get-Process -Name $name -ErrorAction SilentlyContinue) {
         if ($process.Path -ne $expected) { continue }
-        if ($name -eq 'kobot-desktop') {
+        if ($name -eq 'taltho-desktop') {
             $null = $process.CloseMainWindow()
         }
         if (!$process.WaitForExit(3000)) {

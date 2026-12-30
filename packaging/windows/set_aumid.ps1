@@ -1,4 +1,4 @@
-param([string]$ShortcutPath, [string]$AppId = "io.kobot.desktop")
+param([string]$ShortcutPath, [string]$AppId = "io.taltho.desktop")
 $ErrorActionPreference = "Stop"
 Add-Type -TypeDefinition @"
 using System;

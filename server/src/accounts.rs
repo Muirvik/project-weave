@@ -8,10 +8,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine;
-use kobot_shared::{
+use serde::{Deserialize, Serialize};
+use taltho_shared::{
     Account, AccountKind, AccountStatus, Agent, Fault, RightsMode, Secret, Service,
 };
-use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::{mpsc, oneshot};
@@ -157,7 +157,7 @@ fn last_chars(text: &str, most: usize) -> String {
 
 fn private_environment_name(name: &std::ffi::OsStr) -> bool {
     let name = name.to_string_lossy().to_ascii_uppercase();
-    name.starts_with("KOBOT_")
+    name.starts_with("TALTHO_")
         || [
             "_KEY",
             "KEY_",
@@ -276,7 +276,7 @@ fn login_command(service: Service) -> Result<(&'static str, Vec<&'static str>), 
             vec!["auth", "login", "openai", "--method", "chatgpt-headless"],
         )),
         Service::Qwen | Service::QwenTokenPlan => Err(
-            "this service uses an API key in Kobot; add a key instead of a browser login".into(),
+            "this service uses an API key in Taltho; add a key instead of a browser login".into(),
         ),
     }
 }
@@ -348,7 +348,7 @@ pub fn recover_startup(hub: &Hub) -> Result<(), Fault> {
             a.problem = "the login was stopped by a restart; start it again".into();
             a.detail.clear();
             db(hub.store.put(&a))?;
-            hub.live().publish(kobot_shared::Event::Account(a.clone()));
+            hub.live().publish(taltho_shared::Event::Account(a.clone()));
         }
         if a.status == AccountStatus::Problem {
             let _ = std::fs::remove_dir_all(workspace(hub, &a.id));
@@ -394,7 +394,7 @@ pub async fn start_login(hub: &Arc<Hub>, service: Service, name: &str) -> Result
     };
     db(hub.store.put(&account))?;
     hub.live()
-        .publish(kobot_shared::Event::Account(account.clone()));
+        .publish(taltho_shared::Event::Account(account.clone()));
 
     let (program, args) = login_command(service).map_err(Fault::Other)?;
     let mut cmd = program_command(program, &args);
@@ -421,7 +421,7 @@ pub async fn start_login(hub: &Arc<Hub>, service: Service, name: &str) -> Result
         Err(e) => {
             let _ = std::fs::remove_dir_all(workspace(hub, &id));
             if db(hub.store.drop_pending_account(&id, account.generation)).unwrap_or(false) {
-                hub.live().publish(kobot_shared::Event::AccountGone { id });
+                hub.live().publish(taltho_shared::Event::AccountGone { id });
             }
             return Err(Fault::Other(format!("{program}: {e}")));
         }
@@ -478,7 +478,7 @@ pub async fn start_login(hub: &Arc<Hub>, service: Service, name: &str) -> Result
                 .unwrap_or(false)
                 {
                     hub2.refresh_redactions();
-                    hub2.live().publish(kobot_shared::Event::Account(a));
+                    hub2.live().publish(taltho_shared::Event::Account(a));
                 }
             }
             let _ = std::fs::remove_dir_all(workspace_dir);
@@ -540,7 +540,7 @@ async fn run_login(
             }
             a.detail = detail.clone();
             if db(hub.store.update_pending_account(&a)).unwrap_or(false) {
-                hub.live().publish(kobot_shared::Event::Account(a));
+                hub.live().publish(taltho_shared::Event::Account(a));
             }
         }
     };
@@ -825,7 +825,7 @@ pub async fn add_key(
     db(hub.store.put(&account))?;
     hub.refresh_redactions();
     hub.live()
-        .publish(kobot_shared::Event::Account(account.clone()));
+        .publish(taltho_shared::Event::Account(account.clone()));
     Ok(account)
 }
 
@@ -857,7 +857,7 @@ pub async fn cancel(hub: &Arc<Hub>, id: &str) -> Result<(), Fault> {
     }
     if db(hub.store.drop_pending_account(id, 0))? {
         hub.live()
-            .publish(kobot_shared::Event::AccountGone { id: id.into() });
+            .publish(taltho_shared::Event::AccountGone { id: id.into() });
     }
     let _ = std::fs::remove_dir_all(workspace(hub, id));
     hub.refresh_redactions();
@@ -879,7 +879,7 @@ pub async fn retry(hub: &Arc<Hub>, id: &str) -> Result<Account, Fault> {
     db(hub.store.drop_account(id))?;
     hub.refresh_redactions();
     hub.live()
-        .publish(kobot_shared::Event::AccountGone { id: id.into() });
+        .publish(taltho_shared::Event::AccountGone { id: id.into() });
     start_login(hub, old.service, &old.name).await
 }
 
@@ -918,7 +918,7 @@ pub async fn check(hub: &Arc<Hub>, id: &str) -> Result<Account, Fault> {
             ))
         };
     }
-    hub.live().publish(kobot_shared::Event::Account(a.clone()));
+    hub.live().publish(taltho_shared::Event::Account(a.clone()));
     Ok(a)
 }
 
@@ -937,7 +937,7 @@ pub fn rename(hub: &Hub, id: &str, name: &str) -> Result<Account, Fault> {
     }
     let account = db(hub.store.rename_account(id, name))?.ok_or(Fault::Gone)?;
     hub.live()
-        .publish(kobot_shared::Event::Account(account.clone()));
+        .publish(taltho_shared::Event::Account(account.clone()));
     Ok(account)
 }
 
@@ -1144,7 +1144,7 @@ pub async fn delete(hub: &Arc<Hub>, id: &str) -> Result<(), Fault> {
             agent.account = None;
             db(hub.store.put(&agent))?;
             hub.live()
-                .publish(kobot_shared::Event::Agent(agent.clone()));
+                .publish(taltho_shared::Event::Agent(agent.clone()));
             used.push(agent.id);
         }
     }
@@ -1154,7 +1154,7 @@ pub async fn delete(hub: &Arc<Hub>, id: &str) -> Result<(), Fault> {
     }
     hub.refresh_redactions();
     hub.live()
-        .publish(kobot_shared::Event::AccountGone { id: id.into() });
+        .publish(taltho_shared::Event::AccountGone { id: id.into() });
     Ok(())
 }
 
@@ -1279,7 +1279,7 @@ pub async fn clear_agent_login(hub: &Hub, agent_id: &str, service: Service) {
 }
 
 fn qwen_token_plan_file() -> Option<String> {
-    let path = Path::new("/etc/kobot/qwen-token-plan.json");
+    let path = Path::new("/etc/taltho/qwen-token-plan.json");
     let bytes = std::fs::read(path).ok()?;
     Some(b64(&bytes))
 }
@@ -1568,7 +1568,7 @@ pub async fn keep_login(hub: &Arc<Hub>, agent: &Agent, started: Option<(String, 
     };
     if let Some(a) = updated {
         hub.refresh_redactions();
-        hub.live().publish(kobot_shared::Event::Account(a));
+        hub.live().publish(taltho_shared::Event::Account(a));
     }
 }
 
@@ -1613,8 +1613,8 @@ mod tests {
     #[test]
     fn login_links_and_ordinary_words_stay_readable() {
         for line in [
-            "Open https://login.example.test/authorize?state=abcdefgh123&client_id=kobot",
-            "https://login.example.test/authorize?client_id=kobot&state=abcdefgh123",
+            "Open https://login.example.test/authorize?state=abcdefgh123&client_id=taltho",
+            "https://login.example.test/authorize?client_id=taltho&state=abcdefgh123",
             "state: connected",
         ] {
             assert_eq!(sanitize_login_output(line), line);
@@ -1663,7 +1663,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_login_that_takes_too_long_is_stopped() {
-        let dir = std::env::temp_dir().join(format!("kobot-login-{}", random(6)));
+        let dir = std::env::temp_dir().join(format!("taltho-login-{}", random(6)));
         std::fs::create_dir_all(&dir).unwrap();
         let text = format!(
             "listen='127.0.0.1:1'\ndata='{}'\nweb='/w'\nzone='Europe/Amsterdam'\ntrusted_proxy='127.0.0.1'\n",

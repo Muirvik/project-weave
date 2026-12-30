@@ -1,5 +1,5 @@
-# The same web address and certificate for a Kobot that runs directly on this computer.
-name: ${KOBOT_PROJECT:-kobot-https}
+# The same web address and certificate for a Taltho that runs directly on this computer.
+name: ${TALTHO_PROJECT:-taltho-https}
 services:
   https:
     image: caddy:2-alpine
@@ -13,12 +13,12 @@ services:
     restart: unless-stopped
 volumes:
   https:
-    name: ${KOBOT_PROJECT:-kobot-https}-https
+    name: ${TALTHO_PROJECT:-taltho-https}-https
 configs:
   https-config:
     content: |
-      ${KOBOT_DOMAIN:?Set KOBOT_DOMAIN} {
-        ${KOBOT_TLS:-}
+      ${TALTHO_DOMAIN:?Set TALTHO_DOMAIN} {
+        ${TALTHO_TLS:-}
         encode gzip
-        reverse_proxy 127.0.0.1:${KOBOT_PORT:?Set KOBOT_PORT}
+        reverse_proxy 127.0.0.1:${TALTHO_PORT:?Set TALTHO_PORT}
       }

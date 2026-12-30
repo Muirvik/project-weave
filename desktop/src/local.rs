@@ -1,4 +1,4 @@
-//! Starts and stops the Kobot server on this computer and keeps the user's settings.
+//! Starts and stops the Taltho server on this computer and keeps the user's settings.
 
 use std::fs::OpenOptions;
 #[cfg(unix)]
@@ -82,7 +82,7 @@ fn spawn_logged(
         .stdout(Stdio::from(file))
         .stderr(Stdio::from(err))
         .env("PATH", programs::search_path())
-        .env("KOBOT_WATCH_STDIN", "1");
+        .env("TALTHO_WATCH_STDIN", "1");
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -259,7 +259,9 @@ fn fresh_config(
     programs: &[ProgramInfo],
 ) -> String {
     let mut out = String::new();
-    out.push_str("# Door de Kobot desktop-app bewaard. Eigen regels en breinen blijven staan.\n\n");
+    out.push_str(
+        "# Door de Taltho desktop-app bewaard. Eigen regels en breinen blijven staan.\n\n",
+    );
     out.push_str(&format!("listen = \"{listen}\"\n"));
     out.push_str(&format!(
         "data = {}\n",
@@ -275,7 +277,7 @@ fn fresh_config(
     out.push_str("[work]\nmost = 12\nidle_minutes = 10\nsilent_minutes = 30\nhops = 6\n\n");
     if rights == "shielded" {
         out.push_str(&format!(
-            "[boxes]\nimage = {}\nname_prefix = \"kobot-box\"\nmemory_mb = 1024\ncpus = 2.0\npids = 256\ndisk_mb = 2048\nguard_ms = 2000\nsocket = {}\n\n",
+            "[boxes]\nimage = {}\nname_prefix = \"taltho-box\"\nmemory_mb = 1024\ncpus = 2.0\npids = 256\ndisk_mb = 2048\nguard_ms = 2000\nsocket = {}\n\n",
             config::toml_string(&programs::box_image()),
             config::toml_string(&data.join("boxes.sock").display().to_string())
         ));
@@ -316,7 +318,7 @@ pub fn update_config_text(
         );
         // The computers of the agents are found by this name, so an existing one stays.
         if !has_key(&lines, "boxes", "name_prefix") {
-            set_key(&mut lines, Some("boxes"), "name_prefix", "\"kobot-box\"");
+            set_key(&mut lines, Some("boxes"), "name_prefix", "\"taltho-box\"");
         }
         set_key(&mut lines, Some("boxes"), "memory_mb", "1024");
         set_key(&mut lines, Some("boxes"), "cpus", "2.0");
@@ -360,7 +362,7 @@ pub fn update_config_text(
     text
 }
 
-/// The time zone of this computer, used in local kobot.toml.
+/// The time zone of this computer, used in local taltho.toml.
 pub fn zone() -> String {
     config::system_zone()
 }
@@ -381,15 +383,15 @@ pub fn start(
         .into());
     }
     progress(t(
-        "Kobot start: instellingen bijwerken",
-        "Starting Kobot: updating settings",
+        "Taltho start: instellingen bijwerken",
+        "Starting Taltho: updating settings",
     ));
     let data = config::data_dir();
     let files = data.join("files");
     make_private_dir(&data)?;
     make_private_dir(&files)?;
     let port = choose_port(preferred_port, network)?;
-    let config_path = data.join("kobot.toml");
+    let config_path = data.join("taltho.toml");
     let existing = std::fs::read_to_string(&config_path).ok();
     let text = update_config_text(
         existing.as_deref(),
@@ -402,13 +404,13 @@ pub fn start(
     );
     write_private(&config_path, &text)?;
     let log = data.join("server.log");
-    let bin = config::kobot_bin();
+    let bin = config::taltho_bin();
     let mut boxes = None;
     let mut boxes_stdin = None;
     if rights == "shielded" {
         progress(t(
-            "Kobot start: afgeschermde computer starten",
-            "Starting Kobot: starting shielded service",
+            "Taltho start: afgeschermde computer starten",
+            "Starting Taltho: starting shielded service",
         ));
         let (child, stdin) =
             spawn_logged(&bin, &["boxes", &config_path.display().to_string()], &log)?;
@@ -417,22 +419,22 @@ pub fn start(
         std::thread::sleep(Duration::from_millis(250));
     }
     progress(t(
-        "Kobot start: server starten",
-        "Starting Kobot: starting server",
+        "Taltho start: server starten",
+        "Starting Taltho: starting server",
     ));
     let (child, stdin) = spawn_logged(&bin, &["serve", &config_path.display().to_string()], &log)?;
     let mut server = LocalServer {
         url: String::new(),
         child,
         boxes,
-        db_path: data.join("kobot.db"),
+        db_path: data.join("taltho.db"),
         port,
         stdin,
         boxes_stdin,
     };
     progress(t(
-        "Kobot start: wachten op antwoord",
-        "Starting Kobot: waiting for answer",
+        "Taltho start: wachten op antwoord",
+        "Starting Taltho: waiting for answer",
     ));
     let mut started = false;
     for _ in 0..100 {
@@ -445,8 +447,8 @@ pub fn start(
             return Err(format!(
                 "{} {} ({})",
                 t(
-                    "Kobot kon niet starten op deze computer.",
-                    "Kobot could not start on this computer."
+                    "Taltho kon niet starten op deze computer.",
+                    "Taltho could not start on this computer."
                 ),
                 status,
                 log.display()
@@ -459,8 +461,8 @@ pub fn start(
         return Err(format!(
             "{} {}",
             t(
-                "Kobot reageerde niet op tijd. Bekijk het logbestand:",
-                "Kobot did not answer in time. Check the log file:"
+                "Taltho reageerde niet op tijd. Bekijk het logbestand:",
+                "Taltho did not answer in time. Check the log file:"
             ),
             log.display()
         ));
@@ -503,8 +505,8 @@ mod tests {
     #[test]
     fn config_keeps_user_values_comments_and_own_brains() {
         let old = "# mijn eigen opmerking\nlisten = \"127.0.0.1:1111\"\ndata = \"/old\"\nweb = \"/oldweb\"\nzone = \"Europe/Amsterdam\"\ntrusted_proxy = \"127.0.0.1\"\n\n[rights]\nmode = \"full\"\n\n[work]\nidle_minutes = 99 # eigen waarde\n\n[[brain]]\nid = \"eigen\"\nname = \"Eigen\"\ncommand = \"/opt/eigen\"\n";
-        let data = Path::new("/home/tester/.local/share/kobot");
-        let web = Path::new("/usr/share/kobot/web");
+        let data = Path::new("/home/tester/.local/share/taltho");
+        let web = Path::new("/usr/share/taltho/web");
         let out = update_config_text(
             Some(old),
             data,

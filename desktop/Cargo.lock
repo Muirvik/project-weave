@@ -3257,6 +3257,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "taltho-desktop"
+version = "0.3.0"
+dependencies = [
+ "iana-time-zone",
+ "open",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-notification",
+ "tauri-plugin-single-instance",
+ "ureq",
+ "url",
+]
+
+[[package]]
 name = "tao"
 version = "0.38.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4104,23 +4121,6 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
-]
-
-[[package]]
-name = "kobot-desktop"
-version = "0.2.0"
-dependencies = [
- "iana-time-zone",
- "open",
- "rusqlite",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-notification",
- "tauri-plugin-single-instance",
- "ureq",
- "url",
 ]
 
 [[package]]

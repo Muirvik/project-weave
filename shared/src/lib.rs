@@ -30,9 +30,9 @@ macro_rules! choice {
 }
 
 choice! {
-    /// How much an AI program may reach on the computer where Kobot runs.
+    /// How much an AI program may reach on the computer where Taltho runs.
     RightsMode { Shielded, Full }
-    /// The AI services that can have a login or key in Kobot.
+    /// The AI services that can have a login or key in Taltho.
     Service { Claude, Codex, Antigravity, Opencode, Qwen, QwenTokenPlan }
     AccountKind { Login, Key }
     AccountStatus { Connected, Pending, Problem }
@@ -235,7 +235,7 @@ data! {
         target: Option<String>,
         at: Time,
     }
-    /// One source of the skill library that ships with Kobot.
+    /// One source of the skill library that ships with Taltho.
     LibrarySource { name: String, repo: String, root: String, commit: String, local: String }
     /// One skill in that library list, before it is read.
     LibrarySkill { name: String, description: String, source: usize, path: String, extra: u32, index: usize }
@@ -313,11 +313,11 @@ data! {
         version: String,
         zone: String,
         rights: RightsMode,
-        /// True when Kobot runs inside Docker, so full rights do not reach the host computer.
+        /// True when Taltho runs inside Docker, so full rights do not reach the host computer.
         container: bool,
         /// Whether a sudo password for the real computer is stored in the vault.
         sudo_set: bool,
-        /// The address for other devices in the home network, when Kobot lets them in.
+        /// The address for other devices in the home network, when Taltho lets them in.
         near: String,
         max_upload_mb: u64,
         agents: Vec<Agent>,
@@ -336,9 +336,9 @@ data! {
         setup: bool,
         signed_in: bool,
         version: String,
-        /// The rights that the settings suggest for a new Kobot.
+        /// The rights that the settings suggest for a new Taltho.
         rights: RightsMode,
-        /// True when Kobot runs inside Docker.
+        /// True when Taltho runs inside Docker.
         container: bool,
     }
     SignIn {
@@ -348,7 +348,7 @@ data! {
         device: String,
         /// Only for the very first time: the code from the log of the server.
         code: String,
-        /// Only for the very first time: the rights that Kobot will use.
+        /// Only for the very first time: the rights that Taltho will use.
         mode: Option<RightsMode>,
         /// For an app of its own, such as on a phone: gives the key as `DeviceKey` instead
         /// of in a cookie.
@@ -385,7 +385,7 @@ impl Service {
         }
     }
 
-    /// The service that belongs to a brain id in kobot.toml.
+    /// The service that belongs to a brain id in taltho.toml.
     pub fn of_brain(id: &str) -> Option<Service> {
         let lower = id.to_lowercase();
         if lower.contains("token") && lower.contains("qwen") {
@@ -434,10 +434,10 @@ pub enum Author {
     #[default]
     Owner,
     Agent(String),
-    /// Kobot itself, such as a routine that starts. Messages from before the app got its
-    /// new name still carry the old one.
-    #[serde(alias = "weave")]
-    Kobot,
+    /// Taltho itself, such as a routine that starts. Messages from before the app got its
+    /// new name still carry an old one.
+    #[serde(alias = "kobot", alias = "weave")]
+    Taltho,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -451,7 +451,7 @@ pub enum Part {
     Notice { level: Level, text: String },
 }
 
-/// When a routine runs, in the time zone of `kobot.toml`.
+/// When a routine runs, in the time zone of `taltho.toml`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum When {
@@ -560,7 +560,7 @@ pub enum Ask {
         old: String,
         new: String,
     },
-    /// Changes the rights of the whole Kobot. Only the owner can ask this.
+    /// Changes the rights of the whole Taltho. Only the owner can ask this.
     SetRights {
         mode: RightsMode,
     },
@@ -833,7 +833,7 @@ pub enum Fault {
     BadTime,
     LastMember,
     TooMany,
-    /// A problem outside Kobot, in its own words.
+    /// A problem outside Taltho, in its own words.
     Other(String),
 }
 
@@ -919,10 +919,10 @@ mod tests {
 
     #[test]
     fn messages_from_before_the_new_name_are_still_read() {
-        for text in ["\"weave\"", "\"kobot\""] {
+        for text in ["\"weave\"", "\"kobot\"", "\"taltho\""] {
             let author: Author = serde_json::from_str(text).unwrap();
-            assert_eq!(author, Author::Kobot);
-            assert_eq!(serde_json::to_string(&author).unwrap(), "\"kobot\"");
+            assert_eq!(author, Author::Taltho);
+            assert_eq!(serde_json::to_string(&author).unwrap(), "\"taltho\"");
         }
     }
 

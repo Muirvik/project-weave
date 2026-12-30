@@ -10,9 +10,9 @@ const runId = randomBytes(10).toString('hex');
 const projectPrefix = `we-d-install-${runId}`;
 const fullProject = `${projectPrefix}-full`;
 const shieldedProject = `${projectPrefix}-shielded`;
-const tag = `test-${process.env.KOBOT_TEST_TAG || 'install'}-${runId}`;
-const root = mkdtempSync(`${tmpdir()}/kobot-install-`);
-const env = { ...process.env, KOBOT_TAG: tag };
+const tag = `test-${process.env.TALTHO_TEST_TAG || 'install'}-${runId}`;
+const root = mkdtempSync(`${tmpdir()}/taltho-install-`);
+const env = { ...process.env, TALTHO_TAG: tag };
 const ids = (cmd) => spawnSync('sh', ['-c', cmd], { encoding: 'utf8' }).stdout.split(/\s+/).filter(Boolean);
 const sh = (cmd, more = {}) => execSync(cmd, { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', env, ...more }).trim();
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -53,14 +53,14 @@ args = ["/opt/test-brain.mjs"]
 function override(mode) {
   const brain = readFileSync('test/brain.mjs', 'utf8').replaceAll('$', () => '$$').split('\n').map((l) => `      ${l}`).join('\n');
   return `services:
-  kobot:
+  taltho:
     configs:
-      - source: kobot-config
-        target: /etc/kobot/kobot.toml
+      - source: taltho-config
+        target: /etc/taltho/taltho.toml
       - source: test-brain
         target: /opt/test-brain.mjs
 configs:
-  kobot-config:
+  taltho-config:
     content: |
 ${brainConfig(mode).split('\n').map((l) => `      ${l}`).join('\n')}
   test-brain:
@@ -75,7 +75,7 @@ async function stack(mode, project, port) {
   writeFileSync(over, override(mode));
   const comp = `docker compose -f ${file} -f ${over} -p ${project}`;
   const dockerGid = sh(`stat -c %g /var/run/docker.sock`);
-  const cenv = { ...env, KOBOT_PROJECT: project, KOBOT_PORT: String(port), DOCKER_GID: dockerGid };
+  const cenv = { ...env, TALTHO_PROJECT: project, TALTHO_PORT: String(port), DOCKER_GID: dockerGid };
   const tStart = Date.now();
   sh(`${comp} up -d`, { env: cenv });
   let up = false;
@@ -86,8 +86,8 @@ async function stack(mode, project, port) {
   }
   is(`${mode}: starts from empty storage`, up, true);
   const startupMs = Date.now() - tStart;
-  const logs = sh(`${comp} logs --no-color kobot`, { env: cenv });
-  const code = sh(`${comp} exec -T kobot cat /data/setup-code`, { env: cenv });
+  const logs = sh(`${comp} logs --no-color taltho`, { env: cenv });
+  const code = sh(`${comp} exec -T taltho cat /data/setup-code`, { env: cenv });
   is(`${mode}: setup code stays out of logs`, code.length === 16 && !logs.includes(code));
   const base = `http://127.0.0.1:${port}`;
   const setup = await fetch(`${base}/api/setup`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Test', password: 'long enough', mode }) });
@@ -125,7 +125,7 @@ async function stack(mode, project, port) {
   const answered = answer.message.state === 'done' && JSON.stringify(answer.message.parts).includes('You said: ping');
   is(`${mode}: agent answers inside compose`, answered, true);
   ws.close();
-  const mounts = sh(`docker inspect ${project}-kobot-1 --format '{{range .Mounts}}{{.Source}} {{end}}'`, { env: cenv });
+  const mounts = sh(`docker inspect ${project}-taltho-1 --format '{{range .Mounts}}{{.Source}} {{end}}'`, { env: cenv });
   is(`${mode}: web server has no Docker socket`, mounts.includes('docker.sock'), false);
   if (mode === 'shielded') {
     const boxMounts = sh(`docker inspect ${project}-boxes-1 --format '{{range .Mounts}}{{.Source}} {{end}}'`, { env: cenv });
@@ -137,7 +137,7 @@ async function stack(mode, project, port) {
 try {
   // install.sh must catch a wrong Docker socket group and accept a numeric group without a name.
   const gid = sh('stat -c %g /var/run/docker.sock');
-  const bad = spawnSync('deploy/install.sh', ['full', 'config'], { encoding: 'utf8', env: { ...env, KOBOT_PROJECT: 'we-d-badgid', DOCKER_GID: String(Number(gid) + 1) } });
+  const bad = spawnSync('deploy/install.sh', ['full', 'config'], { encoding: 'utf8', env: { ...env, TALTHO_PROJECT: 'we-d-badgid', DOCKER_GID: String(Number(gid) + 1) } });
   is('install script refuses a wrong Docker socket group', [bad.status !== 0, bad.stderr.includes('does not match group')], [true, true]);
   let unknownGid = 424242;
   while (spawnSync('getent', ['group', String(unknownGid)], { encoding: 'utf8' }).status === 0) unknownGid++;
@@ -146,38 +146,38 @@ try {
   mkdirSync(fakeStat, { recursive: true });
   writeFileSync(`${fakeStat}/stat`, `#!/bin/sh\nif [ "$1" = "-c" ] && [ "$2" = "%g" ]; then echo ${unknownGid}; exit 0; fi\nexec ${statPath} "$@"\n`);
   sh(`chmod 0755 ${fakeStat}/stat`);
-  const gidEnv = { ...env, KOBOT_PROJECT: 'we-d-unknown-gid', PATH: `${fakeStat}:${process.env.PATH}` };
+  const gidEnv = { ...env, TALTHO_PROJECT: 'we-d-unknown-gid', PATH: `${fakeStat}:${process.env.PATH}` };
   delete gidEnv.DOCKER_GID;
   const numeric = spawnSync('deploy/install.sh', ['shielded', 'config'], { encoding: 'utf8', env: gidEnv });
   is('install script accepts a numeric socket group without a name', [numeric.status === 0, numeric.stdout.includes(String(unknownGid)), numeric.stderr.includes('not a known group')], [true, true, false]);
   const numericSet = spawnSync('deploy/install.sh', ['shielded', 'config'], { encoding: 'utf8', env: { ...gidEnv, DOCKER_GID: String(unknownGid) } });
   is('install script accepts DOCKER_GID for an unnamed group', [numericSet.status === 0, numericSet.stderr.includes('not a known group')], [true, false]);
-  const noGid = spawnSync('docker', ['compose', '-f', 'deploy/compose.shielded.yml', 'config'], { encoding: 'utf8', env: { PATH: process.env.PATH, KOBOT_TAG: tag } });
+  const noGid = spawnSync('docker', ['compose', '-f', 'deploy/compose.shielded.yml', 'config'], { encoding: 'utf8', env: { PATH: process.env.PATH, TALTHO_TAG: tag } });
   is('compose explains a missing Docker socket group', [noGid.status !== 0, noGid.stderr.includes('DOCKER_GID')], [true, true]);
   // Check both config files use the same tag variable and the real image config path.
   for (const f of ['deploy/compose.shielded.yml', 'deploy/compose.full.yml']) {
     const text = readFileSync(f, 'utf8');
-    is(`${f}: image version uses one variable and config path is right`, [text.includes('kobot:${KOBOT_TAG:-'), text.includes('target: /etc/kobot/kobot.toml'), text.includes('/data/kobot.toml')], [true, true, false]);
+    is(`${f}: image version uses one variable and config path is right`, [text.includes('taltho:${TALTHO_TAG:-'), text.includes('target: /etc/taltho/taltho.toml'), text.includes('/data/taltho.toml')], [true, true, false]);
   }
   // Build images for our test tag (explicitly, not a version from another test).
   sh('deploy/build.sh');
-  is('shipped shielded config passes the program check', sh(`docker run --rm kobot:${tag} kobot check /etc/kobot/kobot-shielded.toml`), 'ok');
-  is('shipped full config passes the program check', sh(`docker run --rm kobot:${tag} kobot check /etc/kobot/kobot-full.toml`), 'ok');
+  is('shipped shielded config passes the program check', sh(`docker run --rm taltho:${tag} taltho check /etc/taltho/taltho-shielded.toml`), 'ok');
+  is('shipped full config passes the program check', sh(`docker run --rm taltho:${tag} taltho check /etc/taltho/taltho-full.toml`), 'ok');
   // Every shipped AI program must really exist and answer ACP initialize in the box.
-  const versions = sh(`docker run --rm --user agent --entrypoint sh kobot-box:${tag} -c 'claude-agent-acp --version; codex --version; antigravity --version; opencode --version; qwen --version'`);
+  const versions = sh(`docker run --rm --user agent --entrypoint sh taltho-box:${tag} -c 'claude-agent-acp --version; codex --version; antigravity --version; opencode --version; qwen --version'`);
   is('box has the real versions of all six AI programs', ['0.120.1', '0.180.0', '1.6.2', '2.6.7', '0.33.1'].map((v) => versions.includes(v)), [true, true, true, true, true]);
-  const init = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'kobot', version: '0.1.0' } } }).replaceAll("'", "'\\''");
+  const init = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'taltho', version: '0.1.0' } } }).replaceAll("'", "'\\''");
   const probes = [
     ['Claude', 'claude-agent-acp', ''],
     ['Codex', 'codex-acp', ''],
     ['Antigravity', 'antigravity acp', ''],
     ['OpenCode', 'opencode acp', ''],
     ['Qwen', 'qwen --acp', ''],
-    ['Qwen Token Plan', 'qwen --acp', 'mkdir -p "$HOME/.qwen"; cp /etc/kobot/qwen-token-plan.json "$HOME/.qwen/settings.json"; export QWEN_TOKEN_PLAN_API_KEY=test-key'],
+    ['Qwen Token Plan', 'qwen --acp', 'mkdir -p "$HOME/.qwen"; cp /etc/taltho/qwen-token-plan.json "$HOME/.qwen/settings.json"; export QWEN_TOKEN_PLAN_API_KEY=test-key'],
   ];
   for (const [name, command, pre] of probes) {
     const script = `${pre ? pre + '; ' : ''}(printf '%s\\n' '${init}'; sleep 4) | timeout 10 ${command}`;
-    const r = spawnSync('docker', ['run', '--rm', '--user', 'agent', '--entrypoint', 'sh', `kobot-box:${tag}`, '-c', script], { encoding: 'utf8', timeout: 25000 });
+    const r = spawnSync('docker', ['run', '--rm', '--user', 'agent', '--entrypoint', 'sh', `taltho-box:${tag}`, '-c', script], { encoding: 'utf8', timeout: 25000 });
     const ok = r.status === 0 && r.stdout.includes('"result"') && /"protocolVersion"\s*:\s*1/.test(r.stdout);
     if (ok) good++; else wrong.push(`${name} program did not start: ${command}: ${(r.stderr || r.stdout || String(r.error || '')).slice(0, 300)}`);
   }
@@ -185,10 +185,10 @@ try {
   const ctx = `${root}/brain-image`;
   mkdirSync(ctx, { recursive: true });
   copyFileSync('test/brain.mjs', `${ctx}/brain.mjs`);
-  writeFileSync(`${ctx}/eigen.Dockerfile`, `FROM kobot:${tag}\nUSER root\nCOPY brain.mjs /opt/test-brain.mjs\nRUN chmod 0644 /opt/test-brain.mjs\nUSER node\n`);
-  writeFileSync(`${ctx}/box.Dockerfile`, `FROM kobot-box:${tag}\nUSER root\nCOPY brain.mjs /opt/test-brain.mjs\nRUN chmod 0644 /opt/test-brain.mjs\nUSER agent\n`);
-  sh(`docker build -q -f ${ctx}/eigen.Dockerfile -t kobot:${tag} ${ctx}`, { env: { ...env, DOCKER_BUILDKIT: '0' } });
-  sh(`docker build -q -f ${ctx}/box.Dockerfile -t kobot-box:${tag} ${ctx}`, { env: { ...env, DOCKER_BUILDKIT: '0' } });
+  writeFileSync(`${ctx}/eigen.Dockerfile`, `FROM taltho:${tag}\nUSER root\nCOPY brain.mjs /opt/test-brain.mjs\nRUN chmod 0644 /opt/test-brain.mjs\nUSER node\n`);
+  writeFileSync(`${ctx}/box.Dockerfile`, `FROM taltho-box:${tag}\nUSER root\nCOPY brain.mjs /opt/test-brain.mjs\nRUN chmod 0644 /opt/test-brain.mjs\nUSER agent\n`);
+  sh(`docker build -q -f ${ctx}/eigen.Dockerfile -t taltho:${tag} ${ctx}`, { env: { ...env, DOCKER_BUILDKIT: '0' } });
+  sh(`docker build -q -f ${ctx}/box.Dockerfile -t taltho-box:${tag} ${ctx}`, { env: { ...env, DOCKER_BUILDKIT: '0' } });
   const p1 = await freePort();
   const p2 = await freePort();
   await stack('full', fullProject, p1);
@@ -198,13 +198,13 @@ try {
 } finally {
   for (const project of [fullProject, shieldedProject]) {
     try {
-      sh(`docker compose -f deploy/compose.full.yml -p ${project} down -v --remove-orphans`, { env: { ...env, KOBOT_PROJECT: project, DOCKER_GID: sh('stat -c %g /var/run/docker.sock') } });
+      sh(`docker compose -f deploy/compose.full.yml -p ${project} down -v --remove-orphans`, { env: { ...env, TALTHO_PROJECT: project, DOCKER_GID: sh('stat -c %g /var/run/docker.sock') } });
     } catch {}
     try {
-      sh(`docker compose -f deploy/compose.shielded.yml -p ${project} down -v --remove-orphans`, { env: { ...env, KOBOT_PROJECT: project, DOCKER_GID: sh('stat -c %g /var/run/docker.sock') } });
+      sh(`docker compose -f deploy/compose.shielded.yml -p ${project} down -v --remove-orphans`, { env: { ...env, TALTHO_PROJECT: project, DOCKER_GID: sh('stat -c %g /var/run/docker.sock') } });
     } catch {}
   }
-  for (const img of [`kobot:${tag}`, `kobot-box:${tag}`, `kobot-boxes:${tag}`]) {
+  for (const img of [`taltho:${tag}`, `taltho-box:${tag}`, `taltho-boxes:${tag}`]) {
     try { sh(`docker image rm -f ${img}`); } catch {}
   }
   for (const prefix of [`${fullProject}-box-`, `${shieldedProject}-box-`]) {

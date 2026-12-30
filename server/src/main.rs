@@ -1,4 +1,4 @@
-//! Kobot: your own agents, in your own place.
+//! Taltho: your own agents, in your own place.
 
 mod accounts;
 mod acp;
@@ -27,30 +27,30 @@ mod vault;
 mod visitor;
 mod web;
 
-use kobot_shared::RightsMode;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
+use taltho_shared::RightsMode;
 
 #[cfg(unix)]
 use tokio::signal::unix::{SignalKind, signal};
 
-const HELP: &str = "kobot serve [kobot.toml]   runs Kobot
-kobot check [kobot.toml]   checks the settings and stops
-kobot import OLD.db FILES [kobot.toml]
-                           fills a new Kobot with the data of the previous app
-kobot pack FOLDER          packs the built web app
-kobot tools                the tools of an agent, started by its brain
-kobot boxes [kobot.toml]   the small part with Docker access for shielded computers
-kobot --help               shows this short help
+const HELP: &str = "taltho serve [taltho.toml]   runs Taltho
+taltho check [taltho.toml]   checks the settings and stops
+taltho import OLD.db FILES [taltho.toml]
+                           fills a new Taltho with the data of the previous app
+taltho pack FOLDER          packs the built web app
+taltho tools                the tools of an agent, started by its brain
+taltho boxes [taltho.toml]   the small part with Docker access for shielded computers
+taltho --help               shows this short help
 ";
 
 #[tokio::main]
 async fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let settings = |rest: &[&str]| PathBuf::from(rest.first().copied().unwrap_or("kobot.toml"));
+    let settings = |rest: &[&str]| PathBuf::from(rest.first().copied().unwrap_or("taltho.toml"));
     let done = match args.as_slice() {
         ["--help"] | ["-h"] | ["help"] => {
             println!("{HELP}");
@@ -81,7 +81,7 @@ async fn main() -> ExitCode {
         ["boxssh", rest @ ..] => {
             boxes::boxssh(&rest.iter().map(|s| s.to_string()).collect::<Vec<_>>()).await
         }
-        _ => Err("unknown command; use kobot --help for the short list".into()),
+        _ => Err("unknown command; use taltho --help for the short list".into()),
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,
@@ -93,7 +93,7 @@ async fn main() -> ExitCode {
             if internal {
                 eprintln!("{e}");
             } else {
-                eprintln!("kobot: {e}");
+                eprintln!("taltho: {e}");
             }
             ExitCode::FAILURE
         }
@@ -127,27 +127,27 @@ async fn serve(path: &Path) -> Result<(), String> {
     let lock_file = lock_opts.open(&lock_path).map_err(say(&lock_path))?;
     if let Err(e) = fs2::FileExt::try_lock_exclusive(&lock_file) {
         return Err(format!(
-            "another Kobot server is already using this data folder; stop it first ({e})"
+            "another Taltho server is already using this data folder; stop it first ({e})"
         ));
     }
     let web = web::Web::load(&config.web)?;
     before::adopt_database(&config.data)?;
-    let store = store::Store::open(&config.data.join("kobot.db"))?;
+    let store = store::Store::open(&config.data.join("taltho.db"))?;
     store
         .ensure_rights(config.rights.mode.unwrap_or(RightsMode::Shielded))
         .map_err(|e| format!("rights: {e}"))?;
     let listen = config.listen;
     let hub = Arc::new(hub::Hub::new(config, store).map_err(|e| match e {
-        kobot_shared::Fault::Other(t) => t,
+        taltho_shared::Fault::Other(t) => t,
         other => format!("{other:?}"),
     })?);
     accounts::recover_startup(&hub).map_err(|e| match e {
-        kobot_shared::Fault::Other(t) => t,
+        taltho_shared::Fault::Other(t) => t,
         other => format!("{other:?}"),
     })?;
     if auth::setup_code(&hub)?.is_some() {
         println!(
-            "kobot: use kobot-server link or read setup-code in the data folder to create the owner"
+            "taltho: use taltho-server link or read setup-code in the data folder to create the owner"
         );
     }
     // Before anything new starts: finish what a stop cut off.
@@ -162,12 +162,12 @@ async fn serve(path: &Path) -> Result<(), String> {
     let door = tokio::net::TcpListener::bind(listen)
         .await
         .map_err(|e| format!("{listen}: {e}"))?;
-    println!("kobot: {} listens on {listen}", env!("CARGO_PKG_VERSION"));
+    println!("taltho: {} listens on {listen}", env!("CARGO_PKG_VERSION"));
     #[cfg(unix)]
     let mut term = signal(SignalKind::terminate()).map_err(|e| e.to_string())?;
     #[cfg(unix)]
     let mut hangup = signal(SignalKind::hangup()).map_err(|e| e.to_string())?;
-    let watch_stdin = std::env::var_os("KOBOT_WATCH_STDIN").is_some_and(|v| v != "0");
+    let watch_stdin = std::env::var_os("TALTHO_WATCH_STDIN").is_some_and(|v| v != "0");
     tokio::spawn(async move {
         tokio::select! {
             _ = async {

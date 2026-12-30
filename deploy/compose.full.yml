@@ -1,30 +1,30 @@
 # Full-rights setup inside Docker: no Docker socket and no boxes service.
 # Full rights only reach this container and its data volume, not the host computer.
-# For local files and programs on your computer, run Kobot directly or use the desktop app.
-# Variables: KOBOT_TAG (same version for all images), KOBOT_PROJECT, KOBOT_PORT, KOBOT_PUBLIC_URL (for phone notifications).
-name: ${KOBOT_PROJECT:-kobot-full}
+# For local files and programs on your computer, run Taltho directly or use the desktop app.
+# Variables: TALTHO_TAG (same version for all images), TALTHO_PROJECT, TALTHO_PORT, TALTHO_PUBLIC_URL (for phone notifications).
+name: ${TALTHO_PROJECT:-taltho-full}
 services:
-  kobot:
-    image: kobot:${KOBOT_TAG:-0.2.0}
+  taltho:
+    image: taltho:${TALTHO_TAG:-0.3.0}
     user: "1000:1000"
     ports:
-      - "127.0.0.1:${KOBOT_PORT:-8790}:8790"
+      - "127.0.0.1:${TALTHO_PORT:-8790}:8790"
     volumes:
       - data:/data
     configs:
-      - source: kobot-config
-        target: /etc/kobot/kobot.toml
+      - source: taltho-config
+        target: /etc/taltho/taltho.toml
     restart: unless-stopped
 volumes:
   data:
-    name: ${KOBOT_PROJECT:-kobot-full}-data
+    name: ${TALTHO_PROJECT:-taltho-full}-data
 configs:
-  kobot-config:
+  taltho-config:
     content: |
       listen = "0.0.0.0:8790"
       data = "/data"
       web = "/srv/web"
-      zone = "${KOBOT_ZONE:-Europe/Amsterdam}"
+      zone = "${TALTHO_ZONE:-Europe/Amsterdam}"
       trusted_proxy = "127.0.0.1"
       max_upload_mb = 64
 
@@ -39,7 +39,7 @@ configs:
       hops = 6
 
       [push]
-      public_url = "${KOBOT_PUBLIC_URL:-}"
+      public_url = "${TALTHO_PUBLIC_URL:-}"
 
       [[brain]]
       id = "claude"

@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use base64::Engine;
 use chacha20poly1305::aead::{Aead, Payload};
 use chacha20poly1305::{KeyInit, XChaCha20Poly1305, XNonce};
-use kobot_shared::Fault;
+use taltho_shared::Fault;
 
 /// A plain value is at most this large.
 const PLAIN_MOST: usize = 256 << 10;
@@ -203,7 +203,7 @@ mod tests {
 
     #[test]
     fn a_value_survives_round_trip_and_wrong_aad_fails() {
-        let dir = std::env::temp_dir().join(format!("kobot-vault-{}", crate::reply::random(6)));
+        let dir = std::env::temp_dir().join(format!("taltho-vault-{}", crate::reply::random(6)));
         std::fs::create_dir_all(&dir).unwrap();
         let v = Vault::new(&dir);
         let hidden = v.seal("secret", b"hello secret").unwrap();
@@ -226,7 +226,7 @@ mod tests {
 
     #[test]
     fn a_missing_key_with_encrypted_data_is_refused_and_not_made_again() {
-        let dir = std::env::temp_dir().join(format!("kobot-vault-{}", crate::reply::random(6)));
+        let dir = std::env::temp_dir().join(format!("taltho-vault-{}", crate::reply::random(6)));
         std::fs::create_dir_all(&dir).unwrap();
         let v = Vault::new(&dir);
         assert!(v.seal("secret", b"hello").is_ok());

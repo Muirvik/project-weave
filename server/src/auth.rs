@@ -6,7 +6,7 @@ use std::sync::Arc;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::{Algorithm, Argon2, Params, Version};
 use axum::http::header::{self, HeaderMap};
-use kobot_shared::{Fault, Pairing, Time};
+use taltho_shared::{Fault, Pairing, Time};
 use tokio::sync::Semaphore;
 
 use crate::hub::{Hub, db};
@@ -99,7 +99,7 @@ pub fn device_cookie(key: &str, who: Visitor) -> String {
 /// `Strict`: another site can never let the browser use this cookie.
 pub fn cookie(key: &str, seconds: i64, who: Visitor) -> String {
     let secure = if who.https { "; Secure" } else { "" };
-    format!("kobot={key}; Path=/; Max-Age={seconds}; HttpOnly; SameSite=Strict{secure}")
+    format!("taltho={key}; Path=/; Max-Age={seconds}; HttpOnly; SameSite=Strict{secure}")
 }
 
 /// The key of a device: an app sends it by itself, a browser has it in the cookie.
@@ -119,7 +119,7 @@ fn key(headers: &HeaderMap) -> Option<&str> {
             .flat_map(|v| v.split(';'))
             .find_map(|c| c.trim().strip_prefix(name)?.strip_prefix('='))
     };
-    named("kobot").or_else(|| named(before::NAME))
+    named("taltho").or_else(|| before::NAMES.into_iter().find_map(named))
 }
 
 /// The device behind a request, when it is signed in.
@@ -252,14 +252,16 @@ mod tests {
     #[test]
     fn the_cookie() {
         let mut h = HeaderMap::new();
-        h.insert("cookie", "a=b; kobot=xyz; c=d".parse().unwrap());
+        h.insert("cookie", "a=b; taltho=xyz; c=d".parse().unwrap());
         assert_eq!(key(&h), Some("xyz"));
         // A browser that signed in before the app got its new name stays signed in.
         h.insert("cookie", "weave=old; a=b".parse().unwrap());
         assert_eq!(key(&h), Some("old"));
-        h.insert("cookie", "weave=old; kobot=new".parse().unwrap());
+        h.insert("cookie", "weave=older; kobot=old".parse().unwrap());
+        assert_eq!(key(&h), Some("old"));
+        h.insert("cookie", "kobot=old; taltho=new".parse().unwrap());
         assert_eq!(key(&h), Some("new"));
-        h.insert("cookie", "notkobot=xyz".parse().unwrap());
+        h.insert("cookie", "nottaltho=xyz".parse().unwrap());
         assert_eq!(key(&h), None);
         h.insert("authorization", "Bearer abc".parse().unwrap());
         assert_eq!(key(&h), Some("abc"));

@@ -17,12 +17,12 @@ fn field(key: &str, fallback: &'static str) -> String {
 
 pub fn name() -> &'static str {
     static NAME: OnceLock<String> = OnceLock::new();
-    NAME.get_or_init(|| field("name", "Kobot")).as_str()
+    NAME.get_or_init(|| field("name", "Taltho")).as_str()
 }
 
 pub fn color() -> &'static str {
     static COLOR: OnceLock<String> = OnceLock::new();
-    COLOR.get_or_init(|| field("color", "#6c86ea")).as_str()
+    COLOR.get_or_init(|| field("color", "#ffb57d")).as_str()
 }
 
 #[cfg(test)]
@@ -31,7 +31,8 @@ mod tests {
 
     #[test]
     fn brand_name_and_color_come_from_the_single_brand_file() {
-        assert_eq!(name(), "Kobot");
+        assert_eq!(name(), "Taltho");
         assert!(color().starts_with('#') && color().len() == 7);
+        assert!(include_str!("../static/icon.svg").contains(color()));
     }
 }

@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Kobot",
-  "version": "0.2.0",
-  "identifier": "io.kobot.desktop",
+  "productName": "Taltho",
+  "version": "0.3.0",
+  "identifier": "io.taltho.desktop",
   "build": {
     "frontendDist": "dist"
   },

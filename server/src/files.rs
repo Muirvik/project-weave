@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use futures_util::{Stream, StreamExt};
-use kobot_shared::{Author, Fault, File, FileEntry, Message, Part};
 use sha2::{Digest, Sha256};
+use taltho_shared::{Author, Fault, File, FileEntry, Message, Part};
 use tokio::io::AsyncWriteExt;
 use tokio::time::{Instant, timeout};
 
@@ -40,7 +40,7 @@ pub async fn save<B: AsRef<[u8]>>(
     let place = timeout(SILENT, hub.uploads.acquire()).await;
     let _place = place.map_err(|_| Fault::TooMany)?;
     let ours = |e: std::io::Error| {
-        eprintln!("kobot: files: {e}");
+        eprintln!("taltho: files: {e}");
         Fault::Other("the file could not be saved".into())
     };
     let most = hub.config.max_upload_mb << 20;
@@ -87,7 +87,7 @@ pub async fn save<B: AsRef<[u8]>>(
     })
 }
 
-/// Removes what was still coming in when Kobot stopped.
+/// Removes what was still coming in when Taltho stopped.
 pub fn clean(hub: &Hub) {
     let Ok(list) = std::fs::read_dir(hub.config.data.join("files")) else {
         return;
@@ -102,16 +102,16 @@ pub fn clean(hub: &Hub) {
 /// All stored files, with the newest chat and agent where each one was sent.
 pub fn list(hub: &Hub) -> Result<Vec<FileEntry>, Fault> {
     let rows = db(hub.store.all_files())?;
-    let agents: HashMap<String, String> = db(hub.store.all::<kobot_shared::Agent>())?
+    let agents: HashMap<String, String> = db(hub.store.all::<taltho_shared::Agent>())?
         .into_iter()
         .map(|a| (a.id, a.name))
         .collect();
-    let chats: HashMap<String, String> = db(hub.store.all::<kobot_shared::Chat>())?
+    let chats: HashMap<String, String> = db(hub.store.all::<taltho_shared::Chat>())?
         .into_iter()
         .map(|c| {
             let title = if !c.title.is_empty() {
                 c.title.clone()
-            } else if c.kind == kobot_shared::ChatKind::Direct {
+            } else if c.kind == taltho_shared::ChatKind::Direct {
                 c.members
                     .first()
                     .and_then(|id| agents.get(id))

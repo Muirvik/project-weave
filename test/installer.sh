@@ -4,10 +4,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$(mktemp -d)
-export HOME="$root/Home folder" KOBOT_DIR="$root/My Kobot" KOBOT_PROJECT=kobot-local-qa
-export XDG_CONFIG_HOME="$HOME/.config" PATH="$root/bin:$PATH" KOBOT_LANG=en
+export HOME="$root/Home folder" TALTHO_DIR="$root/My Taltho" TALTHO_PROJECT=taltho-local-qa
+export XDG_CONFIG_HOME="$HOME/.config" PATH="$root/bin:$PATH" TALTHO_LANG=en
 src="$root/Local release"
-link=$HOME/.local/bin/kobot-server
+link=$HOME/.local/bin/taltho-server
 mkdir -p "$src"/{deploy,web/dist,target/release} "$HOME" "$root/bin"
 cleanup() {
   "$root/bin/systemctl" --user stop || true
@@ -15,13 +15,13 @@ cleanup() {
 }
 trap cleanup EXIT
 cp install.sh "$src/"
-cp deploy/{compose.shielded.yml,kobot-full.toml} "$src/deploy/"
-cp target/release/kobot "$src/target/release/"
+cp deploy/{compose.shielded.yml,taltho-full.toml} "$src/deploy/"
+cp target/release/taltho "$src/target/release/"
 touch "$src/web/dist/index.html" "$src/RELEASE"
 cat >"$root/bin/systemctl" <<'STUB'
 #!/usr/bin/env bash
 set -eu
-dir="$HOME/../My Kobot"
+dir="$HOME/../My Taltho"
 pid="$HOME/server.pid"
 case "$2" in
   start)
@@ -32,13 +32,13 @@ case "$2" in
       rm "$HOME/fail"
       exit 1
     fi
-    "$dir/app/target/release/kobot" serve "$dir/kobot.toml" </dev/null 9>&- >"$HOME/log" 2>&1 &
+    "$dir/app/target/release/taltho" serve "$dir/taltho.toml" </dev/null 9>&- >"$HOME/log" 2>&1 &
     echo $! >"$pid" ;;
   stop|disable)
     if [ -e "$HOME/no-stop" ]; then exit 1; fi
     if [ -s "$pid" ]; then
       p=$(cat "$pid")
-      if [ "$(readlink "/proc/$p/exe" || true)" = "$(realpath "$dir/app/target/release/kobot")" ]; then
+      if [ "$(readlink "/proc/$p/exe" || true)" = "$(realpath "$dir/app/target/release/taltho")" ]; then
         kill -TERM "$p"
         for _ in {1..100}; do [ -L "/proc/$p/exe" ] || break; sleep .05; done
       fi
@@ -56,18 +56,18 @@ port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); pr
 n=0
 ok() { n=$((n+1)); echo "ok $n $*"; }
 run() { bash "$src/install.sh" "$@" --yes --programs no >"$root/out" 2>&1; }
-manage() { env -u KOBOT_DIR "$link" "$@" --yes >"$root/out" 2>&1; }
+manage() { env -u TALTHO_DIR "$link" "$@" --yes >"$root/out" 2>&1; }
 fails() { if "$@"; then echo "Unexpected success: $*"; exit 1; fi; }
 alive() { curl --noproxy '*' -fsS "http://127.0.0.1:$port/health" >/dev/null; }
 install_local() { run install --place pc --rights full --port "$port"; }
-KOBOT_PROJECT='bad.*' fails install_local
-test ! -e "$KOBOT_DIR/settings"; ok 'reject an invalid project name'
+TALTHO_PROJECT='bad.*' fails install_local
+test ! -e "$TALTHO_DIR/settings"; ok 'reject an invalid project name'
 touch "$HOME/interrupt"
 fails install_local
-test ! -e "$KOBOT_DIR/settings"; ok 'interrupted first install can be retried'
+test ! -e "$TALTHO_DIR/settings"; ok 'interrupted first install can be retried'
 install_local
 alive; ok 'install with spaces'
-echo original >"$KOBOT_DIR/data/marker"
+echo original >"$TALTHO_DIR/data/marker"
 fails install_local
 alive; ok 'second install refused'
 manage backup
@@ -77,8 +77,8 @@ chmod +x "$root/bin/gzip"
 fails manage backup
 fails run update
 rm "$root/bin/gzip"
-alive; grep -qx original "$KOBOT_DIR/data/marker"
-! compgen -G "$KOBOT_DIR/backups/*.part" >/dev/null || exit 1
+alive; grep -qx original "$TALTHO_DIR/data/marker"
+! compgen -G "$TALTHO_DIR/backups/*.part" >/dev/null || exit 1
 ok 'a broken backup cannot replace data or leave the service stopped'
 manage stop
 manage backup
@@ -88,19 +88,19 @@ touch "$HOME/no-stop"
 fails run update
 rm "$HOME/no-stop"
 alive; ok 'failed stop blocks update'
-touch "$KOBOT_DIR/backups/zzz.tar.gz" "$HOME/fail"
+touch "$TALTHO_DIR/backups/zzz.tar.gz" "$HOME/fail"
 fails run update
-alive; grep -qx original "$KOBOT_DIR/data/marker"; ok 'failed start restores this backup'
+alive; grep -qx original "$TALTHO_DIR/data/marker"; ok 'failed start restores this backup'
 touch "$HOME/interrupt"
 fails run update
-alive; grep -qx original "$KOBOT_DIR/data/marker"; ok 'interrupted update rolls back'
+alive; grep -qx original "$TALTHO_DIR/data/marker"; ok 'interrupted update rolls back'
 for _ in {1..3}; do manage backup; done
 run update
-alive; copies=("$KOBOT_DIR"/backups/[0-9]*.tar.gz)
-[ "${#copies[@]}" = 5 ]; test -e "$KOBOT_DIR/backups/zzz.tar.gz"; ok 'update and rotate only installer archives'
+alive; copies=("$TALTHO_DIR"/backups/[0-9]*.tar.gz)
+[ "${#copies[@]}" = 5 ]; test -e "$TALTHO_DIR/backups/zzz.tar.gz"; ok 'update and rotate only installer archives'
 manage uninstall
-test ! -L "$link"; grep -qx original "$KOBOT_DIR/data/marker"; ok 'keep data'
+test ! -L "$link"; grep -qx original "$TALTHO_DIR/data/marker"; ok 'keep data'
 install_local
-alive; grep -qx original "$KOBOT_DIR/data/marker"; ok 'reinstall'
+alive; grep -qx original "$TALTHO_DIR/data/marker"; ok 'reinstall'
 manage uninstall --erase-data
-test ! -e "$KOBOT_DIR"; ok 'explicit erase'
+test ! -e "$TALTHO_DIR"; ok 'explicit erase'

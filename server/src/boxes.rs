@@ -1,4 +1,4 @@
-//! `kobot boxes`: the small separate part that talks to Docker and keeps one shielded
+//! `taltho boxes`: the small separate part that talks to Docker and keeps one shielded
 //! computer for each agent. It accepts only fixed commands for boxes it made itself.
 
 use std::collections::BTreeMap;
@@ -9,9 +9,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine;
-use kobot_shared::{Computer, RightsMode};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use taltho_shared::{Computer, RightsMode};
 use tokio::io::{
     AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader,
 };
@@ -27,11 +27,11 @@ use crate::hub::{Hub, RIGHTS_BAD};
 use crate::reply::random;
 
 /// Where the tools socket is mounted in every shielded computer.
-pub const TOOLS_DIR: &str = "/run/kobot";
+pub const TOOLS_DIR: &str = "/run/taltho";
 /// The inside path of the tools socket.
-pub const TOOLS_SOCKET: &str = "/run/kobot/tools.sock";
-/// Where box images keep the Kobot program, used for the agent tools inside.
-pub const KOBOT_IN_BOX: &str = "/usr/local/bin/kobot";
+pub const TOOLS_SOCKET: &str = "/run/taltho/tools.sock";
+/// Where box images keep the Taltho program, used for the agent tools inside.
+pub const TALTHO_IN_BOX: &str = "/usr/local/bin/taltho";
 /// The home and work folder inside a shielded computer.
 pub const BOX_HOME: &str = "/home/agent";
 pub const BOX_WORK: &str = "/home/agent/work";
@@ -192,8 +192,8 @@ async fn call(config: &Config, req: &Req) -> Result<Resp, String> {
     let path = config.boxes_socket();
     let stream = timeout(Duration::from_secs(10), UnixStream::connect(&path))
         .await
-        .map_err(|_| "the shielded computer is not available; start kobot boxes".to_string())?
-        .map_err(|_| "the shielded computer is not available; start kobot boxes".to_string())?;
+        .map_err(|_| "the shielded computer is not available; start taltho boxes".to_string())?
+        .map_err(|_| "the shielded computer is not available; start taltho boxes".to_string())?;
     let (read, mut write) = stream.into_split();
     let mut read = BufReader::new(read);
     let mut line = serde_json::to_string(req).map_err(|e| e.to_string())?;
@@ -446,7 +446,7 @@ async fn read_frame<R: AsyncRead + Unpin>(r: &mut R) -> std::io::Result<Option<(
 }
 
 /// Starts the brain inside its computer. The stream carries the same ACP lines as a
-/// local process, so the rest of Kobot does not know the difference.
+/// local process, so the rest of Taltho does not know the difference.
 pub async fn exec(
     config: &Config,
     agent: &str,
@@ -457,8 +457,8 @@ pub async fn exec(
     let path = config.boxes_socket();
     let stream = timeout(Duration::from_secs(10), UnixStream::connect(&path))
         .await
-        .map_err(|_| "the shielded computer is not available; start kobot boxes".to_string())?
-        .map_err(|_| "the shielded computer is not available; start kobot boxes".to_string())?;
+        .map_err(|_| "the shielded computer is not available; start taltho boxes".to_string())?
+        .map_err(|_| "the shielded computer is not available; start taltho boxes".to_string())?;
     let req = Req::Exec {
         agent: agent.into(),
         command: command.into(),
@@ -525,7 +525,7 @@ pub async fn exec(
     ))
 }
 
-/// Copies a file from the shared files of Kobot into the inbox of one computer.
+/// Copies a file from the shared files of Taltho into the inbox of one computer.
 pub async fn put_file(
     config: &Config,
     agent: &str,
@@ -535,8 +535,8 @@ pub async fn put_file(
     let path = config.boxes_socket();
     let stream = timeout(Duration::from_secs(10), UnixStream::connect(&path))
         .await
-        .map_err(|_| "the shielded computer is not available; start kobot boxes".to_string())?
-        .map_err(|_| "the shielded computer is not available; start kobot boxes".to_string())?;
+        .map_err(|_| "the shielded computer is not available; start taltho boxes".to_string())?
+        .map_err(|_| "the shielded computer is not available; start taltho boxes".to_string())?;
     let req = Req::PutFile {
         agent: agent.into(),
         name: name.into(),
@@ -645,15 +645,15 @@ impl Boxes {
     fn labels(&self) -> Vec<String> {
         vec![
             "--label".into(),
-            "kobot.box=1".into(),
+            "taltho.box=1".into(),
             "--label".into(),
-            format!("kobot.instance={}", self.instance),
+            format!("taltho.instance={}", self.instance),
         ]
     }
 
     /// Made by this program, also when that was before the app got its new name.
     fn ours(&self, labels: &Value) -> bool {
-        ["kobot", before::NAME].iter().any(|app| {
+        std::iter::once("taltho").chain(before::NAMES).any(|app| {
             labels[format!("{app}.box")] == "1"
                 && labels[format!("{app}.instance")] == self.instance
         })
@@ -727,7 +727,7 @@ impl Boxes {
         let mut args = vec!["volume".into(), "create".into()];
         args.extend(self.labels());
         args.push("--label".into());
-        args.push(format!("kobot.agent={agent}"));
+        args.push(format!("taltho.agent={agent}"));
         args.push(name);
         self.docker(&args).await.map(drop)
     }
@@ -820,7 +820,7 @@ impl Boxes {
             args.extend(self.labels());
             args.extend([
                 "--label".into(),
-                format!("kobot.agent={agent}"),
+                format!("taltho.agent={agent}"),
                 "--user".into(),
                 "agent".into(),
                 "--workdir".into(),
@@ -897,7 +897,7 @@ impl Boxes {
             "--pids-limit".into(),
             "32".into(),
             "--entrypoint".into(),
-            KOBOT_IN_BOX.into(),
+            TALTHO_IN_BOX.into(),
             self.b.image.clone(),
             "netguard".into(),
             if open { "open".into() } else { "closed".into() },
@@ -956,7 +956,7 @@ impl Boxes {
             "--user".into(),
             "agent".into(),
             self.container(agent),
-            KOBOT_IN_BOX.into(),
+            TALTHO_IN_BOX.into(),
             "boxlogin".into(),
             "clear".into(),
             service.into(),
@@ -1092,8 +1092,8 @@ impl Boxes {
     /// Such a container keeps the home volume in use, so it could not be deleted.
     async fn drop_measuring(&self, agent: Option<&str>) {
         let label = match agent {
-            Some(agent) => format!("label=kobot.measure={agent}"),
-            None => "label=kobot.measure".into(),
+            Some(agent) => format!("label=taltho.measure={agent}"),
+            None => "label=taltho.measure".into(),
         };
         let Ok(ids) = self
             .docker(&[
@@ -1102,7 +1102,7 @@ impl Boxes {
                 "--filter".into(),
                 label,
                 "--filter".into(),
-                format!("label=kobot.instance={}", self.instance),
+                format!("label=taltho.instance={}", self.instance),
             ])
             .await
         else {
@@ -1120,9 +1120,9 @@ impl Boxes {
                 "run".into(),
                 "--rm".into(),
                 "--label".into(),
-                format!("kobot.measure={agent}"),
+                format!("taltho.measure={agent}"),
                 "--label".into(),
-                format!("kobot.instance={}", self.instance),
+                format!("taltho.instance={}", self.instance),
                 "--network".into(),
                 "none".into(),
                 "--cap-drop".into(),
@@ -1268,7 +1268,7 @@ impl Boxes {
             .arg("-w")
             .arg(BOX_WORK)
             .arg(self.container(agent))
-            .arg(KOBOT_IN_BOX)
+            .arg(TALTHO_IN_BOX)
             .arg("boxrun")
             .arg("--")
             .arg(command)
@@ -1305,7 +1305,7 @@ impl Boxes {
             .arg("-w")
             .arg(BOX_WORK)
             .arg(self.container(agent))
-            .arg(KOBOT_IN_BOX)
+            .arg(TALTHO_IN_BOX)
             .arg("boxput")
             .arg(name)
             .stdin(Stdio::piped())
@@ -1390,7 +1390,7 @@ impl Boxes {
             .arg("--user")
             .arg("agent")
             .arg(self.container(agent))
-            .arg(KOBOT_IN_BOX)
+            .arg(TALTHO_IN_BOX)
             .arg("boxlogin")
             .arg("put")
             .arg(service)
@@ -1433,7 +1433,7 @@ impl Boxes {
             .arg("--user")
             .arg("agent")
             .arg(self.container(agent))
-            .arg(KOBOT_IN_BOX)
+            .arg(TALTHO_IN_BOX)
             .arg("boxssh")
             .arg("put")
             .stdin(Stdio::piped())
@@ -1474,7 +1474,7 @@ impl Boxes {
             "--user".into(),
             "agent".into(),
             self.container(agent),
-            KOBOT_IN_BOX.into(),
+            TALTHO_IN_BOX.into(),
             "boxssh".into(),
             "test".into(),
             alias.into(),
@@ -1500,7 +1500,7 @@ impl Boxes {
             "--user".into(),
             "agent".into(),
             self.container(agent),
-            KOBOT_IN_BOX.into(),
+            TALTHO_IN_BOX.into(),
             "boxlogin".into(),
             "get".into(),
             service.into(),
@@ -1749,11 +1749,11 @@ async fn guard(boxes: Arc<Boxes>) {
             .docker(&[
                 "ps".into(),
                 "--filter".into(),
-                "label=kobot.box=1".into(),
+                "label=taltho.box=1".into(),
                 "--filter".into(),
-                format!("label=kobot.instance={}", boxes.instance),
+                format!("label=taltho.instance={}", boxes.instance),
                 "--format".into(),
-                "{{.Label \"kobot.agent\"}}".into(),
+                "{{.Label \"taltho.agent\"}}".into(),
             ])
             .await
         {
@@ -1770,12 +1770,12 @@ async fn guard(boxes: Arc<Boxes>) {
                 }
                 match boxes.usage(agent, &one).await {
                     Ok(used) if used > boxes.b.disk_mb << 20 => {
-                        eprintln!("kobot: boxes: {agent} is full; its computer stops");
+                        eprintln!("taltho: boxes: {agent} is full; its computer stops");
                         let _ = boxes.docker(&["kill".into(), boxes.container(agent)]).await;
                     }
                     Ok(_) => {}
                     Err(e) => {
-                        eprintln!("kobot: boxes: {agent}: {e}; its computer stops");
+                        eprintln!("taltho: boxes: {agent}: {e}; its computer stops");
                         let _ = boxes.docker(&["kill".into(), boxes.container(agent)]).await;
                     }
                 }
@@ -1787,7 +1787,7 @@ async fn guard(boxes: Arc<Boxes>) {
 pub async fn serve(path: &Path) -> Result<(), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut config = Config::parse(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-    if let Ok(volume) = std::env::var("KOBOT_TOOLS_VOLUME")
+    if let Ok(volume) = std::env::var("TALTHO_TOOLS_VOLUME")
         && !volume.trim().is_empty()
     {
         let volume = volume.trim().to_string();
@@ -1795,7 +1795,7 @@ pub async fn serve(path: &Path) -> Result<(), String> {
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c))
         {
-            return Err("KOBOT_TOOLS_VOLUME is one Docker volume name".into());
+            return Err("TALTHO_TOOLS_VOLUME is one Docker volume name".into());
         }
         config.boxes.tools_volume = Some(volume);
     }
@@ -1831,10 +1831,10 @@ pub async fn serve(path: &Path) -> Result<(), String> {
         instance,
         state,
     });
-    println!("kobot: boxes listens on {}", socket.display());
+    println!("taltho: boxes listens on {}", socket.display());
     boxes.drop_measuring(None).await;
     tokio::spawn(guard(boxes.clone()));
-    let watch_stdin = std::env::var_os("KOBOT_WATCH_STDIN").is_some_and(|v| v != "0");
+    let watch_stdin = std::env::var_os("TALTHO_WATCH_STDIN").is_some_and(|v| v != "0");
     tokio::select! {
         _ = async {
             loop {
@@ -1988,7 +1988,7 @@ pub async fn netguard(args: &[String]) -> Result<(), String> {
 // Inside a shielded computer
 
 /// Runs the brain command inside the box and stops its whole process group when its
-/// input closes, so that closing the stream from Kobot really stops it.
+/// input closes, so that closing the stream from Taltho really stops it.
 pub async fn boxrun(args: &[String]) -> Result<(), String> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     if args.is_empty() {
@@ -2373,7 +2373,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_env_file_is_private_at_once_and_old_files_are_cleaned() {
-        let dir = std::env::temp_dir().join(format!("kobot-boxes-{}", random(6)));
+        let dir = std::env::temp_dir().join(format!("taltho-boxes-{}", random(6)));
         std::fs::create_dir_all(&dir).unwrap();
         let text = format!(
             "listen='127.0.0.1:1'\ndata='{}'\nweb='/w'\nzone='Europe/Amsterdam'\ntrusted_proxy='127.0.0.1'\n[boxes]\nsocket='{}'\n",

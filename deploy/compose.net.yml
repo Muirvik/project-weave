@@ -1,10 +1,10 @@
-# A fixed network, so that Kobot knows the address of a proxy on this same computer.
-# KOBOT_NET is the start of a free range, such as 172.29.87.
+# A fixed network, so that Taltho knows the address of a proxy on this same computer.
+# TALTHO_NET is the start of a free range, such as 172.29.87.
 networks:
   default:
     ipam:
       config:
-        - subnet: ${KOBOT_NET:?Set KOBOT_NET, or run install.sh}.0/24
-          gateway: ${KOBOT_NET}.1
+        - subnet: ${TALTHO_NET:?Set TALTHO_NET, or run install.sh}.0/24
+          gateway: ${TALTHO_NET}.1
           # Below .128 the addresses stay free for the proxy.
-          ip_range: ${KOBOT_NET}.128/25
+          ip_range: ${TALTHO_NET}.128/25

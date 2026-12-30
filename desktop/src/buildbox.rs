@@ -60,15 +60,15 @@ fn docker_build(args: &[&str]) -> Result<(), String> {
     Err(tail)
 }
 
-fn resolve_kobot() -> Result<PathBuf, String> {
-    let bin = config::kobot_bin();
+fn resolve_taltho() -> Result<PathBuf, String> {
+    let bin = config::taltho_bin();
     if bin.is_file() {
         return Ok(bin);
     }
-    programs::which("kobot").ok_or_else(|| {
+    programs::which("taltho").ok_or_else(|| {
         t(
-            "Het kobot-programma is niet gevonden; herinstalleer het pakket.",
-            "The kobot program was not found; reinstall the package.",
+            "Het taltho-programma is niet gevonden; herinstalleer het pakket.",
+            "The taltho program was not found; reinstall the package.",
         )
         .to_string()
     })
@@ -80,10 +80,10 @@ fn prepare_context() -> Result<PathBuf, String> {
         "Dockerfile",
         "box.Dockerfile",
         "qwen-token-plan.json",
-        "kobot.toml",
+        "taltho.toml",
         "boxes.toml",
-        "kobot-shielded.toml",
-        "kobot-full.toml",
+        "taltho-shielded.toml",
+        "taltho-full.toml",
     ] {
         if !deploy.join(name).is_file() {
             return Err(format!(
@@ -118,20 +118,20 @@ fn prepare_context() -> Result<PathBuf, String> {
         "Dockerfile",
         "box.Dockerfile",
         "qwen-token-plan.json",
-        "kobot.toml",
+        "taltho.toml",
         "boxes.toml",
-        "kobot-shielded.toml",
-        "kobot-full.toml",
+        "taltho-shielded.toml",
+        "taltho-full.toml",
     ] {
         copy_file(&deploy.join(name), &ctx.join(name))?;
     }
-    let kobot = resolve_kobot()?;
-    copy_file(&kobot, &ctx.join("kobot"))?;
+    let taltho = resolve_taltho()?;
+    copy_file(&taltho, &ctx.join("taltho"))?;
     copy_dir(&web, &ctx.join("web"))?;
     Ok(ctx)
 }
 
-/// Builds kobot and kobot-box from the shipped build files.
+/// Builds taltho and taltho-box from the shipped build files.
 pub fn prepare_shielded(progress: impl Fn(&str)) -> Result<(), String> {
     let docker = programs::docker_status();
     if !docker.available {
@@ -154,7 +154,7 @@ pub fn prepare_shielded(progress: impl Fn(&str)) -> Result<(), String> {
     ));
     let ctx = prepare_context()?;
     let version = programs::version();
-    let base = format!("kobot:{version}");
+    let base = format!("taltho:{version}");
     let box_image = programs::box_image();
     let ctx_str = ctx.display().to_string();
     progress(t(

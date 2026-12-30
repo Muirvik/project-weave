@@ -1,9 +1,9 @@
 //! What the app knows. Everything on the screen follows from this, and only `hear` and
 //! `begin` change it with what the server says.
 
-use kobot_shared::*;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use taltho_shared::*;
 
 use crate::line::ask;
 use crate::words;
@@ -159,7 +159,7 @@ pub struct Letter {
 }
 
 #[derive(Clone, Copy)]
-pub struct Kobot {
+pub struct Taltho {
     pub place: RwSignal<Place>,
     /// The first answer of the server is in.
     pub ready: RwSignal<bool>,
@@ -194,7 +194,7 @@ pub struct Kobot {
     pub toast: RwSignal<String>,
 }
 
-pub fn kobot() -> Kobot {
+pub fn taltho() -> Taltho {
     expect_context()
 }
 
@@ -216,10 +216,10 @@ fn put<T: Clone + PartialEq + Send + Sync + 'static>(
     });
 }
 
-impl Kobot {
-    pub fn new() -> Kobot {
+impl Taltho {
+    pub fn new() -> Taltho {
         let path = window().location().pathname().unwrap_or_default();
-        Kobot {
+        Taltho {
             place: RwSignal::new(Place::read(&path)),
             ready: RwSignal::default(),
             online: RwSignal::default(),

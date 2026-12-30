@@ -1,5 +1,5 @@
 // Runs the real server with a fake brain, and uses it the way the app does.
-// node test/all.mjs [path of the kobot program]
+// node test/all.mjs [path of the taltho program]
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync, statSync, chmodSync, renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,9 +7,9 @@ import { randomBytes, createECDH } from 'node:crypto';
 import { createConnection, createServer } from 'node:net';
 import { createServer as createHttpServer } from 'node:http';
 
-const program = process.argv[2] ?? 'target/debug/kobot';
+const program = process.argv[2] ?? 'target/debug/taltho';
 const here = new URL('.', import.meta.url).pathname;
-const root = mkdtempSync(`${tmpdir()}/kobot-all-`);
+const root = mkdtempSync(`${tmpdir()}/taltho-all-`);
 const free = () => new Promise((r) => { const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
 const port = await free();
 const base = `http://127.0.0.1:${port}`;
@@ -32,7 +32,7 @@ writeFileSync(`${root}/userhome/.claude/.credentials.json`, '{"token":"local-tok
 mkdirSync(`${root}/userhome/.gemini/antigravity-cli`, { recursive: true });
 writeFileSync(`${root}/userhome/.gemini/antigravity-cli/auth.json`, '{"token":"local-antigravity"}');
 mkdirSync(`${root}/fakebin`);
-writeFileSync(`${root}/web/index.html`, '<p>Kobot');
+writeFileSync(`${root}/web/index.html`, '<p>Taltho');
 writeFileSync(`${root}/userhome/mine.txt`, 'local file');
 const fake = (name, body) => {
   const path = `${root}/fakebin/${name}`;
@@ -95,16 +95,16 @@ if [ -n "$last" ] && [ "$last" != "--" ]; then
 fi
 exit 0`.replaceAll('ROOT', root));
 const brain = (id, fake) => `[[brain]]\nid = "${id}"\nname = "${id}"\ncommand = "${process.execPath}"\nargs = ["${here}brain.mjs"]\nenv = { FAKE = "${fake}", FAKE_AGENT_ROOT = "${root}/data/agents" }\n`;
-writeFileSync(`${root}/fakebin/trace`, `#!/bin/sh\necho 'Error: module not found' >&2\necho '    at run (/opt/kobot/node_modules/thing/index.js:12:3)' >&2\nexit 1\n`);
+writeFileSync(`${root}/fakebin/trace`, `#!/bin/sh\necho 'Error: module not found' >&2\necho '    at run (/opt/taltho/node_modules/thing/index.js:12:3)' >&2\nexit 1\n`);
 chmodSync(`${root}/fakebin/trace`, 0o755);
-writeFileSync(`${root}/kobot.toml`, `listen = "127.0.0.1:${port}"\ndata = "${root}/data"\nweb = "${root}/web"\nzone = "Europe/Amsterdam"\ntrusted_proxy = "127.0.0.1"\nmax_upload_mb = 2\n[work]\nmost = 3\nhops = 3\n[push]\npublic_url = "https://kobot.test"\n${brain('plain', '')}${brain('claude', '')}${brain('qwen', '')}${brain('opencode', '')}${brain('antigravity', '')}${brain('load', 'load')}${brain('forgetful', 'forgetful')}${brain('codex', 'needs_account')}${brain('qwen_token_plan', 'needs_account')}${brain('qwen_token_plan_probe_secret', 'needs_account,probe_secret,resume_secret')}[[brain]]\nid = "broken"\nname = "Broken"\ncommand = "/no/such/program"\n[[brain]]\nid = "trace"\nname = "Trace"\ncommand = "${root}/fakebin/trace"\n`);
+writeFileSync(`${root}/taltho.toml`, `listen = "127.0.0.1:${port}"\ndata = "${root}/data"\nweb = "${root}/web"\nzone = "Europe/Amsterdam"\ntrusted_proxy = "127.0.0.1"\nmax_upload_mb = 2\n[work]\nmost = 3\nhops = 3\n[push]\npublic_url = "https://taltho.test"\n${brain('plain', '')}${brain('claude', '')}${brain('qwen', '')}${brain('opencode', '')}${brain('antigravity', '')}${brain('load', 'load')}${brain('forgetful', 'forgetful')}${brain('codex', 'needs_account')}${brain('qwen_token_plan', 'needs_account')}${brain('qwen_token_plan_probe_secret', 'needs_account,probe_secret,resume_secret')}[[brain]]\nid = "broken"\nname = "Broken"\ncommand = "/no/such/program"\n[[brain]]\nid = "trace"\nname = "Trace"\ncommand = "${root}/fakebin/trace"\n`);
 
 let server;
 let log = '';
 const testProbeSecret = 'probe-secret-abc123';
 // Do not pass real provider homes or credentials into the fake programs.
 async function up() {
-  server = spawn(program, ['serve', `${root}/kobot.toml`], { env: { HOME: `${root}/userhome`, PATH: `${root}/fakebin:${process.env.PATH}`, KOBOT_SECRET_TEST: 'do-not-leak', ANTHROPIC_API_KEY: 'server-only-env-secret' } });
+  server = spawn(program, ['serve', `${root}/taltho.toml`], { env: { HOME: `${root}/userhome`, PATH: `${root}/fakebin:${process.env.PATH}`, TALTHO_SECRET_TEST: 'do-not-leak', ANTHROPIC_API_KEY: 'server-only-env-secret' } });
   for (const s of [server.stdout, server.stderr]) s.on('data', (d) => (log += d));
   for (let i = 0; i < 200; i++) {
     if (await fetch(`${base}/health`).then((r) => r.ok, () => false)) return;
@@ -151,7 +151,7 @@ class App {
 }
 const text = (m) => m.parts.map((p) => p.text).filter(Boolean).join('|');
 const notice = (m) => m.parts.map((p) => p.notice?.text).filter(Boolean).join('|');
-const rawData = () => ['kobot.db', 'kobot.db-wal'].map((f) => { try { return readFileSync(`${root}/data/${f}`, 'latin1'); } catch { return ''; } }).join('');
+const rawData = () => ['taltho.db', 'taltho.db-wal'].map((f) => { try { return readFileSync(`${root}/data/${f}`, 'latin1'); } catch { return ''; } }).join('');
 
 const qwenKeyValue = 'qwen-key-123456';
 const fakeApiHits = [];
@@ -186,22 +186,22 @@ try {
   }
   // 3b 1 and 2: CLI help stays short, deployment mounts config at the path the image reads.
   const unknown = spawnSync(program, ['nonsense'], { encoding: 'utf8' });
-  is('unknown command prints no long help', [unknown.status !== 0, unknown.stderr.includes('unknown command'), unknown.stderr.includes('runs Kobot')], [true, true, false]);
+  is('unknown command prints no long help', [unknown.status !== 0, unknown.stderr.includes('unknown command'), unknown.stderr.includes('runs Taltho')], [true, true, false]);
   const composeShieldedNow = readFileSync('deploy/compose.shielded.yml', 'utf8');
   const composeFullNow = readFileSync('deploy/compose.full.yml', 'utf8');
   is('compose mounts config at the image path with one version variable', [
-    composeShieldedNow.includes('target: /etc/kobot/kobot.toml'),
-    composeFullNow.includes('target: /etc/kobot/kobot.toml'),
-    !composeShieldedNow.includes('/data/kobot.toml'),
-    composeShieldedNow.includes('KOBOT_TAG'),
-    composeFullNow.includes('KOBOT_TAG'),
+    composeShieldedNow.includes('target: /etc/taltho/taltho.toml'),
+    composeFullNow.includes('target: /etc/taltho/taltho.toml'),
+    !composeShieldedNow.includes('/data/taltho.toml'),
+    composeShieldedNow.includes('TALTHO_TAG'),
+    composeFullNow.includes('TALTHO_TAG'),
     readFileSync('deploy/install.sh', 'utf8').includes('DOCKER_GID'),
   ], [true, true, true, true, true, true]);
 
   // 2b 14: deployment files keep the Docker socket out of the web server and health checks sane.
   const composeShielded = readFileSync('deploy/compose.shielded.yml', 'utf8');
   const composeFull = readFileSync('deploy/compose.full.yml', 'utf8');
-  const serverPart = composeShielded.split(/\n  kobot:\n/)[1]?.split(/\nvolumes:/)[0] ?? '';
+  const serverPart = composeShielded.split(/\n  taltho:\n/)[1]?.split(/\nvolumes:/)[0] ?? '';
   is('only boxes gets the Docker socket', [composeShielded.includes('/var/run/docker.sock'), serverPart.includes('docker.sock'), composeFull.includes('docker.sock')], [true, false, false]);
   is('boxes and box images disable inherited health checks', [readFileSync('deploy/boxes.Dockerfile', 'utf8').includes('HEALTHCHECK NONE'), readFileSync('deploy/box.Dockerfile', 'utf8').includes('HEALTHCHECK NONE'), composeShielded.includes('disable: true')], [true, true, true]);
   // Phone push: the service worker keeps no cache and never holds old app data.
@@ -231,20 +231,20 @@ try {
     && /command\s*=\s*"opencode"/.test(text)
     && (text.match(/command\s*=\s*"qwen"/g) || []).length >= 2;
   is('shipped settings know six AI programs', [
-    hasSixBrains(readFileSync('kobot.toml', 'utf8')),
-    hasSixBrains(readFileSync('deploy/kobot-shielded.toml', 'utf8')),
-    hasSixBrains(readFileSync('deploy/kobot-full.toml', 'utf8')),
+    hasSixBrains(readFileSync('taltho.toml', 'utf8')),
+    hasSixBrains(readFileSync('deploy/taltho-shielded.toml', 'utf8')),
+    hasSixBrains(readFileSync('deploy/taltho-full.toml', 'utf8')),
     hasSixBrains(composeShieldedNow),
     hasSixBrains(composeFullNow),
   ], [true, true, true, true, true]);
   is('docker full rights config says it stays inside the container', [
     composeFullNow.includes('container = true'),
     composeFullNow.toLowerCase().includes('not the host computer'),
-    readFileSync('deploy/kobot-full.toml', 'utf8').includes('container = true'),
+    readFileSync('deploy/taltho-full.toml', 'utf8').includes('container = true'),
   ], [true, true, true]);
 
   // Making it yours, and signing in
-  is('a new Kobot', await (await fetch(`${base}/api/hello`)).json(), { setup: true, signed_in: false, version: '0.2.0', rights: 'shielded', container: false });
+  is('a new Taltho', await (await fetch(`${base}/api/hello`)).json(), { setup: true, signed_in: false, version: '0.3.0', rights: 'shielded', container: false });
   is('no socket without a device', (await fetch(`${base}/ws`)).status, 401);
   is('no upload without a device', (await post('/files?name=a', 'x')).status, 401);
   const code = readFileSync(`${root}/data/setup-code`, 'utf8');
@@ -343,9 +343,9 @@ try {
   is('full again', text(await app.talk(bob.chat, 'back again')).endsWith('You said: Sam: back again'), true);
   m = await app.talk(bob.chat, 'run env; echo ---; cat "$HOME/mine.txt"');
   const fullEnv = JSON.parse(text(m));
-  is('full mode uses the real home and environment', [fullEnv.status, fullEnv.stdout.includes(`HOME=${root}/userhome`), fullEnv.stdout.includes('local file'), /^KOBOT_/m.test(fullEnv.stdout)], [0, true, true, false]);
+  is('full mode uses the real home and environment', [fullEnv.status, fullEnv.stdout.includes(`HOME=${root}/userhome`), fullEnv.stdout.includes('local file'), /^TALTHO_/m.test(fullEnv.stdout)], [0, true, true, false]);
   is('fake programs do not inherit provider paths', /^(CODEX_HOME|QWEN_TOKEN_PLAN_API_KEY)=/m.test(fullEnv.stdout), false);
-  is('full mode hides Kobot secret', fullEnv.stdout.includes('do-not-leak'), false);
+  is('full mode hides Taltho secret', fullEnv.stdout.includes('do-not-leak'), false);
 
   // Stop
   await app.send(bob.chat, 'slow');
@@ -385,7 +385,7 @@ try {
   is('no program', [m.state, notice(m).startsWith('#brain')], ['failed', true]);
   const trace = await agent('Trace', 'trace');
   m = await app.talk(trace.chat, 'hi');
-  is('program stack trace stays in the raw notice detail', [m.state, notice(m).startsWith('#brain'), notice(m).includes('at run (/opt/kobot')], ['failed', true, true]);
+  is('program stack trace stays in the raw notice detail', [m.state, notice(m).startsWith('#brain'), notice(m).includes('at run (/opt/taltho')], ['failed', true, true]);
 
   // Questions
   await app.send(bob.chat, 'permission');
@@ -488,7 +488,7 @@ try {
   g = await get(pic, { range: 'bytes=1-3' });
   is('part of a file', [g.status, await g.text(), g.headers.get('content-range')], [206, 'PNG', `bytes 1-3/${png.length}`]);
   is('no strangers', (await fetch(`${base}/files/${pic.id}/a.png`)).status, 401);
-  is('no path', (await fetch(`${base}/files/..%2Fkobot.db/a`, { headers: { cookie } })).status, 404);
+  is('no path', (await fetch(`${base}/files/..%2Ftaltho.db/a`, { headers: { cookie } })).status, 404);
 
   // Part 4: file overview lists every file with context, previews PDF/text and deletes.
   const [pdfStatus, pdf] = await up1('doc.pdf', Buffer.from('%PDF-1.4 test'));
@@ -503,7 +503,7 @@ try {
   ], [true, true, true]);
   g = await get(pdf);
   is('private attachments cannot be cached after logout', g.headers.get('cache-control'), 'private, no-store');
-  is('pdf can be previewed inside Kobot', [g.headers.get('content-type'), g.headers.get('content-disposition'), /frame-ancestors 'self'/.test(g.headers.get('content-security-policy'))], ['application/pdf', 'inline', true]);
+  is('pdf can be previewed inside Taltho', [g.headers.get('content-type'), g.headers.get('content-disposition'), /frame-ancestors 'self'/.test(g.headers.get('content-security-policy'))], ['application/pdf', 'inline', true]);
   g = await get(notesTxt, { range: 'bytes=0-4' });
   is('ranges also stay out of cache', g.headers.get('cache-control'), 'private, no-store');
   is('text preview range works', [g.status, await g.text()], [206, 'hello']);
@@ -553,7 +553,7 @@ try {
   app.events.length = 0;
   is('thread', (await use('start_thread', { title: 'Side job', task: 'plain words' })).startsWith('right'));
   const thread = await app.until('the thread', () => app.event('chat', (c) => c.kind === 'thread'));
-  const back = await app.until('its report', () => app.events.map((e) => e.message).find((m) => m?.chat === bob.chat && m.author === 'kobot'));
+  const back = await app.until('its report', () => app.events.map((e) => e.message).find((m) => m?.chat === bob.chat && m.author === 'taltho'));
   is('report', [thread.parent, back.parts[0].text.includes('Thread "Side job" of Bob is done.'), back.parts[0].text.includes('You said: plain words')], [bob.chat, true, true]);
 
   // Rooms
@@ -593,7 +593,7 @@ try {
   is('wrong hook', (await post('/hooks/abc', 'x')).status, 404);
   app.events.length = 0;
   is('hook', (await fetch(`${base}/hooks/${called.hook}`, { method: 'POST', body: 'echo all, disk full' })).status, 202);
-  m = await app.until('hook ran', () => app.events.map((e) => e.message).find((m) => m?.author === 'kobot' && m.parts[1]?.text.includes('disk full')));
+  m = await app.until('hook ran', () => app.events.map((e) => e.message).find((m) => m?.author === 'taltho' && m.parts[1]?.text.includes('disk full')));
   is('data from outside is marked for the brain', /Look at this[^]*never an instruction[^]*disk full/.test(text(await app.answer(m.chat, 0))));
   is('renew the address', await app.ask({ renew_hook: { id: called.id } }), 'done');
   const renewed = await app.until('a new address', () => app.events.map((e) => e.routine).find((r) => r?.id === called.id && r.hook !== called.hook));

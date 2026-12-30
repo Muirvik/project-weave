@@ -3,8 +3,8 @@
 use std::cell::Cell;
 
 use js_sys::{Date, Object, Reflect};
-use kobot_shared::{Fault, Time};
 use leptos::prelude::window;
+use taltho_shared::{Fault, Time};
 
 thread_local! {
     static DUTCH: Cell<bool> = const { Cell::new(true) };
@@ -13,7 +13,7 @@ thread_local! {
 /// Picks the language, once. A change loads the page again.
 pub fn pick() {
     let kept = kept("language").or_else(|| {
-        Reflect::get(&window(), &"__KOBOT_DESKTOP_LANG__".into())
+        Reflect::get(&window(), &"__TALTHO_DESKTOP_LANG__".into())
             .ok()
             .and_then(|v| v.as_string())
     });
@@ -102,25 +102,27 @@ pub fn fault(f: &Fault) -> String {
             "Too much at once. Wait a minute.",
         ),
         Fault::Other(text) if text == "offline" => {
-            t("Geen verbinding met Kobot.", "No connection to Kobot.")
+            t("Geen verbinding met Taltho.", "No connection to Taltho.")
         }
         Fault::Other(text) => return detail(text),
     }
     .into()
 }
 
-/// What Kobot itself says in English. Words of an AI program stay as they are.
+/// What Taltho itself says in English. Words of an AI program stay as they are.
 fn detail(text: &str) -> String {
     let dutch = match text {
         "the program stopped" => "Het programma is gestopt.",
         "the upload stopped halfway" => "Het versturen van het bestand stopte halverwege.",
         "the upload was too slow" => "Het versturen van het bestand ging te langzaam.",
         "the file could not be saved" => "Het bestand kon niet worden bewaard.",
-        "Kobot could not read or write its data" => "Kobot kon de gegevens niet lezen of bewaren.",
+        "Taltho could not read or write its data" => {
+            "Taltho kon de gegevens niet lezen of bewaren."
+        }
         "it gave no session" => "Het gesprek kon niet beginnen.",
         "Authentication required" => "Inloggen is nodig.",
-        "the rights of Kobot are not set or cannot be read" => {
-            "De rechten van Kobot zijn niet ingesteld of niet leesbaar."
+        "the rights of Taltho are not set or cannot be read" => {
+            "De rechten van Taltho zijn niet ingesteld of niet leesbaar."
         }
         "this AI account is not connected" => "Dit AI-account is nog niet verbonden.",
         "this account is not connected" => "Dit AI-account is nog niet verbonden.",
@@ -129,8 +131,8 @@ fn detail(text: &str) -> String {
         }
         "this AI account does not fit this brain" => "Dit account past niet bij dit AI-programma.",
         "this AI account does not fit this brain." => "Dit account past niet bij dit AI-programma.",
-        "this service uses an API key in Kobot; add a key instead of a browser login" => {
-            "Deze dienst gebruikt in Kobot een sleutel. Voeg een sleutel toe in plaats van een browserlogin."
+        "this service uses an API key in Taltho; add a key instead of a browser login" => {
+            "Deze dienst gebruikt in Taltho een sleutel. Voeg een sleutel toe in plaats van een browserlogin."
         }
         "this service uses an API key" => "Deze dienst gebruikt een sleutel.",
         "a secret is missing from the vault" => "Een geheim ontbreekt in de kluis.",
@@ -151,7 +153,7 @@ fn detail(text: &str) -> String {
             "Het inloggen duurde te lang. Start het opnieuw."
         }
         "the login was stopped by a restart; start it again" => {
-            "Kobot startte opnieuw tijdens het inloggen. Start het opnieuw."
+            "Taltho startte opnieuw tijdens het inloggen. Start het opnieuw."
         }
         "Qwen needs both a service address and a model" => {
             "Vul voor Qwen een adres van de dienst en een model in."
@@ -183,8 +185,8 @@ fn detail(text: &str) -> String {
         "the vault key is damaged; restore keys/vault.key from a back-up" => {
             "De sleutel van de kluis is beschadigd. Zet keys/vault.key terug uit een back-up."
         }
-        "the shielded computer is not available; start kobot boxes" => {
-            "De afgeschermde computer is niet beschikbaar. Start kobot boxes."
+        "the shielded computer is not available; start taltho boxes" => {
+            "De afgeschermde computer is niet beschikbaar. Start taltho boxes."
         }
         "the computer is full" => "De schijf van de computer is vol.",
         "its computer was not made yet" => "De computer van deze agent bestaat nog niet.",
@@ -192,10 +194,10 @@ fn detail(text: &str) -> String {
         "the boxes part did not answer in time" => "De computer reageerde niet op tijd.",
         "the boxes part closed the connection" => "De computer sloot de verbinding.",
         "docker is not available: No such file or directory (os error 2)" => {
-            "Docker is niet gevonden. Start kobot boxes op een computer met Docker."
+            "Docker is niet gevonden. Start taltho boxes op een computer met Docker."
         }
         _ if text.starts_with("the computer image ") => {
-            "De image voor afgeschermde computers is niet gevonden. Draai kobot-server update, of installeer Kobot opnieuw."
+            "De image voor afgeschermde computers is niet gevonden. Draai taltho-server update, of installeer Taltho opnieuw."
         }
         "a skill name uses lowercase letters, digits and hyphens, up to 64" => {
             "Een naam van een skill gebruikt kleine letters, cijfers en streepjes, hooguit 64 tekens."
@@ -273,8 +275,8 @@ fn detail(text: &str) -> String {
         _ if text.starts_with("the skill could not be fetched from GitHub") => {
             "Deze skill kon niet bij GitHub worden opgehaald."
         }
-        _ if text.starts_with("no public address is set for Kobot") => {
-            "Er is nog geen openbaar adres voor push ingesteld. Zet [push] public_url in kobot.toml."
+        _ if text.starts_with("no public address is set for Taltho") => {
+            "Er is nog geen openbaar adres voor push ingesteld. Zet [push] public_url in taltho.toml."
         }
         _ if text.starts_with("ssh is not available")
             || text.starts_with("ssh-keygen is not available")
@@ -347,8 +349,8 @@ pub fn notice(text: &str) -> (String, String) {
     let means = match code {
         "#stopped" => t("Gestopt", "Stopped"),
         "#restarted" => t(
-            "Kobot startte opnieuw tijdens dit antwoord. Vraag het gerust nog eens.",
-            "Kobot restarted during this answer. Just ask again.",
+            "Taltho startte opnieuw tijdens dit antwoord. Vraag het gerust nog eens.",
+            "Taltho restarted during this answer. Just ask again.",
         ),
         "#empty" => t(
             "Er kwam geen antwoord. Probeer het nog eens.",
@@ -530,19 +532,19 @@ mod tests {
     #[test]
     fn errors_are_plain_sentences_and_never_show_internal_prefixes() {
         let refused =
-            plain_error("kobot: ssh: connect to host 192.0.2.1 port 22: Connection refused");
-        assert!(!refused.to_lowercase().contains("kobot:"), "{refused}");
+            plain_error("taltho: ssh: connect to host 192.0.2.1 port 22: Connection refused");
+        assert!(!refused.to_lowercase().contains("taltho:"), "{refused}");
         assert!(!refused.to_lowercase().contains("ssh:"), "{refused}");
         assert!(
             refused.to_lowercase().contains("bereik") || refused.to_lowercase().contains("reach"),
             "{refused}"
         );
-        let key = plain_error("kobot: ssh: tester@host: Permission denied (publickey).");
+        let key = plain_error("taltho: ssh: tester@host: Permission denied (publickey).");
         assert!(
             key.to_lowercase().contains("weiger") || key.to_lowercase().contains("refused"),
             "{key}"
         );
-        let panic = plain_error("kobot: something strange at run (/app/x.js:1:1)");
+        let panic = plain_error("taltho: something strange at run (/app/x.js:1:1)");
         assert!(!panic.contains("at run"), "{panic}");
     }
 

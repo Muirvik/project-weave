@@ -35,7 +35,7 @@
       const registration = await register();
       const permission = permissionRequest ? await permissionRequest : Notification.permission;
       if (permission !== 'granted') return JSON.stringify({ ok: false, problem: 'denied' });
-      // Kobot does not know this device (any more), so an old subscription can be expired
+      // Taltho does not know this device (any more), so an old subscription can be expired
       // or belong to another key. A new one always works.
       const old = await registration.pushManager.getSubscription();
       if (old) await old.unsubscribe();
@@ -65,5 +65,5 @@
     }
   };
   const warm = () => { if (supportedPlatform) register().catch(() => {}); return true; };
-  window.__kobotPush = { info, warm, subscribe, unsubscribe };
+  window.__talthoPush = { info, warm, subscribe, unsubscribe };
 })();

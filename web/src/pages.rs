@@ -1,9 +1,9 @@
 //! The pages beside the chats: making agents, channels and routines, and the settings.
 
-use kobot_shared::*;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos::wasm_bindgen::JsCast;
+use taltho_shared::*;
 
 use crate::accounts::{Choice, ai_choices, first_choice};
 use crate::chat::new_id;
@@ -11,7 +11,7 @@ use crate::face::{COLORS, Face, color};
 use crate::line;
 use crate::parts::{Go, Icon, Page, Settings, Sure};
 use crate::push_ui::{PushSettings, push_unsubscribe_browser};
-use crate::state::{Place, kobot};
+use crate::state::{Place, taltho};
 use crate::words::{self, t};
 
 pub fn known_brain(brains: &[Brain], id: &str) -> bool {
@@ -20,7 +20,7 @@ pub fn known_brain(brains: &[Brain], id: &str) -> bool {
 
 #[component]
 pub fn AgentPage(id: String) -> impl IntoView {
-    let w = kobot();
+    let w = taltho();
     let new = id.is_empty();
     let Some(start) = (if new {
         let brain = w
@@ -249,7 +249,7 @@ pub fn AgentPage(id: String) -> impl IntoView {
                             <option value="ask" selected=a.with_untracked(|a| a.sudo_mode == SudoMode::Ask)>{t("Elke keer vragen", "Ask every time")}</option>
                             <option value="always" selected=a.with_untracked(|a| a.sudo_mode == SudoMode::Always)>{t("Altijd toestaan", "Always allow")}</option>
                         </select>
-                        <small class="hint">{t("De agent ziet je wachtwoord nooit. Bij vragen toont Kobot de precieze opdracht. Let op: bij volledige rechten draait de agent als jouw gebruiker en kan hij de sleutel van de kluis lezen. Vraag het eerst is dan een afspraak, geen slot.", "The agent never sees your password. When asking, Kobot shows the exact command. Note: with full rights the agent runs as your user and can read the vault key. Ask every time is then an agreement, not a lock.")}</small>
+                        <small class="hint">{t("De agent ziet je wachtwoord nooit. Bij vragen toont Taltho de precieze opdracht. Let op: bij volledige rechten draait de agent als jouw gebruiker en kan hij de sleutel van de kluis lezen. Vraag het eerst is dan een afspraak, geen slot.", "The agent never sees your password. When asking, Taltho shows the exact command. Note: with full rights the agent runs as your user and can read the vault key. Ask every time is then an agreement, not a lock.")}</small>
                     </label>
                 </Show>
                 <label class="switch">
@@ -363,7 +363,7 @@ fn Gone() -> impl IntoView {
 
 #[component]
 pub fn RoomPage(id: String) -> impl IntoView {
-    let w = kobot();
+    let w = taltho();
     let new = id.is_empty();
     let Some(start) = (if new {
         Some(Chat {
@@ -470,7 +470,7 @@ fn when(w: &When) -> String {
             };
             format!("{days} {} {hour:02}:{minute:02}", t("om", "at"))
         }
-        When::Once { at } => words::moment_in(*at, &kobot().about.with(|a| a.zone.clone())),
+        When::Once { at } => words::moment_in(*at, &taltho().about.with(|a| a.zone.clone())),
         When::Called => t(
             "Als een ander programma het vraagt",
             "When another program asks",
@@ -481,7 +481,7 @@ fn when(w: &When) -> String {
 
 #[component]
 pub fn RoutinesPage() -> impl IntoView {
-    let w = kobot();
+    let w = taltho();
     let one = move |id: String| {
         let id = StoredValue::new(id);
         let r = Memo::new(move |_| {
@@ -529,7 +529,7 @@ fn lower(text: &str) -> String {
 
 #[component]
 pub fn RoutinePage(id: String) -> impl IntoView {
-    let w = kobot();
+    let w = taltho();
     let new = id.is_empty();
     let first = move || {
         w.agents
@@ -625,7 +625,7 @@ pub fn RoutinePage(id: String) -> impl IntoView {
             });
         }
     };
-    // Every time on this page is a time where Kobot is, also when you are travelling.
+    // Every time on this page is a time where Taltho is, also when you are travelling.
     let zone = move || w.about.with(|a| a.zone.clone());
     let timing = move || {
         match kind.get() {
@@ -737,7 +737,7 @@ pub fn RoutinePage(id: String) -> impl IntoView {
 
 #[component]
 pub fn MemoryPage() -> impl IntoView {
-    let w = kobot();
+    let w = taltho();
     let list = RwSignal::new(Vec::<Memory>::new());
     let loaded = RwSignal::new(false);
     let load = move || {
@@ -828,7 +828,7 @@ pub fn MemoryPage() -> impl IntoView {
 
 #[component]
 pub fn SearchPage() -> impl IntoView {
-    let w = kobot();
+    let w = taltho();
     let text = RwSignal::new(String::new());
     let found = RwSignal::new(None::<Vec<Found>>);
     let turn = StoredValue::new(0u32);
@@ -863,7 +863,7 @@ pub fn SearchPage() -> impl IntoView {
         let who = match &f.author {
             Author::Owner => t("Jij", "You").to_string(),
             Author::Agent(id) => w.agent(id).map(|a| a.name).unwrap_or_default(),
-            Author::Kobot => crate::brand::name().into(),
+            Author::Taltho => crate::brand::name().into(),
         };
         let chat = w.chat(&f.chat);
         let place = chat.as_ref().map(|c| w.title(c)).unwrap_or_default();
@@ -885,7 +885,7 @@ pub fn SearchPage() -> impl IntoView {
 
 #[component]
 pub fn SettingsPage() -> impl IntoView {
-    let w = kobot();
+    let w = taltho();
     let devices = RwSignal::new(Vec::<Device>::new());
     let load = move || {
         spawn_local(async move {
@@ -1019,12 +1019,12 @@ pub fn SettingsPage() -> impl IntoView {
             <div class="form">
                 <p class="lead">{move || match w.rights.get() {
                     RightsMode::Shielded => t(
-                        "Afgeschermd: elke AI draait in een eigen computer. Een AI-programma kan niet bij je gesprekken, sleutels of andere computers. Hiervoor zijn Docker en kobot boxes nodig.",
-                        "Shielded: each AI runs in its own computer. An AI program cannot reach your chats, keys or other computers. This needs Docker and kobot boxes.",
+                        "Afgeschermd: elke AI draait in een eigen computer. Een AI-programma kan niet bij je gesprekken, sleutels of andere computers. Hiervoor zijn Docker en taltho boxes nodig.",
+                        "Shielded: each AI runs in its own computer. An AI program cannot reach your chats, keys or other computers. This needs Docker and taltho boxes.",
                     ),
                     RightsMode::Full if w.about.with(|a| a.container) => t(
-                        "Volledige rechten in Docker: AI-programma's draaien als de gebruiker van deze container en kunnen bestanden en programma's in de container gebruiken, niet op je echte computer. Voor lokale bestanden en programma's gebruik je de desktop-app of start je Kobot rechtstreeks.",
-                        "Full rights in Docker: AI programs run as the user of this container and can use files and programs in the container, not on your real computer. For local files and programs use the desktop app or run Kobot directly.",
+                        "Volledige rechten in Docker: AI-programma's draaien als de gebruiker van deze container en kunnen bestanden en programma's in de container gebruiken, niet op je echte computer. Voor lokale bestanden en programma's gebruik je de desktop-app of start je Taltho rechtstreeks.",
+                        "Full rights in Docker: AI programs run as the user of this container and can use files and programs in the container, not on your real computer. For local files and programs use the desktop app or run Taltho directly.",
                     ),
                     RightsMode::Full => t(
                         "Volledige rechten: AI-programma's draaien als jij op deze computer en kunnen je bestanden en programma's gebruiken. Kies dit alleen voor programma's die je vertrouwt.",
@@ -1063,7 +1063,7 @@ pub fn SettingsPage() -> impl IntoView {
                 view! {
                     <div class="form desktop-settings">
                         <h2>{t("Desktop-app", "Desktop app")}</h2>
-                        <p class="hint">{t("Je gebruikt Kobot in de desktop-app. Hier kun je de verbinding wijzigen of een melding instellen.", "You are using Kobot in the desktop app. Here you can change the connection or set a notification option.")}</p>
+                        <p class="hint">{t("Je gebruikt Taltho in de desktop-app. Hier kun je de verbinding wijzigen of een melding instellen.", "You are using Taltho in the desktop app. Here you can change the connection or set a notification option.")}</p>
                         <div class="row"><button type="button" on:click=move |_| desktop_action("wizard")>{t("Verbinding wijzigen...", "Change connection...")}</button></div>
                         <label class="switch">
                             <span>{t("Tekst van het antwoord in meldingen", "Answer text in notifications")}<small>{t("Staat dit uit, dan noemt de melding alleen de naam van de agent.", "When off, the notification only names the agent.")}</small></span>
@@ -1082,7 +1082,7 @@ pub fn SettingsPage() -> impl IntoView {
             <h2>{t("Sudo-wachtwoord", "Sudo password")}</h2>
             <form class="form" on:submit=move |e| { e.prevent_default(); save_sudo() }>
                 <p class="hint">{move || if w.about.with(|a| a.sudo_set) {
-                    t("Er is een sudo-wachtwoord bewaard. Alleen Kobot gebruikt het voor goedgekeurde opdrachten; agents zien het nooit.", "A sudo password is stored. Only Kobot uses it for approved commands; agents never see it.")
+                    t("Er is een sudo-wachtwoord bewaard. Alleen Taltho gebruikt het voor goedgekeurde opdrachten; agents zien het nooit.", "A sudo password is stored. Only Taltho uses it for approved commands; agents never see it.")
                 } else {
                     t("Nog geen sudo-wachtwoord bewaard. Nodig als je agents met volledige rechten sudo laat gebruiken.", "No sudo password stored yet. Needed if you let agents with full rights use sudo.")
                 }}</p>
@@ -1116,7 +1116,7 @@ pub fn SettingsPage() -> impl IntoView {
 
 #[component]
 pub fn VaultPage() -> impl IntoView {
-    let w = kobot();
+    let w = taltho();
     let refresh = move || {
         spawn_local(async move {
             if let Some(Answer::Secrets(list)) = w.ask(Ask::Secrets).await {
@@ -1298,9 +1298,9 @@ pub fn rights_from_hash(hash: &str) -> Option<RightsMode> {
     }
 }
 
-/// Whether this page runs inside the Kobot desktop app.
+/// Whether this page runs inside the Taltho desktop app.
 pub fn in_desktop() -> bool {
-    js_sys::Reflect::get(&window(), &"__KOBOT_DESKTOP__".into())
+    js_sys::Reflect::get(&window(), &"__TALTHO_DESKTOP__".into())
         .ok()
         .and_then(|v| v.as_bool())
         .unwrap_or(false)
@@ -1308,7 +1308,7 @@ pub fn in_desktop() -> bool {
 
 /// Whether the desktop setting for notification text is on.
 pub fn desktop_notify_text() -> bool {
-    js_sys::Reflect::get(&window(), &"__KOBOT_DESKTOP_NOTIFY_TEXT__".into())
+    js_sys::Reflect::get(&window(), &"__TALTHO_DESKTOP_NOTIFY_TEXT__".into())
         .ok()
         .and_then(|v| v.as_bool())
         .unwrap_or(false)
@@ -1318,7 +1318,7 @@ pub fn desktop_notify_text() -> bool {
 pub fn desktop_action(path: &str) {
     let _ = window()
         .location()
-        .set_href(&format!("https://kobot-notify.invalid/{path}"));
+        .set_href(&format!("https://taltho-notify.invalid/{path}"));
 }
 
 /// Signing in, and the very first time making the account.
@@ -1378,11 +1378,11 @@ pub fn Door(
     view! {
         <main class="door">
             <form class="form" on:submit=move |e| { e.prevent_default(); enter() }>
-                <Face agent=Agent { id: "kobot".into(), color: crate::brand::color().into(), ..Default::default() } busy />
+                <span class="herald" aria-hidden="true" style:--gold=crate::brand::color()></span>
                 <h1>{if setup { format!("{} {}", crate::brand::name(), t("is van jou", "is yours")) } else { crate::brand::name().into() }}</h1>
                 {setup.then(|| view! {
                     {(!prefilled).then(|| view! {
-                        <p>{t("Kies een naam en wachtwoord. De code vind je op de server met kobot-server link, of in het bestand setup-code in de gegevensmap.", "Choose a name and password. Find the code on the server with kobot-server link, or in the file setup-code in the data folder.")}</p>
+                        <p>{t("Kies een naam en wachtwoord. De code vind je op de server met taltho-server link, of in het bestand setup-code in de gegevensmap.", "Choose a name and password. Find the code on the server with taltho-server link, or in the file setup-code in the data folder.")}</p>
                         <label class="field"><span>{t("Code", "Code")}</span><input type="text" required autocomplete="off" autocapitalize="off" spellcheck="false" on:input=move |e| form.update(|f| f.code = event_target_value(&e).trim().into()) /></label>
                     })}
                     {prefilled.then(|| view! {
@@ -1403,12 +1403,12 @@ pub fn Door(
                             <legend>{t("Rechten voor AI-programma's", "Rights for AI programs")}</legend>
                             <label class="pick pick-radio">
                                 <input type="radio" name="rights" prop:checked=move || rights.get() == RightsMode::Shielded on:change=move |_| rights.set(RightsMode::Shielded) />
-                                <span>{t("Afgeschermd", "Shielded")}<small>{t("Elke agent krijgt een eigen computer. Een AI-programma kan niet bij je gesprekken, sleutels of andere agents. Hiervoor zijn Docker en kobot boxes nodig.", "Each agent gets its own computer. An AI program cannot reach your chats, keys or other agents. This needs Docker and kobot boxes.")}</small></span>
+                                <span>{t("Afgeschermd", "Shielded")}<small>{t("Elke agent krijgt een eigen computer. Een AI-programma kan niet bij je gesprekken, sleutels of andere agents. Hiervoor zijn Docker en taltho boxes nodig.", "Each agent gets its own computer. An AI program cannot reach your chats, keys or other agents. This needs Docker and taltho boxes.")}</small></span>
                             </label>
                             <label class="pick pick-radio">
                                 <input type="radio" name="rights" prop:checked=move || rights.get() == RightsMode::Full on:change=move |_| rights.set(RightsMode::Full) />
                                 <span>{t("Volledige rechten", "Full rights")}<small>{if container {
-                                    t("Je gebruikt Kobot in Docker. Volledige rechten gelden alleen binnen deze container: de AI kan bestanden en programma's in de container gebruiken, niet je echte computer. Voor je lokale computer gebruik je de desktop-app of start je Kobot rechtstreeks.", "You are using Kobot in Docker. Full rights only apply inside this container: the AI can use files and programs in the container, not your real computer. For your local computer use the desktop app or run Kobot directly.")
+                                    t("Je gebruikt Taltho in Docker. Volledige rechten gelden alleen binnen deze container: de AI kan bestanden en programma's in de container gebruiken, niet je echte computer. Voor je lokale computer gebruik je de desktop-app of start je Taltho rechtstreeks.", "You are using Taltho in Docker. Full rights only apply inside this container: the AI can use files and programs in the container, not your real computer. For your local computer use the desktop app or run Taltho directly.")
                                 } else {
                                     t("AI-programma's draaien als jij op deze computer en kunnen je lokale bestanden en programma's bedienen. Kies dit alleen voor programma's die je vertrouwt.", "AI programs run as you on this computer and can use your local files and programs. Choose this only for programs you trust.")
                                 }}</small></span>

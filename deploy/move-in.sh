@@ -1,5 +1,5 @@
 #!/bin/sh
-# Copies the data of an installation from before version 0.2.0, when Kobot was called Weave.
+# Copies the data of an installation from before version 0.3.0, when Taltho had another name.
 # The old data is only read. Stop both programs first.
 #   deploy/move-in.sh volumes OLD NEW IMAGE   the Docker volumes of project OLD, for project NEW
 #   deploy/move-in.sh files OLD NEW           the folders of an installation with full rights
@@ -20,9 +20,9 @@ volumes() {
     to=$new${from#"$old"}
     case "$from" in
       "$old"-box-*)
-        label() { docker volume inspect -f "{{index .Labels \"weave.$1\"}}" "$from"; }
-        docker volume create --label kobot.box=1 --label "kobot.instance=$(label instance)" \
-          --label "kobot.agent=$(label agent)" "$to" >/dev/null ;;
+        label() { docker volume inspect -f "{{or (index .Labels \"kobot.$1\") (index .Labels \"weave.$1\")}}" "$from"; }
+        docker volume create --label taltho.box=1 --label "taltho.instance=$(label instance)" \
+          --label "taltho.agent=$(label agent)" "$to" >/dev/null ;;
       *)
         docker volume create --label "com.docker.compose.project=$new" \
           --label "com.docker.compose.volume=${from#"$old"-}" "$to" >/dev/null ;;
@@ -46,7 +46,9 @@ files() {
     done
   fi
   # The choices in the settings file stay; install.sh writes the folders and addresses again.
-  if [ -f "$old/weave.toml" ]; then cp -p "$old/weave.toml" "$new/kobot.toml"; fi
+  for name in kobot weave; do
+    if [ -f "$old/$name.toml" ]; then cp -p "$old/$name.toml" "$new/taltho.toml"; break; fi
+  done
 }
 
 case "$what" in

@@ -1,9 +1,9 @@
 #!/bin/bash
-# Builds kobot.exe, kobot-desktop.exe and KobotSetup-0.2.0.exe from one command.
+# Builds taltho.exe, taltho-desktop.exe and TalthoSetup-0.3.0.exe from one command.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
-out=${KOBOT_WIN_OUT:-"$root/.test/windows-build"}
-container=${KOBOT_WIN_CONTAINER:-we-d-win-build}
+out=${TALTHO_WIN_OUT:-"$root/.test/windows-build"}
+container=${TALTHO_WIN_CONTAINER:-we-d-win-build}
 if [ ! -f "$root/web/dist/index.html" ]; then
   echo "web/dist/index.html ontbreekt; draai eerst web/build.sh (wasm32, wasm-bindgen 0.2.131, binaryen)." >&2
   exit 1
@@ -12,7 +12,7 @@ archive=$(mktemp)
 created=0
 cleanup() {
   rm -f "$archive"
-  if [ "$created" = 1 ] && [ "${KOBOT_WIN_KEEP:-0}" != "1" ]; then
+  if [ "$created" = 1 ] && [ "${TALTHO_WIN_KEEP:-0}" != "1" ]; then
     docker rm -f "$container" >/dev/null 2>&1 || true
   fi
 }
@@ -29,12 +29,12 @@ fi
 rm -rf "$out/payload"
 mkdir -p "$out/payload"
 tar --exclude=target --exclude=.test -czf "$archive" -C "$root" .
-docker cp "$archive" "$container:/tmp/kobot-win-src.tgz" >/dev/null
-docker exec "$container" sh -c 'rm -rf /work/kobot && mkdir -p /work/kobot && tar -xzf /tmp/kobot-win-src.tgz -C /work/kobot'
-docker exec "$container" sh -c 'cd /work/kobot && cargo build --release --locked -p kobot --target x86_64-pc-windows-gnu && cd desktop && cargo build --release --target x86_64-pc-windows-gnu'
-docker cp "$container:/work/kobot/target/x86_64-pc-windows-gnu/release/kobot.exe" "$out/payload/kobot.exe" >/dev/null
-docker cp "$container:/work/kobot/desktop/target/x86_64-pc-windows-gnu/release/kobot-desktop.exe" "$out/payload/kobot-desktop.exe" >/dev/null
-docker cp "$container:/work/kobot/desktop/target/x86_64-pc-windows-gnu/release/WebView2Loader.dll" "$out/payload/WebView2Loader.dll" >/dev/null
+docker cp "$archive" "$container:/tmp/taltho-win-src.tgz" >/dev/null
+docker exec "$container" sh -c 'rm -rf /work/taltho && mkdir -p /work/taltho && tar -xzf /tmp/taltho-win-src.tgz -C /work/taltho'
+docker exec "$container" sh -c 'cd /work/taltho && cargo build --release --locked -p taltho --target x86_64-pc-windows-gnu && cd desktop && cargo build --release --target x86_64-pc-windows-gnu'
+docker cp "$container:/work/taltho/target/x86_64-pc-windows-gnu/release/taltho.exe" "$out/payload/taltho.exe" >/dev/null
+docker cp "$container:/work/taltho/desktop/target/x86_64-pc-windows-gnu/release/taltho-desktop.exe" "$out/payload/taltho-desktop.exe" >/dev/null
+docker cp "$container:/work/taltho/desktop/target/x86_64-pc-windows-gnu/release/WebView2Loader.dll" "$out/payload/WebView2Loader.dll" >/dev/null
 cp -R "$root/web/dist" "$out/payload/web"
 cp "$root/desktop/icons/icon.ico" "$out/payload/icon.ico"
 cp "$root/packaging/windows/set_aumid.ps1" "$out/payload/set_aumid.ps1"
@@ -43,11 +43,11 @@ if [ ! -f "$out/webview2/MicrosoftEdgeWebView2Setup.exe" ]; then
   curl -fsSL --retry 3 -o "$out/webview2/MicrosoftEdgeWebView2Setup.exe" "https://go.microsoft.com/fwlink/?linkid=2124703"
 fi
 cp "$out/webview2/MicrosoftEdgeWebView2Setup.exe" "$out/payload/MicrosoftEdgeWebView2Setup.exe"
-printf 'Kobot Windows build %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$out/payload/build.txt"
-docker exec "$container" sh -c 'rm -rf /work/payload /work/KobotSetup-0.2.0.exe' >/dev/null
+printf 'Taltho Windows build %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$out/payload/build.txt"
+docker exec "$container" sh -c 'rm -rf /work/payload /work/TalthoSetup-0.3.0.exe' >/dev/null
 docker cp "$out/payload" "$container:/work/payload" >/dev/null
-docker cp "$root/packaging/windows/stop-kobot.ps1" "$container:/work/stop-kobot.ps1" >/dev/null
+docker cp "$root/packaging/windows/stop-taltho.ps1" "$container:/work/stop-taltho.ps1" >/dev/null
 docker cp "$root/packaging/windows/installer.nsi" "$container:/work/installer.nsi" >/dev/null
 docker exec "$container" sh -c 'cd /work && makensis /work/installer.nsi >/tmp/nsis.log 2>&1; rc=$?; tail -12 /tmp/nsis.log; exit $rc'
-docker cp "$container:/work/KobotSetup-0.2.0.exe" "$out/KobotSetup-0.2.0.exe" >/dev/null
-ls -lh "$out/KobotSetup-0.2.0.exe"
+docker cp "$container:/work/TalthoSetup-0.3.0.exe" "$out/TalthoSetup-0.3.0.exe" >/dev/null
+ls -lh "$out/TalthoSetup-0.3.0.exe"

@@ -1,15 +1,15 @@
 # Your own web address with a certificate that renews itself. Use with compose.net.yml.
-# KOBOT_DOMAIN must point to this computer, and ports 80 and 443 must be reachable.
+# TALTHO_DOMAIN must point to this computer, and ports 80 and 443 must be reachable.
 services:
   https:
     image: caddy:2-alpine
     depends_on:
-      - kobot
+      - taltho
     ports:
       - "80:80"
       - "443:443"
     environment:
-      KOBOT_DOMAIN: ${KOBOT_DOMAIN:?Set KOBOT_DOMAIN}
+      TALTHO_DOMAIN: ${TALTHO_DOMAIN:?Set TALTHO_DOMAIN}
     command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile"]
     volumes:
       - https:/data
@@ -18,16 +18,16 @@ services:
         target: /etc/caddy/Caddyfile
     networks:
       default:
-        ipv4_address: ${KOBOT_NET}.2
+        ipv4_address: ${TALTHO_NET}.2
     restart: unless-stopped
 volumes:
   https:
-    name: ${KOBOT_PROJECT}-https
+    name: ${TALTHO_PROJECT}-https
 configs:
   https-config:
     content: |
-      ${KOBOT_DOMAIN} {
-        ${KOBOT_TLS:-}
+      ${TALTHO_DOMAIN} {
+        ${TALTHO_TLS:-}
         encode gzip
-        reverse_proxy kobot:8790
+        reverse_proxy taltho:8790
       }

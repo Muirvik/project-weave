@@ -1,8 +1,8 @@
 //! One message on the screen.
 
-use kobot_shared::*;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use taltho_shared::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::JsValue;
 use wasm_bindgen_futures::JsFuture;
@@ -11,7 +11,7 @@ use crate::face::Face;
 use crate::line::address;
 use crate::markdown;
 use crate::parts::Icon;
-use crate::state::{Letter, Row, kobot};
+use crate::state::{Letter, Row, taltho};
 use crate::words::{self, t};
 
 fn fallback_copy(text: &str) {
@@ -313,7 +313,7 @@ fn Body(row: Row) -> impl IntoView {
 /// `joined`: the message above is from the same one, just before.
 #[component]
 pub fn MessageView(row: Row, joined: bool) -> impl IntoView {
-    let w = kobot();
+    let w = taltho();
     let Message { author, at, .. } = row.head.get_untracked();
     let text = {
         let row = row.clone();
@@ -338,7 +338,7 @@ pub fn MessageView(row: Row, joined: bool) -> impl IntoView {
             view! { <article class="mine" id=place><Mine text=row.text() files />{foot}</article> }
                 .into_any()
         }
-        Author::Kobot => {
+        Author::Taltho => {
             let text = row.text();
             let time = view! { <time>{words::clock(at)}</time> };
             let notes: Vec<String> = row.notices().iter().map(|n| words::notice(n).0).collect();
@@ -396,7 +396,7 @@ fn Mine(text: String, files: Vec<File>) -> impl IntoView {
 /// A message that the server does not have yet.
 #[component]
 pub fn LetterView(letter: Letter) -> impl IntoView {
-    let w = kobot();
+    let w = taltho();
     view! {
         <article class="mine sending">
             <Mine text=letter.text files=letter.files />

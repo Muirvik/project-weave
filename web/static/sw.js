@@ -1,5 +1,5 @@
-// Kobot's service worker shows phone notifications and opens the right chat.
-// It keeps no cache and no messages: everything is read from Kobot when the app opens.
+// Taltho's service worker shows phone notifications and opens the right chat.
+// It keeps no cache and no messages: everything is read from Taltho when the app opens.
 self.addEventListener('install', (event) => {
   event.waitUntil(self.skipWaiting());
 });
@@ -13,13 +13,13 @@ self.addEventListener('push', (event) => {
   try {
     data = event.data ? event.data.json() : {};
   } catch (e) {
-    data = { title: 'Kobot', body: '' };
+    data = { title: 'Taltho', body: '' };
   }
-  const title = typeof data.title === 'string' && data.title ? data.title : 'Kobot';
+  const title = typeof data.title === 'string' && data.title ? data.title : 'Taltho';
   const options = {
     body: typeof data.body === 'string' ? data.body : '',
     icon: '/icon-192.png',
-    badge: '/icon-180.png',
+    badge: '/icon-badge.png',
     data: { url: data.chat ? '/chat/' + encodeURIComponent(data.chat) : '/' },
   };
   if (data.tag) options.tag = String(data.tag);

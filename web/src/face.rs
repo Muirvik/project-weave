@@ -1,9 +1,9 @@
 //! The faces of the agents. Everyone gets their own from the id, and keeps it.
 
-use kobot_shared::Agent;
 use leptos::prelude::*;
+use taltho_shared::Agent;
 
-use crate::state::kobot;
+use crate::state::taltho;
 
 /// Colours that stay readable on black and on white.
 pub const COLORS: [(&str, &str, &str); 10] = [
@@ -66,9 +66,9 @@ pub fn Face(
         "M18 26A2 2 0 0 0 22 26Z",
     ][dice(4) as usize];
     // Everyone blinks and looks at their own irregular rhythm, never in unison.
-    let blink_ms = 2900 + dice(3700);
+    let blink_ms = 7600 + dice(7300);
     let blink_late = dice(blink_ms);
-    let look_ms = 5600 + dice(4600);
+    let look_ms = 13100 + dice(6700);
     let look_late = dice(look_ms);
     let quirk = match dice(3) {
         0 => "face quirk-double",
@@ -97,7 +97,7 @@ pub fn Faces(
     #[prop(into)] members: Signal<Vec<String>>,
     #[prop(into, optional)] busy: Signal<bool>,
 ) -> impl IntoView {
-    let w = kobot();
+    let w = taltho();
     let first = move || {
         members.with(|m| {
             m.iter()

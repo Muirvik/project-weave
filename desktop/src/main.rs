@@ -1,5 +1,5 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
-//! The Kobot desktop app: a small native window with the web app, a local server
+//! The Taltho desktop app: a small native window with the web app, a local server
 //! option, a tray icon and notifications for answers or permission questions.
 
 mod autostart;
@@ -89,7 +89,7 @@ const NOTIFY_SCRIPT: &str = r#"(function () {
         var last = document.querySelector('.theirs .md');
         if (last) text = last.textContent.trim().slice(0, 300);
       }
-      window.location.href = 'https://kobot-notify.invalid/' + kind
+      window.location.href = 'https://taltho-notify.invalid/' + kind
         + '?name=' + encodeURIComponent(name)
         + '&chat=' + encodeURIComponent(chat)
         + '&text=' + encodeURIComponent(text);
@@ -237,13 +237,15 @@ fn show_notification(
         ),
         (Some(who), false) => format!("{who} {}", t("heeft geantwoord", "answered")),
         (None, true) => t(
-            "Kobot vraagt om toestemming.",
-            "Kobot asks for your permission.",
+            "Taltho vraagt om toestemming.",
+            "Taltho asks for your permission.",
         )
         .to_string(),
-        (None, false) => {
-            t("Kobot heeft een nieuw antwoord.", "Kobot has a new answer.").to_string()
-        }
+        (None, false) => t(
+            "Taltho heeft een nieuw antwoord.",
+            "Taltho has a new answer.",
+        )
+        .to_string(),
     };
     let body = if notification_allowed_text(app) {
         text.map(str::trim)
@@ -261,11 +263,11 @@ fn show_notification(
     }
     let result = builder.show();
     eprintln!(
-        "kobot-desktop: notification: {title}{}",
+        "taltho-desktop: notification: {title}{}",
         body.as_ref().map(|b| format!(": {b}")).unwrap_or_default()
     );
     if let Err(e) = result {
-        eprintln!("kobot-desktop: notification error: {e}");
+        eprintln!("taltho-desktop: notification error: {e}");
     }
     if let Some(state) = app.try_state::<AppState>() {
         let mut inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -526,12 +528,12 @@ fn menu_action(app: &AppHandle, id: &str) {
 
 fn friendly_http_error(err: ureq::Error) -> String {
     let raw = err.to_string();
-    eprintln!("kobot-desktop: http error: {raw}");
+    eprintln!("taltho-desktop: http error: {raw}");
     let lower = raw.to_lowercase();
     if lower.contains("certificate") || lower.contains("unknown issuer") || lower.contains("tls") {
         return t(
-            "Het beveiligingscertificaat van dit adres klopt niet. Kobot slaat certificaatfouten nooit over.",
-            "The security certificate of this address is not valid. Kobot never skips certificate errors.",
+            "Het beveiligingscertificaat van dit adres klopt niet. Taltho slaat certificaatfouten nooit over.",
+            "The security certificate of this address is not valid. Taltho never skips certificate errors.",
         )
         .into();
     }
@@ -652,15 +654,15 @@ fn clean_code(raw: &str) -> String {
         .to_ascii_uppercase()
 }
 
-fn check_kobot(raw: &str) -> Result<ConnInfo, String> {
+fn check_taltho(raw: &str) -> Result<ConnInfo, String> {
     let text = raw.trim().trim_end_matches('/');
     if text.is_empty() {
         return Err(t("Vul een adres in.", "Enter an address.").into());
     }
     let url = Url::parse(text).map_err(|_| {
         t(
-            "Vul een volledig adres in, bijvoorbeeld https://kobot.example.com",
-            "Enter a full address, for example https://kobot.example.com",
+            "Vul een volledig adres in, bijvoorbeeld https://taltho.example.com",
+            "Enter a full address, for example https://taltho.example.com",
         )
         .to_string()
     })?;
@@ -687,15 +689,15 @@ fn check_kobot(raw: &str) -> Result<ConnInfo, String> {
     }
     if url.query().is_some() || url.fragment().is_some() {
         return Err(t(
-            "Gebruik alleen het adres van Kobot, zonder extra tekens.",
-            "Use only the Kobot address, without extra parts.",
+            "Gebruik alleen het adres van Taltho, zonder extra tekens.",
+            "Use only the Taltho address, without extra parts.",
         )
         .into());
     }
     if !matches!(url.path(), "" | "/") {
         return Err(t(
-            "Gebruik alleen het adres van Kobot, zonder pad.",
-            "Use only the Kobot address, without a path.",
+            "Gebruik alleen het adres van Taltho, zonder pad.",
+            "Use only the Taltho address, without a path.",
         )
         .into());
     }
@@ -717,8 +719,8 @@ fn check_kobot(raw: &str) -> Result<ConnInfo, String> {
         return Err(format!(
             "{} {}",
             t(
-                "Kobot antwoordt niet goed op /health. Status:",
-                "Kobot does not answer well on /health. Status:"
+                "Taltho antwoordt niet goed op /health. Status:",
+                "Taltho does not answer well on /health. Status:"
             ),
             health.status()
         ));
@@ -731,23 +733,23 @@ fn check_kobot(raw: &str) -> Result<ConnInfo, String> {
         return Err(format!(
             "{} {}",
             t(
-                "Kobot antwoordt niet goed op /api/hello. Status:",
-                "Kobot does not answer well on /api/hello. Status:"
+                "Taltho antwoordt niet goed op /api/hello. Status:",
+                "Taltho does not answer well on /api/hello. Status:"
             ),
             hello.status()
         ));
     }
     let value: serde_json::Value = hello.into_json().map_err(|_| {
         t(
-            "Dit adres is geen Kobot-server.",
-            "This address is not a Kobot server.",
+            "Dit adres is geen Taltho-server.",
+            "This address is not a Taltho server.",
         )
         .to_string()
     })?;
     let signed_in = value["signed_in"].as_bool().ok_or_else(|| {
         t(
-            "Dit adres is geen Kobot-server.",
-            "This address is not a Kobot server.",
+            "Dit adres is geen Taltho-server.",
+            "This address is not a Taltho server.",
         )
         .to_string()
     })?;
@@ -767,7 +769,7 @@ fn check_kobot(raw: &str) -> Result<ConnInfo, String> {
     })
 }
 
-/// Opens the address once a Kobot answers there.
+/// Opens the address once a Taltho answers there.
 fn open_when_ready(app: &AppHandle, address: &str) -> Result<(), String> {
     let here = {
         let state = app.state::<AppState>();
@@ -776,7 +778,7 @@ fn open_when_ready(app: &AppHandle, address: &str) -> Result<(), String> {
     };
     // The server on this computer already answered when it started.
     if !here {
-        check_kobot(address)?;
+        check_taltho(address)?;
     }
     navigate_window(app, address)
 }
@@ -875,7 +877,7 @@ async fn desktop_state(app: AppHandle) -> StateView {
 
 #[tauri::command]
 async fn test_connection(address: String) -> Result<ConnInfo, String> {
-    tauri::async_runtime::spawn_blocking(move || check_kobot(&split_pair(&address, "").0))
+    tauri::async_runtime::spawn_blocking(move || check_taltho(&split_pair(&address, "").0))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -890,15 +892,15 @@ async fn choose_existing(
     allow_login: Option<String>,
 ) -> Result<ConnInfo, String> {
     let (address, code) = split_pair(&address, &code);
-    let info = tauri::async_runtime::spawn_blocking(move || check_kobot(&address))
+    let info = tauri::async_runtime::spawn_blocking(move || check_taltho(&address))
         .await
         .map_err(|e| e.to_string())??;
     if info.needs_login && allow_login.as_deref() != Some(info.login_domain.as_str()) {
         return Err(format!(
             "{} {} {}",
             t(
-                "Deze Kobot stuurt naar het logindomein",
-                "This Kobot redirects to the login domain"
+                "Deze Taltho stuurt naar het logindomein",
+                "This Taltho redirects to the login domain"
             ),
             info.login_host,
             t(
@@ -956,7 +958,7 @@ async fn choose_local(
     before::move_in()?;
     set_progress(
         &app,
-        t("Kobot start: controleren", "Starting Kobot: checking"),
+        t("Taltho start: controleren", "Starting Taltho: checking"),
     );
     if rights == "shielded" {
         let docker = tauri::async_runtime::spawn_blocking(programs::docker_status)
@@ -1070,7 +1072,7 @@ async fn prepare_shielded(app: AppHandle) -> Result<(), String> {
     }
 }
 
-/// The start screen asks this while the saved Kobot does not answer.
+/// The start screen asks this while the saved Taltho does not answer.
 #[tauri::command]
 async fn open_saved(app: AppHandle) -> Result<(), String> {
     let url = {
@@ -1085,7 +1087,7 @@ async fn open_saved(app: AppHandle) -> Result<(), String> {
     .ok_or("nothing to open")?;
     let handle = app.clone();
     let address = url.clone();
-    tauri::async_runtime::spawn_blocking(move || check_kobot(&address))
+    tauri::async_runtime::spawn_blocking(move || check_taltho(&address))
         .await
         .map_err(|e| e.to_string())??;
     {
@@ -1192,7 +1194,7 @@ fn startup(app: &tauri::App) {
 fn desktop_init_script(notify_text: bool) -> String {
     let lang = if config::dutch() { "nl" } else { "en" };
     format!(
-        "(function(){{try{{if(!localStorage.getItem('language'))localStorage.setItem('language','{lang}');}}catch(e){{}}window.__KOBOT_DESKTOP__=true;window.__KOBOT_DESKTOP_LANG__='{lang}';window.__KOBOT_DESKTOP_NOTIFY_TEXT__={notify_text};}})();"
+        "(function(){{try{{if(!localStorage.getItem('language'))localStorage.setItem('language','{lang}');}}catch(e){{}}window.__TALTHO_DESKTOP__=true;window.__TALTHO_DESKTOP_LANG__='{lang}';window.__TALTHO_DESKTOP_NOTIFY_TEXT__={notify_text};}})();"
     )
 }
 
@@ -1207,7 +1209,8 @@ fn create_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let first_load = Arc::new(AtomicBool::new(false));
     let load_handle = handle.clone();
     let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-        .title("Kobot")
+        .title("Taltho")
+        .background_color(tauri::webview::Color(11, 28, 32, 255))
         .inner_size(1280.0, 820.0)
         .min_inner_size(640.0, 480.0)
         .visible(!minimized)
@@ -1256,7 +1259,7 @@ fn create_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             }
         })
         .on_navigation(move |url| {
-            if url.host_str() == Some("kobot-notify.invalid") {
+            if url.host_str() == Some("taltho-notify.invalid") {
                 let path = url.path().trim_matches('/');
                 if path == "wizard" {
                     let app = handle.clone();
@@ -1360,7 +1363,7 @@ fn create_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let show = MenuItem::with_id(
         app,
         "show",
-        t("Kobot tonen", "Show Kobot"),
+        t("Taltho tonen", "Show Taltho"),
         true,
         None::<&str>,
     )?;
@@ -1376,7 +1379,7 @@ fn create_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let menu = Menu::with_items(app, &[&show, &wizard, &sep, &quit])?;
     let mut builder = TrayIconBuilder::with_id("main")
         .menu(&menu)
-        .tooltip("Kobot")
+        .tooltip("Taltho")
         .on_menu_event(|app, event| menu_action(app, event.id.as_ref()))
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
@@ -1468,7 +1471,7 @@ fn main() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("Kobot desktop could not start");
+        .expect("Taltho desktop could not start");
     app.run(|app_handle, event| {
         if let RunEvent::Exit = event {
             stop_local(app_handle);
@@ -1486,11 +1489,11 @@ mod window_tests {
             let (a, c) = split_pair(a, c);
             format!("{a} {c}")
         };
-        let link = "https://kobot.example.com/#pair=abcd-2345";
-        assert_eq!(pair(link, ""), "https://kobot.example.com ABCD2345");
+        let link = "https://taltho.example.com/#pair=abcd-2345";
+        assert_eq!(pair(link, ""), "https://taltho.example.com ABCD2345");
         assert_eq!(
-            pair(" kobot.example.com ", "ABCD 2345"),
-            "https://kobot.example.com ABCD2345"
+            pair(" taltho.example.com ", "ABCD 2345"),
+            "https://taltho.example.com ABCD2345"
         );
         assert_eq!(pair("192.168.1.20:8790", ""), "http://192.168.1.20:8790 ");
         assert_eq!(pair("localhost:8790", ""), "http://localhost:8790 ");

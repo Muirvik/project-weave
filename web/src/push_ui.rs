@@ -1,14 +1,14 @@
 //! Phone notification settings: explains the iPhone Home Screen step and talks to the push helper.
 
-use kobot_shared::*;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde::Deserialize;
+use taltho_shared::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 
-use crate::state::kobot;
+use crate::state::taltho;
 use crate::words::{self, t};
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -23,7 +23,7 @@ pub struct PushInfo {
 }
 
 fn helper() -> Option<JsValue> {
-    js_sys::Reflect::get(&window().into(), &JsValue::from_str("__kobotPush")).ok()
+    js_sys::Reflect::get(&window().into(), &JsValue::from_str("__talthoPush")).ok()
 }
 
 fn helper_fn(name: &str) -> Option<(JsValue, js_sys::Function)> {
@@ -92,7 +92,7 @@ fn push_problem(why: &str) -> String {
 
 #[component]
 pub fn PushSettings() -> impl IntoView {
-    let w = kobot();
+    let w = taltho();
     let info = RwSignal::new(push_info());
     let problem = RwSignal::new(String::new());
     let result = RwSignal::new(String::new());
@@ -211,12 +211,12 @@ pub fn PushSettings() -> impl IntoView {
     let iphone_steps = move || {
         view! {
             <div class="push-steps">
-                <p>{t("Op de iPhone werken meldingen alleen als Kobot op je beginscherm staat (iOS 16.4 of nieuwer).", "On iPhone notifications only work when Kobot is on your Home Screen (iOS 16.4 or newer).")}</p>
+                <p>{t("Op de iPhone werken meldingen alleen als Taltho op je beginscherm staat (iOS 16.4 of nieuwer).", "On iPhone notifications only work when Taltho is on your Home Screen (iOS 16.4 or newer).")}</p>
                 <ol>
                     <li>{t("Open deze site in Safari.", "Open this site in Safari.")}</li>
                     <li>{t("Tik op het deelpictogram: het vierkant met het pijltje omhoog.", "Tap the Share icon: the square with the arrow up.")}</li>
                     <li>{t("Kies \"Zet op beginscherm\".", "Choose \"Add to Home Screen\".")}</li>
-                    <li>{t("Open Kobot vanaf je beginscherm en zet meldingen daar aan.", "Open Kobot from your Home Screen and turn notifications on there.")}</li>
+                    <li>{t("Open Taltho vanaf je beginscherm en zet meldingen daar aan.", "Open Taltho from your Home Screen and turn notifications on there.")}</li>
                 </ol>
             </div>
         }
@@ -234,11 +234,11 @@ pub fn PushSettings() -> impl IntoView {
                     iphone_steps().into_any()
                 } else if !i.supported {
                     let why = if i.ios {
-                        t("Deze iPhone of deze iOS-versie kan nog geen meldingen van websites ontvangen. Werk iOS bij naar 16.4 of nieuwer en open Kobot vanaf het beginscherm.", "This iPhone or iOS version cannot receive website notifications yet. Update iOS to 16.4 or newer and open Kobot from the Home Screen.").to_string()
+                        t("Deze iPhone of deze iOS-versie kan nog geen meldingen van websites ontvangen. Werk iOS bij naar 16.4 of nieuwer en open Taltho vanaf het beginscherm.", "This iPhone or iOS version cannot receive website notifications yet. Update iOS to 16.4 or newer and open Taltho from the Home Screen.").to_string()
                     } else if !i.browser_supported {
-                        t("Deze browser ondersteunt geen meldingen van websites. Gebruik een recente Chrome, Edge, Firefox of Safari, of zet Kobot op je telefoon op het beginscherm.", "This browser does not support website notifications. Use a recent Chrome, Edge, Firefox or Safari, or add Kobot to your phone's Home Screen.").to_string()
+                        t("Deze browser ondersteunt geen meldingen van websites. Gebruik een recente Chrome, Edge, Firefox of Safari, of zet Taltho op je telefoon op het beginscherm.", "This browser does not support website notifications. Use a recent Chrome, Edge, Firefox or Safari, or add Taltho to your phone's Home Screen.").to_string()
                     } else {
-                        t("Meldingen werken hier niet. Open Kobot via https.", "Notifications do not work here. Open Kobot over https.").to_string()
+                        t("Meldingen werken hier niet. Open Taltho via https.", "Notifications do not work here. Open Taltho over https.").to_string()
                     };
                     view! { <p class="hint">{why}</p> }.into_any()
                 } else if i.permission == "denied" {
@@ -247,7 +247,7 @@ pub fn PushSettings() -> impl IntoView {
                     let enabled = move || w.push.with(|p| p.enabled);
                     view! {
                         <label class="switch">
-                            <span>{t("Meldingen op dit toestel", "Notifications on this device")}<small>{move || if enabled() { t("Je krijgt meldingen van Kobot op dit toestel.", "You get notifications from Kobot on this device.") } else { t("Uit: je krijgt geen meldingen op dit toestel.", "Off: you get no notifications on this device.") }}</small></span>
+                            <span>{t("Meldingen op dit toestel", "Notifications on this device")}<small>{move || if enabled() { t("Je krijgt meldingen van Taltho op dit toestel.", "You get notifications from Taltho on this device.") } else { t("Uit: je krijgt geen meldingen op dit toestel.", "Off: you get no notifications on this device.") }}</small></span>
                             <input type="checkbox" role="switch" prop:checked=enabled on:change=change_enabled />
                         </label>
                         <div class="row">

@@ -1,70 +1,71 @@
 Unicode True
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
-!define APPNAME "Kobot"
-!define VERSION "0.2.0"
+!define APPNAME "Taltho"
+!define VERSION "0.3.0"
 
-Name "Kobot"
-OutFile "KobotSetup-0.2.0.exe"
-InstallDir "$LOCALAPPDATA\Programs\Kobot"
-InstallDirRegKey HKCU "Software\Kobot" "InstallDir"
-BrandingText "Kobot"
+Name "Taltho"
+OutFile "TalthoSetup-0.3.0.exe"
+InstallDir "$LOCALAPPDATA\Programs\Taltho"
+InstallDirRegKey HKCU "Software\Taltho" "InstallDir"
+BrandingText "Taltho"
 Page instfiles
 UninstPage uninstConfirm
 UninstPage instfiles
 
-!macro StopInstalledKobot
+!macro StopInstalledTaltho
   InitPluginsDir
-  File /oname=$PLUGINSDIR\stop-kobot.ps1 "stop-kobot.ps1"
-  nsExec::ExecToLog '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "$PLUGINSDIR\stop-kobot.ps1" "$INSTDIR"'
+  File /oname=$PLUGINSDIR\stop-taltho.ps1 "stop-taltho.ps1"
+  nsExec::ExecToLog '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "$PLUGINSDIR\stop-taltho.ps1" "$INSTDIR"'
   Pop $0
   StrCmp $0 "0" +2
-  Abort "Sluit Kobot en probeer opnieuw. Close Kobot and try again."
+  Abort "Sluit Taltho en probeer opnieuw. Close Taltho and try again."
 !macroend
 
-; Until version 0.2.0 this program was called Weave. Its own uninstaller removes the old
-; program and, because it runs silently, keeps the data. Kobot takes that over at its first start.
-!macro RemoveOldName
-  ReadRegStr $4 HKCU "Software\Weave" "InstallDir"
-  StrCmp $4 "" old_name_done
-  IfFileExists "$4\uninstall.exe" 0 old_name_done
-  ReadRegStr $5 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Weave"
-  DetailPrint "Weave heet nu Kobot. Weave is now called Kobot."
+; Until version 0.3.0 this program had other names. Its own uninstaller removes the old
+; program and, because it runs silently, keeps the data. Taltho takes that over at its first start.
+!macro RemoveOldName NAME
+  ReadRegStr $4 HKCU "Software\${NAME}" "InstallDir"
+  StrCmp $4 "" old_name_done_${NAME}
+  IfFileExists "$4\uninstall.exe" 0 old_name_done_${NAME}
+  ReadRegStr $5 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${NAME}"
+  DetailPrint "${NAME} heet nu Taltho. ${NAME} is now called Taltho."
   ; "_?=" makes it wait until the old program is really gone; it cannot remove itself then.
   ExecWait '"$4\uninstall.exe" /S _?=$4' $3
   StrCmp $3 "0" +2
-  Abort "Sluit Weave en probeer opnieuw. Close Weave and try again."
+  Abort "Sluit ${NAME} en probeer opnieuw. Close ${NAME} and try again."
   Delete "$4\uninstall.exe"
   RMDir "$4"
-  ; Leaves the wish to start with Windows for Kobot, which replaces this entry.
-  StrCmp $5 "" old_name_done
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Weave" $5
-old_name_done:
+  ; Leaves the wish to start with Windows for Taltho, which replaces this entry.
+  StrCmp $5 "" old_name_done_${NAME}
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${NAME}" $5
+old_name_done_${NAME}:
 !macroend
 
-Section "Kobot" SecMain
+Section "Taltho" SecMain
   SetShellVarContext current
-  !insertmacro StopInstalledKobot
-  !insertmacro RemoveOldName
+  !insertmacro StopInstalledTaltho
+  !insertmacro RemoveOldName "Weave"
+  !insertmacro RemoveOldName "Kobot"
   SetOutPath "$INSTDIR"
   File /r "payload\*.*"
   WriteUninstaller "$INSTDIR\uninstall.exe"
-  CreateDirectory "$SMPROGRAMS\Kobot"
-  CreateShortcut "$SMPROGRAMS\Kobot\Kobot.lnk" "$INSTDIR\kobot-desktop.exe" "" "$INSTDIR\icon.ico"
-  CreateShortcut "$SMPROGRAMS\Kobot\Uninstall Kobot.lnk" "$INSTDIR\uninstall.exe"
-  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "$INSTDIR\set_aumid.ps1" -ShortcutPath "$SMPROGRAMS\Kobot\Kobot.lnk" -AppId "io.kobot.desktop"'
+  CreateDirectory "$SMPROGRAMS\Taltho"
+  CreateShortcut "$SMPROGRAMS\Taltho\Taltho.lnk" "$INSTDIR\taltho-desktop.exe" "" "$INSTDIR\icon.ico"
+  CreateShortcut "$SMPROGRAMS\Taltho\Uninstall Taltho.lnk" "$INSTDIR\uninstall.exe"
+  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "$INSTDIR\set_aumid.ps1" -ShortcutPath "$SMPROGRAMS\Taltho\Taltho.lnk" -AppId "io.taltho.desktop"'
 
-  WriteRegStr HKCU "Software\Kobot" "InstallDir" "$INSTDIR"
-  WriteRegStr HKCU "Software\Kobot" "Version" "${VERSION}"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Kobot" "DisplayName" "Kobot"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Kobot" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Kobot" "Publisher" "Kobot"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Kobot" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Kobot" "DisplayIcon" "$INSTDIR\icon.ico"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Kobot" "UninstallString" '"$INSTDIR\uninstall.exe"'
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Kobot" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
-  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Kobot" "NoModify" 1
-  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Kobot" "NoRepair" 1
+  WriteRegStr HKCU "Software\Taltho" "InstallDir" "$INSTDIR"
+  WriteRegStr HKCU "Software\Taltho" "Version" "${VERSION}"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Taltho" "DisplayName" "Taltho"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Taltho" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Taltho" "Publisher" "Taltho"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Taltho" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Taltho" "DisplayIcon" "$INSTDIR\icon.ico"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Taltho" "UninstallString" '"$INSTDIR\uninstall.exe"'
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Taltho" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
+  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Taltho" "NoModify" 1
+  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Taltho" "NoRepair" 1
   SetRegView 64
   ReadRegStr $0 HKLM "SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
   ReadRegStr $1 HKLM "SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
@@ -80,22 +81,22 @@ SectionEnd
 
 Section "Uninstall"
   SetShellVarContext current
-  !insertmacro StopInstalledKobot
-  Delete "$SMPROGRAMS\Kobot\Kobot.lnk"
-  Delete "$SMPROGRAMS\Kobot\Uninstall Kobot.lnk"
-  RMDir "$SMPROGRAMS\Kobot"
-  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Kobot"
-  DeleteRegKey HKCU "Software\Kobot"
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Kobot"
+  !insertmacro StopInstalledTaltho
+  Delete "$SMPROGRAMS\Taltho\Taltho.lnk"
+  Delete "$SMPROGRAMS\Taltho\Uninstall Taltho.lnk"
+  RMDir "$SMPROGRAMS\Taltho"
+  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Taltho"
+  DeleteRegKey HKCU "Software\Taltho"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Taltho"
   IfSilent keep_data
-  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Verwijder ook de Kobot-gegevens (gesprekken, instellingen en lokale server)? Kies Nee om ze te bewaren.$\r$\n$\r$\nAlso remove Kobot data (chats, settings and local server)? Choose No to keep it." IDNO keep_data
-  RMDir /r "$LOCALAPPDATA\Kobot"
-  RMDir /r "$APPDATA\kobot-desktop"
+  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Verwijder ook de Taltho-gegevens (gesprekken, instellingen en lokale server)? Kies Nee om ze te bewaren.$\r$\n$\r$\nAlso remove Taltho data (chats, settings and local server)? Choose No to keep it." IDNO keep_data
+  RMDir /r "$LOCALAPPDATA\Taltho"
+  RMDir /r "$APPDATA\taltho-desktop"
   ; Browser data of the app window, including the login cookie.
-  RMDir /r "$LOCALAPPDATA\io.kobot.desktop"
+  RMDir /r "$LOCALAPPDATA\io.taltho.desktop"
 keep_data:
-  Delete "$INSTDIR\kobot-desktop.exe"
-  Delete "$INSTDIR\kobot.exe"
+  Delete "$INSTDIR\taltho-desktop.exe"
+  Delete "$INSTDIR\taltho.exe"
   Delete "$INSTDIR\MicrosoftEdgeWebView2Setup.exe"
   Delete "$INSTDIR\WebView2Loader.dll"
   Delete "$INSTDIR\icon.ico"

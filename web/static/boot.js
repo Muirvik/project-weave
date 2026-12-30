@@ -4,7 +4,7 @@
   var root = document.documentElement;
   var boot = document.getElementById("boot");
   if (!boot) return;
-  var brand = window.__KOBOT_BRAND__;
+  var brand = window.__TALTHO_BRAND__;
   var t = function (nl, en) { return root.lang === "en" && en ? en : nl; };
   var get = function (id) { return document.getElementById(id); };
   var status = get("boot-status"), errorBox = get("boot-error"), retry = get("boot-retry");
@@ -16,11 +16,19 @@
   setStatus("Opstarten...", "Starting...");
 
   var mode = root.dataset.boot;
-  var show = mode === "still" || document.hidden ? null : window.__kobotAwaken({
-    boot: boot, brand: brand, mode: mode, hold: !!window.__KOBOT_START_PAGE__, onReveal: open, onEnd: close
+  var show = mode === "still" || document.hidden || !window.__talthoAwaken ? null : window.__talthoAwaken({
+    boot: boot, mode: mode, hold: !!window.__TALTHO_START_PAGE__, onReveal: open, onEnd: close
   });
 
+  if (!show) root.dataset.boot = mode = "still";
+  // A silent connection must not keep the loading screen up indefinitely.
+  var timeout;
   function watch(ms) {
+    clearTimeout(timeout);
+    timeout = setTimeout(function () {
+      fail("Geen antwoord van de server. Controleer je verbinding.",
+           "The server did not respond. Check your connection.");
+    }, 15000);
     clearTimeout(slow);
     slow = setTimeout(function () {
       if (finished || failed) return;
@@ -43,6 +51,7 @@
   function fail(nl, en, onRetry) {
     if (finished) return;
     if (typeof en === "function") { onRetry = en; en = nl; }
+    clearTimeout(timeout);
     trouble(true);
     get("boot-error-text").textContent = t(nl, en);
     again = onRetry;
@@ -50,8 +59,6 @@
   }
 
   function open() {
-    // The big show is for the first start in a while; after that the short one is enough.
-    try { if (mode === "full" && show) localStorage.setItem("kobot_boot_full", Date.now()); } catch (e) {}
     root.dataset.appReady = mode === "full" ? "entering" : "1";
     if (mode === "full") setTimeout(function () { root.dataset.appReady = "1"; }, 700);
   }
@@ -59,6 +66,7 @@
   function close() {
     boot.hidden = true;
     boot.setAttribute("aria-hidden", "true");
+    if (window.__talthoPrint) window.__talthoPrint();
   }
 
   function done(immediate) {
@@ -66,11 +74,10 @@
     trouble(false);
     finished = true;
     clearTimeout(slow);
-    if (show && immediate !== true) return show.finish();
+    clearTimeout(timeout);
+    if (show) return show.finish(immediate === true);
     open();
-    if (mode === "still" || immediate === true) return close();
-    boot.classList.add("out");
-    setTimeout(close, 180);
+    close();
   }
 
   retry.addEventListener("click", function () {
@@ -83,5 +90,5 @@
   });
 
   watch(mode === "full" ? 3400 : 2400);
-  window.__kobotBoot = { status: setStatus, fail: fail, done: done, isFinished: function () { return finished; } };
+  window.__talthoBoot = { status: setStatus, fail: fail, done: done, isFinished: function () { return finished; } };
 })();

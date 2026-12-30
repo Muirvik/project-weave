@@ -1,61 +1,61 @@
 # Shielded setup: only boxes gets the Docker socket; the web server never does.
-# Variables: KOBOT_TAG (version of all three images), KOBOT_PROJECT (names and
-# volumes), KOBOT_PUBLIC_URL (https address, for phone notifications), KOBOT_PORT, KOBOT_BIND, KOBOT_PROXY, DOCKER_GID. deploy/install.sh finds the socket group.
-name: ${KOBOT_PROJECT:-kobot-shielded}
+# Variables: TALTHO_TAG (version of all three images), TALTHO_PROJECT (names and
+# volumes), TALTHO_PUBLIC_URL (https address, for phone notifications), TALTHO_PORT, TALTHO_BIND, TALTHO_PROXY, DOCKER_GID. deploy/install.sh finds the socket group.
+name: ${TALTHO_PROJECT:-taltho-shielded}
 services:
   boxes:
     build:
       context: .
       dockerfile: boxes.Dockerfile
       args:
-        BASE: kobot:${KOBOT_TAG:-0.2.0}
-    image: kobot-boxes:${KOBOT_TAG:-0.2.0}
+        BASE: taltho:${TALTHO_TAG:-0.3.0}
+    image: taltho-boxes:${TALTHO_TAG:-0.3.0}
     user: "1000:1000"
     group_add:
       - "${DOCKER_GID:?Set DOCKER_GID to the group of /var/run/docker.sock or run deploy/install.sh}"
     environment:
-      KOBOT_TOOLS_VOLUME: ${KOBOT_PROJECT:-kobot-shielded}-tools
+      TALTHO_TOOLS_VOLUME: ${TALTHO_PROJECT:-taltho-shielded}-tools
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - boxes:/boxes
     configs:
       - source: boxes-config
-        target: /etc/kobot/boxes.toml
+        target: /etc/taltho/boxes.toml
     healthcheck:
       disable: true
     restart: unless-stopped
-  kobot:
-    image: kobot:${KOBOT_TAG:-0.2.0}
+  taltho:
+    image: taltho:${TALTHO_TAG:-0.3.0}
     user: "1000:1000"
     depends_on:
       - boxes
     ports:
-      - "${KOBOT_BIND:-127.0.0.1}:${KOBOT_PORT:-8790}:8790"
+      - "${TALTHO_BIND:-127.0.0.1}:${TALTHO_PORT:-8790}:8790"
     environment:
       # Address of the reverse proxy; empty keeps trusted_proxy from the config.
-      KOBOT_PROXY: ${KOBOT_PROXY:-}
+      TALTHO_PROXY: ${TALTHO_PROXY:-}
     volumes:
       - data:/data
       - tools:/data/run
       - boxes:/boxes
     configs:
-      - source: kobot-config
-        target: /etc/kobot/kobot.toml
+      - source: taltho-config
+        target: /etc/taltho/taltho.toml
     restart: unless-stopped
 volumes:
   data:
-    name: ${KOBOT_PROJECT:-kobot-shielded}-data
+    name: ${TALTHO_PROJECT:-taltho-shielded}-data
   tools:
-    name: ${KOBOT_PROJECT:-kobot-shielded}-tools
+    name: ${TALTHO_PROJECT:-taltho-shielded}-tools
   boxes:
-    name: ${KOBOT_PROJECT:-kobot-shielded}-boxes
+    name: ${TALTHO_PROJECT:-taltho-shielded}-boxes
 configs:
-  kobot-config:
+  taltho-config:
     content: |
       listen = "0.0.0.0:8790"
       data = "/data"
       web = "/srv/web"
-      zone = "${KOBOT_ZONE:-Europe/Amsterdam}"
+      zone = "${TALTHO_ZONE:-Europe/Amsterdam}"
       trusted_proxy = "127.0.0.1"
       max_upload_mb = 64
 
@@ -64,14 +64,14 @@ configs:
       container = true
 
       [boxes]
-      image = "kobot-box:${KOBOT_TAG:-0.2.0}"
-      name_prefix = "${KOBOT_PROJECT:-kobot-shielded}-box"
+      image = "taltho-box:${TALTHO_TAG:-0.3.0}"
+      name_prefix = "${TALTHO_PROJECT:-taltho-shielded}-box"
       memory_mb = 1024
       cpus = 2.0
       pids = 256
       disk_mb = 1024
       guard_ms = 2000
-      tools_volume = "${KOBOT_PROJECT:-kobot-shielded}-tools"
+      tools_volume = "${TALTHO_PROJECT:-taltho-shielded}-tools"
       socket = "/boxes/boxes.sock"
 
       [work]
@@ -81,7 +81,7 @@ configs:
       hops = 6
 
       [push]
-      public_url = "${KOBOT_PUBLIC_URL:-}"
+      public_url = "${TALTHO_PUBLIC_URL:-}"
 
       [[brain]]
       id = "claude"
@@ -121,16 +121,16 @@ configs:
       listen = "127.0.0.1:1"
       data = "/data"
       web = "/srv/web"
-      zone = "${KOBOT_ZONE:-Europe/Amsterdam}"
+      zone = "${TALTHO_ZONE:-Europe/Amsterdam}"
       trusted_proxy = "127.0.0.1"
 
       [boxes]
-      image = "kobot-box:${KOBOT_TAG:-0.2.0}"
-      name_prefix = "${KOBOT_PROJECT:-kobot-shielded}-box"
+      image = "taltho-box:${TALTHO_TAG:-0.3.0}"
+      name_prefix = "${TALTHO_PROJECT:-taltho-shielded}-box"
       memory_mb = 1024
       cpus = 2.0
       pids = 256
       disk_mb = 1024
       guard_ms = 2000
-      tools_volume = "${KOBOT_PROJECT:-kobot-shielded}-tools"
+      tools_volume = "${TALTHO_PROJECT:-taltho-shielded}-tools"
       socket = "/boxes/boxes.sock"

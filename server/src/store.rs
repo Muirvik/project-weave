@@ -1,16 +1,16 @@
-//! Everything Kobot remembers, in one SQLite file. Agents, chats, memories and routines are
+//! Everything Taltho remembers, in one SQLite file. Agents, chats, memories and routines are
 //! kept as the shared types themselves. Messages have columns, to page and search in them.
 
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
-use kobot_shared::{
-    Account, AccountStatus, Agent, Author, Chat, Found, Memory, Message, MessageState, Part,
-    Question, RightsMode, Routine, Secret, Skill, SkillProposal, SshServer, Time,
-};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use taltho_shared::{
+    Account, AccountStatus, Agent, Author, Chat, Found, Memory, Message, MessageState, Part,
+    Question, RightsMode, Routine, Secret, Skill, SkillProposal, SshServer, Time,
+};
 
 pub struct Store {
     db: Mutex<Connection>,
@@ -95,11 +95,11 @@ impl Store {
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .map_err(say)?;
         if version > VERSION {
-            return Err("this data was written by a newer Kobot".into());
+            return Err("this data was written by a newer Taltho".into());
         }
         db.execute_batch(SCHEMA).map_err(say)?;
         if version < 2 {
-            // An older Kobot let its brains run like the server itself. Keep that safe
+            // An older Taltho let its brains run like the server itself. Keep that safe
             // choice until the owner changes it, and never overwrite a stored choice.
             let owned: bool = db
                 .query_row(
@@ -415,7 +415,7 @@ impl Store {
         Ok((list, last))
     }
 
-    /// Messages that were being written when Kobot stopped.
+    /// Messages that were being written when Taltho stopped.
     pub fn unfinished(&self) -> R<Vec<Message>> {
         let db = self.db();
         let mut q = db.prepare(
@@ -518,11 +518,11 @@ impl Store {
             .map(drop)
     }
 
-    pub fn devices(&self) -> R<Vec<kobot_shared::Device>> {
+    pub fn devices(&self) -> R<Vec<taltho_shared::Device>> {
         let db = self.db();
         let mut q = db.prepare("SELECT id, name, at, seen FROM device ORDER BY seen DESC")?;
         q.query_map([], |r| {
-            Ok(kobot_shared::Device {
+            Ok(taltho_shared::Device {
                 id: r.get(0)?,
                 name: r.get(1)?,
                 at: r.get(2)?,
@@ -1137,7 +1137,7 @@ mod tests {
         let s = Store::empty();
         s.add_file("file-hash", 12, 1).unwrap();
         let mut m = say("with-file", Author::Owner, MessageState::Done, "caption");
-        m.parts = vec![Part::File(kobot_shared::File {
+        m.parts = vec![Part::File(taltho_shared::File {
             id: "file-hash".into(),
             name: "note.txt".into(),
             mime: "text/plain".into(),
@@ -1164,7 +1164,7 @@ mod tests {
         let s = Store::empty();
         s.add_file("file-hash", 12, 1).unwrap();
         let mut m = say("with-file", Author::Owner, MessageState::Done, "caption");
-        m.parts = vec![Part::File(kobot_shared::File {
+        m.parts = vec![Part::File(taltho_shared::File {
             id: "file-hash".into(),
             name: "note.txt".into(),
             mime: "text/plain".into(),
@@ -1189,7 +1189,7 @@ mod tests {
             id: "c".into(),
             ..Default::default()
         };
-        let task = say("1", Author::Kobot, MessageState::Done, "do it");
+        let task = say("1", Author::Taltho, MessageState::Done, "do it");
         assert!(s.begin(&routine, Some(&chat), &task).unwrap() > 0);
         let later = Routine {
             name: "later".into(),
@@ -1220,9 +1220,9 @@ mod tests {
 
     #[test]
     fn an_old_database_gets_full_rights_and_keeps_its_data() {
-        let dir = std::env::temp_dir().join(format!("kobot-store-{}", crate::reply::random(6)));
+        let dir = std::env::temp_dir().join(format!("taltho-store-{}", crate::reply::random(6)));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("kobot.db");
+        let path = dir.join("taltho.db");
         {
             let db = Connection::open(&path).unwrap();
             db.execute_batch(
@@ -1247,9 +1247,9 @@ mod tests {
 
     #[test]
     fn a_version_5_database_keeps_data_and_gets_skills_and_push() {
-        let dir = std::env::temp_dir().join(format!("kobot-store-{}", crate::reply::random(6)));
+        let dir = std::env::temp_dir().join(format!("taltho-store-{}", crate::reply::random(6)));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("kobot.db");
+        let path = dir.join("taltho.db");
         {
             let db = Connection::open(&path).unwrap();
             db.execute_batch(
@@ -1298,9 +1298,9 @@ mod tests {
 
     #[test]
     fn an_old_file_table_gets_name_and_mime_columns() {
-        let dir = std::env::temp_dir().join(format!("kobot-store-{}", crate::reply::random(6)));
+        let dir = std::env::temp_dir().join(format!("taltho-store-{}", crate::reply::random(6)));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("kobot.db");
+        let path = dir.join("taltho.db");
         {
             let db = Connection::open(&path).unwrap();
             db.execute_batch(

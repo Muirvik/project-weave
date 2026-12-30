@@ -1,11 +1,11 @@
-//! The middle of Kobot: what is going on right now, who hears about it, and everything
+//! The middle of Taltho: what is going on right now, who hears about it, and everything
 //! the app can ask for.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
-use kobot_shared::*;
+use taltho_shared::*;
 use tokio::sync::{Semaphore, mpsc, oneshot};
 
 use crate::accounts::LoginHandle;
@@ -16,8 +16,8 @@ use crate::store::Store;
 use crate::vault::Vault;
 use crate::{accounts, auth, boxes, clock, push, skills, ssh};
 
-/// Shown when Kobot cannot read or find the rights choice.
-pub const RIGHTS_BAD: &str = "the rights of Kobot are not set or cannot be read";
+/// Shown when Taltho cannot read or find the rights choice.
+pub const RIGHTS_BAD: &str = "the rights of Taltho are not set or cannot be read";
 
 pub struct Hub {
     pub config: Config,
@@ -134,8 +134,8 @@ fn line(said: &Said) -> Arc<str> {
 /// A problem with the store is ours, not that of the person. The log has the details.
 pub fn db<T>(r: rusqlite::Result<T>) -> Result<T, Fault> {
     r.map_err(|e| {
-        eprintln!("kobot: store: {e}");
-        Fault::Other("Kobot could not read or write its data".into())
+        eprintln!("taltho: store: {e}");
+        Fault::Other("Taltho could not read or write its data".into())
     })
 }
 
@@ -336,7 +336,7 @@ impl Hub {
             ..Default::default()
         };
         if let Err(e) = self.post(note) {
-            eprintln!("kobot: question answer: {e:?}");
+            eprintln!("taltho: question answer: {e:?}");
             return;
         }
         if db(self.store.get::<Agent>(&question.agent))
@@ -359,7 +359,7 @@ impl Hub {
             .map_err(|_| Fault::Other("the sudo password in the vault is damaged".into()))
     }
 
-    /// The rights choice of the whole Kobot. Set at the first start, or by import from
+    /// The rights choice of the whole Taltho. Set at the first start, or by import from
     /// the config and then shielded. A failure gives an error; nothing starts on a guess.
     pub fn rights(&self) -> Result<RightsMode, Fault> {
         let stored = db(self.store.setting("rights_mode"))?
@@ -543,7 +543,7 @@ impl Hub {
                 if let Err(e) = boxes::remove(&self.config, &id).await
                     && !e.contains("not available")
                 {
-                    eprintln!("kobot: boxes: delete {id}: {e}");
+                    eprintln!("taltho: boxes: delete {id}: {e}");
                 }
             }
             Ask::SaveChat(c) => return Ok(Answer::Chat(self.save_chat(c)?)),
@@ -713,7 +713,7 @@ impl Hub {
                 )));
             }
             Ask::SkillLibraryPreview { index } => {
-                // This can wait for GitHub, so it may not hold up the rest of Kobot.
+                // This can wait for GitHub, so it may not hold up the rest of Taltho.
                 let hub = self.clone();
                 let preview =
                     tokio::task::spawn_blocking(move || skills::library_preview(&hub, index))
@@ -782,7 +782,7 @@ impl Hub {
                 run::reset_agent(self, &agent);
                 let c = match boxes::restart(&self.config, &agent, a.network).await {
                     Ok(_) => boxes::computer(self, &agent).await,
-                    Err(e) => kobot_shared::Computer {
+                    Err(e) => taltho_shared::Computer {
                         mode: RightsMode::Shielded,
                         problem: format!("#box {e}"),
                         ..Default::default()
@@ -798,7 +798,7 @@ impl Hub {
                 run::reset_agent(self, &agent);
                 let c = match boxes::remove(&self.config, &agent).await {
                     Ok(_) => boxes::computer(self, &agent).await,
-                    Err(e) => kobot_shared::Computer {
+                    Err(e) => taltho_shared::Computer {
                         mode: RightsMode::Shielded,
                         problem: format!("#box {e}"),
                         ..Default::default()
@@ -1032,7 +1032,7 @@ impl Hub {
         }
         if let Some(id) = &a.account {
             let acc: Account = db(self.store.get(id))?.ok_or(Fault::Gone)?;
-            if acc.status != kobot_shared::AccountStatus::Connected {
+            if acc.status != taltho_shared::AccountStatus::Connected {
                 return Err(Fault::Other("this AI account is not connected".into()));
             }
             if let Some(svc) = Service::of_brain(&a.brain)
@@ -1261,12 +1261,12 @@ impl Hub {
         Ok(())
     }
 
-    /// Wakes the agents whose routine started just before Kobot stopped.
+    /// Wakes the agents whose routine started just before Taltho stopped.
     pub fn catch_up(self: &Arc<Self>) {
         for r in self.store.all::<Routine>().unwrap_or_default() {
             let Some(chat) = &r.chat else { continue };
             let last = self.store.page(chat, None, 1).unwrap_or_default().0;
-            if last.first().is_some_and(|m| m.author == Author::Kobot) {
+            if last.first().is_some_and(|m| m.author == Author::Taltho) {
                 run::wake(self, chat, &r.agent);
             }
         }
@@ -1312,7 +1312,7 @@ impl Hub {
         let mut task = Message {
             id: random(8),
             chat: chat.clone(),
-            author: Author::Kobot,
+            author: Author::Taltho,
             at: clock::now(),
             parts,
             ..Default::default()
@@ -1332,7 +1332,7 @@ impl Hub {
         Ok(())
     }
 
-    /// Runs what is due, every two seconds. A routine that was missed while Kobot was
+    /// Runs what is due, every two seconds. A routine that was missed while Taltho was
     /// off runs once.
     pub async fn keep_time(self: Arc<Self>) {
         loop {
@@ -1346,7 +1346,7 @@ impl Hub {
                 r.on = r.next.is_some();
                 let name = r.name.clone();
                 if let Err(e) = self.run_routine(r, None) {
-                    eprintln!("kobot: routine {name:?}: {e:?}");
+                    eprintln!("taltho: routine {name:?}: {e:?}");
                 }
             }
         }
@@ -1369,14 +1369,14 @@ mod tests {
 
     #[test]
     fn a_missing_vault_key_with_data_stops_the_hub() {
-        let dir = std::env::temp_dir().join(format!("kobot-hub-{}", random(6)));
+        let dir = std::env::temp_dir().join(format!("taltho-hub-{}", random(6)));
         std::fs::create_dir_all(&dir).unwrap();
         let text = format!(
             "listen='127.0.0.1:1'\ndata='{}'\nweb='/w'\nzone='Europe/Amsterdam'\ntrusted_proxy='127.0.0.1'\n",
             dir.display()
         );
         let config = Config::parse(&text).unwrap();
-        let db_path = dir.join("kobot.db");
+        let db_path = dir.join("taltho.db");
         let hub = Hub::new(config.clone(), Store::open(&db_path).unwrap()).unwrap();
         let sealed = hub.vault.seal("secret", b"hello").unwrap();
         hub.store.put_secret_data("s", &sealed).unwrap();
@@ -1393,7 +1393,7 @@ mod tests {
 
     #[test]
     fn missing_or_bad_rights_is_an_error_never_full() {
-        let config = Config::parse(include_str!("../../kobot.toml")).unwrap();
+        let config = Config::parse(include_str!("../../taltho.toml")).unwrap();
         let hub = Hub::new(config, Store::empty()).unwrap();
         assert!(hub.rights().is_err());
         hub.store.claim("Sam", "$argon2id$x").unwrap();

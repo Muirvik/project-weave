@@ -1,8 +1,8 @@
-import start from './kobot.js';
+import start from './taltho.js';
 
 const broken = document.getElementById('broken');
 const dutch = document.documentElement.lang !== 'en';
-const brand = (window.__KOBOT_BRAND__ && window.__KOBOT_BRAND__.name) || 'Kobot';
+const brand = (window.__TALTHO_BRAND__ && window.__TALTHO_BRAND__.name) || 'Taltho';
 
 if (broken) {
   const p = broken.querySelector('p');
@@ -19,8 +19,8 @@ if (broken) {
 }
 
 const showBroken = () => {
-  if (window.__kobotBoot && !window.__kobotBoot.isFinished()) {
-    window.__kobotBoot.fail(
+  if (window.__talthoBoot && !window.__talthoBoot.isFinished()) {
+    window.__talthoBoot.fail(
       brand + ' kon niet starten. Probeer het opnieuw.',
       brand + ' could not start. Please try again.'
     );
@@ -29,8 +29,8 @@ const showBroken = () => {
   }
 };
 
-addEventListener('kobot-broken', showBroken);
-start({ module_or_path: new URL('./kobot_bg.wasm', import.meta.url) }).catch((e) => {
+addEventListener('taltho-broken', showBroken);
+start({ module_or_path: new URL('./taltho_bg.wasm', import.meta.url) }).catch((e) => {
   console.error(e);
   showBroken();
 });

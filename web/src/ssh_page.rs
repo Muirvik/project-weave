@@ -1,17 +1,17 @@
 //! SSH page: one own key per agent, servers with a pinned host key, and per-server
 //! agent access with a connection test.
 
-use kobot_shared::*;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use taltho_shared::*;
 
 use crate::parts::{Page, Sure};
-use crate::state::kobot;
+use crate::state::taltho;
 use crate::words::{self, t};
 
 #[component]
 fn AgentKey(agent: Agent) -> impl IntoView {
-    let w = kobot();
+    let w = taltho();
     let id = StoredValue::new(agent.id.clone());
     let key = RwSignal::new(None::<SshAgentKey>);
     let busy = RwSignal::new(false);
@@ -56,7 +56,7 @@ fn AgentKey(agent: Agent) -> impl IntoView {
 
 #[component]
 fn RemovedKey(agent_id: String) -> impl IntoView {
-    let w = kobot();
+    let w = taltho();
     let key = RwSignal::new(None::<SshAgentKey>);
     Effect::new(move |_| {
         let id = agent_id.clone();
@@ -78,7 +78,7 @@ fn RemovedKey(agent_id: String) -> impl IntoView {
 
 #[component]
 fn ServerRow(server: SshServer, edit: Callback<SshServer>) -> impl IntoView {
-    let w = kobot();
+    let w = taltho();
     let sid = StoredValue::new(server.id.clone());
     let note = RwSignal::new(String::new());
     let error = RwSignal::new(String::new());
@@ -177,7 +177,7 @@ fn ServerRow(server: SshServer, edit: Callback<SshServer>) -> impl IntoView {
 
 #[component]
 pub fn SshPage() -> impl IntoView {
-    let w = kobot();
+    let w = taltho();
     let editing = RwSignal::new(None::<SshServer>);
     let name = RwSignal::new(String::new());
     let host = RwSignal::new(String::new());

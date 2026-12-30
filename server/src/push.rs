@@ -11,13 +11,13 @@ use aes_gcm::{Aes128Gcm, Nonce};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hkdf::Hkdf;
-use kobot_shared::*;
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{Signature, SigningKey};
 use p256::elliptic_curve::sec1::ToEncodedPoint;
 use p256::{PublicKey, SecretKey, ecdh::diffie_hellman};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
+use taltho_shared::*;
 use url::Url;
 
 use crate::clock;
@@ -249,7 +249,7 @@ fn vault_subject(hub: &Hub) -> Result<String, String> {
         .filter(|v| !v.is_empty())
     else {
         return Err(
-            "no public address is set for Kobot; set [push] public_url in kobot.toml".into(),
+            "no public address is set for Taltho; set [push] public_url in taltho.toml".into(),
         );
     };
     let url = Url::parse(raw)
@@ -721,7 +721,7 @@ fn notice_question(hub: &Arc<Hub>, question: &Question) {
     let name = agent
         .as_ref()
         .map(|a| a.name.clone())
-        .unwrap_or_else(|| "Kobot".into());
+        .unwrap_or_else(|| "Taltho".into());
     let body = if notify_text(hub) {
         excerpt(&hub.redact(&question.title), 200)
     } else {
@@ -854,8 +854,8 @@ fn dispatch(hub: &Arc<Hub>, notice: Notice) {
                     Ok(code) if code == 404 || code == 410 => {
                         remove_if_same(&hub, &job.device, &job.endpoint);
                     }
-                    Ok(code) => eprintln!("kobot: push service answered {code}"),
-                    Err(e) => eprintln!("kobot: push delivery failed: {}", local_error(&e)),
+                    Ok(code) => eprintln!("taltho: push service answered {code}"),
+                    Err(e) => eprintln!("taltho: push delivery failed: {}", local_error(&e)),
                 }
             })
             .await;
@@ -940,9 +940,9 @@ pub async fn test(hub: &Arc<Hub>, device: &str) -> Result<PushResult, Fault> {
         lang: d.lang,
     };
     let (title, body) = if job.lang == "nl" {
-        ("Kobot".to_string(), "Testmelding".to_string())
+        ("Taltho".to_string(), "Testmelding".to_string())
     } else {
-        ("Kobot".to_string(), "Test notification".to_string())
+        ("Taltho".to_string(), "Test notification".to_string())
     };
     let payload = shrink_notice(title, body, "", "push-test", &job.lang);
     let hub2 = hub.clone();
@@ -1108,10 +1108,10 @@ mod tests {
         let (ua_secret, ua_public, auth) = receiver();
         let p256dh = b64url(&ua_public);
         let authb = b64url(&auth);
-        let dir = std::env::temp_dir().join(format!("kobot-push-{}", random(6)));
+        let dir = std::env::temp_dir().join(format!("taltho-push-{}", random(6)));
         std::fs::create_dir_all(&dir).unwrap();
         let text = format!(
-            "listen='127.0.0.1:1'\ndata='{}'\nweb='{}'\nzone='Europe/Amsterdam'\ntrusted_proxy='127.0.0.1'\n[push]\npublic_url='https://kobot.test'\n",
+            "listen='127.0.0.1:1'\ndata='{}'\nweb='{}'\nzone='Europe/Amsterdam'\ntrusted_proxy='127.0.0.1'\n[push]\npublic_url='https://taltho.test'\n",
             dir.join("data").display(),
             dir.join("web").display()
         );
@@ -1191,7 +1191,7 @@ mod tests {
                 .unwrap();
             let claims: serde_json::Value = serde_json::from_slice(&b64d(parts[1])).unwrap();
             assert_eq!(claims["aud"], "https://push.example.com");
-            assert_eq!(claims["sub"], "https://kobot.test");
+            assert_eq!(claims["sub"], "https://taltho.test");
             let now = clock::now() / 1000;
             assert!(
                 claims["exp"].as_i64().unwrap() > now
@@ -1228,7 +1228,8 @@ mod tests {
                     .and_then(|c| c.parse().ok())
                     .unwrap_or(0))
             };
-        let code = deliver_with(&hub, &job, payload, "https://kobot.test", &key, body_for).unwrap();
+        let code =
+            deliver_with(&hub, &job, payload, "https://taltho.test", &key, body_for).unwrap();
         assert_eq!(code, 201);
         mock.join().unwrap();
         std::fs::remove_dir_all(dir).unwrap();
@@ -1236,10 +1237,10 @@ mod tests {
 
     #[test]
     fn notices_respect_privacy_visibility_mute_and_rate_limit() {
-        let dir = std::env::temp_dir().join(format!("kobot-push-plan-{}", random(6)));
+        let dir = std::env::temp_dir().join(format!("taltho-push-plan-{}", random(6)));
         std::fs::create_dir_all(&dir).unwrap();
         let text = format!(
-            "listen='127.0.0.1:1'\ndata='{}'\nweb='{}'\nzone='Europe/Amsterdam'\ntrusted_proxy='127.0.0.1'\n[push]\npublic_url='https://kobot.test'\n",
+            "listen='127.0.0.1:1'\ndata='{}'\nweb='{}'\nzone='Europe/Amsterdam'\ntrusted_proxy='127.0.0.1'\n[push]\npublic_url='https://taltho.test'\n",
             dir.join("data").display(),
             dir.join("web").display()
         );
@@ -1367,10 +1368,10 @@ mod tests {
 
     #[tokio::test]
     async fn answer_question_and_routine_failure_are_queued_for_push() {
-        let dir = std::env::temp_dir().join(format!("kobot-push-trigger-{}", random(6)));
+        let dir = std::env::temp_dir().join(format!("taltho-push-trigger-{}", random(6)));
         std::fs::create_dir_all(&dir).unwrap();
         let text = format!(
-            "listen='127.0.0.1:1'\ndata='{}'\nweb='{}'\nzone='Europe/Amsterdam'\ntrusted_proxy='127.0.0.1'\n[push]\npublic_url='https://kobot.test'\n",
+            "listen='127.0.0.1:1'\ndata='{}'\nweb='{}'\nzone='Europe/Amsterdam'\ntrusted_proxy='127.0.0.1'\n[push]\npublic_url='https://taltho.test'\n",
             dir.join("data").display(),
             dir.join("web").display()
         );

@@ -1,5 +1,5 @@
-//! Kobot had another name until version 0.2.0. This is the only place in the desktop app
-//! that still knows it: the first start moves the settings and data to the new names.
+//! Taltho had other names until version 0.3.0. This is the only place in the desktop app
+//! that still knows them: the first start moves the settings and data to the new names.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -8,36 +8,43 @@ use std::time::Duration;
 use crate::autostart;
 use crate::config::{self, t, toml_string};
 
-const NAME: &str = "weave";
-const TITLE: &str = "Weave";
+/// Newest first: for programs and folders, and as people saw it.
+const NAMES: [(&str, &str); 2] = [("kobot", "Kobot"), ("weave", "Weave")];
 
-/// Moves everything of the old name that has no new version yet. Doing it twice is harmless.
+/// Moves everything of an old name that has no new version yet. Doing it twice is harmless.
 pub fn move_in() -> Result<(), String> {
+    for (name, title) in NAMES {
+        move_from(name, title)?;
+    }
+    Ok(())
+}
+
+fn move_from(name: &str, title: &str) -> Result<(), String> {
     let data = config::data_dir();
-    let old_data = data.with_file_name(if cfg!(windows) { TITLE } else { NAME });
+    let old_data = data.with_file_name(if cfg!(windows) { title } else { name });
     let settings = config::config_dir();
-    let old_settings = settings.with_file_name(format!("{NAME}-desktop"));
+    let old_settings = settings.with_file_name(format!("{name}-desktop"));
     // The settings go last: once they have moved, the app starts with them.
     let mut pairs = vec![(old_data.clone(), data.clone())];
     // What the window itself keeps, such as the sign-in.
     let identifier = |name: &str| format!("io.{name}.desktop");
     if let Some(dir) = data.parent() {
-        pairs.push((dir.join(identifier(NAME)), dir.join(identifier("kobot"))));
+        pairs.push((dir.join(identifier(name)), dir.join(identifier("taltho"))));
     }
     pairs.push((old_settings, settings));
     if pairs.iter().all(|(old, new)| !old.exists() || new.exists()) {
         return Ok(());
     }
-    stop_old_app();
+    stop_old_app(name);
     wait_until_free(&old_data)?;
     if !data.exists() {
-        adopt_config(&old_data, &data)?;
+        adopt_config(name, title, &old_data, &data)?;
     }
     for (old, new) in &pairs {
         move_folder(old, new)?;
     }
-    if autostart::remove_named(TITLE, &format!("{NAME}-desktop")) {
-        // Starting by itself is a comfort: Kobot also works when this fails.
+    if autostart::remove_named(title, &format!("{name}-desktop")) {
+        // Starting by itself is a comfort: Taltho also works when this fails.
         let _ = autostart::set(true);
     }
     Ok(())
@@ -70,19 +77,19 @@ fn move_folder(old: &Path, new: &Path) -> Result<(), String> {
 
 /// The settings of the local server name its folders in full, so they are made right for
 /// the new place just before the folder moves there.
-fn adopt_config(old_data: &Path, data: &Path) -> Result<(), String> {
-    let old = old_data.join(format!("{NAME}.toml"));
-    let new = old_data.join("kobot.toml");
+fn adopt_config(name: &str, title: &str, old_data: &Path, data: &Path) -> Result<(), String> {
+    let old = old_data.join(format!("{name}.toml"));
+    let new = old_data.join("taltho.toml");
     if !old.exists() || new.exists() {
         return Ok(());
     }
     let say = |e: std::io::Error| format!("{}: {e}", old.display());
     let text = std::fs::read_to_string(&old).map_err(say)?;
-    std::fs::write(&old, config_text(&text, old_data, data)).map_err(say)?;
+    std::fs::write(&old, config_text(title, &text, old_data, data)).map_err(say)?;
     std::fs::rename(&old, &new).map_err(say)
 }
 
-fn config_text(text: &str, old_data: &Path, data: &Path) -> String {
+fn config_text(title: &str, text: &str, old_data: &Path, data: &Path) -> String {
     // Without its closing quote, so that folders inside it match too.
     let quoted = |path: &Path| {
         let mut text = toml_string(&path.display().to_string());
@@ -93,7 +100,7 @@ fn config_text(text: &str, old_data: &Path, data: &Path) -> String {
     text.lines()
         .map(|line| {
             let line = if line.starts_with('#') {
-                line.replace(TITLE, "Kobot")
+                line.replace(title, "Taltho")
             } else {
                 // Only the folder itself or something in it, not a neighbour like "weave-2".
                 ["\"", "/", "\\"]
@@ -108,8 +115,8 @@ fn config_text(text: &str, old_data: &Path, data: &Path) -> String {
 }
 
 /// The new program took the place of the old one, which can still be open.
-fn stop_old_app() {
-    let program = format!("{NAME}-desktop");
+fn stop_old_app(name: &str) {
+    let program = format!("{name}-desktop");
     let mut stop = if cfg!(windows) {
         let mut c = Command::new("taskkill");
         c.args(["/T", "/F", "/IM", &format!("{program}.exe")]);
@@ -148,8 +155,8 @@ fn wait_until_free(data: &Path) -> Result<(), String> {
         std::thread::sleep(Duration::from_millis(100));
     }
     Err(t(
-        "De vorige versie van deze app draait nog. Sluit hem af en open Kobot opnieuw.",
-        "The previous version of this app is still running. Close it and open Kobot again.",
+        "De vorige versie van deze app draait nog. Sluit hem af en open Taltho opnieuw.",
+        "The previous version of this app is still running. Close it and open Taltho again.",
     )
     .into())
 }
@@ -160,25 +167,25 @@ mod tests {
 
     #[test]
     fn folders_move_once_and_never_over_something_new() {
-        let dir = std::env::temp_dir().join(format!("kobot-move-{}", std::process::id()));
-        let (old, new) = (dir.join("weave"), dir.join("kobot"));
+        let dir = std::env::temp_dir().join(format!("taltho-move-{}", std::process::id()));
+        let (old, new) = (dir.join("weave"), dir.join("taltho"));
         std::fs::create_dir_all(&old).unwrap();
         std::fs::write(
             old.join("weave.toml"),
             format!("data = {}\n", toml_string(&old.display().to_string())),
         )
         .unwrap();
-        adopt_config(&old, &new).unwrap();
+        adopt_config("weave", "Weave", &old, &new).unwrap();
         move_folder(&old, &new).unwrap();
         assert!(!old.exists() && !new.join("weave.toml").exists());
-        let text = std::fs::read_to_string(new.join("kobot.toml")).unwrap();
+        let text = std::fs::read_to_string(new.join("taltho.toml")).unwrap();
         assert_eq!(
             text,
             format!("data = {}\n", toml_string(&new.display().to_string()))
         );
         std::fs::create_dir_all(&old).unwrap();
         move_folder(&old, &new).unwrap();
-        assert!(old.exists() && new.join("kobot.toml").exists());
+        assert!(old.exists() && new.join("taltho.toml").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -186,14 +193,14 @@ mod tests {
     fn own_lines_in_the_settings_stay() {
         let text = "# Kept by the Weave app\nsocket = \"/h/weave/boxes.sock\"\nx = \"/h/weave-2\"\nname_prefix = \"weave-box\"\n";
         assert_eq!(
-            config_text(text, Path::new("/h/weave"), Path::new("/h/kobot")),
-            "# Kept by the Kobot app\nsocket = \"/h/kobot/boxes.sock\"\nx = \"/h/weave-2\"\nname_prefix = \"weave-box\"\n"
+            config_text("Weave", text, Path::new("/h/weave"), Path::new("/h/taltho")),
+            "# Kept by the Taltho app\nsocket = \"/h/taltho/boxes.sock\"\nx = \"/h/weave-2\"\nname_prefix = \"weave-box\"\n"
         );
     }
 
     #[test]
     fn a_running_server_blocks_the_move() {
-        let dir = std::env::temp_dir().join(format!("kobot-lock-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("taltho-lock-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         wait_until_free(&dir).unwrap();
         let file = std::fs::File::create(dir.join("serve.lock")).unwrap();

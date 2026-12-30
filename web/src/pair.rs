@@ -1,14 +1,14 @@
-//! Signing in another device with a short code, and the first steps in a new Kobot.
+//! Signing in another device with a short code, and the first steps in a new Taltho.
 
 use std::collections::HashSet;
 
-use kobot_shared::*;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use taltho_shared::*;
 
 use crate::accounts::first_choice;
 use crate::parts::{Go, Icon, Page};
-use crate::state::{Kobot, Place, kobot};
+use crate::state::{Place, Taltho, taltho};
 use crate::words::{self, t};
 
 /// Whether this address only works on the computer itself.
@@ -59,7 +59,7 @@ const LOOK: u32 = 2_500;
 
 #[component]
 pub fn PairPage() -> impl IntoView {
-    let w = kobot();
+    let w = taltho();
     let place = window().location();
     // Opened on the computer itself, the address in the browser is of no use to a phone.
     let local = only_here(&place.hostname().unwrap_or_default());
@@ -117,7 +117,7 @@ pub fn PairPage() -> impl IntoView {
             })}
             <ol class="how">
                 <li>{t("Telefoon: scan de QR-code met de camera en open de link.", "Phone: scan the QR code with the camera and open the link.")}</li>
-                <li>{t("Desktop-app: kies \"Verbind met een bestaande Kobot\" en plak de koppellink.", "Desktop app: choose \"Connect to an existing Kobot\" and paste the pairing link.")}</li>
+                <li>{t("Desktop-app: kies \"Verbind met een bestaande Taltho\" en plak de koppellink.", "Desktop app: choose \"Connect to an existing Taltho\" and paste the pairing link.")}</li>
                 <li>{t("Andere browser: open het adres hieronder, kies \"Koppelcode gebruiken\" en typ de code.", "Another browser: open the address below, choose \"Use a pairing code\" and type the code.")}</li>
             </ol>
             <div class="login-code"><span>{t("Adres", "Address")}</span><b class="address">{origin.get_value()}</b></div>
@@ -134,21 +134,21 @@ pub fn PairPage() -> impl IntoView {
             {if here {
                 view! {
                     <p class="lead">{t(
-                        "Deze Kobot draait alleen op deze computer. Andere apparaten kunnen er niet bij, en dat is veilig zo.",
-                        "This Kobot only runs on this computer. Other devices cannot reach it, which keeps it safe.",
+                        "Deze Taltho draait alleen op deze computer. Andere apparaten kunnen er niet bij, en dat is veilig zo.",
+                        "This Taltho only runs on this computer. Other devices cannot reach it, which keeps it safe.",
                     )}</p>
                     {crate::pages::in_desktop().then(|| view! {
                         <p>{t(
-                            "Wil je Kobot thuis ook op je telefoon of een andere computer gebruiken? Kies \"Verbinding wijzigen\", vink \"Ook voor andere apparaten in mijn thuisnetwerk\" aan en start Kobot opnieuw.",
-                            "Do you want to use Kobot at home on your phone or another computer too? Choose \"Change connection\", tick \"Also for other devices in my home network\" and start Kobot again.",
+                            "Wil je Taltho thuis ook op je telefoon of een andere computer gebruiken? Kies \"Verbinding wijzigen\", vink \"Ook voor andere apparaten in mijn thuisnetwerk\" aan en start Taltho opnieuw.",
+                            "Do you want to use Taltho at home on your phone or another computer too? Choose \"Change connection\", tick \"Also for other devices in my home network\" and start Taltho again.",
                         )}</p>
                         <div class="row"><button type="button" class="main" on:click=move |_| crate::pages::desktop_action("wizard")>{t("Verbinding wijzigen...", "Change connection...")}</button></div>
                     })}
                     <p>{t(
-                        "Wil je er overal bij, ook buitenshuis? Installeer Kobot dan als server met een eigen webadres. Je leest hoe in de installatie-uitleg.",
-                        "Do you want to reach it from anywhere, also away from home? Then install Kobot as a server with its own web address. The installation guide explains how.",
+                        "Wil je er overal bij, ook buitenshuis? Installeer Taltho dan als server met een eigen webadres. Je leest hoe in de installatie-uitleg.",
+                        "Do you want to reach it from anywhere, also away from home? Then install Taltho as a server with its own web address. The installation guide explains how.",
                     )}</p>
-                    <a class="button" href="https://github.com/Muirvik/kobot#readme" target="_blank" rel="noopener noreferrer">{t("Installatie-uitleg openen", "Open the installation guide")}</a>
+                    <a class="button" href="https://github.com/Muirvik/taltho#readme" target="_blank" rel="noopener noreferrer">{t("Installatie-uitleg openen", "Open the installation guide")}</a>
                 }.into_any()
             } else {
                 view! {
@@ -166,7 +166,7 @@ pub fn PairPage() -> impl IntoView {
 }
 
 /// Whether an account is there that an agent can use.
-fn linked(w: Kobot) -> bool {
+fn linked(w: Taltho) -> bool {
     w.brains.with(|b| {
         w.accounts.with(|a| {
             first_choice(b, a, "").is_some() || b.iter().any(|b| Service::of_brain(&b.id).is_none())
@@ -174,10 +174,10 @@ fn linked(w: Kobot) -> bool {
     })
 }
 
-/// What to do in a Kobot without agents.
+/// What to do in a Taltho without agents.
 #[component]
 pub fn FirstSteps() -> impl IntoView {
-    let w = kobot();
+    let w = taltho();
     let linked = Memo::new(move |_| linked(w));
     let full = move || w.rights.get() == RightsMode::Full && !w.about.with(|a| a.container);
     view! {
@@ -224,17 +224,21 @@ mod tests {
 
     #[test]
     fn which_addresses_only_work_here() {
-        for host in ["localhost", "127.0.0.1", "[::1]", "kobot.localhost"] {
+        for host in ["localhost", "127.0.0.1", "[::1]", "taltho.localhost"] {
             assert!(only_here(host), "{host}");
         }
-        for host in ["kobot.example.com", "192.168.1.20", "localhost.example.com"] {
+        for host in [
+            "taltho.example.com",
+            "192.168.1.20",
+            "localhost.example.com",
+        ] {
             assert!(!only_here(host), "{host}");
         }
     }
 
     #[test]
     fn a_link_becomes_squares() {
-        let (size, path) = squares("https://kobot.example.com/#pair=ABCD-2345").unwrap();
+        let (size, path) = squares("https://taltho.example.com/#pair=ABCD-2345").unwrap();
         assert!(size > 29 && path.starts_with("M4,4h1"));
     }
 }

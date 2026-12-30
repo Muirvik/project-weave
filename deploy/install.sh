@@ -27,25 +27,25 @@ if [ -n "${DOCKER_GID:-}" ] && [ "$DOCKER_GID" != "$actual" ]; then
 fi
 # A numeric group id is enough for group_add, also when the group has no name.
 export DOCKER_GID="$actual"
-export KOBOT_TAG="${KOBOT_TAG:-0.2.0}"
-export KOBOT_PROJECT="${KOBOT_PROJECT:-kobot-$mode}"
-export KOBOT_PORT="${KOBOT_PORT:-8790}"
-# KOBOT_EXTRA adds compose files from this folder, such as "net https".
+export TALTHO_TAG="${TALTHO_TAG:-0.3.0}"
+export TALTHO_PROJECT="${TALTHO_PROJECT:-taltho-$mode}"
+export TALTHO_PORT="${TALTHO_PORT:-8790}"
+# TALTHO_EXTRA adds compose files from this folder, such as "net https".
 [ "$action" != up ] || set -- -d "$@"
-set -- -p "$KOBOT_PROJECT" "$action" "$@"
-for extra in ${KOBOT_EXTRA:-}; do
+set -- -p "$TALTHO_PROJECT" "$action" "$@"
+for extra in ${TALTHO_EXTRA:-}; do
   set -- -f "$here/compose.$extra.yml" "$@"
 done
 set -- -f "$here/compose.$mode.yml" "$@"
 if [ "$action" = "up" ]; then
-  for image in "kobot:$KOBOT_TAG" "kobot-box:$KOBOT_TAG"; do
+  for image in "taltho:$TALTHO_TAG" "taltho-box:$TALTHO_TAG"; do
     if ! docker image inspect "$image" >/dev/null 2>&1; then
       echo "Image $image is missing; run deploy/build.sh first." >&2
       exit 1
     fi
   done
-  if [ "$mode" = "shielded" ] && ! docker image inspect "kobot-boxes:$KOBOT_TAG" >/dev/null 2>&1; then
-    echo "Image kobot-boxes:$KOBOT_TAG is missing; run deploy/build.sh first." >&2
+  if [ "$mode" = "shielded" ] && ! docker image inspect "taltho-boxes:$TALTHO_TAG" >/dev/null 2>&1; then
+    echo "Image taltho-boxes:$TALTHO_TAG is missing; run deploy/build.sh first." >&2
     exit 1
   fi
 fi

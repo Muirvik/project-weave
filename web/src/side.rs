@@ -1,17 +1,17 @@
 //! The list of agents, channels and threads.
 
-use kobot_shared::*;
 use leptos::prelude::*;
+use taltho_shared::*;
 
 use crate::face::{Face, Faces};
 use crate::pair::FirstSteps;
 use crate::parts::{Go, Icon};
-use crate::state::{Place, kobot};
+use crate::state::{Place, taltho};
 use crate::words::{self, t};
 
 #[component]
 fn Line(id: String) -> impl IntoView {
-    let w = kobot();
+    let w = taltho();
     let chat = {
         let id = id.clone();
         Memo::new(move |_| w.chat(&id).unwrap_or_default())
@@ -69,7 +69,7 @@ fn Line(id: String) -> impl IntoView {
 
 #[component]
 pub fn Side() -> impl IntoView {
-    let w = kobot();
+    let w = taltho();
     let list = move |kind: ChatKind, archived: bool| {
         Memo::new(move |_| {
             let mut l: Vec<(Time, String)> = w.chats.with(|l| {
@@ -139,7 +139,7 @@ pub fn Side() -> impl IntoView {
 /// What a wide screen shows when no chat is open.
 #[component]
 pub fn Home() -> impl IntoView {
-    let w = kobot();
+    let w = taltho();
     let chat_of = move |id: &str| {
         w.chats
             .with(|l| {

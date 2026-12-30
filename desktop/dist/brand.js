@@ -2,23 +2,22 @@
 (function () {
   var root = document.documentElement;
   var brand = {
-    name: "Kobot",
-    color: "#6c86ea",
-    threads: ["#6c86ea", "#38a889", "#e08a3c", "#9a75e6"]
+    name: "Taltho",
+    color: "#ffb57d"
   };
-  window.__KOBOT_BRAND__ = brand;
+  window.__TALTHO_BRAND__ = brand;
   try {
     document.title = brand.name;
   } catch (e) {}
 
-  var lang = (typeof window.__KOBOT_DESKTOP_LANG__ === "string" && window.__KOBOT_DESKTOP_LANG__)
+  var lang = (typeof window.__TALTHO_DESKTOP_LANG__ === "string" && window.__TALTHO_DESKTOP_LANG__)
     || ((navigator.language || "en").toLowerCase().indexOf("nl") === 0 ? "nl" : "en");
   root.lang = lang === "nl" ? "nl" : "en";
 
-  // While a saved Kobot is being opened, the show waits here as a small ember.
-  window.__KOBOT_START_PAGE__ = true;
+  // While a saved Taltho is being opened, the show waits here until the workspace is available.
+  window.__TALTHO_START_PAGE__ = true;
   var calm = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
   var ago = 0;
-  try { ago = Date.now() - Number(localStorage.getItem("kobot_boot_full")); } catch (e) {}
-  root.dataset.boot = calm ? "still" : ago > 0 && ago < 4 * 3600 * 1000 ? "short" : "full";
+  try { ago = Date.now() - Number(localStorage.getItem("taltho_boot_full")); } catch (e) {}
+  root.dataset.boot = calm ? "still" : ago >= 0 && ago < 4 * 3600 * 1000 ? "short" : "full";
 })();

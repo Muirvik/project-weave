@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine;
-use kobot_shared::{Agent, Fault, SshAgentKey, SshHostKey, SshServer};
+use taltho_shared::{Agent, Fault, SshAgentKey, SshHostKey, SshServer};
 use tokio::process::Command;
 
 use crate::hub::{Hub, db};
@@ -232,14 +232,14 @@ pub async fn save_server(hub: &Arc<Hub>, mut s: SshServer) -> Result<SshServer, 
     s.updated = now;
     db(hub.store.put(&s))?;
     hub.live()
-        .publish(kobot_shared::Event::SshServer(s.clone()));
+        .publish(taltho_shared::Event::SshServer(s.clone()));
     Ok(s)
 }
 
 pub async fn delete_server(hub: &Arc<Hub>, id: &str) -> Result<(), Fault> {
     db(hub.store.drop_one::<SshServer>(id))?;
     hub.live()
-        .publish(kobot_shared::Event::SshServerGone { id: id.into() });
+        .publish(taltho_shared::Event::SshServerGone { id: id.into() });
     Ok(())
 }
 
@@ -261,7 +261,7 @@ pub async fn delete_agent(hub: &Hub, agent_id: &str) -> Result<(), Fault> {
             s.agents.retain(|a| a != agent_id);
             s.updated = clock::now();
             db(hub.store.put(&s))?;
-            hub.live().publish(kobot_shared::Event::SshServer(s));
+            hub.live().publish(taltho_shared::Event::SshServer(s));
         }
     }
     Ok(())
@@ -418,7 +418,7 @@ async fn ensure_key(hub: &Hub, agent_id: &str) -> Result<(SshAgentKey, String), 
         "-N",
         "",
         "-C",
-        &format!("kobot-agent-{agent_id}"),
+        &format!("taltho-agent-{agent_id}"),
         "-f",
         &path.to_string_lossy(),
     ])
@@ -495,7 +495,7 @@ fn mark_verified(hub: &Arc<Hub>, id: &str) {
         fresh.verified = true;
         fresh.updated = clock::now();
         let _ = db(hub.store.put(&fresh));
-        hub.live().publish(kobot_shared::Event::SshServer(fresh));
+        hub.live().publish(taltho_shared::Event::SshServer(fresh));
     }
 }
 
@@ -518,7 +518,7 @@ pub fn clean_ssh_error(raw: &str) -> String {
     let mut out = String::new();
     for line in raw.lines() {
         let mut line = line.trim();
-        for prefix in ["kobot:", "ssh:"] {
+        for prefix in ["taltho:", "ssh:"] {
             while let Some(rest) = line.strip_prefix(prefix) {
                 line = rest.trim_start();
             }
@@ -546,7 +546,7 @@ pub async fn test_server(hub: &Arc<Hub>, id: &str, agent_id: &str) -> Result<Str
             "the server key is not checked yet; fetch the key of the server first",
         ));
     }
-    let boxed = hub.rights()? == kobot_shared::RightsMode::Shielded;
+    let boxed = hub.rights()? == taltho_shared::RightsMode::Shielded;
     if boxed {
         boxes::prepare(hub, &agent.id, agent.network)
             .await
@@ -669,13 +669,13 @@ mod tests {
     #[test]
     fn errors_have_no_command_prefix() {
         let clean =
-            clean_ssh_error("kobot: ssh: connect to host 192.0.2.1 port 22: Connection refused");
+            clean_ssh_error("taltho: ssh: connect to host 192.0.2.1 port 22: Connection refused");
         assert_eq!(
             clean,
             "connect to host 192.0.2.1 port 22: Connection refused"
         );
-        assert!(!clean.contains("kobot:") && !clean.contains("ssh:"));
-        let clean = clean_ssh_error("kobot: ssh: Permission denied (publickey).");
+        assert!(!clean.contains("taltho:") && !clean.contains("ssh:"));
+        let clean = clean_ssh_error("taltho: ssh: Permission denied (publickey).");
         assert_eq!(clean, "Permission denied (publickey).");
         assert_eq!(clean_ssh_error("plain error"), "plain error");
     }

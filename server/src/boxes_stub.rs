@@ -3,14 +3,14 @@
 
 use std::path::Path;
 
-use kobot_shared::{Computer, RightsMode};
+use taltho_shared::{Computer, RightsMode};
 
 use crate::config::Config;
 use crate::hub::{Hub, RIGHTS_BAD};
 
-pub const TOOLS_DIR: &str = "/run/kobot";
-pub const TOOLS_SOCKET: &str = "/run/kobot/tools.sock";
-pub const KOBOT_IN_BOX: &str = "/usr/local/bin/kobot";
+pub const TOOLS_DIR: &str = "/run/taltho";
+pub const TOOLS_SOCKET: &str = "/run/taltho/tools.sock";
+pub const TALTHO_IN_BOX: &str = "/usr/local/bin/taltho";
 pub const BOX_HOME: &str = "/home/agent";
 pub const BOX_WORK: &str = "/home/agent/work";
 

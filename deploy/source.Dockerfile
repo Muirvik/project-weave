@@ -1,6 +1,6 @@
 # Builds the server and the web app from source, without Rust on your computer.
-#   docker build -f deploy/source.Dockerfile -t kobot-source .
-# The result holds only /kobot (runs on every x86-64 Linux) and /web.
+#   docker build -f deploy/source.Dockerfile -t taltho-source .
+# The result holds only /taltho (runs on every x86-64 Linux) and /web.
 FROM rust:1-alpine AS build
 RUN apk add --no-cache musl-dev gcc binaryen
 RUN rustup target add wasm32-unknown-unknown
@@ -10,9 +10,9 @@ ARG JOBS=4
 ENV CARGO_BUILD_JOBS=$JOBS
 WORKDIR /src
 COPY . .
-RUN cargo build --release --locked -p kobot && KOBOT_PACK=/src/target/release/kobot web/build.sh
+RUN cargo build --release --locked -p taltho && TALTHO_PACK=/src/target/release/taltho web/build.sh
 
 FROM scratch
-COPY --from=build /src/target/release/kobot /kobot
+COPY --from=build /src/target/release/taltho /taltho
 COPY --from=build /src/web/dist /web
-CMD ["/kobot"]
+CMD ["/taltho"]

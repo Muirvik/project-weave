@@ -1,12 +1,12 @@
 //! Takes over the agents, chats, memories and files of the previous app. It only reads the
-//! old data, and only fills an empty Kobot: a half import never stays behind.
+//! old data, and only fills an empty Taltho: a half import never stays behind.
 
 use std::collections::HashMap;
 use std::path::Path;
 
-use kobot_shared::*;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
+use taltho_shared::*;
 
 use crate::clock;
 use crate::config::Config;
@@ -15,13 +15,13 @@ use crate::skills;
 use crate::store::Store;
 
 /// The database that is being filled. It gets its real name when everything is in it.
-const NEW: &str = "kobot.db.new";
+const NEW: &str = "taltho.db.new";
 
 pub fn run(config: &Config, old: &Path, files: &Path) -> Result<String, String> {
-    let real = config.data.join("kobot.db");
+    let real = config.data.join("taltho.db");
     if real.exists() {
         return Err(format!(
-            "{} is there already. An import only fills a new, empty Kobot",
+            "{} is there already. An import only fills a new, empty Taltho",
             real.display()
         ));
     }
@@ -94,7 +94,7 @@ impl Import<'_> {
             self.notes
                 .push(format!("{missing} tools have no details any more"));
         }
-        // Imported data never choose rights. Use the setting in kobot.toml, or shielded.
+        // Imported data never choose rights. Use the setting in taltho.toml, or shielded.
         self.store
             .ensure_rights(self.config.rights.mode.unwrap_or(RightsMode::Shielded))?;
         let mut said = format!(
@@ -152,7 +152,7 @@ impl Import<'_> {
             let name = word(&old, "name");
             if brain.is_empty() {
                 self.notes.push(format!(
-                    "{name} used {program:?}, that is not in kobot.toml: choose a brain for it"
+                    "{name} used {program:?}, that is not in taltho.toml: choose a brain for it"
                 ));
             }
             let options = match &old["config"] {
@@ -364,7 +364,7 @@ impl Import<'_> {
                 author: match old["role"].as_str() {
                     Some("person") => Author::Owner,
                     Some("agent") => Author::Agent(word(&old, "agent")),
-                    _ => Author::Kobot,
+                    _ => Author::Taltho,
                 },
                 at,
                 state: match old["status"].as_str() {
@@ -543,7 +543,7 @@ fn word(v: &Value, name: &str) -> String {
     v[name].as_str().unwrap_or("").to_string()
 }
 
-/// Kobot keeps this much of a tool too.
+/// Taltho keeps this much of a tool too.
 fn cut(text: &str) -> String {
     text.chars().take(16_000).collect()
 }
@@ -744,7 +744,8 @@ mod tests {
     async fn the_old_password_still_works_after_import() {
         use argon2::password_hash::{PasswordHasher, SaltString};
         use argon2::{Algorithm, Argon2, Params, Version};
-        let dir = std::env::temp_dir().join(format!("kobot-import-pw-{}", crate::reply::random(6)));
+        let dir =
+            std::env::temp_dir().join(format!("taltho-import-pw-{}", crate::reply::random(6)));
         std::fs::create_dir_all(dir.join("old")).unwrap();
         let argon = Argon2::new(
             Algorithm::Argon2id,
@@ -765,7 +766,7 @@ mod tests {
         );
         let config = Config::parse(&text).unwrap();
         run(&config, &dir.join("old.db"), &dir.join("old")).unwrap();
-        let store = Store::open(&dir.join("new/kobot.db")).unwrap();
+        let store = Store::open(&dir.join("new/taltho.db")).unwrap();
         let hub = std::sync::Arc::new(crate::hub::Hub::new(config, store).unwrap());
         assert!(
             crate::auth::check(&hub, Some("Sam"), "correct horse".into())
@@ -783,7 +784,7 @@ mod tests {
 
     #[test]
     fn the_previous_app_moves_in() {
-        let dir = std::env::temp_dir().join(format!("kobot-import-{}", crate::reply::random(6)));
+        let dir = std::env::temp_dir().join(format!("taltho-import-{}", crate::reply::random(6)));
         std::fs::create_dir_all(dir.join("old")).unwrap();
         let old = Connection::open(dir.join("old.db")).unwrap();
         old.execute_batch(OLD).unwrap();
@@ -812,8 +813,8 @@ mod tests {
         );
         assert!(go().unwrap_err().contains("already"));
 
-        let s = Store::open(&dir.join("new/kobot.db")).unwrap();
-        // Imported data without a choice in kobot.toml becomes shielded.
+        let s = Store::open(&dir.join("new/taltho.db")).unwrap();
+        // Imported data without a choice in taltho.toml becomes shielded.
         assert_eq!(
             s.setting("rights_mode").unwrap().as_deref(),
             Some("shielded")

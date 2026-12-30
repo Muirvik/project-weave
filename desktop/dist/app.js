@@ -1,6 +1,6 @@
 // The local start screen of the desktop app. Remote pages never get these commands.
 (function () {
-  const brand = (window.__KOBOT_BRAND__ && window.__KOBOT_BRAND__.name) || "Kobot";
+  const brand = (window.__TALTHO_BRAND__ && window.__TALTHO_BRAND__.name) || "Taltho";
   const T = {
     nl: {
       tagline: "Je eigen AI-agents, op je computer of op een bestaande {brand}.",
@@ -299,13 +299,13 @@
       // The app goes on by itself in a moment, or comes back here with the reason.
       document.querySelectorAll(".choice, .options").forEach((e) => { e.hidden = true; });
       $("saved").hidden = true;
-      if (window.__kobotBoot) {
-        window.__kobotBoot.status(state.progress || tr("connecting"));
+      if (window.__talthoBoot) {
+        window.__talthoBoot.status(state.progress || tr("connecting"));
         if (poll) clearInterval(poll);
         poll = setInterval(async () => {
           try {
             const fresh = await invoke("desktop_state");
-            if (fresh.progress && window.__kobotBoot) window.__kobotBoot.status(fresh.progress);
+            if (fresh.progress && window.__talthoBoot) window.__talthoBoot.status(fresh.progress);
           } catch (e) {}
         }, 350);
       } else {
@@ -314,13 +314,13 @@
       setTimeout(() => location.reload(), 20000);
       return;
     }
-    if (window.__kobotBoot) {
-      window.__kobotBoot.done(!!(state.startupError || state.retry));
+    if (window.__talthoBoot) {
+      window.__talthoBoot.done(!!(state.startupError || state.retry));
     }
     if (state.retry) retrySaved();
   }
 
-  // The saved Kobot did not answer: try again until it does, or until the user
+  // The saved Taltho did not answer: try again until it does, or until the user
   // starts to do something here.
   function retrySaved() {
     let busy = true;
@@ -447,8 +447,8 @@
   });
 
   load().catch((e) => {
-    if (window.__kobotBoot && !window.__kobotBoot.isFinished()) {
-      window.__kobotBoot.fail(String(e), () => location.reload());
+    if (window.__talthoBoot && !window.__talthoBoot.isFinished()) {
+      window.__talthoBoot.fail(String(e), () => location.reload());
     } else {
       $("startup").textContent = String(e);
       $("startup").hidden = false;

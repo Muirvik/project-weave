@@ -18,7 +18,7 @@ fn desktop_file() -> PathBuf {
         .parent()
         .map(|p| p.join("autostart"))
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("kobot-desktop.desktop")
+        .join("taltho-desktop.desktop")
 }
 
 #[cfg(target_os = "linux")]
@@ -37,7 +37,7 @@ pub fn set(enabled: bool) -> Result<(), String> {
     let exe = exe_string()?;
     let escaped = exe.replace('\\', "\\\\").replace('"', "\\\"");
     let text = format!(
-        "[Desktop Entry]\nType=Application\nName=Kobot\nComment=Kobot desktop app\nExec=\"{escaped}\" --minimized\nX-GNOME-Autostart-enabled=true\nTerminal=false\n"
+        "[Desktop Entry]\nType=Application\nName=Taltho\nComment=Taltho desktop app\nExec=\"{escaped}\" --minimized\nX-GNOME-Autostart-enabled=true\nTerminal=false\n"
     );
     std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))
 }
@@ -70,18 +70,18 @@ pub fn set(enabled: bool) -> Result<(), String> {
         let exe = exe_string()?;
         let value = format!("\"{exe}\" --minimized");
         let out = reg(&[
-            "add", key, "/v", "Kobot", "/t", "REG_SZ", "/d", &value, "/f",
+            "add", key, "/v", "Taltho", "/t", "REG_SZ", "/d", &value, "/f",
         ])?;
         if out.status.success() {
             return Ok(());
         }
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
     }
-    let query = reg(&["query", key, "/v", "Kobot"])?;
+    let query = reg(&["query", key, "/v", "Taltho"])?;
     if !query.status.success() {
         return Ok(());
     }
-    let out = reg(&["delete", key, "/v", "Kobot", "/f"])?;
+    let out = reg(&["delete", key, "/v", "Taltho", "/f"])?;
     if out.status.success() {
         Ok(())
     } else {
@@ -99,7 +99,7 @@ pub fn remove_named(title: &str, _program: &str) -> bool {
 #[cfg(target_os = "windows")]
 pub fn is_enabled() -> bool {
     let key = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-    reg(&["query", key, "/v", "Kobot"]).is_ok_and(|o| o.status.success())
+    reg(&["query", key, "/v", "Taltho"]).is_ok_and(|o| o.status.success())
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "windows")))]

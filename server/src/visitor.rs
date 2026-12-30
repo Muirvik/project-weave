@@ -37,8 +37,8 @@ pub fn visitor(peer: IpAddr, trusted: IpAddr, headers: &HeaderMap) -> Visitor {
     }
 }
 
-/// Whether a page may open the WebSocket: only Kobot's own, or an app, which sends no
-/// Origin. Otherwise any site the person visits could try to talk to their Kobot.
+/// Whether a page may open the WebSocket: only Taltho's own, or an app, which sends no
+/// Origin. Otherwise any site the person visits could try to talk to their Taltho.
 pub fn same_origin(headers: &HeaderMap) -> bool {
     let mut origins = headers.get_all(header::ORIGIN).iter();
     let Some(origin) = origins.next() else {
@@ -152,10 +152,10 @@ mod tests {
 
     #[test]
     fn a_strange_page_is_kept_out() {
-        assert!(same_origin(&headers(&[("host", "kobot.test")])));
+        assert!(same_origin(&headers(&[("host", "taltho.test")])));
         assert!(same_origin(&headers(&[
-            ("host", "kobot.test"),
-            ("origin", "https://kobot.test")
+            ("host", "taltho.test"),
+            ("origin", "https://taltho.test")
         ])));
         assert!(same_origin(&headers(&[
             ("host", "a:8790"),
@@ -164,16 +164,16 @@ mod tests {
         for bad in [
             "https://evil.test",
             "null",
-            "https://kobot.test.evil.test",
-            "https://kobot.test/",
-            "kobot.test",
+            "https://taltho.test.evil.test",
+            "https://taltho.test/",
+            "taltho.test",
         ] {
             assert!(
-                !same_origin(&headers(&[("host", "kobot.test"), ("origin", bad)])),
+                !same_origin(&headers(&[("host", "taltho.test"), ("origin", bad)])),
                 "{bad}"
             );
         }
-        assert!(!same_origin(&headers(&[("origin", "https://kobot.test")])));
+        assert!(!same_origin(&headers(&[("origin", "https://taltho.test")])));
         assert!(!same_origin(&headers(&[
             ("host", "a"),
             ("origin", "https://a"),

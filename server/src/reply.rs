@@ -6,7 +6,7 @@ use axum::http::{Response, StatusCode};
 
 pub type Reply = Response<Body>;
 
-/// Only what comes from Kobot itself may run or load. `wasm-unsafe-eval` lets the app,
+/// Only what comes from Taltho itself may run or load. `wasm-unsafe-eval` lets the app,
 /// which is WebAssembly, start. It does not allow `eval` in JavaScript.
 const CSP: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; connect-src 'self'; manifest-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 

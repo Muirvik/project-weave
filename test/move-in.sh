@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Offline test of moving an installation from before version 0.2.0 (called Weave) to Kobot.
-# Needs the old release file: test/move-in.sh weave-linux-x64.tar.gz
+# Offline test of moving an installation from before version 0.3.0, with another name, to Taltho.
+# Needs an old release file: test/move-in.sh NAME-linux-x64.tar.gz
 # No root, Docker or AI accounts; the service manager is a private replacement.
 set -euo pipefail
-pack=$(realpath "$1")
+pack=$(realpath "$1") was=$(basename "$1" -linux-x64.tar.gz)
 cd "$(dirname "$0")/.."
 root=$(mktemp -d)
 export HOME="$root/Home folder"
-export XDG_CONFIG_HOME="$HOME/.config" PATH="$root/bin:$PATH" WEAVE_LANG=en KOBOT_LANG=en
-unset KOBOT_DIR WEAVE_DIR
+export XDG_CONFIG_HOME="$HOME/.config" PATH="$root/bin:$PATH" WEAVE_LANG=en KOBOT_LANG=en TALTHO_LANG=en
+unset TALTHO_DIR KOBOT_DIR WEAVE_DIR
 share=$HOME/.local/share
-old=$share/weave-server new=$share/kobot-server
+old=$share/$was-server new=$share/taltho-server
 mkdir -p "$root/bin" "$root/old" "$root/new"/{web/dist,target/release} "$HOME"
 cleanup() {
   for f in "$HOME"/*.pid; do [ ! -s "$f" ] || kill "$(cat "$f")" 2>/dev/null || true; done
@@ -20,7 +20,7 @@ trap cleanup EXIT
 tar -xzf "$pack" -C "$root/old" --strip-components=1
 cp install.sh "$root/new/"
 cp -R deploy "$root/new/"
-cp target/release/kobot "$root/new/target/release/"
+cp target/release/taltho "$root/new/target/release/"
 touch "$root/new/web/dist/index.html" "$root/new/RELEASE"
 # Runs the command of the unit file, like systemd would.
 cat >"$root/bin/systemctl" <<'STUB'
@@ -30,7 +30,7 @@ unit=${!#} pid="$HOME/${!#}.pid" file="$XDG_CONFIG_HOME/systemd/user/${!#}"
 case "$2" in
   start)
     [ ! -s "$pid" ] || exit 0
-    if [ "$unit" = kobot-server.service ] && [ -f "$HOME/fail" ]; then rm "$HOME/fail"; exit 1; fi
+    if [ "$unit" = taltho-server.service ] && [ -f "$HOME/fail" ]; then rm "$HOME/fail"; exit 1; fi
     run=$(sed -n 's/^ExecStart=//p' "$file")
     eval "exec $run" </dev/null 9>&- >"$HOME/$unit.log" 2>&1 &
     echo $! >"$pid" ;;
@@ -57,25 +57,25 @@ mkdir -p "$old/programs/tool" "$old/programs/bin"
 echo tool >"$old/programs/tool/run"
 ln -s "$old/programs/tool/run" "$old/programs/bin/tool"
 code=$(cat "$old/data/setup-code")
-runs weave; ok 'the old version runs'
+runs "$was"; ok 'the old version runs'
 
 touch "$HOME/fail"
 if move; then echo 'Unexpected success'; exit 1; fi
-runs weave
-test ! -e "$new/data"; test ! -e "$new/settings"; test ! -e "$new/app"; test -f "$old/data/weave.db"
-test -L "$HOME/.local/bin/weave-server"; test ! -L "$HOME/.local/bin/kobot-server"
+runs "$was"
+test ! -e "$new/data"; test ! -e "$new/settings"; test ! -e "$new/app"; test -f "$old/data/$was.db"
+test -L "$HOME/.local/bin/$was-server"; test ! -L "$HOME/.local/bin/taltho-server"
 ok 'a failed move puts the old version back'
 
 move || { cat "$root/out"; exit 1; }
-runs kobot
-test -f "$new/data/kobot.db"; test ! -e "$new/data/weave.db"
-grep -qx original "$new/data/marker"; grep -qx original "$old/data/marker"; test -f "$old/data/weave.db"
+runs taltho
+test -f "$new/data/taltho.db"; test ! -e "$new/data/$was.db"
+grep -qx original "$new/data/marker"; grep -qx original "$old/data/marker"; test -f "$old/data/$was.db"
 [ "$(cat "$new/data/setup-code")" = "$code" ]
 [ "$(readlink "$new/programs/bin/tool")" = "$new/programs/tool/run" ]
-! grep -q "$old" "$new/kobot.toml"
-test ! -L "$HOME/.local/bin/weave-server"; test ! -e "$XDG_CONFIG_HOME/systemd/user/weave-server.service"
+! grep -q "$old" "$new/taltho.toml"
+test ! -L "$HOME/.local/bin/$was-server"; test ! -e "$XDG_CONFIG_HOME/systemd/user/$was-server.service"
 ok 'the move keeps data, port and programs, and leaves a copy'
 
 if move; then echo 'Unexpected success'; exit 1; fi
-env "$HOME/.local/bin/kobot-server" backup --yes >"$root/out" 2>&1
-runs kobot; ok 'afterwards it is a normal installation'
+env "$HOME/.local/bin/taltho-server" backup --yes >"$root/out" 2>&1
+runs taltho; ok 'afterwards it is a normal installation'
