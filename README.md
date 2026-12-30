@@ -24,9 +24,10 @@ Taltho is written in Rust: one server program, a web app and a desktop app. Your
 
 ### Linux-pc of server
 
+**Nieuwe installatie** · Open een terminal als de gebruiker die Taltho gaat draaien. Plak deze regel en druk op Enter. Kies 2 voor Nederlands. Heb je Taltho al? Gebruik dan `taltho-server update`.
+
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Muirvik/taltho/main/install.sh -o taltho-install.sh
-bash taltho-install.sh
+curl -fsSL https://raw.githubusercontent.com/Muirvik/taltho/main/install.sh | bash -s -- --fresh
 ```
 
 Het script stelt een paar vragen (Enter kiest steeds het eerste antwoord):
@@ -35,7 +36,7 @@ Het script stelt een paar vragen (Enter kiest steeds het eerste antwoord):
 2. **Rechten?** *Afgeschermd*: elke agent werkt in een eigen, afgesloten Docker-computer. *Volledig*: de agents werken rechtstreeks op je computer, met jouw bestanden en programma's.
 3. **Bereik?** Een eigen webadres (https gaat vanzelf), je thuisnetwerk, of achter een webserver die je al hebt.
 
-Aan het eind krijg je een startlink. Open die: je maakt de eigenaar aan, koppelt een AI en maakt je eerste agent.
+Controleer je keuzes. Kies 1 om te stoppen of 2 om te installeren. Houd de startlink privé. Open die: je maakt de eigenaar aan, koppelt een AI en maakt je eerste agent.
 
 Je hebt een 64-bit Linux-computer nodig (x86-64) met ongeveer 12 GB vrije ruimte. Docker wordt op jouw akkoord geïnstalleerd als het ontbreekt. Zolang er geen kant-en-klare download is, bouwt het script Taltho zelf uit de broncode. Dat duurt vaak 5 tot 20 minuten.
 
@@ -91,9 +92,10 @@ Een eigen iPhone-app is er nog niet. De serverkant is er klaar voor, zie [een ei
 
 ### Linux PC or server
 
+**New installation** · Open a terminal as the user who will run Taltho. Paste this line and press Enter. Press Enter again for English. Already installed? Use `taltho-server update`.
+
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Muirvik/taltho/main/install.sh -o taltho-install.sh
-bash taltho-install.sh
+curl -fsSL https://raw.githubusercontent.com/Muirvik/taltho/main/install.sh | bash -s -- --fresh
 ```
 
 The script asks a few questions (Enter always picks the first answer):
@@ -102,7 +104,7 @@ The script asks a few questions (Enter always picks the first answer):
 2. **Rights?** *Shielded*: each agent works in its own closed Docker computer. *Full*: the agents work directly on your computer, with your files and programs.
 3. **Reach?** Your own web address (https is automatic), your home network, or behind a web server you already have.
 
-At the end you get a start link. Open it to create the owner, connect an AI and make your first agent.
+Check your choices. Choose 1 to stop or 2 to install. Keep the setup link private. Open it to create the owner, connect an AI and make your first agent.
 
 You need a 64-bit Linux computer (x86-64) with about 12 GB of free space. If Docker is missing, the script offers to install it. As long as there is no ready-made download, the script builds Taltho from source, which often takes 5 to 20 minutes.
 
