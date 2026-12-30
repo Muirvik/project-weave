@@ -138,13 +138,22 @@ legend { font-weight: 500; font-size: .875rem; padding: 0 0 .5rem; }
 .face { width: 2.25rem; height: 2.25rem; flex: none; display: block; overflow: visible; }
 .eye, .mouth { fill: #111113; }
 .mouth { fill: none; stroke: #111113; stroke-width: 1.7; stroke-linecap: round; }
-.eye { transform-box: fill-box; transform-origin: center; animation: blink var(--blink) var(--late) infinite; }
-.look { rotate: var(--tilt); transform-origin: 20px 20px; animation: look calc(var(--blink) * 2.7) var(--late) infinite; }
-.busy .look { animation: read 2.4s var(--late) infinite; }
+.eye { transform-box: fill-box; transform-origin: center; animation: blink var(--blink) var(--late) ease-in-out infinite; }
+.quirk-double .eye { animation-name: blink-double; }
+.quirk-wink .eye-r { animation-name: blink-wink; }
+.look { rotate: var(--tilt); transform-origin: 20px 20px; animation: look var(--look, 7.2s) var(--look-late, var(--late)) cubic-bezier(.4, 0, .2, 1) infinite; }
+.quirk-curious .look { animation-name: look-curious; }
+.busy .look { animation: read 2.1s var(--late) ease-in-out infinite; }
 .busy .body { transform-origin: 20px 37px; animation: breathe 1.5s ease-in-out infinite; }
-@keyframes blink { 0%, 96%, 100% { scale: 1 1; } 98% { scale: 1 .08; } }
-@keyframes look { 0%, 40%, 100% { translate: 0 0; } 44%, 58% { translate: 1.8px -.6px; } 62%, 80% { translate: -1.5px .4px; } 84% { translate: 0 0; } }
-@keyframes read { 0%, 100% { translate: -2px .8px; } 45%, 55% { translate: 2px .8px; } 70% { translate: 0 -1.2px; } }
+@media (hover: hover) {
+  :is(.person, .line):hover .body { transform-origin: 20px 37px; transition: scale .18s var(--out); scale: 1.04 .97; }
+}
+@keyframes blink { 0%, 93%, 100% { scale: 1 1; } 96.5% { scale: 1 .08; } }
+@keyframes blink-double { 0%, 84%, 90%, 97%, 100% { scale: 1 1; } 87%, 93.5% { scale: 1 .08; } }
+@keyframes blink-wink { 0%, 44%, 52%, 93%, 100% { scale: 1 1; } 48% { scale: 1 .1; } 96.5% { scale: 1 .08; } }
+@keyframes look { 0%, 34%, 100% { translate: 0 0; } 40%, 54% { translate: 2.2px -.7px; } 60%, 76% { translate: -1.9px .5px; } 82% { translate: 0 0; } }
+@keyframes look-curious { 0%, 26%, 100% { translate: 0 0; } 33%, 46% { translate: -2.2px -.9px; } 53%, 66% { translate: 2.3px -.4px; } 73%, 82% { translate: .4px -1.1px; } 88% { translate: 0 0; } }
+@keyframes read { 0%, 100% { translate: -2.3px .8px; } 45%, 55% { translate: 2.3px .8px; } 70% { translate: 0 -1.3px; } }
 @keyframes breathe { 50% { scale: 1.03 .96; } }
 .faces { display: inline-grid; width: 2.25rem; height: 2.25rem; flex: none; }
 .faces.two .face { width: 1.625rem; height: 1.625rem; grid-area: 1 / 1; }
@@ -211,6 +220,15 @@ input.code { font-family: var(--mono); font-size: 1.125rem; letter-spacing: .06e
 .door p { color: var(--soft); }
 .door .hint { min-height: 1.25rem; }
 .splash { color: var(--faint); }
+[data-app-ready="entering"] .door .form > * { animation: screen-enter .34s var(--out) both; }
+[data-app-ready="entering"] .door .form > :nth-child(2) { animation-delay: .04s; }
+[data-app-ready="entering"] .door .form > :nth-child(3) { animation-delay: .08s; }
+[data-app-ready="entering"] .door .form > :nth-child(4) { animation-delay: .12s; }
+[data-app-ready="entering"] .door .form > :nth-child(n+5) { animation-delay: .16s; }
+[data-app-ready="entering"] .home > * { animation: screen-enter .32s var(--out) both; }
+[data-app-ready="entering"] .home > :nth-child(2) { animation-delay: .05s; }
+[data-app-ready="entering"] .home > :nth-child(n+3) { animation-delay: .1s; }
+@keyframes screen-enter { 0% { opacity: 0; translate: 0 8px; } 100% { opacity: 1; translate: 0 0; } }
 #broken { position: fixed; inset: 0; z-index: 9; background: var(--bg); display: grid; place-content: center; justify-items: center; gap: 1rem; padding: 2rem; text-align: center; }
 
 /* The conversation */

@@ -32,6 +32,8 @@ pub struct Hub {
     pub uploads: Semaphore,
     /// Only one probe at a time.
     pub probing: tokio::sync::Mutex<()>,
+    /// A password change and session revocation must also cover in-flight logins.
+    pub sessions: tokio::sync::RwLock<()>,
     /// The bundled skill library, read once when first needed.
     pub library: OnceLock<Result<skills::Library, String>>,
     /// VAPID tokens and push rate limits in memory.
@@ -168,6 +170,7 @@ impl Hub {
             places,
             uploads: Semaphore::new(crate::files::AT_ONCE),
             probing: Default::default(),
+            sessions: Default::default(),
             library: OnceLock::new(),
             push_runtime: Mutex::new(push::Runtime::default()),
         };
@@ -432,6 +435,9 @@ impl Hub {
 
     /// Does what the app asks, and answers it over the same line as the events.
     pub async fn handle(self: &Arc<Self>, app: u64, device: &str, call: Call) {
+        if !self.live().apps.contains_key(&app) {
+            return;
+        }
         let id = call.id;
         // A page of messages is read under the lock. Otherwise an event could slip in
         // between reading it and sending it.
@@ -577,8 +583,15 @@ impl Hub {
                 list.iter_mut().for_each(|d| d.this = d.id == device);
                 return Ok(Answer::Devices(list));
             }
-            Ask::Pair => return Ok(Answer::Pairing(auth::pair_code(self))),
+            Ask::Pair => {
+                let _guard = self.sessions.read().await;
+                if !db(self.store.devices())?.iter().any(|d| d.id == device) {
+                    return Err(Fault::Gone);
+                }
+                return Ok(Answer::Pairing(auth::pair_code(self)));
+            }
             Ask::DropDevice { id } => {
+                let _guard = self.sessions.write().await;
                 db(self.store.drop_device(&id))?;
                 let mut live = self.live();
                 live.pairing = None;
@@ -742,9 +755,11 @@ impl Hub {
             }
             Ask::Viewing { .. } => unreachable!("handled in handle"),
             Ask::Password { old, new } => {
-                auth::change(self, old, new).await?;
-                // Whoever knew the old password is out, on every device but this one.
-                db(self.store.drop_devices_but(device))?;
+                let _guard = self.sessions.write().await;
+                if !db(self.store.devices())?.iter().any(|d| d.id == device) {
+                    return Err(Fault::Gone);
+                }
+                auth::change(self, device, old, new).await?;
                 let mut live = self.live();
                 live.pairing = None;
                 live.close(|d| d != device);

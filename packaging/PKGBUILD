@@ -1,7 +1,7 @@
 # Builds the Weave desktop app and local server package from the source folder weave-eigen.
 pkgname=weave-desktop
 pkgver=0.1.0
-pkgrel=23
+pkgrel=24
 pkgdesc="Weave desktop app and local web server with AI agents"
 arch=('x86_64')
 url="https://github.com/Muirvik/project-weave"

@@ -104,7 +104,7 @@ pub fn Side() -> impl IntoView {
     view! {
         <aside class="side">
             <header class="top">
-                <Go to=Place::Home class="brand">"Weave"</Go>
+                <Go to=Place::Home class="brand">{crate::brand::name()}</Go>
                 <Go to=Place::Search class="tool" label=t("Zoeken (Ctrl+K)", "Search (Ctrl+K)")><Icon name="search" /></Go>
             </header>
             <nav class="lists" aria-label=t("Gesprekken", "Conversations")>

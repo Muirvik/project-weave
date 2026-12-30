@@ -8,6 +8,6 @@ trap 'rm -rf "$work"' EXIT
 cp "$here/Dockerfile" "$here/qwen-token-plan.json" "$here/boxes.toml" "$here/weave-shielded.toml" "$here/weave-full.toml" "$work/"
 cp "$here/../weave.toml" "$work/weave.toml"
 cp "$here/../target/release/weave" "$work/weave"
-cp -r "$here/../web/dist" "$work/web"
+cp -R "$here/../web/dist" "$work/web"
 chmod -R a+rX "$work"
 docker build -t "$1" "$work"

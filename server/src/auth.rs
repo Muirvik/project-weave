@@ -69,12 +69,12 @@ pub async fn check(hub: &Hub, name: Option<&str>, password: String) -> Result<bo
     Ok(right.await.unwrap_or(false) && same)
 }
 
-pub async fn change(hub: &Hub, old: String, new: String) -> Result<(), Fault> {
+pub async fn change(hub: &Hub, device: &str, old: String, new: String) -> Result<(), Fault> {
     if !check(hub, None, old).await? {
         return Err(Fault::WrongPassword);
     }
     let new = hash(new).await?;
-    db(hub.store.set("password", Some(&new)))
+    db(hub.store.change_password(device, &new))
 }
 
 /// Signs a device in and gives its key.
@@ -198,8 +198,7 @@ fn take(waiting: &mut Option<Waiting>, code: &str, now: Time) -> Result<(), Faul
     Err(Fault::BadCode)
 }
 
-/// Before the first sign-in there is no owner yet. Only someone who can read the files
-/// or the log of the server knows this code, so nobody else can claim it.
+/// The one-time owner code lives only in the private data directory until setup.
 pub fn setup_code(hub: &Arc<Hub>) -> Result<Option<String>, String> {
     let path = hub.config.data.join("setup-code");
     if hub

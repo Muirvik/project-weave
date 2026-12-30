@@ -12,7 +12,7 @@ Weave is written in Rust: one server program, a web app and a desktop app. Your 
 
 ### Kies waar Weave draait
 
-| | Linux-pc | Server | Windows 10/11 |
+| | Linux-pc | Server | Windows 11 |
 |---|---|---|---|
 | Installeren | Eén opdracht | Eén opdracht | Installatieprogramma |
 | Op deze computer gebruiken | ✓ | ✓ | ✓ |
@@ -35,19 +35,21 @@ Het script stelt een paar vragen (Enter kiest steeds het eerste antwoord):
 
 Aan het eind krijg je een startlink. Open die: je maakt de eigenaar aan, koppelt een AI en maakt je eerste agent.
 
-Je hebt een 64-bit Linux-computer nodig (x86-64) met ongeveer 10 GB vrije ruimte. Docker wordt op jouw akkoord geïnstalleerd als het ontbreekt. Zolang er geen kant-en-klare download is, bouwt het script Weave zelf uit de broncode. Dat duurt vaak 5 tot 20 minuten.
+Je hebt een 64-bit Linux-computer nodig (x86-64) met ongeveer 12 GB vrije ruimte. Docker wordt op jouw akkoord geïnstalleerd als het ontbreekt. Zolang er geen kant-en-klare download is, bouwt het script Weave zelf uit de broncode. Dat duurt vaak 5 tot 20 minuten.
 
 Daarna beheer je Weave met `weave-server`:
 
 ```bash
 weave-server status      # draait hij, en op welk adres
 weave-server link        # de startlink opnieuw tonen
-weave-server backup      # back-up maken
+weave-server backup      # back-up maken (korte onderbreking)
 weave-server update      # bijwerken, met een back-up vooraf
 weave-server uninstall   # weghalen; je gegevens blijven staan
 ```
 
-### Windows
+De back-up bevat de servergegevens, inclusief de kluissleutel. Bewaar de kopie privé. Werkmappen van afgeschermde agents staan in afzonderlijke Docker-volumes en vallen buiten deze kopie.
+
+### Windows 11
 
 Zie [Weave op Windows](docs/windows.md). Weave werkt daar rechtstreeks op je computer, met volledige rechten.
 
@@ -75,7 +77,7 @@ Een eigen iPhone-app is er nog niet. De serverkant is er klaar voor, zie [een ei
 
 ### Choose where Weave runs
 
-| | Linux PC | Server | Windows 10/11 |
+| | Linux PC | Server | Windows 11 |
 |---|---|---|---|
 | Install | One command | One command | Installer |
 | Use it on this computer | ✓ | ✓ | ✓ |
@@ -98,19 +100,21 @@ The script asks a few questions (Enter always picks the first answer):
 
 At the end you get a start link. Open it to create the owner, connect an AI and make your first agent.
 
-You need a 64-bit Linux computer (x86-64) with about 10 GB of free space. If Docker is missing, the script offers to install it. As long as there is no ready-made download, the script builds Weave from source, which often takes 5 to 20 minutes.
+You need a 64-bit Linux computer (x86-64) with about 12 GB of free space. If Docker is missing, the script offers to install it. As long as there is no ready-made download, the script builds Weave from source, which often takes 5 to 20 minutes.
 
 Afterwards you manage Weave with `weave-server`:
 
 ```bash
 weave-server status      # is it running, and at which address
 weave-server link        # show the start link again
-weave-server backup      # make a back-up
+weave-server backup      # make a back-up (brief interruption)
 weave-server update      # update, with a back-up first
 weave-server uninstall   # remove it; your data stays
 ```
 
-### Windows
+The backup includes server data and the vault key. Keep it private. Shielded agents have separate Docker volumes for their work folders. Back those up separately.
+
+### Windows 11
 
 See [Weave on Windows](docs/windows.md). There Weave works directly on your computer, with full rights.
 
@@ -143,8 +147,10 @@ cargo build --release -p weave      # the server
 web/build.sh                        # the web app, in web/dist
 cargo test                          # tests of the shared code and the server
 node test/all.mjs target/release/weave   # the real server with a fake AI
-target/release/weave serve weave.toml
+target/release/weave check weave.toml    # validate the container configuration
 ```
+
+The supplied `weave.toml` is for containers. It uses `/data` and `/srv/web` and listens on all interfaces. For a local installation, run `bash install.sh` and choose **Only on this computer**. Use `weave-server link` to see the one-time setup link. A manually configured server stores the code in `setup-code` in its data directory.
 
 The desktop app is a separate crate in `desktop`. On Arch and CachyOS, name the source folder `weave-eigen`, copy `packaging/PKGBUILD` to the folder that holds it and run `makepkg -s` there. For Windows use `packaging/windows/build.sh`.
 

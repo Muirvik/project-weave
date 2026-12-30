@@ -8,6 +8,8 @@ import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
 import { createServer as createHttpServer } from 'node:http';
 
+// Append --without-ssh to exercise clean server and agent images in both modes.
+const noSSH = process.argv.includes('--without-ssh');
 const program = process.argv[2] ?? 'target/release/weave';
 const root = mkdtempSync(`${tmpdir()}/weave-boxes-`);
 const runId = randomBytes(10).toString('hex');
@@ -158,7 +160,7 @@ function buildImages() {
   sh(`cp -r web/dist/. ${buildRoot}/ctl/web/`);
   writeFileSync(`${buildRoot}/box/Dockerfile`, `FROM node:22-bookworm-slim
 RUN (userdel -r node || true) && (groupdel node || true) && \\
-    apt-get update && apt-get install -y --no-install-recommends sudo iptables ca-certificates openssh-client && \\
+    apt-get update && apt-get install -y --no-install-recommends sudo iptables ca-certificates ${noSSH ? '' : 'openssh-client'} && \\
     rm -rf /var/lib/apt/lists/* && \\
     useradd -m -u 1000 -s /bin/bash agent && \\
     echo 'agent ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/agent && chmod 0440 /etc/sudoers.d/agent && \\
@@ -184,7 +186,7 @@ COPY --from=dockercli /usr/local/bin/docker /usr/local/bin/docker
 COPY web /srv/web
 COPY fakebin /opt/fakebin
 COPY brain.mjs /opt/brain.mjs
-RUN apt-get update && apt-get install -y --no-install-recommends openssh-client && rm -rf /var/lib/apt/lists/* && chmod 0755 /usr/local/bin/weave /opt/fakebin/* && chmod 0644 /opt/brain.mjs && mkdir -p /data/run /data/files /boxes && chown -R 1000:1000 /data /boxes && chmod -R a+rX /srv/web
+RUN ${noSSH ? '' : 'apt-get update && apt-get install -y --no-install-recommends openssh-client && rm -rf /var/lib/apt/lists/* && '}chmod 0755 /usr/local/bin/weave /opt/fakebin/* && chmod 0644 /opt/brain.mjs && mkdir -p /data/run /data/files /boxes && chown -R 1000:1000 /data /boxes && chmod -R a+rX /srv/web
 USER node
 `);
   writeFileSync(`${buildRoot}/ssh/Dockerfile`, `FROM ubuntu:24.04
@@ -201,7 +203,7 @@ CMD ["/usr/sbin/sshd","-D","-e"]
   sh(`docker build -q -t ${boxImage} ${buildRoot}/box`);
   sh(`docker build -q -t ${box2Image} ${buildRoot}/box2`);
   sh(`docker build -q -t ${ctlImage} ${buildRoot}/ctl`);
-  sh(`docker build -q -t ${sshImage} ${buildRoot}/ssh`);
+  if (!noSSH) sh(`docker build -q -t ${sshImage} ${buildRoot}/ssh`);
 }
 
 function startStack() {
@@ -226,13 +228,13 @@ async function waitUp() {
 const boxOf = (agent) => shQuiet(`docker ps -a --filter label=weave.agent=${agent} --format '{{.Names}}'`).split('\n')[0];
 const inspectBox = (name, fmt) => shQuiet(`docker inspect --format '${fmt}' ${name}`);
 
-try {
+async function runTests() {
   buildImages();
   startStack();
   await waitUp();
   const log = shQuiet(`docker logs ${resource('server')} 2>&1`);
-  const code = /code once to make it yours: ([0-9a-f]+)/.exec(log)?.[1];
-  is('setup code in the log', !!code, true);
+  const code = sh(`docker exec ${resource('server')} cat /data/setup-code`).trim();
+  is('setup code kept out of the log', code.length === 16 && !log.includes(code));
   is('shielded suggested by the config', (await (await fetch(`${base}/api/hello`)).json()).rights, 'shielded');
   let r = await post('/api/setup', { code, name: 'Sam', password: 'long enough', device: 'Test', mode: 'shielded' });
   is('setup shielded', r.status, 200);
@@ -257,6 +259,22 @@ try {
   // A real answer from inside the box, with its own user, home and work folder.
   let m = await app.talk(bob.chat, 'Hello box');
   is('answer from the box', [m.state, text(m)], ['done', 'You said: Hello box']);
+  if (noSSH) {
+    for (const [where, name] of [['server', resource('server')], ['agent', boxOf(bob.id)]]) {
+      const tools = sh(`docker exec ${name} sh -c 'for f in ssh ssh-keygen ssh-agent ssh-keyscan; do command -v "$f" || :; done'`);
+      is(`no SSH tools on ${where}`, tools, '');
+    }
+    is('full rights selected', await app.ask({ set_rights: { mode: 'full' } }), 'done');
+    const full = await app.talk(kim.chat, 'Hello full');
+    is('full answer without SSH', [full.state, text(full)], ['done', 'You said: Hello full']);
+    const key = await app.ask({ ssh_agent_key: { agent: kim.id } });
+    is('missing keygen explained', key.refused?.other?.includes('ssh-keygen is not available'));
+    const scan = await app.ask({ ssh_host_key: { host: '127.0.0.1', port: 22 } });
+    is('missing scan explained', scan.refused?.other?.includes('ssh-keyscan is not available'));
+    is('no abandoned temporary keys', sh(`docker exec ${resource('server')} ls -A /data/keys/gen`), '');
+    app.close();
+    return;
+  }
   let comp = (await app.ask({ computer: { agent: bob.id } })).computer;
   is('computer on and counted', [comp.mode, comp.exists, comp.running, comp.used_bytes > 0, comp.limit_bytes], ['shielded', true, true, true, 4 << 20]);
   let out = await runBox(bob, 'id; pwd; sudo id -u; echo first > keep.txt; cat keep.txt');
@@ -595,6 +613,10 @@ try {
   is('kim container removed', shQuiet(`docker ps -a --format '{{.Names}}'`).includes(kimBox), false);
   is('kim volume removed', shQuiet(`docker volume ls -q`).includes(kimVol), false);
   app.close();
+}
+
+try {
+  await runTests();
 } catch (e) {
   wrong.push(e.stack ?? String(e));
 } finally {

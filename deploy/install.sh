@@ -26,10 +26,10 @@ if [ -n "${DOCKER_GID:-}" ] && [ "$DOCKER_GID" != "$actual" ]; then
   exit 1
 fi
 # A numeric group id is enough for group_add, also when the group has no name.
-export DOCKER_GID=$actual
-export WEAVE_TAG=${WEAVE_TAG:-0.1.0}
-export WEAVE_PROJECT=${WEAVE_PROJECT:-weave-$mode}
-export WEAVE_PORT=${WEAVE_PORT:-8790}
+export DOCKER_GID="$actual"
+export WEAVE_TAG="${WEAVE_TAG:-0.1.0}"
+export WEAVE_PROJECT="${WEAVE_PROJECT:-weave-$mode}"
+export WEAVE_PORT="${WEAVE_PORT:-8790}"
 # WEAVE_EXTRA adds compose files from this folder, such as "net https".
 [ "$action" != up ] || set -- -d "$@"
 set -- -p "$WEAVE_PROJECT" "$action" "$@"

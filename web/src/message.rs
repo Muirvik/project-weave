@@ -1,6 +1,10 @@
 //! One message on the screen.
 
 use leptos::prelude::*;
+use leptos::task::spawn_local;
+use wasm_bindgen::JsCast;
+use wasm_bindgen::JsValue;
+use wasm_bindgen_futures::JsFuture;
 use weave_shared::*;
 
 use crate::face::Face;
@@ -10,11 +14,41 @@ use crate::parts::Icon;
 use crate::state::{Letter, Row, weave};
 use crate::words::{self, t};
 
+fn fallback_copy(text: &str) {
+    let doc = document();
+    let Some(body) = doc.body() else { return };
+    let Ok(el) = doc.create_element("textarea") else {
+        return;
+    };
+    let Ok(area) = el.dyn_into::<web_sys::HtmlTextAreaElement>() else {
+        return;
+    };
+    area.set_value(text);
+    let _ = area.set_attribute("readonly", "");
+    let _ = area.set_attribute("style", "position:fixed;opacity:0;pointer-events:none");
+    let _ = body.append_child(&area);
+    area.select();
+    if let Ok(exec) = js_sys::Reflect::get(&doc, &JsValue::from_str("execCommand"))
+        && let Ok(fun) = exec.dyn_into::<js_sys::Function>()
+    {
+        let _ = fun.call1(&doc, &JsValue::from_str("copy"));
+    }
+    area.remove();
+}
+
 pub fn copy(text: &str) {
     let clipboard =
         js_sys::Reflect::get(&window().navigator(), &"clipboard".into()).unwrap_or_default();
-    if !clipboard.is_undefined() {
-        let _ = window().navigator().clipboard().write_text(text);
+    if !clipboard.is_undefined() && !clipboard.is_null() {
+        let owned = text.to_string();
+        let promise = window().navigator().clipboard().write_text(text);
+        spawn_local(async move {
+            if JsFuture::from(promise).await.is_err() {
+                fallback_copy(&owned);
+            }
+        });
+    } else {
+        fallback_copy(text);
     }
 }
 

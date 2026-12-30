@@ -1,6 +1,6 @@
 # Connecting your own app
 
-Any app, such as one for the iPhone, can use the same door as the web app. All messages are JSON.
+An iPhone app can use the same API as the web app. Messages use JSON. File uploads and downloads use raw bytes.
 
 ## 1. Sign in
 
@@ -12,9 +12,11 @@ curl -X POST https://ADDRESS/api/pair -H 'content-type: application/json' \
 # {"key":"..."}
 ```
 
+Read the code from the URL fragment. Never log the link or forward the code to another server. Each code works once and expires after ten minutes. A new code, ten wrong attempts, a password change or signing out cancels the previous code. On HTTP 401, ask for a new code. On HTTP 429, wait before trying again.
+
 With a name and password it is `POST /api/login` with `{"name":"...","password":"...","device":"My iPhone","key":true}`.
 
-Keep the key in the safe place of the system, such as the Keychain. Send it with every request as `Authorization: Bearer KEY`. The owner sees the device in Settings and can sign it out there; after that you get status 401.
+Store the key in Keychain. Send it to the paired server as `Authorization: Bearer KEY`. To sign out, send `POST /api/logout` with that header and remove the local key. The owner can also sign out a device in Settings. After revocation, protected requests return HTTP 401.
 
 `GET /api/hello` needs no key and tells the version and whether there is an owner.
 

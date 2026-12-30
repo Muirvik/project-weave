@@ -13,11 +13,18 @@ Page instfiles
 UninstPage uninstConfirm
 UninstPage instfiles
 
+!macro StopInstalledWeave
+  InitPluginsDir
+  File /oname=$PLUGINSDIR\stop-weave.ps1 "stop-weave.ps1"
+  nsExec::ExecToLog '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "$PLUGINSDIR\stop-weave.ps1" "$INSTDIR"'
+  Pop $0
+  StrCmp $0 "0" +2
+  Abort "Sluit Weave en probeer opnieuw. Close Weave and try again."
+!macroend
+
 Section "Weave" SecMain
   SetShellVarContext current
-  nsExec::ExecToLog '"$SYSDIR\taskkill.exe" /F /IM weave-desktop.exe'
-  nsExec::ExecToLog '"$SYSDIR\taskkill.exe" /F /IM weave.exe'
-  Sleep 1000
+  !insertmacro StopInstalledWeave
   SetOutPath "$INSTDIR"
   File /r "payload\*.*"
   WriteUninstaller "$INSTDIR\uninstall.exe"
@@ -52,9 +59,7 @@ SectionEnd
 
 Section "Uninstall"
   SetShellVarContext current
-  nsExec::ExecToLog '"$SYSDIR\taskkill.exe" /F /IM weave-desktop.exe'
-  nsExec::ExecToLog '"$SYSDIR\taskkill.exe" /F /IM weave.exe'
-  Sleep 1000
+  !insertmacro StopInstalledWeave
   Delete "$SMPROGRAMS\Weave\Weave.lnk"
   Delete "$SMPROGRAMS\Weave\Uninstall Weave.lnk"
   RMDir "$SMPROGRAMS\Weave"
@@ -68,5 +73,14 @@ Section "Uninstall"
   ; Browser data of the app window, including the login cookie.
   RMDir /r "$LOCALAPPDATA\io.weave.desktop"
 keep_data:
-  RMDir /r "$INSTDIR"
+  Delete "$INSTDIR\weave-desktop.exe"
+  Delete "$INSTDIR\weave.exe"
+  Delete "$INSTDIR\MicrosoftEdgeWebView2Setup.exe"
+  Delete "$INSTDIR\WebView2Loader.dll"
+  Delete "$INSTDIR\icon.ico"
+  Delete "$INSTDIR\set_aumid.ps1"
+  Delete "$INSTDIR\build.txt"
+  Delete "$INSTDIR\uninstall.exe"
+  RMDir /r "$INSTDIR\web"
+  RMDir "$INSTDIR"
 SectionEnd

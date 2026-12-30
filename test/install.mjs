@@ -87,8 +87,8 @@ async function stack(mode, project, port) {
   is(`${mode}: starts from empty storage`, up, true);
   const startupMs = Date.now() - tStart;
   const logs = sh(`${comp} logs --no-color weave`, { env: cenv });
-  const code = /code once to make it yours: ([0-9a-f]+)/.exec(logs)?.[1];
-  is(`${mode}: setup code in logs`, !!code, true);
+  const code = sh(`${comp} exec -T weave cat /data/setup-code`, { env: cenv });
+  is(`${mode}: setup code stays out of logs`, code.length === 16 && !logs.includes(code));
   const base = `http://127.0.0.1:${port}`;
   const setup = await fetch(`${base}/api/setup`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Test', password: 'long enough', mode }) });
   is(`${mode}: setup works`, setup.status, 200);
@@ -212,6 +212,8 @@ try {
     for (const v of ids(`docker volume ls -q --filter name=${prefix}`)) { try { sh(`docker volume rm ${v}`); } catch {} }
     for (const n of ids(`docker network ls -q --filter name=${prefix}`)) { try { sh(`docker network rm ${n}`); } catch {} }
   }
+  // A running agent can hold the tools volume until its container is removed.
+  try { sh(`docker volume rm ${shieldedProject}-tools`); } catch {}
   rmSync(root, { recursive: true, force: true });
 }
 for (const w of wrong) console.log(`WRONG ${w}`);

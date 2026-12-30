@@ -74,7 +74,9 @@ pub fn parse(text: &str) -> Result<Chart, String> {
                     .split(',')
                     .map(|n| n.trim().parse::<f64>().map_err(|_| bad()))
                     .collect::<Result<Vec<_>, _>>()?;
-                if values.len() != labels.len() || values.iter().any(|v| !v.is_finite()) {
+                if values.len() != labels.len()
+                    || values.iter().any(|v| !v.is_finite() || v.abs() > 1e15)
+                {
                     return Err(bad());
                 }
                 series.push(Series { name, values });
@@ -111,7 +113,10 @@ pub fn parse(text: &str) -> Result<Chart, String> {
             steps,
         });
     }
-    if labels.is_empty() || series.is_empty() {
+    if labels.is_empty()
+        || series.is_empty()
+        || series.iter().any(|s| s.values.len() != labels.len())
+    {
         return Err(bad());
     }
     if kind == Kind::Pie {
@@ -492,7 +497,9 @@ pub fn render(chart: &Chart) -> String {
 
 /// A broken chart stays visible as its own plain text.
 pub fn broken(source: &str, copy: &str) -> String {
-    let mut out = String::from("<div class=\"code\"><div><span>chart</span><button data-copy>");
+    let mut out = String::from(
+        "<div class=\"code\"><div><span>chart</span><button type=\"button\" data-copy>",
+    );
     esc(&mut out, copy);
     out.push_str("</button></div><pre>");
     esc(&mut out, source);
@@ -647,6 +654,8 @@ mod tests {
         assert!(parse("type: bar\nlabels: a\nseries: x: 1").is_err());
         assert!(parse("type: pie\nlabels: a, b\nseries: x: -1, 2").is_err());
         assert!(parse("type: nope\nlabels: a, b\nseries: x: 1, 2").is_err());
+        assert!(parse("type: bar\nlabels: a, b\nseries: x: 1, 2\nlabels: a, b, c").is_err());
+        assert!(parse("type: line\nlabels: a, b\nseries: x: -1e308, 1e308").is_err());
         let chart =
             parse("type: bar\ntitle: <b>x</b>\nlabels: A<script>, B\nseries: <i>: 1, 2").unwrap();
         let html = render(&chart);

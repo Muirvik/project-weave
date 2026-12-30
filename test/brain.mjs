@@ -1,7 +1,7 @@
 // A brain that costs nothing and always does the same. It speaks ACP like the real ones.
 // What it does depends on the words in the last message.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
 
@@ -128,10 +128,14 @@ const ask = {
     }
     // Like Qwen and Codex: no conversation, so no models, before there is a login.
     if (flags.has('needs_account')) {
+      // Simulate renewal only for the disposable login created by this suite.
+      const root = process.env.FAKE_AGENT_ROOT;
       const at = process.env.CODEX_HOME && `${process.env.CODEX_HOME}/auth.json`;
-      if (!process.env.QWEN_TOKEN_PLAN_API_KEY && !(at && existsSync(at))) throw { code: -32000, message: 'Authentication required' };
-      // A program can renew its login at any start.
-      if (at && existsSync(at)) writeFileSync(at, readFileSync(at, 'utf8').replace('codex-', 'renewed-codex-'));
+      const local = root && at && at.startsWith(root + '/') && existsSync(at)
+        && realpathSync(at).startsWith(realpathSync(root) + '/');
+      const login = local ? readFileSync(at, 'utf8') : '';
+      if (!process.env.QWEN_TOKEN_PLAN_API_KEY && !login) throw { code: -32000, message: 'Authentication required' };
+      if (login.startsWith('{"token":"codex-')) writeFileSync(at, login.replace('codex-', 'renewed-codex-'));
     }
     const s = { id: randomUUID(), model: 'small', heard: [], mcp: p.mcpServers, cwd: p.cwd, system: p.systemPrompt?.content[0].text };
     open.set(s.id, s);

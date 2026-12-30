@@ -94,7 +94,7 @@ if [ -n "$last" ] && [ "$last" != "--" ]; then
   /bin/sh -c "$last"
 fi
 exit 0`.replaceAll('ROOT', root));
-const brain = (id, fake) => `[[brain]]\nid = "${id}"\nname = "${id}"\ncommand = "${process.execPath}"\nargs = ["${here}brain.mjs"]\nenv = { FAKE = "${fake}" }\n`;
+const brain = (id, fake) => `[[brain]]\nid = "${id}"\nname = "${id}"\ncommand = "${process.execPath}"\nargs = ["${here}brain.mjs"]\nenv = { FAKE = "${fake}", FAKE_AGENT_ROOT = "${root}/data/agents" }\n`;
 writeFileSync(`${root}/fakebin/trace`, `#!/bin/sh\necho 'Error: module not found' >&2\necho '    at run (/opt/weave/node_modules/thing/index.js:12:3)' >&2\nexit 1\n`);
 chmodSync(`${root}/fakebin/trace`, 0o755);
 writeFileSync(`${root}/weave.toml`, `listen = "127.0.0.1:${port}"\ndata = "${root}/data"\nweb = "${root}/web"\nzone = "Europe/Amsterdam"\ntrusted_proxy = "127.0.0.1"\nmax_upload_mb = 2\n[work]\nmost = 3\nhops = 3\n[push]\npublic_url = "https://weave.test"\n${brain('plain', '')}${brain('claude', '')}${brain('qwen', '')}${brain('opencode', '')}${brain('antigravity', '')}${brain('load', 'load')}${brain('forgetful', 'forgetful')}${brain('codex', 'needs_account')}${brain('qwen_token_plan', 'needs_account')}${brain('qwen_token_plan_probe_secret', 'needs_account,probe_secret,resume_secret')}[[brain]]\nid = "broken"\nname = "Broken"\ncommand = "/no/such/program"\n[[brain]]\nid = "trace"\nname = "Trace"\ncommand = "${root}/fakebin/trace"\n`);
@@ -102,8 +102,9 @@ writeFileSync(`${root}/weave.toml`, `listen = "127.0.0.1:${port}"\ndata = "${roo
 let server;
 let log = '';
 const testProbeSecret = 'probe-secret-abc123';
+// Do not pass real provider homes or credentials into the fake programs.
 async function up() {
-  server = spawn(program, ['serve', `${root}/weave.toml`], { env: { ...process.env, HOME: `${root}/userhome`, PATH: `${root}/fakebin:${process.env.PATH}`, WEAVE_SECRET_TEST: 'do-not-leak', ANTHROPIC_API_KEY: 'server-only-env-secret' } });
+  server = spawn(program, ['serve', `${root}/weave.toml`], { env: { HOME: `${root}/userhome`, PATH: `${root}/fakebin:${process.env.PATH}`, WEAVE_SECRET_TEST: 'do-not-leak', ANTHROPIC_API_KEY: 'server-only-env-secret' } });
   for (const s of [server.stdout, server.stderr]) s.on('data', (d) => (log += d));
   for (let i = 0; i < 200; i++) {
     if (await fetch(`${base}/health`).then((r) => r.ok, () => false)) return;
@@ -247,7 +248,7 @@ try {
   is('no socket without a device', (await fetch(`${base}/ws`)).status, 401);
   is('no upload without a device', (await post('/files?name=a', 'x')).status, 401);
   const code = readFileSync(`${root}/data/setup-code`, 'utf8');
-  is('the code is in the log', log.includes(code));
+  is('the owner code stays out of logs', log.includes(code), false);
   is('wrong code', (await post('/api/setup', { code: 'x', mode: 'full', name: 'Sam', password: 'long enough' })).status, 400);
   is('no rights chosen', (await post('/api/setup', { code, name: 'Sam', password: 'long enough' })).status, 400);
   is('weak password', await (await post('/api/setup', { code, mode: 'full', name: 'Sam', password: 'short' })).json(), 'weak_password');
@@ -343,6 +344,7 @@ try {
   m = await app.talk(bob.chat, 'run env; echo ---; cat "$HOME/mine.txt"');
   const fullEnv = JSON.parse(text(m));
   is('full mode uses the real home and environment', [fullEnv.status, fullEnv.stdout.includes(`HOME=${root}/userhome`), fullEnv.stdout.includes('local file'), /^WEAVE_/m.test(fullEnv.stdout)], [0, true, true, false]);
+  is('fake programs do not inherit provider paths', /^(CODEX_HOME|QWEN_TOKEN_PLAN_API_KEY)=/m.test(fullEnv.stdout), false);
   is('full mode hides Weave secret', fullEnv.stdout.includes('do-not-leak'), false);
 
   // Stop
@@ -500,8 +502,10 @@ try {
     overview.some((e) => e.file.id === notesTxt.id && e.file.name === 'notes.txt'),
   ], [true, true, true]);
   g = await get(pdf);
+  is('private attachments cannot be cached after logout', g.headers.get('cache-control'), 'private, no-store');
   is('pdf can be previewed inside Weave', [g.headers.get('content-type'), g.headers.get('content-disposition'), /frame-ancestors 'self'/.test(g.headers.get('content-security-policy'))], ['application/pdf', 'inline', true]);
   g = await get(notesTxt, { range: 'bytes=0-4' });
+  is('ranges also stay out of cache', g.headers.get('cache-control'), 'private, no-store');
   is('text preview range works', [g.status, await g.text()], [206, 'hello']);
   const picPath = `${root}/data/files/${pic.id}`;
   is('file exists before delete', existsSync(picPath), true);
@@ -626,7 +630,13 @@ try {
   const devices = (await app2.ask('devices')).devices;
   is('devices', [devices.length, devices.filter((d) => d.this).map((d) => d.name)], [3, ['Phone']]);
   is('wrong old password', await app2.ask({ password: { old: 'x', new: 'long enough too' } }), { refused: 'wrong_password' });
+  const previousPair = (await lap.ask('pair')).pairing;
+  const oldLogin = post('/api/login', { name: 'Sam', password: 'long enough', device: 'Old login', key: true }, { cookie: '' });
   is('password', await app2.ask({ password: { old: 'long enough', new: 'long enough too' } }), 'done');
+  const racing = await oldLogin;
+  const oldKey = racing.ok ? (await racing.json()).key : '';
+  is('an overlapping login cannot keep old access', racing.status === 401 || (racing.status === 200 && !!oldKey && (await fetch(base + '/files', { headers: { authorization: 'Bearer ' + oldKey } })).status === 401));
+  is('password change cancels pending pairing', (await post('/api/pair', { code: previousPair.code }, { cookie: '' })).status, 401);
   const lapClosed = await Promise.race([lap.closed.then(() => true), wait(3000).then(() => false)]);
   is('the other device is out', [lapClosed, (await fetch(`${base}/files/${pic.id}/a.png`, { headers: { cookie: second } })).status], [true, 401]);
 
@@ -650,6 +660,18 @@ try {
   is('the new device has its name', paired2.filter((d) => d.this).map((d) => d.name), ['My iPhone']);
   await app2.ask({ drop_device: { id: paired2.find((d) => d.this).id } });
   is('a removed app is out', [await Promise.race([phoneApp.closed.then(() => true), wait(3000).then(() => false)]), (await fetch(`${base}/files/${phoneFile.id}/a.txt`, { headers: bearer })).status], [true, 401]);
+  const loggingOut = await post('/api/login', { name: 'Sam', password: 'long enough too', key: true }, { cookie: '' });
+  const session = (await loggingOut.json()).key;
+  const temp = await App.open('', { authorization: 'Bearer ' + session });
+  const unused = (await temp.ask('pair')).pairing;
+  await post('/api/logout', {}, { cookie: '', authorization: 'Bearer ' + session });
+  is('logout cancels the outstanding code', (await post('/api/pair', { code: unused.code }, { cookie: '' })).status, 401);
+  is('logout ends bearer access', (await fetch(base + '/files', { headers: { authorization: 'Bearer ' + session } })).status, 401);
+  const simultaneous = (await app2.ask('pair')).pairing;
+  const attempts = await Promise.all([1, 2].map(() => post('/api/pair', { code: simultaneous.code, device: 'Race' }, { cookie: '' })));
+  is('two simultaneous pairings allow only one device', attempts.map((r) => r.status).sort(), [200, 401]);
+  const winner = (await app2.ask('devices')).devices.find((d) => d.name === 'Race');
+  await app2.ask({ drop_device: { id: winner.id } });
   const oldPair = (await app2.ask('pair')).pairing;
   const newPair = (await app2.ask('pair')).pairing;
   is('only the newest code counts', [(await post('/api/pair', { code: oldPair.code }, { cookie: '' })).status, (await post('/api/pair', { code: newPair.code, device: 'Tab' }, { cookie: '' })).status], [401, 200]);
@@ -970,6 +992,12 @@ try {
   is('logout removes the push subscription', (await pushDev3.ask('push_state')).push_state.subscribed, false);
   pushDev3.ws.close();
   await app2.ask('push_unsubscribe');
+
+  // Two conversations must not exchange messages when they run at the same time.
+  const concurrentFrom = app2.events.length;
+  await Promise.all([app2.send(bob.chat, 'parallel Bob'), app2.send(kim.chat, 'parallel Kim')]);
+  const parallelAnswers = await Promise.all([bob, kim].map((a) => app2.answer(a.chat, concurrentFrom)));
+  is('concurrent replies reach their own conversation', parallelAnswers.map((m) => [m.author.agent, text(m).split(' ').at(-1)]), [[bob.id, 'Bob'], [kim.id, 'Kim']]);
 
   // Deleting
   is('delete', await app2.ask({ delete_agent: { id: bob.id } }), 'done');

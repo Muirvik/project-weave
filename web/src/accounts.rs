@@ -293,7 +293,11 @@ fn account_row(w: crate::state::Weave, a: Account) -> impl IntoView {
     };
     let detail = a.detail.clone();
     let raw = a.detail.clone();
-    let problem = a.problem.clone();
+    let problem = if a.problem.is_empty() {
+        String::new()
+    } else {
+        crate::words::fault(&Fault::Other(a.problem.clone()))
+    };
     let note = plain_note(&a.note);
     let connected = a.status == AccountStatus::Connected;
     let service = a.service;

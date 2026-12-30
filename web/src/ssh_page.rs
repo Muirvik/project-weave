@@ -84,7 +84,12 @@ fn ServerRow(server: SshServer, edit: Callback<SshServer>) -> impl IntoView {
     let error = RwSignal::new(String::new());
     let busy = RwSignal::new(false);
     let agents = server.agents.clone();
-    let first = agents.first().cloned().unwrap_or_default();
+    let first = agents
+        .iter()
+        .find(|id| w.agent(id).is_some())
+        .or_else(|| agents.first())
+        .cloned()
+        .unwrap_or_default();
     let edit_server = server.clone();
     let test = move || {
         if first.is_empty() {
@@ -104,7 +109,18 @@ fn ServerRow(server: SshServer, edit: Callback<SshServer>) -> impl IntoView {
             {
                 Ok(Answer::SshTest(text)) => {
                     error.try_set(String::new());
-                    note.try_set(text);
+                    let shown = if words::dutch() {
+                        text.strip_prefix("Connection works: the server accepted the key of ")
+                            .map(|rest| {
+                                format!(
+                                    "Verbinding werkt: de server aanvaardde de sleutel van {rest}"
+                                )
+                            })
+                            .unwrap_or(text)
+                    } else {
+                        text
+                    };
+                    note.try_set(shown);
                 }
                 Ok(_) => {}
                 Err(Fault::Other(raw)) => {

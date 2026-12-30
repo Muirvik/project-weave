@@ -181,7 +181,7 @@ pub fn FirstSteps() -> impl IntoView {
     let linked = Memo::new(move |_| linked(w));
     let full = move || w.rights.get() == RightsMode::Full && !w.about.with(|a| a.container);
     view! {
-        <h1>{t("Welkom bij Weave", "Welcome to Weave")}</h1>
+        <h1>{format!("{} {}", t("Welkom bij", "Welcome to"), crate::brand::name())}</h1>
         <p>{t("Nog twee stappen en je kunt praten met je eerste agent.", "Two more steps and you can talk to your first agent.")}</p>
         <ol class="begin">
             <li class:done=linked>

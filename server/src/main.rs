@@ -143,8 +143,10 @@ async fn serve(path: &Path) -> Result<(), String> {
         weave_shared::Fault::Other(t) => t,
         other => format!("{other:?}"),
     })?;
-    if let Some(code) = auth::setup_code(&hub)? {
-        println!("weave: open the app and use this code once to make it yours: {code}");
+    if auth::setup_code(&hub)?.is_some() {
+        println!(
+            "weave: use weave-server link or read setup-code in the data folder to create the owner"
+        );
     }
     // Before anything new starts: finish what a stop cut off.
     run::clean(&hub, None);

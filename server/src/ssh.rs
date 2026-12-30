@@ -394,7 +394,13 @@ async fn ensure_key(hub: &Hub, agent_id: &str) -> Result<(SshAgentKey, String), 
             private,
         ));
     }
-    // Reuse the public entry point on a temporary Arc-free path.
+    // A missing executable, timeout or failed read also leaves this scope.
+    struct TemporaryKey(PathBuf);
+    impl Drop for TemporaryKey {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
     let dir = hub.config.data.join("keys").join("gen").join(random(6));
     std::fs::create_dir_all(&dir).map_err(|e| other(e.to_string()))?;
     #[cfg(unix)]
@@ -402,6 +408,7 @@ async fn ensure_key(hub: &Hub, agent_id: &str) -> Result<(SshAgentKey, String), 
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
     }
+    let _cleanup = TemporaryKey(dir.clone());
     let path = dir.join("id_ed25519");
     let mut cmd = Command::new("ssh-keygen");
     cmd.args([
@@ -426,7 +433,7 @@ async fn ensure_key(hub: &Hub, agent_id: &str) -> Result<(SshAgentKey, String), 
         .await
         .map_err(|_| other("ssh-keygen did not answer in time"))?
         .map_err(|e| other(e.to_string()))?;
-    let result = if out.status.success() {
+    if out.status.success() {
         let private = std::fs::read_to_string(&path).map_err(|e| other(e.to_string()))?;
         let public = std::fs::read_to_string(dir.join("id_ed25519.pub"))
             .map_err(|e| other(e.to_string()))?
@@ -447,9 +454,7 @@ async fn ensure_key(hub: &Hub, agent_id: &str) -> Result<(SshAgentKey, String), 
         ))
     } else {
         Err(other("ssh-keygen could not make an agent key"))
-    };
-    let _ = std::fs::remove_dir_all(&dir);
-    result
+    }
 }
 
 fn write_private(path: &Path, bytes: &[u8]) -> Result<(), Fault> {

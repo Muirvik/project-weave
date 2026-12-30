@@ -548,6 +548,27 @@ pub fn RoutinePage(id: String) -> impl IntoView {
         return view! { <Gone /> }.into_any();
     };
     let r = RwSignal::new(start);
+    // Keep the webhook key in sync when RenewHook publishes an updated routine event.
+    Effect::new(move || {
+        let current_id = r.with_untracked(|r| r.id.clone());
+        if current_id.is_empty() {
+            return;
+        }
+        if let Some(fresh_hook) = w.routines.with(|l| {
+            l.iter()
+                .find(|x| x.id == current_id)
+                .and_then(|x| x.hook.clone())
+        }) {
+            r.maybe_update(|r| {
+                if r.hook.as_ref() != Some(&fresh_hook) {
+                    r.hook = Some(fresh_hook);
+                    true
+                } else {
+                    false
+                }
+            });
+        }
+    });
     let kind = Memo::new(move |_| {
         r.with(|r| match r.when {
             When::Daily { .. } => "daily",
@@ -625,7 +646,7 @@ pub fn RoutinePage(id: String) -> impl IntoView {
         "every" => view! {
             <label class="field"><span>{t("Aantal minuten ertussen", "Minutes in between")}</span>
                 <input type="number" min="1" max="525600" required prop:value=move || r.with(|r| if let When::Every { minutes } = r.when { minutes.to_string() } else { String::new() })
-                    on:change=move |e| if let Ok(n) = event_target_value(&e).parse() { r.update(|r| r.when = When::Every { minutes: n }) } />
+                    on:input=move |e| if let Ok(n) = event_target_value(&e).parse() { r.update(|r| r.when = When::Every { minutes: n }) } />
             </label>
         }.into_any(),
         "once" => view! {
@@ -842,7 +863,7 @@ pub fn SearchPage() -> impl IntoView {
         let who = match &f.author {
             Author::Owner => t("Jij", "You").to_string(),
             Author::Agent(id) => w.agent(id).map(|a| a.name).unwrap_or_default(),
-            Author::Weave => "Weave".into(),
+            Author::Weave => crate::brand::name().into(),
         };
         let chat = w.chat(&f.chat);
         let place = chat.as_ref().map(|c| w.title(c)).unwrap_or_default();
@@ -1088,7 +1109,7 @@ pub fn SettingsPage() -> impl IntoView {
                 <label class="field"><span>{t("Nieuw wachtwoord", "New password")}</span><input type="password" autocomplete="new-password" required minlength="10" bind:value=new /></label>
                 <div class="row end"><button disabled=changing>{t("Verander wachtwoord", "Change password")}</button></div>
             </form>
-            <div class="row bottom"><button type="button" on:click=out>{t("Log uit", "Sign out")}</button><span class="gap"></span><small>{move || w.about.with(|a| format!("Weave {}", a.version))}</small></div>
+            <div class="row bottom"><button type="button" on:click=out>{t("Log uit", "Sign out")}</button><span class="gap"></span><small>{move || w.about.with(|a| format!("{} {}", crate::brand::name(), a.version))}</small></div>
         </Page>
     }
 }
@@ -1198,7 +1219,7 @@ pub fn VaultPage() -> impl IntoView {
                         <input type="text" required maxlength="64" autocomplete="off" prop:value=move || name.get() on:input=move |e| name.set(event_target_value(&e).to_uppercase()) />
                     </label>
                     <label class="field"><span>{move || if edit.with(|e| e.is_some()) { t("Nieuwe waarde (laat leeg om de oude te houden)", "New value (leave empty to keep the old one)") } else { t("Waarde", "Value") }}</span>
-                        <input type="password" autocomplete="new-password" prop:value=move || value.get() on:input=move |e| value.set(event_target_value(&e)) />
+                        <input type="password" required=move || edit.with(Option::is_none) autocomplete="new-password" prop:value=move || value.get() on:input=move |e| value.set(event_target_value(&e)) />
                     </label>
                     <fieldset>
                         <legend>{t("Welke agents mogen dit gebruiken?", "Which agents may use this?")}</legend>
@@ -1357,11 +1378,11 @@ pub fn Door(
     view! {
         <main class="door">
             <form class="form" on:submit=move |e| { e.prevent_default(); enter() }>
-                <Face agent=Agent { id: "weave".into(), color: "#6c86ea".into(), ..Default::default() } busy />
-                <h1>{if setup { t("Weave is van jou", "Weave is yours") } else { "Weave" }}</h1>
+                <Face agent=Agent { id: "weave".into(), color: crate::brand::color().into(), ..Default::default() } busy />
+                <h1>{if setup { format!("{} {}", crate::brand::name(), t("is van jou", "is yours")) } else { crate::brand::name().into() }}</h1>
                 {setup.then(|| view! {
                     {(!prefilled).then(|| view! {
-                        <p>{t("Kies een naam en wachtwoord. De code staat in het logboek van de server.", "Choose a name and password. The code is in the log of the server.")}</p>
+                        <p>{t("Kies een naam en wachtwoord. De code vind je op de server met weave-server link, of in het bestand setup-code in de gegevensmap.", "Choose a name and password. Find the code on the server with weave-server link, or in the file setup-code in the data folder.")}</p>
                         <label class="field"><span>{t("Code", "Code")}</span><input type="text" required autocomplete="off" autocapitalize="off" spellcheck="false" on:input=move |e| form.update(|f| f.code = event_target_value(&e).trim().into()) /></label>
                     })}
                     {prefilled.then(|| view! {

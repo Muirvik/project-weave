@@ -12,6 +12,9 @@ REPO=${WEAVE_REPO:-Muirvik/project-weave}
 DOWNLOADS=${WEAVE_DOWNLOADS:-https://github.com/$REPO/releases/latest/download}
 SOURCE=${WEAVE_SOURCE:-https://github.com/$REPO/archive/refs/heads/main.tar.gz}
 BASE=${WEAVE_DIR:-$HOME/.local/share/weave-server}
+if [ -z "${WEAVE_DIR:-}" ] && [ "$(basename "$0")" = weave-server ] && [ -L "$0" ]; then
+  BASE=$(dirname "$(dirname "$(readlink -f "$0")")")
+fi
 UNIT=weave-server.service
 UNITS=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
 
@@ -129,7 +132,16 @@ agree() {
   case "$answer" in ''|[jJyY]*) return 0 ;; *) return 1 ;; esac
 }
 
-is_ip() { [[ $1 =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; }
+is_ip() {
+  local octet
+  [[ $1 =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
+  for octet in ${1//./ }; do
+    [[ $octet = 0 || $octet != 0* ]] && (( 10#$octet <= 255 )) || return 1
+  done
+}
+check_project() {
+  [[ $PROJECT =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die "Ongeldige Docker-projectnaam." "Invalid Docker project name."
+}
 is_proxy() { [ "$1" = here ] || is_ip "$1"; }
 is_domain() { [[ $1 =~ ^([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+[a-zA-Z0-9-]{2,}$ ]] && ! is_ip "$1"; }
 one_of() { local v=$1; shift; local x; for x in "$@"; do [ "$v" != "$x" ] || return 0; done; return 1; }
@@ -208,6 +220,7 @@ load() {
   local language=${ASKED_LANGUAGE:-}
   # shellcheck disable=SC1091
   . "$BASE/settings"
+  check_project
   LANGUAGE=${language:-$LANGUAGE}
 }
 
@@ -244,13 +257,13 @@ user_units() { XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)} systemctl 
 
 begin() {
   if [ "$RIGHTS" = shielded ]; then stack up --quiet-pull; else
-    user_units start "$UNIT"
+    user_units start "$UNIT" || return 1
     if [ "$REACH" = domain ]; then outside up -d; fi
   fi
 }
 halt() {
   if [ "$RIGHTS" = shielded ]; then stack stop; else
-    if [ "$REACH" = domain ]; then outside stop; fi
+    if [ "$REACH" = domain ]; then outside stop || return 1; fi
     user_units stop "$UNIT"
   fi
 }
@@ -492,19 +505,43 @@ UNIT_END
 
 LAST_BACKUP=""
 backup() {
-  local file; file=$BASE/backups/$(date +%Y%m%d-%H%M%S).tar.gz
-  mkdir -p "$BASE/backups"; chmod 700 "$BASE/backups"
-  (umask 077
+  local file
+  mkdir -p "$BASE/backups" || return 1
+  chmod 700 "$BASE/backups" || return 1
+  file=$(mktemp "$BASE/backups/$(date +%Y%m%d-%H%M%S%N).XXXXXX.part") || return 1
+  if ! (umask 077
     if [ "$RIGHTS" = shielded ]; then
       "${DOCKER[@]}" run --rm -u 0 --entrypoint tar -v "$PROJECT-data:/data:ro" "weave-eigen:$TAG" -C /data --exclude=./run -czf - . >"$file"
     else
       tar -C "$BASE/data" --exclude=./run -czf - . >"$file"
-    fi)
-  gzip -t "$file" || die "De kopie van je gegevens is niet goed. Er is niets veranderd." "The copy of your data is not right. Nothing has changed."
-  LAST_BACKUP=$file
-  say "Kopie van je gegevens: $file" "Copy of your data: $file"
+    fi) || ! valid_backup "$file"; then
+    rm -f -- "$file"
+    say "De back-up is mislukt." "Backup failed." >&2
+    return 1
+  fi
+  LAST_BACKUP=${file%.part}.tar.gz
+  mv -- "$file" "$LAST_BACKUP" || return 1
+  say "Kopie van je gegevens: $LAST_BACKUP" "Copy of your data: $LAST_BACKUP"
 }
+valid_backup() {
+  gzip -t "$1" && tar -tzf "$1" ./weave.db >/dev/null
+}
+# Pause writes to SQLite and files together. Leave a stopped installation stopped.
+manual_backup() (
+  local active
+  if [ "$RIGHTS" = shielded ]; then
+    active=$("${DOCKER[@]}" inspect -f '{{.State.Running}}' "$PROJECT-weave-1")
+  elif user_units is-active --quiet "$UNIT"; then active=true
+  elif [ "$?" = 3 ]; then active=false
+  else die "Kan de status niet bepalen." "Cannot determine service state."; fi
+  if [ "$active" = true ]; then
+    halt
+    trap 'begin >/dev/null && healthy || exit 1' EXIT
+  fi
+  backup
+)
 put_back() { # file
+  valid_backup "$1" || die "Ongeldige back-up." "Invalid backup."
   if [ "$RIGHTS" = shielded ]; then
     "${DOCKER[@]}" run --rm -i -u 0 --entrypoint sh -v "$PROJECT-data:/data" "weave-eigen:$TAG" \
       -c 'find /data -mindepth 1 -maxdepth 1 ! -name run -exec rm -rf {} + && tar -C /data -xzpf -' <"$1"
@@ -586,7 +623,8 @@ install() {
 
   ZONE=$(own_zone)
   PROJECT=${WEAVE_PROJECT:-weave}
-  NEW_TAG=0.1.0-$(date +%Y%m%d%H%M%S)
+  check_project
+  NEW_TAG=0.1.0-$(date +%Y%m%d%H%M%S%N)
   if [ "$RIGHTS" = shielded ] || [ "$REACH" = domain ]; then need_docker; fi
   if [ "$RIGHTS" = shielded ]; then
     if [ -n "$("${DOCKER[@]}" ps -aq --filter "label=com.docker.compose.project=$PROJECT")" ]; then
@@ -629,46 +667,64 @@ install() {
   show_link
   say "Later: weave-server status, update of uninstall ($HOME/.local/bin/weave-server)." "Later: weave-server status, update or uninstall ($HOME/.local/bin/weave-server)."
   if [ "$PLACE" = pc ] && [ "$YES" = 0 ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && have xdg-open; then
-    xdg-open "$(address)/#code=$(start_code)&rights=$RIGHTS" >/dev/null 2>&1 || true
+    xdg-open "$(address)/#code=$(start_code)&rights=$RIGHTS" >/dev/null 2>&1 9>&- || true
   fi
 }
 
-update() {
-  local before
-  NEW_TAG=0.1.0-$(date +%Y%m%d%H%M%S)
+# On failure or interruption, restart the previous version. Never replace
+# a database while the new process could still be writing to it.
+recover_update() {
+  trap - EXIT INT TERM HUP
+  if [ "$swapping" = 1 ] && [ -d "$BASE/app.old" ]; then
+    if [ -d "$BASE/app" ]; then
+      if [ "$started" = 1 ]; then halt || die "Stoppen mislukt. Back-up: $LAST_BACKUP" "Stop failed. Backup: $LAST_BACKUP"; fi
+      rm -rf "$BASE/app.failed"
+      mv "$BASE/app" "$BASE/app.failed"
+    fi
+    mv "$BASE/app.old" "$BASE/app"
+    TAG=$before OLD_TAG=$older
+    if [ "$started" = 1 ]; then put_back "$LAST_BACKUP"; fi
+    if [ "$RIGHTS" = full ]; then service; fi
+    save
+    command_link
+  fi
+  if ! begin >/dev/null 2>&1 || ! healthy; then
+    die "De vorige versie start niet. Back-up: $LAST_BACKUP" "Previous version failed. Backup: $LAST_BACKUP"
+  fi
+  die "Bijwerken is niet gelukt. Je vorige versie draait weer." "The update failed. Your previous version runs again."
+}
+
+update() (
+  local before=$TAG older=$OLD_TAG swapping=0 started=0 copies
+  NEW_TAG=0.1.0-$(date +%Y%m%d%H%M%S%N)
   fetch
   if [ "$RIGHTS" = shielded ]; then images; fi
   head_ "Bijwerken" "Updating"
-  halt >/dev/null 2>&1 || true
-  if ! (backup); then begin >/dev/null 2>&1; exit 1; fi
-  LAST_BACKUP=$(ls -1 "$BASE"/backups/*.tar.gz | tail -1)
-  before=$TAG
-  swap_in
-  local older=$OLD_TAG
+  trap recover_update EXIT
+  trap 'exit 1' INT TERM HUP
+  halt
+  backup
+  rm -rf "$BASE/app.old"
+  swapping=1
+  mv "$BASE/app" "$BASE/app.old"
+  mv "$BASE/app.new" "$BASE/app"
   TAG=$NEW_TAG OLD_TAG=$before
-  if { [ "$RIGHTS" = shielded ] || { programs && service; }; } && begin >"$BASE/install.log" 2>&1 && healthy; then
-    save
-    command_link
-    # Only images that this script made itself, two versions back.
-    if [ -n "$older" ] && [ "$RIGHTS" = shielded ]; then
-      "${DOCKER[@]}" image rm "weave-boxes:$older" "weave-box:$older" "weave-eigen:$older" >/dev/null 2>&1 || true
-    fi
-    ls -1 "$BASE"/backups/*.tar.gz | head -n -5 | xargs -r rm -f
-    say "Bijgewerkt." "Updated."
-    show_link
-    return
+  if [ "$RIGHTS" = full ]; then programs; service; fi
+  started=1
+  begin >"$BASE/install.log" 2>&1
+  healthy
+  save
+  command_link
+  trap - EXIT INT TERM HUP
+  if [ -n "$older" ] && [ "$RIGHTS" = shielded ]; then
+    "${DOCKER[@]}" image rm "weave-boxes:$older" "weave-box:$older" "weave-eigen:$older" >/dev/null 2>&1 || true
   fi
-  tail -15 "$BASE/install.log" >&2
-  say "De nieuwe versie start niet. De vorige komt terug, met je gegevens van zojuist." "The new version does not start. The previous one comes back, with your data from just now."
-  halt >/dev/null 2>&1 || true
-  rm -rf "$BASE/app.failed"; mv "$BASE/app" "$BASE/app.failed"; mv "$BASE/app.old" "$BASE/app"
-  TAG=$before OLD_TAG=$older
-  put_back "$LAST_BACKUP"
-  if [ "$RIGHTS" = full ]; then service; fi
-  begin >/dev/null 2>&1 && healthy || die "Ook de vorige versie start niet. Je gegevens staan in $LAST_BACKUP" "The previous version does not start either. Your data is in $LAST_BACKUP"
-  if [ "$RIGHTS" = shielded ]; then "${DOCKER[@]}" image rm "weave-boxes:$NEW_TAG" "weave-box:$NEW_TAG" "weave-eigen:$NEW_TAG" >/dev/null 2>&1 || true; fi
-  die "Bijwerken is niet gelukt; je vorige versie draait weer." "The update failed; your previous version runs again."
-}
+  # Only rotate archives named by this installer, preserving spaces in paths.
+  copies=("$BASE"/backups/[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9]*.??????.tar.gz)
+  if (( ${#copies[@]} > 5 )); then rm -f -- "${copies[@]:0:${#copies[@]}-5}"; fi
+  say "Bijgewerkt." "Updated."
+  show_link
+)
 
 status() {
   if healthy 2; then say "Weave draait op $(address)" "Weave is running at $(address)"; else
@@ -702,7 +758,7 @@ uninstall() {
       [ -z "$typed" ] || "${DOCKER[@]}" image rm "weave-boxes:$typed" "weave-box:$typed" "weave-eigen:$typed" >/dev/null 2>&1 || true
     done
   else
-    user_units disable --now "$UNIT" >/dev/null 2>&1 || true
+    user_units disable --now "$UNIT" >/dev/null
     rm -f "$UNITS/$UNIT"
     user_units daemon-reload || true
     if [ "$REACH" = domain ]; then if [ "$ERASE" = 1 ]; then outside down -v; else outside down; fi; fi
@@ -744,11 +800,21 @@ main() {
   done
   case "$command" in
     help) usage; return ;;
+  esac
+  case "$command" in
+    install|uninstall|start|stop|update|backup)
+      mkdir -p "$BASE"
+      exec 9>"$BASE/.install.lock"
+      flock -n 9 || die "Er loopt al een installatie of beheeropdracht." "Another installation or maintenance command is running."
+      ;;
+  esac
+  case "$command" in
     install) install; return ;;
   esac
   load
   if [ "$RIGHTS" = shielded ] || [ "$REACH" = domain ]; then need_docker; fi
   case "$command" in
+    backup) manual_backup ;;
     start) begin; healthy && show_link ;;
     stop) halt; say "Weave is gestopt." "Weave has stopped." ;;
     link) show_link ;;

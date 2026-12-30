@@ -1,4 +1,4 @@
-# Weave op Windows / Weave on Windows
+# Weave op Windows 11 / Weave on Windows 11
 
 [English below](#english)
 
@@ -16,7 +16,7 @@ Zet *In het systeemvak blijven* en *Starten bij aanmelden* aan als Weave altijd 
 **Bijwerken:** open de nieuwe installer over de oude heen. Je gegevens blijven staan.
 **Verwijderen:** via Instellingen > Apps. Je kiest zelf of je gesprekken blijven staan.
 
-**Wat nog niet kan:** afgeschermd draaien (elke agent in een eigen Docker-computer) is op Windows niet getest en staat daarom uit. Getest op Windows 11. Windows 10 is niet getest.
+**Wat nog niet kan:** afgeschermd draaien (elke agent in een eigen Docker-computer) is op Windows niet getest en staat daarom uit. Getest op Windows 11.
 
 ## English
 
@@ -32,7 +32,7 @@ Turn on *Stay in the system tray* and *Start when I sign in* if Weave should alw
 **Update:** open the new installer over the old one. Your data stays.
 **Remove:** through Settings > Apps. You choose whether your chats stay.
 
-**Not possible yet:** shielded mode (each agent in its own Docker computer) has not been tested on Windows, so it is off. Tested on Windows 11. Windows 10 has not been tested.
+**Not possible yet:** shielded mode (each agent in its own Docker computer) has not been tested on Windows, so it is off. Tested on Windows 11.
 
 ## Build the installer
 

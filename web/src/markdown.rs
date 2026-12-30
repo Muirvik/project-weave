@@ -6,10 +6,14 @@ use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd, html};
 use crate::charts;
 
 fn safe(url: &str) -> bool {
-    let url = url.trim().to_ascii_lowercase();
+    let trimmed = url.trim();
+    if trimmed.bytes().any(|b| b < 0x20 || b == 0x7f) {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
     ["https://", "http://", "mailto:"]
         .iter()
-        .any(|s| url.starts_with(s))
+        .any(|s| lower.starts_with(s))
 }
 
 /// One piece of HTML for each block. While an answer grows only its last block changes.
@@ -63,11 +67,11 @@ pub fn blocks(text: &str, copy: &str) -> Vec<String> {
             Event::End(TagEnd::HtmlBlock) => now.push(Event::End(TagEnd::Paragraph)),
             // A picture from elsewhere would tell that site that it was seen.
             Event::Start(Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. }) => {
-                let good = safe(&dest_url);
+                let good = safe(&dest_url) && !links.iter().any(|&open| open);
                 links.push(good);
                 if good {
                     let mut to = String::new();
-                    escape(&mut to, &dest_url);
+                    escape(&mut to, dest_url.trim());
                     now.push(Event::InlineHtml(
                         format!("<a href=\"{to}\" target=\"_blank\" rel=\"noopener noreferrer\">")
                             .into(),
@@ -84,7 +88,9 @@ pub fn blocks(text: &str, copy: &str) -> Vec<String> {
                 if let CodeBlockKind::Fenced(k) = &kind {
                     escape(&mut name, k.split_whitespace().next().unwrap_or(""));
                 }
-                now.push(Event::Html(format!("<div class=\"code\"><div><span>{name}</span><button data-copy>{copy}</button></div>").into()));
+                let mut copy_label = String::new();
+                escape(&mut copy_label, copy);
+                now.push(Event::Html(format!("<div class=\"code\"><div><span>{name}</span><button type=\"button\" data-copy>{copy_label}</button></div>").into()));
                 now.push(Event::Start(Tag::CodeBlock(kind)));
             }
             Event::End(TagEnd::CodeBlock) => {
@@ -151,6 +157,15 @@ mod tests {
         let h = all("[a](https://b.test/\"onclick=\"x)");
         assert!(h.contains("&quot;onclick"), "{h}");
         assert!(all("![cat](https://b.test/c.png)").contains(">cat</a>"));
+        // Control characters in URLs are rejected, and linked badges never nest <a> inside <a>.
+        assert!(!all("[x](https://b.test/\nfoo)").contains("<a "));
+        let badge = all("[![status](https://b.test/s.svg)](https://b.test/build)");
+        assert_eq!(badge.matches("<a ").count(), 1, "{badge}");
+        assert_eq!(badge.matches("</a>").count(), 1, "{badge}");
+        assert!(badge.contains("https://b.test/build") && badge.contains(">status</a>"));
+        // Code block copy buttons are explicit non-submit buttons with escaped labels.
+        let code = blocks("```sh\necho hi\n```", "Copy<x>").concat();
+        assert!(code.contains("<button type=\"button\" data-copy>Copy&lt;x&gt;</button>"));
     }
 
     #[test]

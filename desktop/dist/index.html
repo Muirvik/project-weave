@@ -4,14 +4,85 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Weave</title>
+  <script src="brand.js"></script>
+  <style>
+    :root{color-scheme:light dark;--boot-bg:light-dark(#f6f5f2,#17181b);--boot-ink:light-dark(#1d1f24,#eceef2);--boot-soft:light-dark(#5d616b,#b7bcc7);--boot-bad:light-dark(#a4261d,#ff8c7f);--boot-face:#0b0b0c}
+    html,body{margin:0;background:var(--boot-bg);color:var(--boot-ink)}
+    .boot{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:1.5rem;background:var(--boot-bg);color:var(--boot-ink);font:400 15px/1.5 system-ui,"Geist",sans-serif;transition:opacity .26s cubic-bezier(.2,.8,.2,1),transform .26s cubic-bezier(.2,.8,.2,1)}
+    .boot[hidden]{display:none!important}
+    .boot.out{opacity:0;transform:translateY(-4px) scale(.985);pointer-events:none}
+    [data-boot=short] .boot{transition-duration:.16s}
+    .boot-stage{display:grid;justify-items:center;gap:.875rem;text-align:center;max-width:22rem}
+    .boot-mark{width:6.25rem;height:6.25rem;overflow:visible;display:block}
+    .boot-thread{fill:none;stroke-width:3.4;stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:100;opacity:0}
+    .boot-t1{stroke:var(--t1,#6c86ea);animation:boot-weave .56s 0s cubic-bezier(.22,1,.36,1) forwards}
+    .boot-t2{stroke:var(--t2,#38a889);animation:boot-weave .56s .06s cubic-bezier(.22,1,.36,1) forwards}
+    .boot-t3{stroke:var(--t3,#e08a3c);animation:boot-weave .56s .12s cubic-bezier(.22,1,.36,1) forwards}
+    .boot-t4{stroke:var(--t4,#9a75e6);animation:boot-weave .56s .18s cubic-bezier(.22,1,.36,1) forwards}
+    .boot-body{fill:var(--brand,#6c86ea);transform-origin:60px 60px;opacity:0;transform:scale(.8);animation:boot-bloom .34s .34s cubic-bezier(.22,1,.36,1) forwards,boot-breathe 3.6s .95s ease-in-out infinite}
+    .boot-face{transform-origin:60px 60px;animation:boot-look 5.4s 1.05s cubic-bezier(.4,0,.2,1) infinite}
+    .boot-eye{fill:var(--boot-face);transform-box:fill-box;transform-origin:center;opacity:0;transform:scaleY(.08)}
+    .boot-eye-l{animation:boot-wake .26s .48s cubic-bezier(.22,1,.36,1) forwards,boot-blink 4.1s 1.2s ease-in-out infinite}
+    .boot-eye-r{animation:boot-wake .26s .52s cubic-bezier(.22,1,.36,1) forwards,boot-blink-wink 8.2s 1.2s ease-in-out infinite}
+    .boot-smile{fill:none;stroke:var(--boot-face);stroke-width:3.6;stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:100;opacity:0;animation:boot-smile .24s .60s cubic-bezier(.22,1,.36,1) forwards}
+    .boot-lines{display:grid;justify-items:center;gap:.3rem;min-height:3.25rem}
+    .boot-name{font-size:1.0625rem;font-weight:600;letter-spacing:-.02em;margin:0;opacity:0;transform:translateY(6px);animation:boot-line .32s .22s cubic-bezier(.2,.8,.2,1) forwards}
+    .boot-status{margin:0;font-size:.875rem;color:var(--boot-soft);opacity:0;transform:translateY(6px);animation:boot-line .32s .34s cubic-bezier(.2,.8,.2,1) forwards}
+    .boot-error{display:grid;justify-items:center;gap:.75rem;margin-top:.25rem}
+    .boot-error p{margin:0;font-size:.875rem;color:var(--boot-bad);text-wrap:pretty}
+    .boot-error button{min-height:2.25rem;padding:.4375rem 1rem;border-radius:9px;border:1px solid var(--boot-ink);background:var(--boot-ink);color:var(--boot-bg);font:500 .875rem/1.2 system-ui,sans-serif;cursor:pointer}
+    [data-boot=short] .boot-thread,[data-boot=reduced] .boot-thread{animation:none;opacity:0}
+    [data-boot=short] .boot-body,[data-boot=reduced] .boot-body,[data-boot=short] .boot-eye,[data-boot=reduced] .boot-eye,[data-boot=short] .boot-name,[data-boot=reduced] .boot-name{opacity:1;transform:none;animation:none}
+    [data-boot=short] .boot-smile,[data-boot=reduced] .boot-smile{opacity:1;stroke-dashoffset:0;animation:none}
+    [data-boot=short] .boot-face,[data-boot=reduced] .boot-face{animation:none}
+    [data-boot=short] .boot-status{opacity:0;transform:none;animation:none}
+    [data-boot=short] .boot[data-slow="1"] .boot-status{opacity:1}
+    [data-boot=reduced] .boot-status{opacity:1;transform:none;animation:none}
+    .boot[data-state=error] .boot-face,.boot[data-state=error] .boot-body,.boot[data-state=error] .boot-eye{animation:none;opacity:1;transform:none}
+    .boot[data-state=error] .boot-smile{animation:none;opacity:.45;stroke-dashoffset:0}
+    @keyframes boot-weave{0%{stroke-dashoffset:100;opacity:0}18%{opacity:.95}68%{stroke-dashoffset:0;opacity:.9}100%{stroke-dashoffset:-100;opacity:0}}
+    @keyframes boot-bloom{0%{opacity:0;transform:scale(.82)}100%{opacity:1;transform:scale(1)}}
+    @keyframes boot-breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.018,.985)}}
+    @keyframes boot-wake{0%{opacity:0;transform:scaleY(.08)}68%{opacity:1;transform:scaleY(1.06)}100%{opacity:1;transform:scaleY(1)}}
+    @keyframes boot-smile{0%{opacity:0;stroke-dashoffset:100}100%{opacity:1;stroke-dashoffset:0}}
+    @keyframes boot-blink{0%,92%,100%{transform:scaleY(1)}96%{transform:scaleY(.08)}}
+    @keyframes boot-blink-wink{0%,45%,51%,92%,100%{transform:scaleY(1)}48%{transform:scaleY(.08)}96%{transform:scaleY(.08)}}
+    @keyframes boot-look{0%,28%,100%{transform:translate(0,0)}36%,50%{transform:translate(3.2px,-1px)}58%,74%{transform:translate(-2.8px,.8px)}82%{transform:translate(0,0)}}
+    @keyframes boot-line{0%{opacity:0;transform:translateY(6px)}100%{opacity:1;transform:translateY(0)}}
+    @media (prefers-reduced-motion:reduce){.boot,.boot *{animation:none!important;transition:none!important}.boot-thread{opacity:0}.boot-body,.boot-eye,.boot-smile,.boot-name,.boot-status{opacity:1;transform:none;stroke-dashoffset:0}}
+  </style>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <div id="boot" class="boot" role="status" aria-live="polite">
+    <div class="boot-stage">
+      <svg class="boot-mark" viewBox="0 0 120 120" aria-hidden="true">
+        <path class="boot-thread boot-t1" pathLength="100" d="M12 44C32 44 40 28 60 28S88 44 108 44"/>
+        <path class="boot-thread boot-t2" pathLength="100" d="M108 76C88 76 80 92 60 92S32 76 12 76"/>
+        <path class="boot-thread boot-t3" pathLength="100" d="M44 12C44 32 28 40 28 60S44 88 44 108"/>
+        <path class="boot-thread boot-t4" pathLength="100" d="M76 108C76 88 92 80 92 60S76 32 76 12"/>
+        <path class="boot-body" d="M60 28C82 28 92 40 92 60S82 92 60 92 28 82 28 60 38 28 60 28Z"/>
+        <g class="boot-face">
+          <ellipse class="boot-eye boot-eye-l" cx="49.5" cy="57.5" rx="4.2" ry="6.6"/>
+          <ellipse class="boot-eye boot-eye-r" cx="70.5" cy="57.5" rx="4.2" ry="6.6"/>
+          <path class="boot-smile" pathLength="100" d="M51.5 72Q60 79 68.5 72"/>
+        </g>
+      </svg>
+      <div class="boot-lines">
+        <p id="boot-name" class="boot-name"></p>
+        <p id="boot-status" class="boot-status"></p>
+        <div id="boot-error" class="boot-error" role="alert" hidden>
+          <p id="boot-error-text"></p>
+          <button id="boot-retry" type="button"></button>
+        </div>
+      </div>
+    </div>
+  </div>
   <main class="page">
     <header class="top">
       <img src="icon.png" alt="" width="44" height="44">
       <div>
-        <h1>Weave</h1>
+        <h1 id="brand-title">Weave</h1>
         <p id="tagline"></p>
       </div>
       <button id="lang" class="quiet" type="button" aria-label="Language">English</button>
@@ -95,6 +166,7 @@
       <p id="later" class="hint"></p>
     </section>
   </main>
+  <script src="boot.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

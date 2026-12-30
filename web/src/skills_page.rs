@@ -294,7 +294,7 @@ pub fn SkillsPage() -> impl IntoView {
                 <form class="form card skill-edit" on:submit=save_edit>
                     <h2>{move || if editing.with(|e| e.as_ref().is_some_and(|s| s.id.is_empty())) { t("Nieuwe skill", "New skill") } else { t("Skill aanpassen", "Edit skill") }}</h2>
                     <label class="field"><span>{t("Naam", "Name")}</span>
-                        <input type="text" required maxlength="64" autocomplete="off" placeholder="korte-naam"
+                        <input type="text" required maxlength="64" autocomplete="off" placeholder=t("korte-naam", "short-name")
                             prop:value=move || editing.with(|e| e.as_ref().map(|s| s.name.clone()).unwrap_or_default())
                             on:input=move |ev| editing.update(|e| if let Some(s) = e { s.name = event_target_value(&ev) }) />
                     </label>
@@ -376,7 +376,7 @@ pub fn SkillsPage() -> impl IntoView {
             <div class="form card library">
                 <h2>{t("Bibliotheek", "Library")}</h2>
                 <p class="hint">{move || match library.with(|l| l.clone()) {
-                    Some(r) if !r.problem.is_empty() => r.problem,
+                    Some(r) if !r.problem.is_empty() => words::fault(&Fault::Other(r.problem)),
                     Some(r) => format!("{} {} {} {}", r.matched, t("van", "of"), r.total, t("skills", "skills")),
                     None => t("De bibliotheek wordt geladen...", "Loading the library...").to_string(),
                 }}</p>

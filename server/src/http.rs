@@ -159,6 +159,7 @@ async fn login(
     if !app.logins.allow(who.address) {
         return no(StatusCode::TOO_MANY_REQUESTS, Fault::TooMany);
     }
+    let _guard = app.hub.sessions.read().await;
     match auth::check(&app.hub, Some(&with.name), with.password.clone()).await {
         Ok(true) => {
             welcome(&app, &with, who).unwrap_or_else(|f| no(StatusCode::INTERNAL_SERVER_ERROR, f))
@@ -191,10 +192,10 @@ async fn setup(
         let name = trimmed(&with.name, 60)?;
         let hash = auth::hash(with.password.clone()).await?;
         // Two at the same time: the first one is the owner.
-        if !db(app.hub.store.claim(&name, &hash))? {
+        let _guard = app.hub.sessions.write().await;
+        if !db(app.hub.store.claim_with_rights(&name, &hash, Some(mode)))? {
             return Err(Fault::Gone);
         }
-        db(app.hub.store.set("rights_mode", Some(mode.as_str())))?;
         let _ = auth::setup_code(&app.hub);
         welcome(&app, &with, who)
     };
@@ -213,6 +214,7 @@ async fn pair(
     if !app.logins.allow(who.address) {
         return no(StatusCode::TOO_MANY_REQUESTS, Fault::TooMany);
     }
+    let _guard = app.hub.sessions.read().await;
     if let Err(f) = auth::use_pair_code(&app.hub, &with.code) {
         return no(StatusCode::UNAUTHORIZED, f);
     }
@@ -220,9 +222,14 @@ async fn pair(
 }
 
 async fn logout(State(app): Shared, ConnectInfo(peer): Peer, headers: HeaderMap) -> Reply {
+    let _guard = app.hub.sessions.write().await;
     if let Some(id) = auth::device(&app.hub, &headers) {
-        let _ = app.hub.store.drop_device(&id);
-        app.hub.live().close(|d| d == id);
+        if let Err(f) = db(app.hub.store.drop_device(&id)) {
+            return no(StatusCode::INTERNAL_SERVER_ERROR, f);
+        }
+        let mut live = app.hub.live();
+        live.pairing = None;
+        live.close(|d| d == id);
     }
     let mut r = json(StatusCode::OK, &());
     let gone = auth::cookie("", 0, app.who(peer, &headers));
@@ -356,11 +363,8 @@ async fn download(
         64 << 10,
     ));
     let mut r = reply(status, mime, body);
-    set(
-        &mut r,
-        header::CACHE_CONTROL,
-        "private, max-age=31536000, immutable",
-    );
+    // A cached attachment would remain readable after signing out or removing a device.
+    set(&mut r, header::CACHE_CONTROL, "private, no-store");
     set(&mut r, header::ACCEPT_RANGES, "bytes");
     // Even when a file gets opened by itself, it can do nothing.
     let policy = if mime == "application/pdf" {
@@ -404,7 +408,19 @@ const PING: Duration = Duration::from_secs(25);
 
 async fn talk(app: Arc<App>, device: String, ws: WebSocket) {
     let (mut out, mut inn) = ws.split();
-    let (id, mut lines) = app.hub.join(device.clone());
+    let (id, mut lines) = {
+        // Revocation may have completed between the HTTP check and the upgrade.
+        let _guard = app.hub.sessions.read().await;
+        if !app
+            .hub
+            .store
+            .devices()
+            .is_ok_and(|list| list.iter().any(|d| d.id == device))
+        {
+            return;
+        }
+        app.hub.join(device.clone())
+    };
     let mut closing = app.closing.clone();
     let heard = Arc::new(std::sync::Mutex::new(Instant::now()));
     let writing = {

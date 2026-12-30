@@ -276,6 +276,14 @@ fn detail(text: &str) -> String {
         _ if text.starts_with("no public address is set for Weave") => {
             "Er is nog geen openbaar adres voor push ingesteld. Zet [push] public_url in weave.toml."
         }
+        _ if text.starts_with("ssh is not available")
+            || text.starts_with("ssh-keygen is not available")
+            || text.starts_with("ssh-keyscan is not available") =>
+        {
+            "SSH-programma's zijn niet geïnstalleerd op deze computer."
+        }
+        "the SSH connection did not answer in time" => "De SSH-verbinding antwoordde niet op tijd.",
+        "the SSH server refused the connection" => "De SSH-server weigerde de verbinding.",
         _ => return text.into(),
     };
     if self::dutch() { dutch } else { text }.into()
@@ -313,6 +321,15 @@ pub fn plain_error(raw: &str) -> String {
         t(
             "De server is niet bereikbaar omdat het eigen netwerk van deze agent dicht staat. Zet Eigen netwerk open aan.",
             "The server cannot be reached because this agent's own network is closed. Turn on Own network open.",
+        )
+        .into()
+    } else if lower.contains("ssh is not available")
+        || lower.contains("ssh-keygen is not available")
+        || lower.contains("ssh-keyscan is not available")
+    {
+        t(
+            "SSH-programma's zijn niet geïnstalleerd op deze computer.",
+            "SSH programs are not installed on this computer.",
         )
         .into()
     } else {

@@ -94,7 +94,13 @@ pub fn connect(w: Weave) {
     socket.set_onmessage(Some(hear.as_ref().unchecked_ref()));
     socket.set_onclose(Some(close.as_ref().unchecked_ref()));
     LINE.with_borrow_mut(|l| {
-        l.socket = Some(socket);
+        // One line at a time: a retry must not leave the slow one before it open.
+        if let Some(before) = l.socket.replace(socket) {
+            before.set_onopen(None);
+            before.set_onmessage(None);
+            before.set_onclose(None);
+            let _ = before.close();
+        }
         // The ears of the socket before may still be running, so they go a turn later.
         let old = std::mem::replace(&mut l.ears, vec![open, hear, close]);
         spawn_local(async move { drop(old) });

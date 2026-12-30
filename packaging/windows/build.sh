@@ -8,8 +8,10 @@ if [ ! -f "$root/web/dist/index.html" ]; then
   echo "web/dist/index.html ontbreekt; draai eerst web/build.sh (wasm32, wasm-bindgen 0.2.131, binaryen)." >&2
   exit 1
 fi
+archive=$(mktemp)
 created=0
 cleanup() {
+  rm -f "$archive"
   if [ "$created" = 1 ] && [ "${WEAVE_WIN_KEEP:-0}" != "1" ]; then
     docker rm -f "$container" >/dev/null 2>&1 || true
   fi
@@ -26,14 +28,14 @@ if ! docker exec "$container" sh -c 'command -v x86_64-w64-mingw32-gcc >/dev/nul
 fi
 rm -rf "$out/payload"
 mkdir -p "$out/payload"
-tar --exclude=target --exclude=.test -czf /tmp/weave-win-src.tgz -C "$root" .
-docker cp /tmp/weave-win-src.tgz "$container:/tmp/weave-win-src.tgz" >/dev/null
+tar --exclude=target --exclude=.test -czf "$archive" -C "$root" .
+docker cp "$archive" "$container:/tmp/weave-win-src.tgz" >/dev/null
 docker exec "$container" sh -c 'rm -rf /work/weave-eigen && mkdir -p /work/weave-eigen && tar -xzf /tmp/weave-win-src.tgz -C /work/weave-eigen'
 docker exec "$container" sh -c 'cd /work/weave-eigen && cargo build --release --locked -p weave --target x86_64-pc-windows-gnu && cd desktop && cargo build --release --target x86_64-pc-windows-gnu'
 docker cp "$container:/work/weave-eigen/target/x86_64-pc-windows-gnu/release/weave.exe" "$out/payload/weave.exe" >/dev/null
 docker cp "$container:/work/weave-eigen/desktop/target/x86_64-pc-windows-gnu/release/weave-desktop.exe" "$out/payload/weave-desktop.exe" >/dev/null
 docker cp "$container:/work/weave-eigen/desktop/target/x86_64-pc-windows-gnu/release/WebView2Loader.dll" "$out/payload/WebView2Loader.dll" >/dev/null
-cp -r "$root/web/dist" "$out/payload/web"
+cp -R "$root/web/dist" "$out/payload/web"
 cp "$root/desktop/icons/icon.ico" "$out/payload/icon.ico"
 cp "$root/packaging/windows/set_aumid.ps1" "$out/payload/set_aumid.ps1"
 mkdir -p "$out/webview2"
@@ -44,6 +46,7 @@ cp "$out/webview2/MicrosoftEdgeWebView2Setup.exe" "$out/payload/MicrosoftEdgeWeb
 printf 'Weave Windows build %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$out/payload/build.txt"
 docker exec "$container" sh -c 'rm -rf /work/payload /work/WeaveSetup-0.1.0.exe' >/dev/null
 docker cp "$out/payload" "$container:/work/payload" >/dev/null
+docker cp "$root/packaging/windows/stop-weave.ps1" "$container:/work/stop-weave.ps1" >/dev/null
 docker cp "$root/packaging/windows/installer.nsi" "$container:/work/installer.nsi" >/dev/null
 docker exec "$container" sh -c 'cd /work && makensis /work/installer.nsi >/tmp/nsis.log 2>&1; rc=$?; tail -12 /tmp/nsis.log; exit $rc'
 docker cp "$container:/work/WeaveSetup-0.1.0.exe" "$out/WeaveSetup-0.1.0.exe" >/dev/null

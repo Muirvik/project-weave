@@ -195,6 +195,10 @@ impl Store {
 
     /// Makes someone the owner, unless there is one.
     pub fn claim(&self, name: &str, hash: &str) -> R<bool> {
+        self.claim_with_rights(name, hash, None)
+    }
+
+    pub fn claim_with_rights(&self, name: &str, hash: &str, rights: Option<RightsMode>) -> R<bool> {
         let mut db = self.db();
         let t = db.transaction()?;
         let new = t.execute(
@@ -203,6 +207,9 @@ impl Store {
         )? > 0;
         if new {
             t.execute("INSERT INTO setting VALUES ('password', ?1) ON CONFLICT (key) DO UPDATE SET value = ?1", [hash])?;
+            if let Some(mode) = rights {
+                t.execute("INSERT INTO setting VALUES ('rights_mode', ?1) ON CONFLICT (key) DO UPDATE SET value = ?1", [mode.as_str()])?;
+            }
         }
         t.commit()?;
         Ok(new)
@@ -548,9 +555,13 @@ impl Store {
         Ok(())
     }
 
-    pub fn drop_devices_but(&self, id: &str) -> R<()> {
+    pub fn change_password(&self, id: &str, hash: &str) -> R<()> {
         let mut db = self.db();
         let t = db.transaction()?;
+        t.execute(
+            "UPDATE setting SET value = ?1 WHERE key = 'password'",
+            [hash],
+        )?;
         t.execute("DELETE FROM push_sub WHERE device <> ?1", [id])?;
         t.execute("DELETE FROM push_mute WHERE device <> ?1", [id])?;
         t.execute("DELETE FROM device WHERE id <> ?1", [id])?;
@@ -1307,6 +1318,23 @@ mod tests {
             && name == "notes.txt"
             && mime == "text/plain"));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn only_the_first_owner_sets_the_initial_rights() {
+        let s = Store::empty();
+        assert!(
+            s.claim_with_rights("Sam", "first", Some(RightsMode::Shielded))
+                .unwrap()
+        );
+        assert!(
+            !s.claim_with_rights("Other", "second", Some(RightsMode::Full))
+                .unwrap()
+        );
+        assert_eq!(
+            s.setting("rights_mode").unwrap().as_deref(),
+            Some("shielded")
+        );
     }
 
     #[test]

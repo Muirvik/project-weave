@@ -65,19 +65,26 @@ pub fn Face(
         "M17 26Q20 28 23.5 25.5",
         "M18 26A2 2 0 0 0 22 26Z",
     ][dice(4) as usize];
-    // Everyone blinks at another moment, and not equally often.
+    // Everyone blinks and looks at their own irregular rhythm, never in unison.
+    let blink_ms = 2900 + dice(3700);
+    let blink_late = dice(blink_ms);
+    let look_ms = 5600 + dice(4600);
+    let look_late = dice(look_ms);
+    let quirk = match dice(3) {
+        0 => "face quirk-double",
+        1 => "face quirk-wink",
+        _ => "face quirk-curious",
+    };
     let style = format!(
-        "--blink:{}ms;--late:-{}ms;--tilt:{}deg",
-        4200 + dice(4000),
-        dice(8000),
+        "--blink:{blink_ms}ms;--late:-{blink_late}ms;--look:{look_ms}ms;--look-late:-{look_late}ms;--tilt:{}deg",
         dice(7) as i32 - 3
     );
     view! {
-        <svg class="face" class:busy=busy viewBox="0 0 40 40" aria-hidden="true" style=style style:color=move || agent.with(color)>
+        <svg class=quirk class:busy=busy viewBox="0 0 40 40" aria-hidden="true" style=style style:color=move || agent.with(color)>
             <path class="body" d=body fill="currentColor" />
             <g class="look">
-                <ellipse class="eye" cx=20.0 - gap cy="18.5" rx="2.3" ry=tall />
-                <ellipse class="eye" cx=20.0 + gap cy="18.5" rx="2.3" ry=tall />
+                <ellipse class="eye eye-l" cx=20.0 - gap cy="18.5" rx="2.3" ry=tall />
+                <ellipse class="eye eye-r" cx=20.0 + gap cy="18.5" rx="2.3" ry=tall />
                 <path class="mouth" d=mouth />
             </g>
         </svg>

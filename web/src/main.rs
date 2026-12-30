@@ -1,6 +1,7 @@
 //! The web app of Weave.
 
 mod accounts;
+mod brand;
 mod charts;
 mod chat;
 mod face;
@@ -27,6 +28,48 @@ use wasm_bindgen::prelude::*;
 use state::{Place, Weave};
 use weave_shared::{Ask, RightsMode};
 use words::t;
+
+/// Talks to the pre-WASM boot overlay in `boot.js`.
+fn boot_fn(name: &str) -> Option<(JsValue, js_sys::Function)> {
+    let obj = js_sys::Reflect::get(&window().into(), &JsValue::from_str("__weaveBoot")).ok()?;
+    if obj.is_undefined() || obj.is_null() {
+        return None;
+    }
+    let fun = js_sys::Reflect::get(&obj, &JsValue::from_str(name))
+        .ok()?
+        .dyn_into::<js_sys::Function>()
+        .ok()?;
+    Some((obj, fun))
+}
+
+fn boot_status(nl: &str, en: &str) {
+    if let Some((obj, fun)) = boot_fn("status") {
+        let _ = fun.call2(&obj, &JsValue::from_str(nl), &JsValue::from_str(en));
+    }
+}
+
+fn boot_fail(nl: &str, en: &str) {
+    let retry = Closure::<dyn FnMut()>::new(|| {
+        if let Ok(e) = web_sys::Event::new("weave-boot-retry") {
+            let _ = window().dispatch_event(&e);
+        }
+    });
+    if let Some((obj, fun)) = boot_fn("fail") {
+        let _ = fun.call3(
+            &obj,
+            &JsValue::from_str(nl),
+            &JsValue::from_str(en),
+            retry.as_ref().unchecked_ref(),
+        );
+    }
+    retry.forget();
+}
+
+fn boot_done() {
+    if let Some((obj, fun)) = boot_fn("done") {
+        let _ = fun.call0(&obj);
+    }
+}
 
 /// Loads the page again, but never round and round.
 pub fn reload_once(why: &str) {
@@ -62,23 +105,77 @@ fn App() -> impl IntoView {
     let w = Weave::new();
     provide_context(w);
     let stage = RwSignal::new(Stage::Waiting);
+    let retry_tick = RwSignal::new(0u32);
+    let on_retry = window_event_listener(
+        leptos::ev::Custom::<web_sys::Event>::new("weave-boot-retry"),
+        move |_| {
+            retry_tick.update(|n| *n = n.wrapping_add(1));
+            if stage.get_untracked() == Stage::In && !w.ready.get_untracked() {
+                line::connect(w);
+            }
+        },
+    );
+    on_cleanup(move || on_retry.remove());
+
     let enter = move || {
         pair::forget_link();
+        boot_status("Gegevens ophalen...", "Loading your workspace...");
         stage.set(Stage::In);
         line::connect(w);
+        set_timeout(
+            move || {
+                if !w.ready.try_get_untracked().unwrap_or(true) {
+                    boot_fail(
+                        "Geen verbinding met de server. Controleer of hij aan staat.",
+                        "Could not connect to the server. Check if it is running.",
+                    );
+                }
+            },
+            Duration::from_secs(10),
+        );
     };
+
+    Effect::new(move || {
+        if w.ready.get() {
+            boot_done();
+        }
+    });
+
     spawn_local(async move {
+        boot_status("Verbinding maken...", "Connecting...");
+        let mut failures = 0u32;
         loop {
             match line::hello().await {
                 Ok(h) if h.signed_in => return enter(),
                 Ok(h) => {
-                    return stage.set(Stage::Door {
+                    stage.set(Stage::Door {
                         setup: h.setup,
                         rights: h.rights,
                         container: h.container,
                     });
+                    boot_done();
+                    return;
                 }
-                Err(_) => gloo_timers::future::TimeoutFuture::new(1500).await,
+                Err(_) => {
+                    failures = failures.saturating_add(1);
+                    if failures == 3 {
+                        boot_fail(
+                            "Geen verbinding met de server. Controleer of hij aan staat.",
+                            "Could not reach the server. Check if it is running.",
+                        );
+                    }
+                    let before = retry_tick.try_get_untracked().unwrap_or(0);
+                    let wait_ms = if failures >= 3 { 3500 } else { 1500 };
+                    let mut elapsed = 0;
+                    while elapsed < wait_ms {
+                        gloo_timers::future::TimeoutFuture::new(150).await;
+                        elapsed += 150;
+                        if retry_tick.try_get_untracked().unwrap_or(before) != before {
+                            failures = 0;
+                            break;
+                        }
+                    }
+                }
             }
         }
     });
@@ -106,7 +203,12 @@ fn Splash() -> impl IntoView {
         },
         Duration::from_secs(3),
     );
-    view! { <main class="splash"><p>{move || if late.get() { t("Verbinding maken met Weave...", "Connecting to Weave...") } else { "" }}</p></main> }
+    let connecting = format!(
+        "{} {}...",
+        t("Verbinding maken met", "Connecting to"),
+        brand::name()
+    );
+    view! { <main class="splash"><p>{move || if late.get() { connecting.clone() } else { String::new() }}</p></main> }
 }
 
 #[component]
@@ -170,9 +272,10 @@ fn Main() -> impl IntoView {
             Place::Chat(id) => w.chat(&id).map(|c| w.title(&c)).filter(|t| !t.is_empty()),
             _ => None,
         };
+        let app_name = brand::name();
         let base = title
-            .map(|t| format!("{t} | Weave"))
-            .unwrap_or("Weave".into());
+            .map(|t| format!("{t} | {app_name}"))
+            .unwrap_or_else(|| app_name.into());
         document().set_title(&page_title(&base, new, asks));
     });
     Effect::new(move |before: Option<Option<TimeoutHandle>>| {
@@ -212,11 +315,17 @@ fn Main() -> impl IntoView {
         Place::Files => view! { <files_page::FilesPage /> }.into_any(),
         Place::Skills => view! { <skills_page::SkillsPage /> }.into_any(),
     };
+    let offline_msg = format!(
+        "{} {} {}",
+        t("Geen verbinding.", "No connection."),
+        brand::name(),
+        t("probeert het opnieuw.", "keeps trying.")
+    );
     view! {
         <div class="app" class:at-home=move || w.place.with(|p| *p == Place::Home)>
             <side::Side />
             <main>{page}</main>
-            <p class="offline" class:hidden=move || w.online.get() role="status">{move || if w.online.get() { "" } else { t("Geen verbinding. Weave probeert het opnieuw.", "No connection. Weave keeps trying.") }}</p>
+            <p class="offline" class:hidden=move || w.online.get() role="status">{move || if w.online.get() { String::new() } else { offline_msg.clone() }}</p>
             <p class="toast" class:hidden=move || w.toast.with(String::is_empty) role="status">{w.toast}</p>
         </div>
     }
