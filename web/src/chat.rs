@@ -371,10 +371,10 @@ fn Talk(chat: Memo<Chat>, busy: Memo<Vec<String>>) -> impl IntoView {
                 <Show when=empty>
                     <div class="empty">
                         <Faces members=Signal::derive(move || chat.with(|c| c.members.clone())) />
-                        <p>{move || chat.with(|c| if c.kind == ChatKind::Room {
-                            t("Zet @ en een naam in je bericht om iemand aan te spreken. Zonder naam antwoordt de eerste agent.", "Put @ and a name in your message to call someone. Without a name the first agent answers.")
-                        } else {
-                            t("Stel een vraag of geef een opdracht.", "Ask a question or give it something to do.")
+                        <p>{move || chat.with(|c| match c.kind {
+                            ChatKind::Room => t("Zet @ en een naam in je bericht om iemand aan te spreken. Zonder naam antwoordt de eerste agent.", "Put @ and a name in your message to call someone. Without a name the first agent answers."),
+                            ChatKind::Thread => t("Dit is een losse thread voor één onderwerp, apart van je hoofdgesprek. Klaar? Archiveer de thread rechtsboven.", "This is a separate thread for one topic, apart from your main chat. Done? Archive the thread at the top right."),
+                            ChatKind::Direct => t("Stel een vraag of geef een opdracht.", "Ask a question or give it something to do."),
                         })}</p>
                     </div>
                 </Show>

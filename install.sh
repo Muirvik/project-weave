@@ -37,7 +37,7 @@ usage() {
         taltho-server start | stop
         taltho-server backup             kopie van je gegevens maken
         taltho-server update             nieuwste versie, met vooraf een kopie
-        taltho-server uninstall          Taltho weghalen, je gegevens blijven staan
+        taltho-server uninstall          kies bewaren, alles wissen of stoppen
         taltho-server uninstall --erase-data   ook alle gegevens wissen
 
 Keuzes, voor installeren zonder vragen:
@@ -56,7 +56,7 @@ Keuzes, voor installeren zonder vragen:
        taltho-server start | stop
        taltho-server backup              make a copy of your data
        taltho-server update              newest version, with a copy made first
-       taltho-server uninstall           remove Taltho, your data stays
+       taltho-server uninstall           choose keep, erase or cancel
        taltho-server uninstall --erase-data   erase all data too
 
 Choices, to install without questions:
@@ -671,7 +671,7 @@ install() {
     LANGUAGE=$chosen
   fi
   if [ "$FRESH" = 1 ] && { [ -e "$BASE/data" ] || [ -e "$BASE/settings.old" ]; }; then
-    die "Hier staan nog gegevens. Kies een lege installatiemap. Er is niets gewist." "Data already exists here. Choose an empty installation folder. Nothing was erased."
+    die "Hier staan nog gegevens. Hervat zonder --fresh of gebruik bash install.sh uninstall --erase-data om apart te wissen. Er is niets gewist." "Data already exists here. Resume without --fresh or run bash install.sh uninstall --erase-data separately. Nothing was erased."
   fi
   if [ "$FRESH" = 0 ] && [ -f "$OLD_BASE/settings" ] && [ ! -e "$BASE/data" ] && [ ! -e "$BASE/settings.old" ]; then move_in; return; fi
 
@@ -873,26 +873,62 @@ status() {
   fi
 }
 
+# Include volumes kept by a previous mode (e.g. automatic HTTPS before proxy).
+erase_inventory() {
+  local names v owner
+  if ! have docker; then
+    [ "$RIGHTS" = full ] && [ "$REACH" != domain ] || die "Docker ontbreekt." "Docker is missing."
+    say "Docker ontbreekt. Alleen lokale bestanden kunnen worden gecontroleerd." "Docker absent. Only local files can be checked."
+    return
+  fi
+  docker_ready || die "Controleer eerst Docker." "Check Docker first."
+  names=$("${DOCKER[@]}" volume ls -q --filter "name=^$PROJECT-(data|tools|boxes|https|box-.+-home)$")
+  for v in $names; do
+    case "$v" in
+      "$PROJECT"-box-*-home)
+        owner=$("${DOCKER[@]}" volume inspect -f '{{index .Labels "taltho.box"}}:{{index .Labels "taltho.instance"}}' "$v")
+        [[ $owner == 1:?* && $v == "$PROJECT-box-${owner#1:}-"*-home ]] || die "Onbekend volume: $v" "Unrecognized volume: $v" ;;
+      "$PROJECT"-data|"$PROJECT"-tools|"$PROJECT"-boxes|"$PROJECT"-https)
+        owner=$("${DOCKER[@]}" volume inspect -f '{{index .Labels "com.docker.compose.project"}}:{{index .Labels "com.docker.compose.volume"}}' "$v")
+        [ "$owner" = "$PROJECT:${v#"$PROJECT"-}" ] || die "Ander project: $v" "Foreign volume: $v" ;;
+      *) die "Onbekend volume: $v" "Unrecognized volume: $v" ;;
+    esac
+    volumes+=("$v")
+  done
+}
+
 uninstall() {
-  local typed
+  local typed choice="" volumes=() retained=${1:-0}
+  if [ "$ERASE" = 0 ] && [ "$YES" = 0 ]; then
+    pick choice "$(t "Taltho verwijderen?" "Remove Taltho?")" \
+      "stop|$(t "Stoppen" "Cancel")" \
+      "keep|$(t "App verwijderen, gegevens bewaren" "Remove app, keep data")" \
+      "erase|$(t "Alles van deze installatie wissen, inclusief lokale back-ups" "Erase this installation including local backups")"
+    case "$choice" in stop) return 0 ;; erase) ERASE=1 ;; esac
+  fi
   if [ "$ERASE" = 1 ]; then
+    local target
+    target=$(realpath -e -- "$BASE")
+    [[ "$target" == /*/* && "$target" != "$(realpath "$HOME")" && ! -L "$BASE" && -O "$BASE" ]] || die "Onveilige map." "Unsafe folder."
+    [[ "$(realpath "$HOME")/" != "$target/"* && "$target" != "$(realpath -m "$OLD_BASE")" ]] || die "Onveilige map." "Unsafe folder."
+    erase_inventory
+    say "Definitief wissen: $target (agents, chats, koppelingen, programma's en interne back-ups)." "Permanently erase $target (agents, chats, connections, programs and internal backups)."
+    if (( ${#volumes[@]} )); then printf 'Docker: %s\n' "${volumes[@]}"; fi
+    say "Externe kopieën en het Linux-account blijven staan." "External copies and the Linux account remain."
     if [ "$YES" = 0 ]; then
       need_keyboard
-      printf '%s ' "$(t "Dit wist al je agents, gesprekken en gekoppelde accounts, ook de kopieen. Typ WIS om door te gaan:" "This erases all your agents, chats and connected accounts, including the copies. Type ERASE to continue:")"
+      printf '%s ' "$(t "Typ WIS om door te gaan:" "Type ERASE to continue:")"
       read -r typed </dev/tty
       one_of "$typed" WIS ERASE || die "Er is niets veranderd." "Nothing has changed."
     fi
-  else
-    agree "Taltho weghalen? Je gegevens blijven staan." "Remove Taltho? Your data stays." || die "Er is niets veranderd." "Nothing has changed."
   fi
-  if [ "$RIGHTS" = shielded ]; then
+  if [ "$retained" = 1 ]; then
+    : # App and service were already removed by a keep-data uninstall.
+  elif [ "$RIGHTS" = shielded ]; then
     # The computers of the agents are made by Taltho itself, so compose does not know them.
     "${DOCKER[@]}" ps -aq --filter "name=^$PROJECT-box-" | xargs -r "${DOCKER[@]}" rm -f >/dev/null
     stack down
     "${DOCKER[@]}" network ls -q --filter "name=^$PROJECT-box-" | xargs -r "${DOCKER[@]}" network rm >/dev/null
-    if [ "$ERASE" = 1 ]; then
-      "${DOCKER[@]}" volume ls -q --filter "name=^$PROJECT-(data|tools|boxes|https|box-.*)$" | xargs -r "${DOCKER[@]}" volume rm >/dev/null
-    fi
     for typed in "$TAG" "$OLD_TAG"; do
       [ -z "$typed" ] || "${DOCKER[@]}" image rm "taltho-boxes:$typed" "taltho-box:$typed" "taltho:$typed" >/dev/null 2>&1 || true
     done
@@ -900,12 +936,13 @@ uninstall() {
     user_units disable --now "$UNIT" >/dev/null
     rm -f "$UNITS/$UNIT"
     user_units daemon-reload || true
-    if [ "$REACH" = domain ]; then if [ "$ERASE" = 1 ]; then outside down -v; else outside down; fi; fi
+    if [ "$REACH" = domain ]; then outside down; fi
   fi
-  rm -f "$HOME/.local/bin/taltho-server"
+  if (( ${#volumes[@]} )); then "${DOCKER[@]}" volume rm "${volumes[@]}" >/dev/null; fi
+  if [ "$retained" = 0 ]; then rm -f "$HOME/.local/bin/taltho-server"; fi
   if [ "$ERASE" = 1 ]; then
-    rm -rf "$BASE"
-    say "Taltho en alle gegevens zijn weg." "Taltho and all data are gone."
+    rm -rf -- "$target"
+    say "De installatiemap en vermelde volumes zijn gewist." "Installation folder and listed volumes erased."
   else
     rm -rf "$BASE/app" "$BASE/app.old" "$BASE/app.new" "$BASE/app.failed"
     mv "$BASE/settings" "$BASE/settings.old"
@@ -951,6 +988,19 @@ main() {
   case "$command" in
     install) install; return ;;
   esac
+  if [ "$command" = uninstall ] && [ "$ERASE" = 1 ] && [ ! -e "$BASE/settings" ] && [ -f "$BASE/settings.old" ] && [ ! -e "$BASE/app" ]; then
+    local language=${ASKED_LANGUAGE:-}
+    # Read only plain identifiers from the retained file, never execute it.
+    local key val
+    while IFS='=' read -r key val; do
+      case "$key" in PROJECT|RIGHTS|REACH|LANGUAGE) printf -v "$key" '%s' "$val" ;; esac
+    done < "$BASE/settings.old"
+    check_project
+    one_of "$RIGHTS" full shielded || die "Onbekende installatie." "Unknown installation."
+    LANGUAGE=${language:-$LANGUAGE}
+    uninstall 1
+    return
+  fi
   load
   if [ "$RIGHTS" = shielded ] || [ "$REACH" = domain ]; then need_docker; fi
   case "$command" in

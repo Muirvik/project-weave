@@ -5,7 +5,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use taltho_shared::*;
 
-use crate::parts::{Page, Sure};
+use crate::parts::{Go, Page, Sure};
 use crate::state::{Place, taltho};
 use crate::words::t;
 
@@ -171,6 +171,22 @@ pub fn first_choice(brains: &[Brain], accounts: &[Account], wanted: &str) -> Opt
                 Some(Choice::value(&b.id, &a.id))
             })
         })
+}
+
+/// Whether a newly connected account should take the user straight to Settings.
+/// Only happens for the first connected AI while no agents exist yet, so connecting
+/// several accounts in a row stays uninterrupted.
+fn should_open_settings(before: &[String], accounts: &[Account], no_agents: bool) -> bool {
+    before.is_empty() && no_agents && !new_connections(before, accounts).is_empty()
+}
+
+/// Connected accounts that were not there when this page opened.
+fn new_connections(before: &[String], accounts: &[Account]) -> Vec<String> {
+    accounts
+        .iter()
+        .filter(|a| a.status == AccountStatus::Connected && !before.contains(&a.id))
+        .map(|a| a.id.clone())
+        .collect()
 }
 
 /// "Claude", and then "Claude 2" for the next one.
@@ -498,6 +514,48 @@ pub fn AccountsPage() -> impl IntoView {
             refresh();
         }
     });
+    let seen = RwSignal::new(None::<Vec<String>>);
+    let redirected = RwSignal::new(false);
+    Effect::new(move |_| {
+        if !loaded.get() {
+            return;
+        }
+        let connected: Vec<String> = w.accounts.with(|l| {
+            l.iter()
+                .filter(|a| a.status == AccountStatus::Connected)
+                .map(|a| a.id.clone())
+                .collect()
+        });
+        let Some(before) = seen.get() else {
+            seen.set(Some(connected));
+            return;
+        };
+        let snapshot = w.accounts.with_untracked(Clone::clone);
+        let added = new_connections(&before, &snapshot);
+        if added.is_empty() {
+            return;
+        }
+        seen.set(Some(connected));
+        if !redirected.get()
+            && should_open_settings(&before, &snapshot, w.agents.with_untracked(Vec::is_empty))
+        {
+            redirected.set(true);
+            w.say(t(
+                "Eerste AI gekoppeld. Bekijk nu de instellingen en uitleg; je kunt altijd terug om meer AI's te koppelen.",
+                "First AI connected. Review your settings and guide now; you can always come back to connect more AIs.",
+            ));
+            w.go(Place::Settings);
+        } else {
+            w.say(t(
+                "AI gekoppeld. Klaar met koppelen? Ga verder naar Instellingen.",
+                "AI connected. Done connecting? Continue to Settings.",
+            ));
+        }
+    });
+    let any_connected = Memo::new(move |_| {
+        w.accounts
+            .with(|l| l.iter().any(|a| a.status == AccountStatus::Connected))
+    });
     let adding = RwSignal::new(None::<Service>);
     let chooser = RwSignal::new(false);
     let key = RwSignal::new(String::new());
@@ -569,13 +627,16 @@ pub fn AccountsPage() -> impl IntoView {
                 })
                 .await
             {
+                let connected = a.status == AccountStatus::Connected;
                 w.hear(Event::Account(a));
                 adding.try_set(None);
                 chooser.try_set(false);
                 key.try_set(String::new());
                 base_url.try_set(String::new());
                 model.try_set(String::new());
-                w.say(t("Sleutel bewaard in de kluis", "Key kept in the vault"));
+                if !connected {
+                    w.say(t("Sleutel bewaard in de kluis", "Key kept in the vault"));
+                }
             }
         });
     };
@@ -634,8 +695,21 @@ pub fn AccountsPage() -> impl IntoView {
             <div class="accounts-page">
                 <p class="lead">{t("Hier koppel je de AI's die je agents gebruiken, zoals Claude of Codex. Een account is dus geen agent: je kiest het daarna bij een agent.", "Here you connect the AIs that your agents use, such as Claude or Codex. An account is not an agent: you choose it for an agent afterwards.")}</p>
                 <Show when=move || !choosing.get() && adding.get().is_none()>
+                    <Show when=move || any_connected.get() && w.agents.with(Vec::is_empty)>
+                        <div class="accounts-next">
+                            <h2>{t("Volgende stap: instellingen en uitleg", "Next step: settings and guide")}</h2>
+                            <p>{t("Klaar met AI's koppelen? Open Instellingen voor taal, meldingen en korte uitleg over threads, kanalen en skills, of maak meteen je eerste agent.", "Done connecting AIs? Open Settings for language, notifications and a short guide to threads, channels and skills, or make your first agent right away.")}</p>
+                            <div class="row end">
+                                <Go to=Place::Settings class="button main">{t("Naar instellingen en uitleg", "Go to settings and guide")}</Go>
+                                <Go to=Place::Agent(String::new()) class="button">{t("Nieuwe agent maken", "Make a new agent")}</Go>
+                            </div>
+                        </div>
+                    </Show>
                     <div class="row end">
                         <button type="button" class="main" on:click=move |_| chooser.set(true)>{t("AI koppelen", "Connect an AI")}</button>
+                        <Show when=move || any_connected.get()>
+                            <Go to=Place::Settings class="button">{t("Verder naar instellingen", "Continue to settings")}</Go>
+                        </Show>
                     </div>
                 </Show>
                 <Show when=move || choosing.get()>
@@ -759,6 +833,39 @@ mod tests {
         assert_eq!(first("a3").as_deref(), Some("codex|a3"));
         assert_eq!(first("a1").as_deref(), Some("codex|a2"));
         assert_eq!(first_choice(&brains, &[], ""), None);
+    }
+
+    #[test]
+    fn a_new_connected_account_triggers_the_next_step() {
+        let connected = account("a1", "Claude", Service::Claude, AccountStatus::Connected);
+        let second = account("a2", "Codex", Service::Codex, AccountStatus::Connected);
+        let pending = account(
+            "a3",
+            "Antigravity",
+            Service::Antigravity,
+            AccountStatus::Pending,
+        );
+        assert_eq!(
+            new_connections(&[], std::slice::from_ref(&connected)),
+            vec!["a1".to_string()]
+        );
+        assert!(new_connections(&["a1".to_string()], std::slice::from_ref(&connected)).is_empty());
+        assert!(new_connections(&[], std::slice::from_ref(&pending)).is_empty());
+        assert!(should_open_settings(
+            &[],
+            std::slice::from_ref(&connected),
+            true
+        ));
+        assert!(!should_open_settings(
+            &[],
+            std::slice::from_ref(&connected),
+            false
+        ));
+        assert!(!should_open_settings(
+            &["a1".to_string()],
+            &[connected, second],
+            true
+        ));
     }
 
     #[test]

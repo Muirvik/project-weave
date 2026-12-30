@@ -10,6 +10,14 @@ taltho-settings .set-check input {height:1.05rem;width:1.05rem;flex:none;accent-
 taltho-settings .set-row meter {width:100%;min-width:8rem}
 taltho-settings .set-confirm {overflow-wrap:anywhere}
 taltho-settings .set-content input[type=file] {max-width:100%}
+.set-guide-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:.85rem}
+.set-guide-card {display:grid;align-content:start;gap:.4rem;padding:1rem;border:1px solid var(--line);border-radius:.7rem;background:color-mix(in srgb,var(--raised) 32%,transparent)}
+.set-guide-card h3 {margin:0;font:600 1rem/1.3 var(--display)}
+.set-guide-card p {margin:0;color:var(--soft);line-height:1.5}
+.set-guide-steps {display:grid;gap:.85rem;margin:0;padding-left:1.35rem}
+.set-guide-steps li {padding-left:.25rem;line-height:1.55}
+.set-guide-steps li b {font-weight:600}
+.set-guide-steps li a {margin-left:.2em}
 /* Same paper, sea ink and copper as the conversation view. */
 .app:has(taltho-settings) {grid-template-columns:minmax(0,1fr)}
 .app:has(taltho-settings) > .side {display:none}

@@ -31,3 +31,4 @@ cp static/sw.js static/skill-library.json "$out"/
 cp -R static/skills "$out"/skills
 sed "s/HASH/$hash/" static/index.html > "$out"/index.html
 [ "$profile" = quick ] || "${TALTHO_PACK:-$target/debug/taltho}" pack "$out"
+chmod -R a+rX "$out"

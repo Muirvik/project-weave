@@ -47,8 +47,10 @@ taltho-server status      # draait hij, en op welk adres
 taltho-server link        # de startlink opnieuw tonen
 taltho-server backup      # back-up maken (korte onderbreking)
 taltho-server update      # bijwerken, met een back-up vooraf
-taltho-server uninstall   # weghalen; je gegevens blijven staan
+taltho-server uninstall   # stoppen, gegevens bewaren of alles wissen
 ```
+
+Kies bij verwijderen optie 3 en typ `WIS` om de installatiemap, interne back-ups en bijbehorende Docker-volumes te wissen. Na een eerdere verwijdering met behoud van gegevens kan dit ook vanuit de bronmap met `bash install.sh uninstall --erase-data`. Externe back-ups, het Linux-account en los geïnstalleerde software blijven staan.
 
 De back-up bevat de servergegevens, inclusief de kluissleutel. Bewaar de kopie privé. Werkmappen van afgeschermde agents staan in afzonderlijke Docker-volumes en vallen buiten deze kopie.
 
@@ -115,8 +117,10 @@ taltho-server status      # is it running, and at which address
 taltho-server link        # show the start link again
 taltho-server backup      # make a back-up (brief interruption)
 taltho-server update      # update, with a back-up first
-taltho-server uninstall   # remove it; your data stays
+taltho-server uninstall   # cancel, keep data or erase everything
 ```
+
+Choose option 3 and type `ERASE` to remove the installation folder, internal backups and associated Docker volumes. After a keep-data uninstall, run `bash install.sh uninstall --erase-data` from the source directory. External backups, the Linux account and independently installed software remain.
 
 The backup includes server data and the vault key. Keep it private. Shielded agents have separate Docker volumes for their work folders. Back those up separately.
 

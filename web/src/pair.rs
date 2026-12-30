@@ -201,13 +201,21 @@ pub fn FirstSteps() -> impl IntoView {
             <li>
                 <span class="mark" aria-hidden="true">"2"</span>
                 <div>
-                    <b>{t("Maak je eerste agent", "Make your first agent")}</b>
-                    <small>{t("Geef je assistent een naam, kies de AI en sla je keuze op.", "Name your assistant, choose the AI and save your choice.")}</small>
+                    <b>{t("Bekijk je instellingen en uitleg", "Check your settings and guide")}</b>
+                    <small>{t("Stel taal, meldingen en voorkeuren in en lees kort hoe threads, kanalen, skills en routines werken.", "Set language, notifications and preferences and read how threads, channels, skills and routines work.")}</small>
                 </div>
-                <Go to=Place::Agent(String::new()) class=Signal::derive(move || if linked.get() { "button main".to_string() } else { "button".to_string() })>{t("Nieuwe agent", "New agent")}</Go>
+                <Go to=Place::Settings class=Signal::derive(move || if linked.get() { "button main".to_string() } else { "button".to_string() })>{t("Instellingen", "Settings")}</Go>
             </li>
             <li>
                 <span class="mark" aria-hidden="true">"3"</span>
+                <div>
+                    <b>{t("Maak je eerste agent", "Make your first agent")}</b>
+                    <small>{t("Geef je assistent een naam, kies de AI en sla je keuze op.", "Name your assistant, choose the AI and save your choice.")}</small>
+                </div>
+                <Go to=Place::Agent(String::new()) class="button">{t("Nieuwe agent", "New agent")}</Go>
+            </li>
+            <li>
+                <span class="mark" aria-hidden="true">"4"</span>
                 <div>
                     <b>{t("Koppel je telefoon of andere computer", "Pair your phone or another computer")}</b>
                     <small>{t("Optioneel. Deel de koppelcode met niemand.", "Optional. Keep the pairing code private.")}</small>

@@ -421,6 +421,7 @@ pub fn RoomPage(id: String) -> impl IntoView {
     };
     view! {
         <Page title=if new { t("Nieuw kanaal", "New channel") } else { t("Kanaal aanpassen", "Edit channel") } back>
+            <p class="lead">{t("Een kanaal is een groepsgesprek met meerdere agents. Gebruik @naam om iemand aan te spreken; zonder naam antwoordt de eerste geselecteerde agent.", "A channel is a group conversation with several agents. Use @name to address someone; without a name the first selected agent answers.")}</p>
             <form class="form" on:submit=move |e| { e.prevent_default(); save() }>
                 <label class="field"><span>{t("Naam", "Name")}</span>
                     <input type="text" required maxlength="80" autocomplete="off" prop:value=move || c.with(|c| c.title.clone()) on:input=move |e| c.update(|c| c.title = event_target_value(&e)) />

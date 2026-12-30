@@ -7,17 +7,21 @@ import {apply,install} from './effects.js';
 const yours=t('Jouw instellingen','Your settings'),server=t('Serverinstellingen','Server settings');
 const menus=[
   [yours,[
-    ['profile','Profiel','Profile'],['preferences','Voorkeuren','Preferences','taal theme appearance weergave spraak meldingen notifications achtergrond wallpaper'],
-    ['proactivity','Proactiviteit','Proactivity'],['keyboard','Toetsenbord','Keyboard','shortcuts sneltoetsen'],
-    ['invites','Vrienden uitnodigen','Invite friends'],['billing','Facturering','Billing'],
-    ['device','Apparaten en beveiliging','Devices and security','push password wachtwoord koppelen']
+    ['start','Aan de slag','Getting started','help uitleg guide wizard threads kanalen channels skills routines memory geheugen vault kluis ssh bestanden files ai accounts agents settings'],
+    ['profile','Profiel','Profile','naam bio avatar foto'],
+    ['preferences','Voorkeuren','Preferences','taal language theme thema appearance weergave spraak voice meldingen notifications achtergrond wallpaper acp stappen steps compact'],
+    ['proactivity','Proactiviteit','Proactivity','deadlines controle check routines suggesties'],
+    ['keyboard','Toetsenbord','Keyboard','shortcuts sneltoetsen'],
+    ['invites','Vrienden uitnodigen','Invite friends','uitnodiging code'],
+    ['billing','Facturering','Billing','credits verbruik tokens'],
+    ['device','Apparaten en beveiliging','Devices and security','push password wachtwoord koppelen pair']
   ]],
-  [server,[['general','Algemeen','General','logo privacy e-mail'],['providers','Aanbieders','Providers','model AI ACP accounts'],['personality','Persoonlijkheid','Personality']]],
-  ['Agents',[['defaults','Standaarden voor agents','Agent defaults','spraak stem tijdzone voice timezone Gemini'],['memory','Geheugen','Memory','skills'],
-    ['vault','Kluis','Vault','logins api csv crypto'],['browsers','Browserprofielen','Browser profiles'],['sites','Sites','Sites']]],
-  [t('Personen','People'),[['members','Leden','Members'],['roles','Machtigingen','Permissions','rollen roles'],['mcp','MCP-toegang','MCP access'],['audit','Auditlog','Audit log']]],
-  ['Server',[['storage','Opslag','Storage'],['google','Google-apps','Google apps'],['updates','Updates','Updates'],['desktop','Extern bureaublad','Remote desktop'],
-    ['import','Importeren','Import'],['transfer','Overdracht','Transfer'],['experimental','Experimenteel','Experimental']]]
+  [server,[['general','Algemeen','General','logo privacy e-mail signal'],['providers','Aanbieders','Providers','model AI ACP accounts lokaal ollama'],['personality','Persoonlijkheid','Personality','stijl regels rules gedrag']]],
+  ['Agents',[['defaults','Standaarden voor agents','Agent defaults','threads parallel spraak stem tijdzone voice timezone Gemini credits commits'],['memory','Geheugen','Memory','skills herinneringen leren review'],
+    ['vault','Kluis','Vault','logins api csv crypto wachtwoord totp'],['browsers','Browserprofielen','Browser profiles','proxy user-agent'],['sites','Sites','Sites','websites urls']]],
+  [t('Personen','People'),[['members','Leden','Members','toegang'],['roles','Machtigingen','Permissions','rollen roles'],['mcp','MCP-toegang','MCP access','tools servers'],['audit','Auditlog','Audit log','geschiedenis log']]],
+  ['Server',[['storage','Opslag','Storage','opruimen cleanup ruimte prullenbak'],['google','Google-apps','Google apps','gmail calendar drive'],['updates','Updates','Updates','versie release'],['desktop','Extern bureaublad','Remote desktop','scherm delen screen'],
+    ['import','Importeren','Import','csv json'],['transfer','Overdracht','Transfer','exporteren backup'],['experimental','Experimenteel','Experimental','flags beta']]]
 ];
 const routes=menus.flatMap(([,items])=>items);
 export const path=k=>k==='vault'?'/vault':'/settings/'+k;

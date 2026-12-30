@@ -87,10 +87,8 @@ pub fn check_fields(
 pub fn validate_skill(hub: &Hub, skill: &mut Skill) -> Result<(), Fault> {
     let (name, description, body) =
         check_fields(&skill.name, &skill.description, &skill.body).map_err(Fault::Other)?;
-    let known: HashSet<String> = db(hub.store.all::<Agent>())?
-        .into_iter()
-        .map(|a| a.id)
-        .collect();
+    let agent_list = db(hub.store.all::<Agent>())?;
+    let known: HashSet<String> = agent_list.iter().map(|a| a.id.clone()).collect();
     let mut agents: Vec<String> = skill
         .agents
         .drain(..)
@@ -112,11 +110,34 @@ pub fn validate_skill(hub: &Hub, skill: &mut Skill) -> Result<(), Fault> {
         )));
     }
     let limit = crate::settings::memory_settings(hub)?.skills_per_agent as usize;
-    let count = db(hub.store.all::<Skill>())?
-        .into_iter()
-        .filter(|s| s.id != skill.id)
-        .count();
-    if count >= limit {
+    let existing = db(hub.store.all::<Skill>())?;
+    let agent_names: std::collections::HashMap<String, String> = agent_list
+        .iter()
+        .map(|a| (a.id.clone(), a.name.clone()))
+        .collect();
+    let targets: Vec<String> = if skill.all_agents {
+        agent_list.into_iter().map(|a| a.id).collect()
+    } else {
+        skill.agents.clone()
+    };
+    for agent in &targets {
+        let count = existing
+            .iter()
+            .filter(|s| s.id != skill.id && (s.all_agents || s.agents.iter().any(|a| a == agent)))
+            .count();
+        if count >= limit {
+            let label = agent_names
+                .get(agent)
+                .filter(|n| !n.trim().is_empty())
+                .map(String::as_str)
+                .unwrap_or(agent.as_str());
+            return Err(Fault::Other(format!(
+                "the skill limit of {limit} for agent {label} has been reached"
+            )));
+        }
+    }
+    let count = existing.iter().filter(|s| s.id != skill.id).count();
+    if targets.is_empty() && count >= limit {
         return Err(Fault::Other(format!(
             "the skill limit of {limit} has been reached"
         )));
@@ -918,6 +939,38 @@ mod tests {
                 .unwrap_err()
                 .contains("limit")
         );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_skill_limit_is_per_agent() {
+        let (hub, dir) = temp_hub();
+        for id in ["a", "b"] {
+            hub.store
+                .put(&Agent {
+                    id: id.into(),
+                    name: id.into(),
+                    brain: "plain".into(),
+                    ..Default::default()
+                })
+                .unwrap();
+        }
+        let mut settings = crate::settings::memory_settings(&hub).unwrap();
+        settings.skills_per_agent = 1;
+        crate::settings::save_memory_settings(&hub, "d", settings).unwrap();
+        let skill = |name: &str, agent: &str| Skill {
+            name: name.into(),
+            description: "desc".into(),
+            body: "body".into(),
+            on: true,
+            all_agents: false,
+            agents: vec![agent.into()],
+            ..Default::default()
+        };
+        save(&hub, skill("for-a", "a")).unwrap();
+        save(&hub, skill("for-b", "b")).unwrap();
+        assert!(save(&hub, skill("for-a-2", "a")).is_err());
+        assert!(save(&hub, skill("for-b-2", "b")).is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

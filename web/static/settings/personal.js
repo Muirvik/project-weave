@@ -1,5 +1,6 @@
 import {t,el,ask,div,note,section,actions,row,link,date,input,button,form,group,editor,fields,selector,names,byId,read,save,saveLabel,off,auto,edit,remove,media,fileUrl,configOnly,confirmChange,empty,report} from './ui.js';
 import {proactive,invitations} from './actions.js';
+import {guide} from './guide.js';
 import {bindings,capture,sound,apply} from './effects.js';
 const number=x=>x.toLocaleString(document.documentElement.lang);
 const yes=(k,n,e,h)=>[k,t(n,e),'bool',h];
@@ -98,25 +99,28 @@ async function preferences(c){
   audio.querySelectorAll('select').forEach(x=>x.onchange=()=>sound(x.value));
   return [
     editor(t('Gedrag op dit apparaat','On this device'),p,[
-      ['send_key',t('Verzenden met','Send with'),[['enter','Enter'],['ctrl_enter','Ctrl / ⌘ + Enter']],t('Shift + Enter begint een nieuwe regel.','Shift + Enter starts a new line.')],
-      ['chat_sort',t('Chats sorteren','Sort chats'),[['unread_first',t('Ongelezen eerst','Unread first')],['recent',t('Recente activiteit','Recent activity')],['manual',t('Handmatig','Manual')]]],
-      yes('show_steps','Stappen uitgeklapt tonen','Expand agent steps'),yes('show_acp_notices','Informatieve ACP-notities tonen','Show informational ACP notices'),
-      yes('compact_messages','Compacte berichtacties','Compact message actions'),
+      ['send_key',t('Verzenden met','Send with'),[['enter','Enter'],['ctrl_enter','Ctrl / ⌘ + Enter']],t('Bepaalt welke toets je bericht verstuurt. Shift + Enter begint altijd een nieuwe regel.','Controls which key sends your message. Shift + Enter always starts a new line.')],
+      ['chat_sort',t('Chats sorteren','Sort chats'),[['unread_first',t('Ongelezen eerst','Unread first')],['recent',t('Recente activiteit','Recent activity')],['manual',t('Handmatig','Manual')]],t('Volgorde van agents, kanalen en threads in de zijbalk links.','Order of agents, channels and threads in the left sidebar.')],
+      yes('show_steps','Stappen uitgeklapt tonen','Expand agent steps',t('Laat de tussenstappen en gebruikte tools van een agent direct open staan in het gesprek.','Keep an agent’s intermediate steps and tool output expanded in the chat.')),
+      yes('show_acp_notices','Informatieve ACP-notities tonen','Show informational ACP notices',t('Toont technische statusmeldingen van het gekoppelde AI-programma tijdens een taak.','Shows technical status notices from the connected AI program during a task.')),
+      yes('compact_messages','Compacte berichtacties','Compact message actions',t('Zet kopieer- en berichtknoppen compacter naast het bericht voor meer leesruimte.','Places message buttons more compactly to leave more room for text.')),
       yes('share_referrer','Taltho als bron vermelden','Identify Taltho as source',t('Voegt utm_source=taltho toe aan externe chatlinks.','Adds utm_source=taltho to external chat links.')),
-      ['language',t('Taal','Language'),[['system',system],['nl','Nederlands'],['en','English']]],
-      ['theme',t('Thema','Theme'),[['system',system],['dark',t('Donker','Dark')],['light',t('Licht','Light')]]]
+      ['language',t('Taal','Language'),[['system',system],['nl','Nederlands'],['en','English']],t('Taal van de hele interface. Geldt voor deze browser en wordt bewaard op je account.','Language of the interface. Applies in this browser and is saved to your account.')],
+      ['theme',t('Thema','Theme'),[['system',system],['dark',t('Donker','Dark')],['light',t('Licht','Light')]],t('Kies licht, donker of volg de instelling van je besturingssysteem.','Choose light, dark or follow your operating system setting.')]
     ],savePrefs),manualOrder(c),
     editor(t('Tekst en kleur','Text and colour'),p,[
-      ['bubble_style',t('Jouw ballonnen','Your bubbles'),[['full',t('Vol','Full')],['tint','Tint'],['off',off]]],
-      ['chat_background',t('Chatachtergrond','Chat background'),[['default',t('Standaard','Default')],['sea',t('Zee','Sea')],['amber',t('Koper','Copper')]]],
+      ['bubble_style',t('Jouw ballonnen','Your bubbles'),[['full',t('Vol','Full')],['tint','Tint'],['off',off]],t('Hoe je eigen berichten in de chat worden omlijnd of ingekleurd.','How your own messages are shaded or outlined in the chat.')],
+      ['chat_background',t('Chatachtergrond','Chat background'),[['default',t('Standaard','Default')],['sea',t('Zee','Sea')],['amber',t('Koper','Copper')]],t('Subtiele achtergrondtint achter het gesprek.','Subtle background tint behind the conversation.')],
       ['text_weight',t('Tekstdikte','Font weight'),[['small',t('Licht','Light')],sizes[1],['large',t('Stevig','Medium')]]],
       ['letter_spacing',t('Letterafstand','Letter spacing'),spacing],['chat_text_size',t('Tekstgrootte','Text size'),sizes],
       ['chat_line_height',t('Regelafstand','Line spacing'),spacing],
-      ['chat_width',t('Chatbreedte','Chat width'),[['standard',t('Standaard','Standard')],['narrow',t('Smal','Narrow')],['wide',t('Breed','Wide')]]]
+      ['chat_width',t('Chatbreedte','Chat width'),[['standard',t('Standaard','Standard')],['narrow',t('Smal','Narrow')],['wide',t('Breed','Wide')]],t('Maximale breedte van de berichtenkolom op brede schermen.','Maximum width of the message column on wide screens.')]
     ],savePrefs),
     editor(t('Achtergrond en beweging','Background and motion'),p,[mediaField,
-      yes('glass','Achtergrondvervaging','Background blur'),yes('moving_faces','Bewegende agentgezichten','Animated agent faces'),
-      yes('pixel_animations','Pictogramanimaties','Icon animations'),yes('start_animation','Startanimatie','Startup animation')
+      yes('glass','Achtergrondvervaging','Background blur',t('Maakt vensters en pop-ups licht transparant boven de achtergrond.','Gives dialogs and pop-ups a subtle blurred backdrop.')),
+      yes('moving_faces','Bewegende agentgezichten','Animated agent faces',t('Laat agentgezichten knipperen en meebewegen tijdens het werk.','Lets agent faces blink and move while working.')),
+      yes('pixel_animations','Pictogramanimaties','Icon animations',t('Kleine beweegreacties op knoppen en pictogrammen.','Small motion cues on buttons and icons.')),
+      yes('start_animation','Startanimatie','Startup animation',t('Toont de korte openingsanimatie bij het starten van Taltho.','Shows the short opening animation when starting Taltho.'))
     ],async v=>c.write({save_preferences:{...c.s.preferences,...v,wallpaper_file:await mediaField.valueAsync()}},true)),
     editor(t('Live spraak','Live voice'),p,[
       note(t('Open de microfoon in je chat om te dicteren of het laatste antwoord te horen. De praattoets opent dicteren. In een spraakgesprek kun je de toets ingedrukt houden en loslaten om te verzenden. Start in een directe chat een spraakgesprek met browserherkenning en een lokale stem. Codex en Gemini blijven voorkeuren zonder live verbinding.','Use the chat microphone to dictate or hear the latest reply. The shortcut opens dictation. In a voice conversation, hold it to talk and release to send. Start a conversation in a direct chat with browser recognition and a local voice. Codex and Gemini remain preferences without a live connection.')),
@@ -129,10 +133,18 @@ async function preferences(c){
       return savePrefs({...v,push_to_talk:push.value.split('+').filter(Boolean)});
     }),
     editor(t('Meldingen op dit apparaat','Notifications on this device'),n,[
+      note(t('Kies voor welke gebeurtenissen dit apparaat een melding geeft. Pushmeldingen zelf schakel je in bij Apparaten en beveiliging.','Choose which events trigger a notification on this device. Enable push delivery itself under Devices and security.')),
       c.navlink('device',t('Pushmeldingen instellen of testen','Set up or test push notifications')),
-      yes('proactivity','Proactieve controles','Proactive checks'),yes('questions','Vragen','Questions'),yes('approvals','Goedkeuringen','Approvals'),yes('signin_requests','Aanmeldverzoeken','Sign-in requests'),
-      yes('browser_handoffs','Browseroverdrachten','Browser handoffs'),yes('answers','Antwoorden op taken','Task replies'),yes('failures','Fouten','Failures'),
-      yes('routine_results','Routineresultaten','Routine results'),yes('thread_replies','Threadantwoorden','Thread replies'),yes('only_my_agents','Alleen mijn agents','Only my agents',t('Op deze server horen alle agents bij de eigenaar.','All agents on this server belong to its owner.')),
+      yes('proactivity','Proactieve controles','Proactive checks',t('Melding wanneer een proactieve controle iets belangrijks vindt.','Notify when a proactive check finds something noteworthy.')),
+      yes('questions','Vragen','Questions',t('Wanneer een agent op jouw antwoord wacht.','When an agent is waiting for your answer.')),
+      yes('approvals','Goedkeuringen','Approvals',t('Wanneer een agent toestemming vraagt voor een opdracht of actie.','When an agent asks permission for a command or action.')),
+      yes('signin_requests','Aanmeldverzoeken','Sign-in requests',t('Wanneer een koppeling of dienst opnieuw moet inloggen.','When a connection or service needs you to sign in again.')),
+      yes('browser_handoffs','Browseroverdrachten','Browser handoffs',t('Wanneer een agent jouw hulp in de browser nodig heeft, bijvoorbeeld bij een controle.','When an agent needs you to take over in the browser, such as for a security check.')),
+      yes('answers','Antwoorden op taken','Task replies',t('Wanneer een agent klaar is met een opdracht of antwoord.','When an agent finishes a task or sends a reply.')),
+      yes('failures','Fouten','Failures',t('Wanneer een taak, koppeling of routine mislukt.','When a task, connection or routine fails.')),
+      yes('routine_results','Routineresultaten','Routine results',t('Wanneer een geplande routine klaar is en verslag doet.','When a scheduled routine finishes and reports back.')),
+      yes('thread_replies','Threadantwoorden','Thread replies',t('Wanneer er een nieuw antwoord in een losse thread binnenkomt.','When a new reply arrives in a separate thread.')),
+      yes('only_my_agents','Alleen mijn agents','Only my agents',t('Op deze server horen alle agents bij de eigenaar.','All agents on this server belong to its owner.')),
       yes('share_usage_metadata','Gebruiksmetadata delen','Share usage metadata',t('Voorkeur bewaren. Er wordt geen analyse verstuurd.','Preference only. No analytics are sent.'))
     ],saveNotify),
     editor(t('Uitzonderingen','Exceptions'),n,[muted],()=>saveNotify({exceptions:muted.values().map(target=>({target,mute:true}))})),
@@ -158,15 +170,23 @@ function keyboard(c){
 export function personal(c){
   const s=c.s;
   switch(c.key){
+    case 'start':return guide(c);
     case 'profile':return profile(c);
     case 'preferences':return preferences(c);
     case 'keyboard':return keyboard(c);
     case 'proactivity':return [proactive(c),editor(t('Controle instellen','Configure checks'),s.proactivity,[
-      yes('enabled','Proactiviteit inschakelen','Enable proactive suggestions'),
-      ['primary_agent',t('Hoofdagent','Primary agent'),[['',auto],...names(c.start.agents)]],
-      yes('deadlines','Deadlines','Deadlines'),yes('answers','Antwoorden','Answers'),yes('next_steps','Volgende stappen','Next steps'),
-      yes('ideas','Ideeën','Ideas'),['interval_minutes',t('Interval (minuten)','Interval (minutes)'),'number',t('0 is alleen handmatig.','0 means manual only.'),{min:0,max:10080}],yes('ongoing','Lopende zaken','Ongoing matters'),yes('notifications','Meldingen','Notifications'),
-      ['sources',t('Bronnen','Sources'),'lines',t('Eén per regel','One per line')],['servers','Servers','lines'],
+      note(t('Proactiviteit laat een agent periodiek of handmatig nagaan of er openstaande zaken, deadlines of vervolgstappen liggen.','Proactivity lets an agent check periodically or on demand for open items, deadlines or next steps.')),
+      yes('enabled','Proactiviteit inschakelen','Enable proactive suggestions',t('Zet automatische en handmatige controles aan of uit.','Turns automatic and manual proactive checks on or off.')),
+      ['primary_agent',t('Hoofdagent','Primary agent'),[['',auto],...names(c.start.agents)],t('Welke agent deze controles uitvoert. Automatisch kiest de eerste beschikbare agent.','Which agent runs these checks. Automatic picks the first available agent.')],
+      yes('deadlines','Deadlines','Deadlines',t('Let op naderende datums en afspraken uit je gesprekken.','Watches for upcoming dates and commitments from your chats.')),
+      yes('answers','Antwoorden','Answers',t('Signaleert vragen waarop nog een reactie ontbreekt.','Flags questions that still need a reply.')),
+      yes('next_steps','Volgende stappen','Next steps',t('Stelt concrete vervolgacties voor op lopend werk.','Suggests concrete follow-ups for ongoing work.')),
+      yes('ideas','Ideeën','Ideas',t('Mag ook verbeterideeën of suggesties aandragen.','May also suggest improvements or ideas.')),
+      ['interval_minutes',t('Interval (minuten)','Interval (minutes)'),'number',t('Hoe vaak de controle draait. 0 betekent alleen wanneer jij op Nu controleren klikt.','How often the check runs. 0 means only when you click Check now.'),{min:0,max:10080}],
+      yes('ongoing','Lopende zaken','Ongoing matters',t('Neemt openstaande projecten en afspraken mee in het overzicht.','Includes ongoing projects and open threads in the review.')),
+      yes('notifications','Meldingen','Notifications',t('Stuurt een melding als de controle iets meldenswaardigs vindt.','Sends a notification when the check finds something noteworthy.')),
+      ['sources',t('Bronnen','Sources'),'lines',t('Optionele contextregels of bronnamen om rekening mee te houden, één per regel.','Optional context notes or source names to keep in mind, one per line.')],
+      ['servers',t('Servers','Servers'),'lines',t('Servernamen die de agent in zijn controle mag meenemen, één per regel.','Server names the agent may include in its check, one per line.')],
       link(t('Routines beheren','Manage routines'),'/routines')
     ],v=>c.write({save_proactivity:{...s.proactivity,...v}},true))];
     case 'billing':return [

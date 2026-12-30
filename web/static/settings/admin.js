@@ -20,8 +20,9 @@ function general(c){
   ],async v=>c.write({save_server_general:{...c.s.server,...v,server_logo:await logo.valueAsync()}},true)),
   connectionStatus(c),settings(c,'server','save_server_general',t('Verbinding en privacy','Connection and privacy'),[
     note(t('Externe afbeeldingen openen na controle in een nieuw tabblad. Een mailadres opent na bevestiging een leeg concept. Geen automatisch laden, ophalen van mail of gekoppelde signaalserver.','Review external pictures before opening a new tab. Confirm email links to open a blank draft. No automatic loading, mail retrieval or signal connection.')),
-    ['signal_server',t('Signal-server','Signal server'),[['auto',auto],['custom',t('Aangepast','Custom')],['off',off]]],
-    yes('external_content','Externe inhoud in chats','External content in chats'),yes('email_enabled','E-mailconcepten via mailadres','Email drafts from mail links')
+    ['signal_server',t('Signal-server','Signal server'),[['auto',auto],['custom',t('Aangepast','Custom')],['off',off]],t('Voorkeur voor een eventuele signaalserver voor directe apparaatkoppeling. Standaard volstaat Automatisch.','Preference for an optional signal server for direct device signalling. Automatic is fine by default.')],
+    yes('external_content','Externe inhoud in chats','External content in chats',t('Staat gecontroleerde links naar externe afbeeldingen in berichten toe; afbeeldingen worden niet stil geladen.','Allows reviewed links to external images in messages; images are never loaded silently.')),
+    yes('email_enabled','E-mailconcepten via mailadres','Email drafts from mail links',t('Laat klikken op een e-mailadres in chats na bevestiging een leeg e-mailconcept openen.','Lets clicking an email address in chats open a blank email draft after confirmation.'))
   ]),section(t('Beveiliging','Security'),c.navlink('device',t('Apparaten, wachtwoord en systeemrechten','Devices, password and system access')),link('SSH','/ssh'))];
 }
 function collection(c,list,key,defs,options={}){
@@ -68,9 +69,10 @@ function defaults(c){
   const d=c.s.defaults,agents=c.start.agents;
   const steer=[['steer',t('Bijsturen','Steer')],['queue',t('Wachtrij','Queue')],['off',off]];
   const policies=[
-    yes('local_scripts','Lokale scripts','Local scripts'),yes('start_new_chats','Nieuwe chats starten','Start new chats'),
-    yes('plan_before_long_tasks','Plan tonen voor lange taken','Show a plan for long tasks'),
-    ['steer_while_working',t('Tijdens het werk','While working'),steer]
+    yes('local_scripts','Lokale scripts','Local scripts',t('Geef de agent de instructie om lokale scripts toe te staan. De rechten van de agent blijven gelden.','Give the agent the instruction to allow local scripts. The agent’s permissions still apply.')),
+    yes('start_new_chats','Nieuwe chats starten','Start new chats',t('Sta toe dat de agent zelf nieuwe chats kan starten.','Allow the agent to start new chats itself.')),
+    yes('plan_before_long_tasks','Plan tonen voor lange taken','Show a plan for long tasks',t('Laat de agent bij lange taken eerst een plan maken.','Have the agent make a plan first for long tasks.')),
+    ['steer_while_working',t('Tijdens het werk','While working'),steer,t('Kies of de agent tijdens het werk bijstuurt, taken in de wachtrij zet of dit uitzet.','Choose whether the agent steers while working, queues work or does not steer.')]
   ];
   const zones=Array.from(new Set(['UTC',...(Intl.supportedValuesOf?.('timeZone')||[])]));
   const save=v=>c.write({save_agent_defaults:{...c.s.defaults,...v}});
@@ -108,18 +110,19 @@ function defaults(c){
   return [
     section(t('Model en inspanning','Model and effort'),c.navlink('providers',t('Standaardmodel kiezen','Choose default model'))),
     editor(t('Threads en tijdzone','Threads and time zone'),d,[
-      ['timezone',t('Tijdzone','Time zone'),[['',auto+' ('+c.start.zone+')'],...zones.map(x=>[x,x])]],
-      num('threads_total','Threads tegelijk','Concurrent threads',0,256,'0 = '+auto+t('. Geldt voor nieuwe taken.','. Applies to new jobs.')),
-      num('parallel_per_agent','Parallel per agent','Parallel per agent',1,64),
-      num('max_agents','Maximum aantal agents','Maximum agents',1,10000,t('Huidig aantal','Current count')+' '+agents.length),
-      yes('credits_enabled','Credits toestaan','Allow credits'),num('ask_above_credits','Eerst vragen boven','Ask first above',0,1000000)
+      ['timezone',t('Tijdzone','Time zone'),[['',auto+' ('+c.start.zone+')'],...zones.map(x=>[x,x])],t('Wordt gebruikt voor geplande routines en tijdstippen in gesprekken.','Used for scheduled routines and timestamps in conversations.')],
+      num('threads_total','Threads tegelijk','Concurrent threads',0,256,'0 = '+auto+t('. Maximaal aantal taken dat tegelijk op deze server draait. Geldt voor nieuwe taken.','. Maximum number of jobs running at once on this server. Applies to new jobs.')),
+      num('parallel_per_agent','Parallel per agent','Parallel per agent',1,64,t('Hoeveel taken één agent tegelijk mag doen. Meer taken gebruiken meer geheugen.','How many jobs one agent may run at once. More jobs use more memory.')),
+      num('max_agents','Maximum aantal agents','Maximum agents',1,10000,t('Huidig aantal','Current count')+' '+agents.length+' '+t('. Nieuwe agents boven deze grens worden geweigerd.','. New agents above this limit are refused.')),
+      yes('credits_enabled','Credits toestaan','Allow credits',t('Schakelt lokale tegoedcontroles in voor taken met een geschatte kostprijs.','Enables local credit checks for jobs with an estimated cost.')),
+      num('ask_above_credits','Eerst vragen boven','Ask first above',0,1000000,t('Vraagt eerst jouw goedkeuring zodra een actie boven dit lokale creditaantal uitkomt.','Asks your approval first when an action exceeds this local credit threshold.'))
     ],save),
     editor(t('Gedrag','Behaviour'),d,[note(t('Deze instructies gelden voor alle agents, tenzij je hieronder afwijkt.','These instructions apply to all agents unless overridden below.')),...policies,
-      yes('include_in_commits','Taltho vermelden in commits','Credit Taltho in commits')],save),
+      yes('include_in_commits','Taltho vermelden in commits','Credit Taltho in commits',t('Voegt Taltho als co-auteur toe wanneer een agent git-commits maakt.','Adds Taltho as co-author when an agent creates git commits.'))],save),
     editor(t('Spraak naar tekst','Speech to text'),d,[
       speechInfo(),note(t('Dicteren gebruikt de browser. Dit model is voor de server.','Dictation uses your browser. This model is for the server.')),['speech_to_text_model','Model']
     ],save),
-    section('Gemini Live',form(d.gemini_key_set?t('Sleutel vervangen','Replace key'):saveLabel,async()=>{
+    section('Gemini Live',note(t('Optionele API-sleutel voor experimentele live spraak via Gemini. Zonder sleutel werkt dicteren gewoon via je browser.','Optional API key for experimental Gemini Live voice. Without a key, dictation still works through your browser.')),form(d.gemini_key_set?t('Sleutel vervangen','Replace key'):saveLabel,async()=>{
       await c.write({set_gemini_live_key:{key:key.value}},true);key.value='';
     },row(t('API-sleutel','API key'),key,d.gemini_key_set?t('Opgeslagen','Saved'):t('Niet ingesteld','Not set'))),
       d.gemini_key_set?button(remove,()=>confirmChange(remove,t('Gemini-sleutel verwijderen?','Remove Gemini key?'),()=>c.write('clear_gemini_live_key',true)),'danger'):null),
@@ -216,28 +219,31 @@ export function admin(c){
     case 'general':return general(c);
     case 'providers':return providers(c);
     case 'personality':return settings(c,'personality','save_personality','Agents',[
-      ['answer_style',t('Antwoordstijl','Reply style'),[['natural',t('Natuurlijk','Natural')],['classic',t('Klassiek','Classic')]]],
+      note(t('Hier stel je de basisstijl en vaste afspraken in die elke agent op deze server meekrijgt.','Set the baseline reply style and standing rules shared with every agent on this server.')),
+      ['answer_style',t('Antwoordstijl','Reply style'),[['natural',t('Natuurlijk','Natural')],['classic',t('Klassiek','Classic')]],t('Natuurlijk schrijft direct en vlot; Klassiek houdt antwoorden strakker en formeler.','Natural writes directly and conversationally; Classic keeps replies tighter and more formal.')],
       yes('own_behavior','Eigen gedrag','Custom behaviour',t('Deel deze instructies met alle agents op deze server.','Share these instructions with all agents on this server.')),
-      ['about_me',t('Over mij','About me'),'area'],['rules',t('Regels voor elke agent','Rules for every agent'),'area',null,{rows:8}]
+      ['about_me',t('Over mij','About me'),'area',t('Korte achtergrond over jou, je voorkeuren en werkcontext die agents mogen meenemen.','Short background about you, your preferences and context that agents can use.')],
+      ['rules',t('Regels voor elke agent','Rules for every agent'),'area',t('Vaste afspraken voor toon, werkwijze en grenzen die gelden voor alle agents.','Standing rules for tone, workflow and boundaries that apply to all agents.'),{rows:8}]
     ]);
     case 'defaults':return defaults(c);
     case 'memory':return [settings(c,'memory','save_memory_settings',t('Herinneringen en leren','Memories and learning'),[
-      num('memories_per_agent','Herinneringen per agent','Memories per agent',1,100000),
-      num('review_every_turns','Controle na aantal beurten','Turns between reviews',0,1000,t('0 schakelt periodieke controles uit.','0 disables periodic reviews.')),
-      num('skills_per_agent','Skills per agent','Skills per agent',1,10000),
-      ['skill_learning',t('Skills leren','Learn skills'),[['ask',t('Eerst vragen','Ask first')],['auto',auto],['off',off]]],
-      yes('learn_from_browser','Leren van browsen','Learn from browsing')
+      note(t('Bepaalt hoeveel herinneringen en skills agents mogen bewaren en hoe ze nieuwe skills leren.','Controls how many memories and skills agents may keep and how they learn new skills.')),
+      num('memories_per_agent','Herinneringen per agent','Memories per agent',1,100000,t('Maximaal aantal herinneringen dat één agent mag bewaren.','The maximum number of memories one agent may keep.')),
+      num('review_every_turns','Controle na aantal beurten','Turns between reviews',0,1000,t('Na dit aantal beurten krijgt een agent de opdracht om herinneringen op te schonen en samen te vatten. 0 zet dit uit.','After this many turns, an agent is asked to tidy and consolidate its memories. 0 disables periodic reviews.')),
+      num('skills_per_agent','Maximum aantal skills','Maximum number of skills',1,10000,t('Maximaal aantal skills dat elke agent kan gebruiken. Een skill voor alle agents telt voor ieder van hen.','The maximum number of skills each agent can use. A skill for all agents counts for each of them.')),
+      ['skill_learning',t('Skills leren','Learn skills'),[['ask',t('Eerst vragen','Ask first')],['auto',auto],['off',off]],t('Bepaal of agents nieuwe skills eerst aan jou voorleggen, automatisch opslaan of geen skills leren.','Choose whether agents ask you to approve new skills, save them automatically or do not learn skills.')],
+      yes('learn_from_browser','Leren van browsen','Learn from browsing',t('Mag een agent nieuwe skills leren van websites die hij bezoekt.','May an agent learn new skills from websites it visits.')),
     ]),review(c),actions(link(t('Herinneringen beheren','Manage memories'),'/memory'),link('Skills','/skills'))];
     case 'browsers':return [profiles(c),
       c.start.agents.length?collection(c,s.browser_profiles,'browser_profile',[nameField,['agent','Agent',[['',t('Kies een agent','Choose an agent')],...names(c.start.agents)],null,{required:true}],['proxy','Proxy','text',t('Zonder wachtwoord','Without password')],['user_agent','User agent'],yes('enabled','Actief','Enabled')]):link(t('Eerst een agent maken','Create an agent first'),'/agent/new')];
-    case 'sites':return [configOnly(t('De lijst publiceert geen websites en beperkt geen netwerkverkeer.','This list does not publish sites or restrict network traffic.')),
+    case 'sites':return [configOnly(t('Voeg websites toe die agents als vaste verwijzing in hun instructies krijgen. De lijst publiceert geen websites en beperkt geen netwerkverkeer.','Add websites that agents receive as standing references in their instructions. This list does not publish sites or restrict network traffic.')),
       collection(c,s.sites,'site',[nameField,['url','URL','url',null,{required:true,pattern:'https?://.+'}],['note',t('Notitie','Note'),'area']],{agents:true})];
     case 'members':return members(c);
     case 'roles':return roles(c);
     case 'mcp':{
       const update=rules=>c.write({save_mcp_access:{...c.s.mcp_access,rules}},true);
-      return [configOnly(t('Deze regels brengen geen externe verbinding tot stand.','These rules do not open external connections.')),
-        settings(c,'mcp_access','save_mcp_access','MCP',[yes('enabled','MCP-toegang','MCP access')]),
+      return [configOnly(t('MCP geeft agents toegang tot extra tools en databronnen. Deze regels leggen vast welke agent welke MCP-server mag gebruiken, maar openen zelf geen externe verbinding.','MCP gives agents access to extra tools and data sources. These rules record which agent may use which MCP server, without opening external connections by themselves.')),
+        settings(c,'mcp_access','save_mcp_access','MCP',[yes('enabled','MCP-toegang','MCP access',t('Schakelt MCP-toegangsregels voor agents in of uit.','Enables or disables MCP access rules for agents.'))]),
         collection(c,s.mcp_access.rules,'mcp',[nameField,['server','Server','text',null,{required:true}],['access',t('Toegang','Access'),access,null,{required:true}]],
           {agents:true,save:x=>update([...c.s.mcp_access.rules.filter(r=>r.id!==x.id),x]),drop:x=>update(c.s.mcp_access.rules.filter(r=>r.id!==x.id))})];
     }
@@ -254,8 +260,13 @@ export function admin(c){
     case 'import':case 'transfer':return transfer(c);
     case 'experimental':{
       const labels={live_speech:t('Live spraak','Live speech'),browser_automation:t('Browserbediening','Browser automation'),proactive_sources:t('Proactieve bronnen','Proactive sources')};
+      const hints={
+        live_speech:t('Testfunctie voor directe spraakgesprekken met ondersteunde aanbieders.','Preview option for live voice sessions with supported providers.'),
+        browser_automation:t('Testfunctie voor uitgebreide browseracties door agents.','Preview option for extended browser actions by agents.'),
+        proactive_sources:t('Testfunctie om extra bronnen mee te nemen bij proactieve controles.','Preview option to include additional sources during proactive checks.')
+      };
       return editor(t('Experimentele functies','Experimental features'),Object.fromEntries(s.experimental.flags.map(x=>[x.id,x.enabled])),
-        [configOnly(t('Beschikbaarheid hangt af van de server.','Availability depends on the server.')),...s.experimental.flags.map(x=>[x.id,labels[x.id]||x.description,'bool'])],
+        [configOnly(t('Beschikbaarheid hangt af van de server.','Availability depends on the server.')),...s.experimental.flags.map(x=>[x.id,labels[x.id]||x.description,'bool',hints[x.id]||null])],
         v=>c.write({save_experimental:{flags:s.experimental.flags.map(x=>({...x,enabled:v[x.id]}))}}));
     }
   }

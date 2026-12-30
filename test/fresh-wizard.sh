@@ -13,9 +13,11 @@ for lang in en nl; do
   grep -Fq "$expected" "$root/transcript"
   test ! -e "$TALTHO_DIR/settings"
 done
-printf '2\n2\n1\n3\ntaltho.example.com\n192.0.2.10\n198.51.100.20\n8791\n1\n' | timeout 8 script -qec 'bash install.sh --fresh' /dev/null >"$root/proxy-transcript"
-grep -Fq 'poort 8791' "$root/proxy-transcript"
-grep -Fq 'via proxy 192.0.2.10 (luistert op http://198.51.100.20:8791)' "$root/proxy-transcript"
+# The production proxy may already own 8791 on this host.
+port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("",0)); print(s.getsockname()[1])')
+printf '2\n2\n1\n3\ntaltho.example.com\n192.0.2.10\n198.51.100.20\n%s\n1\n' "$port" | timeout 8 script -qec 'bash install.sh --fresh' /dev/null >"$root/proxy-transcript"
+grep -Fq "poort $port" "$root/proxy-transcript"
+grep -Fq "via proxy 192.0.2.10 (luistert op http://198.51.100.20:$port)" "$root/proxy-transcript"
 grep -Fq 'Gestopt voor de installatie.' "$root/proxy-transcript"
 test ! -e "$TALTHO_DIR/settings"
 mkdir "$TALTHO_DIR/data"
