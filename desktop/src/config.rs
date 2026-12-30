@@ -40,16 +40,16 @@ pub fn config_dir() -> PathBuf {
     if cfg!(windows) {
         env_path("APPDATA")
             .unwrap_or_else(home_dir)
-            .join("weave-desktop")
+            .join("kobot-desktop")
     } else {
         env_path("XDG_CONFIG_HOME")
             .unwrap_or_else(|| home_dir().join(".config"))
-            .join("weave-desktop")
+            .join("kobot-desktop")
     }
 }
 
 pub fn config_file() -> PathBuf {
-    env_path("WEAVE_DESKTOP_CONFIG").unwrap_or_else(|| config_dir().join("config.json"))
+    env_path("KOBOT_DESKTOP_CONFIG").unwrap_or_else(|| config_dir().join("config.json"))
 }
 
 pub fn data_dir() -> PathBuf {
@@ -57,16 +57,16 @@ pub fn data_dir() -> PathBuf {
         env_path("LOCALAPPDATA")
             .or_else(|| env_path("APPDATA"))
             .unwrap_or_else(home_dir)
-            .join("Weave")
+            .join("Kobot")
     } else {
         env_path("XDG_DATA_HOME")
             .unwrap_or_else(|| home_dir().join(".local").join("share"))
-            .join("weave")
+            .join("kobot")
     }
 }
 
 pub fn web_dir() -> PathBuf {
-    if let Some(given) = env_path("WEAVE_DESKTOP_WEB") {
+    if let Some(given) = env_path("KOBOT_DESKTOP_WEB") {
         return given;
     }
     if cfg!(windows)
@@ -78,11 +78,11 @@ pub fn web_dir() -> PathBuf {
             return next;
         }
     }
-    PathBuf::from("/usr/share/weave/web")
+    PathBuf::from("/usr/share/kobot/web")
 }
 
 pub fn deploy_dir() -> PathBuf {
-    if let Some(given) = env_path("WEAVE_DESKTOP_DEPLOY") {
+    if let Some(given) = env_path("KOBOT_DESKTOP_DEPLOY") {
         return given;
     }
     if cfg!(windows)
@@ -94,7 +94,7 @@ pub fn deploy_dir() -> PathBuf {
             return next;
         }
     }
-    PathBuf::from("/usr/share/weave/deploy")
+    PathBuf::from("/usr/share/kobot/deploy")
 }
 
 /// The installed web app next to the package; on Windows a sibling folder is used.
@@ -106,19 +106,19 @@ pub fn localappdata_dir() -> Option<PathBuf> {
     env_path("LOCALAPPDATA")
 }
 
-pub fn weave_bin() -> PathBuf {
-    if let Some(given) = env_path("WEAVE_DESKTOP_WEAVE_BIN") {
+pub fn kobot_bin() -> PathBuf {
+    if let Some(given) = env_path("KOBOT_DESKTOP_KOBOT_BIN") {
         return given;
     }
     if let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()
     {
-        let next = dir.join(if cfg!(windows) { "weave.exe" } else { "weave" });
+        let next = dir.join(if cfg!(windows) { "kobot.exe" } else { "kobot" });
         if next.exists() {
             return next;
         }
     }
-    PathBuf::from("weave")
+    PathBuf::from("kobot")
 }
 
 pub fn load() -> Option<DesktopConfig> {
@@ -149,7 +149,7 @@ pub fn save(config: &DesktopConfig) -> Result<(), String> {
 
 /// Picks Dutch when the system language starts with nl, English otherwise.
 pub fn dutch() -> bool {
-    if let Ok(given) = std::env::var("WEAVE_DESKTOP_LANG") {
+    if let Ok(given) = std::env::var("KOBOT_DESKTOP_LANG") {
         return given.to_lowercase().starts_with("nl");
     }
     for name in ["LC_ALL", "LC_MESSAGES", "LANG"] {
@@ -166,7 +166,7 @@ pub fn t(nl: &'static str, en: &'static str) -> &'static str {
     if dutch() { nl } else { en }
 }
 
-/// The time zone of this computer, in the form that weave.toml expects.
+/// The time zone of this computer, in the form that kobot.toml expects.
 pub fn system_zone() -> String {
     zone_from(
         std::env::var("TZ").ok().as_deref(),

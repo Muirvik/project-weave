@@ -1,5 +1,5 @@
-// Weave's service worker shows phone notifications and opens the right chat.
-// It keeps no cache and no messages: everything is read from Weave when the app opens.
+// Kobot's service worker shows phone notifications and opens the right chat.
+// It keeps no cache and no messages: everything is read from Kobot when the app opens.
 self.addEventListener('install', (event) => {
   event.waitUntil(self.skipWaiting());
 });
@@ -13,9 +13,9 @@ self.addEventListener('push', (event) => {
   try {
     data = event.data ? event.data.json() : {};
   } catch (e) {
-    data = { title: 'Weave', body: '' };
+    data = { title: 'Kobot', body: '' };
   }
-  const title = typeof data.title === 'string' && data.title ? data.title : 'Weave';
+  const title = typeof data.title === 'string' && data.title ? data.title : 'Kobot';
   const options = {
     body: typeof data.body === 'string' ? data.body : '',
     icon: '/icon-192.png',

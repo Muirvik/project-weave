@@ -4,7 +4,7 @@
   var root = document.documentElement;
   var boot = document.getElementById("boot");
   if (!boot) return;
-  var brand = window.__WEAVE_BRAND__;
+  var brand = window.__KOBOT_BRAND__;
   var t = function (nl, en) { return root.lang === "en" && en ? en : nl; };
   var get = function (id) { return document.getElementById(id); };
   var status = get("boot-status"), errorBox = get("boot-error"), retry = get("boot-retry");
@@ -16,8 +16,8 @@
   setStatus("Opstarten...", "Starting...");
 
   var mode = root.dataset.boot;
-  var show = mode === "still" || document.hidden ? null : window.__weaveAwaken({
-    boot: boot, brand: brand, mode: mode, hold: !!window.__WEAVE_START_PAGE__, onReveal: open, onEnd: close
+  var show = mode === "still" || document.hidden ? null : window.__kobotAwaken({
+    boot: boot, brand: brand, mode: mode, hold: !!window.__KOBOT_START_PAGE__, onReveal: open, onEnd: close
   });
 
   function watch(ms) {
@@ -51,7 +51,7 @@
 
   function open() {
     // The big show is for the first start in a while; after that the short one is enough.
-    try { if (mode === "full" && show) localStorage.setItem("weave_boot_full", Date.now()); } catch (e) {}
+    try { if (mode === "full" && show) localStorage.setItem("kobot_boot_full", Date.now()); } catch (e) {}
     root.dataset.appReady = mode === "full" ? "entering" : "1";
     if (mode === "full") setTimeout(function () { root.dataset.appReady = "1"; }, 700);
   }
@@ -83,5 +83,5 @@
   });
 
   watch(mode === "full" ? 3400 : 2400);
-  window.__weaveBoot = { status: setStatus, fail: fail, done: done, isFinished: function () { return finished; } };
+  window.__kobotBoot = { status: setStatus, fail: fail, done: done, isFinished: function () { return finished; } };
 })();

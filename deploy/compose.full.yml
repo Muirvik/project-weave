@@ -1,30 +1,30 @@
 # Full-rights setup inside Docker: no Docker socket and no boxes service.
 # Full rights only reach this container and its data volume, not the host computer.
-# For local files and programs on your computer, run Weave directly or use the desktop app.
-# Variables: WEAVE_TAG (same version for all images), WEAVE_PROJECT, WEAVE_PORT, WEAVE_PUBLIC_URL (for phone notifications).
-name: ${WEAVE_PROJECT:-weave-full}
+# For local files and programs on your computer, run Kobot directly or use the desktop app.
+# Variables: KOBOT_TAG (same version for all images), KOBOT_PROJECT, KOBOT_PORT, KOBOT_PUBLIC_URL (for phone notifications).
+name: ${KOBOT_PROJECT:-kobot-full}
 services:
-  weave:
-    image: weave-eigen:${WEAVE_TAG:-0.1.1}
+  kobot:
+    image: kobot:${KOBOT_TAG:-0.2.0}
     user: "1000:1000"
     ports:
-      - "127.0.0.1:${WEAVE_PORT:-8790}:8790"
+      - "127.0.0.1:${KOBOT_PORT:-8790}:8790"
     volumes:
       - data:/data
     configs:
-      - source: weave-config
-        target: /etc/weave/weave.toml
+      - source: kobot-config
+        target: /etc/kobot/kobot.toml
     restart: unless-stopped
 volumes:
   data:
-    name: ${WEAVE_PROJECT:-weave-full}-data
+    name: ${KOBOT_PROJECT:-kobot-full}-data
 configs:
-  weave-config:
+  kobot-config:
     content: |
       listen = "0.0.0.0:8790"
       data = "/data"
       web = "/srv/web"
-      zone = "${WEAVE_ZONE:-Europe/Amsterdam}"
+      zone = "${KOBOT_ZONE:-Europe/Amsterdam}"
       trusted_proxy = "127.0.0.1"
       max_upload_mb = 64
 
@@ -39,7 +39,7 @@ configs:
       hops = 6
 
       [push]
-      public_url = "${WEAVE_PUBLIC_URL:-}"
+      public_url = "${KOBOT_PUBLIC_URL:-}"
 
       [[brain]]
       id = "claude"

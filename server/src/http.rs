@@ -1,4 +1,4 @@
-//! Every address of Weave. The app talks over `/ws`; only signing in and files go
+//! Every address of Kobot. The app talks over `/ws`; only signing in and files go
 //! over plain requests.
 
 use std::net::SocketAddr;
@@ -14,9 +14,9 @@ use axum::http::{Method, StatusCode};
 use axum::middleware::{Next, from_fn, from_fn_with_state};
 use axum::routing::{get, post};
 use futures_util::{SinkExt, StreamExt};
+use kobot_shared::*;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::sync::watch;
-use weave_shared::*;
 
 use crate::hub::{Hub, db, trimmed};
 use crate::reply::{Reply, guard, json, reply, set, word};
@@ -29,7 +29,7 @@ pub struct App {
     pub web: Web,
     logins: Limiter,
     hooks: Limiter,
-    /// True once Weave is stopping, so that open sockets let go.
+    /// True once Kobot is stopping, so that open sockets let go.
     closing: watch::Receiver<bool>,
 }
 
@@ -307,7 +307,7 @@ async fn upload(State(app): Shared, Query(with): Query<Named>, body: Body) -> Re
 }
 
 /// Types that a browser may show. Anything else, such as a web page that an agent made,
-/// is only saved: it would run with the rights of Weave.
+/// is only saved: it would run with the rights of Kobot.
 fn shown(mime: &str) -> bool {
     matches!(
         mime,
@@ -403,7 +403,7 @@ async fn socket(
         .on_upgrade(move |ws| talk(app, device, ws))
 }
 
-/// A phone that lost its connection says nothing. This is how long Weave waits for a sign.
+/// A phone that lost its connection says nothing. This is how long Kobot waits for a sign.
 const PING: Duration = Duration::from_secs(25);
 
 async fn talk(app: Arc<App>, device: String, ws: WebSocket) {

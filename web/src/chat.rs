@@ -1,16 +1,16 @@
 //! A conversation, and the box to write in.
 
+use kobot_shared::*;
 use leptos::ev::KeyboardEvent;
 use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use wasm_bindgen::prelude::*;
-use weave_shared::*;
 
 use crate::face::{Face, Faces};
 use crate::message::{LetterView, MessageView};
 use crate::parts::{Go, Icon, Settings, Sure};
-use crate::state::{Letter, Place, Row, weave};
+use crate::state::{Letter, Place, Row, kobot};
 use crate::words::{self, t};
 
 pub fn new_id() -> String {
@@ -21,7 +21,7 @@ pub fn new_id() -> String {
 
 #[component]
 pub fn ChatPage(id: String) -> impl IntoView {
-    let w = weave();
+    let w = kobot();
     let key = StoredValue::new(id.clone());
     let chat = Memo::new(move |_| w.chat(&key.get_value()).unwrap_or_default());
     w.open.set(id);
@@ -139,7 +139,7 @@ pub fn ChatPage(id: String) -> impl IntoView {
 
 #[component]
 fn MuteButton(chat: String) -> impl IntoView {
-    let w = weave();
+    let w = kobot();
     let id = StoredValue::new(chat);
     let muted = Signal::derive(move || w.push.with(|p| p.muted.contains(&id.get_value())));
     let label = move || {
@@ -182,7 +182,7 @@ const PAGES_BACK: usize = 60;
 
 #[component]
 fn Talk(chat: Memo<Chat>, busy: Memo<Vec<String>>) -> impl IntoView {
-    let w = weave();
+    let w = kobot();
     let (frame, inside) = (NodeRef::<html::Div>::new(), NodeRef::<html::Div>::new());
     // Whether the reader is at the end, and wants to stay there.
     let end = RwSignal::new(true);
@@ -427,7 +427,7 @@ pub fn readable_permission(detail: &str) -> (String, Option<String>) {
 
 #[component]
 fn Questions(chat: String) -> impl IntoView {
-    let w = weave();
+    let w = kobot();
     let list = move || {
         w.questions.with(|l| {
             l.iter()
@@ -500,7 +500,7 @@ fn Composer(
     busy: Memo<Vec<String>>,
     members: Signal<Vec<String>>,
 ) -> impl IntoView {
-    let w = weave();
+    let w = kobot();
     let id = chat.with_untracked(|c| c.id.clone());
     let id = if id.is_empty() {
         w.open.get_untracked()
@@ -769,7 +769,7 @@ pub fn model_button_label(brain_name: &str, parts: &[String]) -> String {
 /// Which model answers in this chat. It opens a small sheet with all choices.
 #[component]
 fn Model(chat: Memo<Chat>) -> impl IntoView {
-    let w = weave();
+    let w = kobot();
     let open = RwSignal::new(false);
     let agent = Memo::new(move |_| {
         chat.with(|c| c.members.first().cloned())

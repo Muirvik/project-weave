@@ -1,4 +1,4 @@
-//! What agents can do in Weave itself. A brain starts `weave tools`, which speaks MCP with
+//! What agents can do in Kobot itself. A brain starts `kobot tools`, which speaks MCP with
 //! it over stdin and stdout, and passes every call on to the server over a Unix socket.
 //! The socket is a file, so nothing of this can be reached over the network.
 
@@ -7,13 +7,13 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
+use kobot_shared::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 #[cfg(unix)]
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::Semaphore;
-use weave_shared::*;
 
 use crate::hub::{Hub, db, trimmed};
 use crate::reply::random;
@@ -41,7 +41,7 @@ pub fn socket(data: &Path) -> PathBuf {
     {
         let name = data.display().to_string().to_lowercase();
         let id = crate::reply::sha(name.as_bytes());
-        PathBuf::from(format!(r"\\.\pipe\weave-tools-{}", &id[..16]))
+        PathBuf::from(format!(r"\\.\pipe\kobot-tools-{}", &id[..16]))
     }
 }
 
@@ -112,7 +112,7 @@ fn list() -> Value {
         ),
         tool(
             "ask",
-            "Ask the owner a question with buttons. The answer comes back here, and the question survives a Weave restart.",
+            "Ask the owner a question with buttons. The answer comes back here, and the question survives a Kobot restart.",
             json!({
                 "question": text("The short question"),
                 "choices": { "type": "array", "items": { "type": "string" }, "description": "2 to 8 button labels" }
@@ -194,7 +194,7 @@ pub fn listen(hub: &Arc<Hub>) -> std::io::Result<()> {
             let mut server = match ServerOptions::new().first_pipe_instance(true).create(&name) {
                 Ok(server) => server,
                 Err(e) => {
-                    eprintln!("weave: tools pipe: {e}");
+                    eprintln!("kobot: tools pipe: {e}");
                     return;
                 }
             };
@@ -384,7 +384,7 @@ async fn call(
             let lines = found.iter().map(|f| {
                 let who = match &f.author {
                     Author::Owner => "owner".into(),
-                    Author::Weave => "Weave".into(),
+                    Author::Kobot => "Kobot".into(),
                     Author::Agent(id) => name_of(id),
                 };
                 let day = clock::local(f.at, &hub.config.zone)
@@ -444,7 +444,7 @@ async fn call(
             let m = Message {
                 id: random(8),
                 chat: thread.id.clone(),
-                author: Author::Weave,
+                author: Author::Kobot,
                 at: clock::now(),
                 parts,
                 ..Default::default()
@@ -785,13 +785,13 @@ async fn run_sudo_with(
 // In the brain
 // In the brain
 
-/// `weave tools`: reads MCP from stdin until the brain stops.
+/// `kobot tools`: reads MCP from stdin until the brain stops.
 pub async fn bridge() -> Result<(), String> {
     let need = |name: &str| {
         std::env::var(name)
             .map_err(|_| format!("{name} is not set: a brain starts this, not a person"))
     };
-    let (socket, token) = (need("WEAVE_SOCKET")?, need("WEAVE_TOKEN")?);
+    let (socket, token) = (need("KOBOT_SOCKET")?, need("KOBOT_TOKEN")?);
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut out = tokio::io::stdout();
     while let Some(line) = lines.next_line().await.map_err(|e| e.to_string())? {
@@ -807,7 +807,7 @@ pub async fn bridge() -> Result<(), String> {
                 answer["result"] = json!({
                     "protocolVersion": m["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"),
                     "capabilities": { "tools": {} },
-                    "serverInfo": { "name": "weave", "version": env!("CARGO_PKG_VERSION") },
+                    "serverInfo": { "name": "kobot", "version": env!("CARGO_PKG_VERSION") },
                 })
             }
             "ping" => answer["result"] = json!({}),
@@ -860,11 +860,11 @@ async fn pass(socket: &str, token: &str, name: &str, mut with: Value) -> Result<
     #[cfg(unix)]
     let mut line = UnixStream::connect(socket)
         .await
-        .map_err(|e| format!("Weave cannot be reached: {e}"))?;
+        .map_err(|e| format!("Kobot cannot be reached: {e}"))?;
     #[cfg(windows)]
     let mut line = tokio::net::windows::named_pipe::ClientOptions::new()
         .open(socket)
-        .map_err(|e| format!("Weave cannot be reached: {e}"))?;
+        .map_err(|e| format!("Kobot cannot be reached: {e}"))?;
     let mut ask = serde_json::to_string(&Request {
         token: token.into(),
         name: name.into(),
@@ -886,7 +886,7 @@ async fn pass(socket: &str, token: &str, name: &str, mut with: Value) -> Result<
         .await
         .map_err(|e| e.to_string())?;
     serde_json::from_str::<Result<String, String>>(&answer)
-        .map_err(|_| "Weave gave no answer".to_string())?
+        .map_err(|_| "Kobot gave no answer".to_string())?
 }
 
 #[cfg(test)]
@@ -910,7 +910,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_sudo_timeout_kills_the_whole_process_group() {
-        let dir = std::env::temp_dir().join(format!("weave-sudo-{}", crate::reply::random(6)));
+        let dir = std::env::temp_dir().join(format!("kobot-sudo-{}", crate::reply::random(6)));
         std::fs::create_dir_all(&dir).unwrap();
         let fake = dir.join("sudo");
         std::fs::write(

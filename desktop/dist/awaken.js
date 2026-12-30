@@ -153,7 +153,7 @@
   }
 
   // Starts the show in `o.boot`. Gives null when this computer cannot draw it.
-  window.__weaveAwaken = function (o) {
+  window.__kobotAwaken = function (o) {
     var boot = o.boot, canvas = document.createElement("canvas"), gl, lines, dust, blur, finish;
     canvas.className = "boot-sky";
     canvas.setAttribute("aria-hidden", "true");

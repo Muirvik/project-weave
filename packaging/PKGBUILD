@@ -1,18 +1,21 @@
-# Builds the Weave desktop app and local server package from the source folder weave-eigen.
-pkgname=weave-desktop
-pkgver=0.1.1
+# Builds the Kobot desktop app and local server package from the source folder kobot.
+pkgname=kobot-desktop
+pkgver=0.2.0
 pkgrel=1
-pkgdesc="Weave desktop app and local web server with AI agents"
+pkgdesc="Kobot desktop app and local web server with AI agents"
 arch=('x86_64')
-url="https://github.com/Muirvik/project-weave"
+url="https://github.com/Muirvik/kobot"
 license=('MIT')
 depends=('gtk3' 'webkit2gtk-4.1' 'libsoup3' 'openssl' 'librsvg' 'libayatana-appindicator' 'glib2' 'pango' 'cairo' 'gdk-pixbuf2' 'xdg-utils' 'openssh')
 makedepends=('cargo' 'rust' 'pkgconf' 'base-devel')
+# The name of this package until version 0.2.0.
+replaces=('weave-desktop')
+conflicts=('weave-desktop')
 source=()
 options=('!strip' '!lto')
 
 build() {
-  cd "$startdir/weave-eigen"
+  cd "$startdir/kobot"
   if [ ! -f web/dist/index.html ]; then
     echo "ERROR: web/dist/index.html ontbreekt." >&2
     echo "Draai eerst in de bronmap: web/build.sh." >&2
@@ -24,22 +27,22 @@ build() {
     echo "Draai eerst web/build.sh en bouw daarna opnieuw." >&2
     return 1
   fi
-  cargo build --release --locked -p weave --target-dir "$srcdir/weave-target"
+  cargo build --release --locked -p kobot --target-dir "$srcdir/kobot-target"
   cd desktop
-  cargo build --release --manifest-path Cargo.toml --target-dir "$srcdir/weave-target"
+  cargo build --release --manifest-path Cargo.toml --target-dir "$srcdir/kobot-target"
 }
 
 package() {
-  install -Dm755 "$srcdir/weave-target/release/weave" "$pkgdir/usr/bin/weave"
-  install -Dm755 "$srcdir/weave-target/release/weave-desktop" "$pkgdir/usr/bin/weave-desktop"
-  mkdir -p "$pkgdir/usr/share/weave"
-  cp -r "$startdir/weave-eigen/web/dist" "$pkgdir/usr/share/weave/web"
-  chmod -R a+rX "$pkgdir/usr/share/weave/web"
-  install -Dm644 "$startdir/weave-eigen/packaging/weave-desktop.desktop" "$pkgdir/usr/share/applications/weave-desktop.desktop"
-  install -Dm644 "$startdir/weave-eigen/desktop/icons/icon.png" "$pkgdir/usr/share/icons/hicolor/192x192/apps/weave-desktop.png"
-  mkdir -p "$pkgdir/usr/share/weave/deploy"
-  for f in Dockerfile box.Dockerfile qwen-token-plan.json boxes.toml weave-shielded.toml weave-full.toml; do
-    install -Dm644 "$startdir/weave-eigen/deploy/$f" "$pkgdir/usr/share/weave/deploy/$f"
+  install -Dm755 "$srcdir/kobot-target/release/kobot" "$pkgdir/usr/bin/kobot"
+  install -Dm755 "$srcdir/kobot-target/release/kobot-desktop" "$pkgdir/usr/bin/kobot-desktop"
+  mkdir -p "$pkgdir/usr/share/kobot"
+  cp -r "$startdir/kobot/web/dist" "$pkgdir/usr/share/kobot/web"
+  chmod -R a+rX "$pkgdir/usr/share/kobot/web"
+  install -Dm644 "$startdir/kobot/packaging/kobot-desktop.desktop" "$pkgdir/usr/share/applications/kobot-desktop.desktop"
+  install -Dm644 "$startdir/kobot/desktop/icons/icon.png" "$pkgdir/usr/share/icons/hicolor/192x192/apps/kobot-desktop.png"
+  mkdir -p "$pkgdir/usr/share/kobot/deploy"
+  for f in Dockerfile box.Dockerfile qwen-token-plan.json boxes.toml kobot-shielded.toml kobot-full.toml; do
+    install -Dm644 "$startdir/kobot/deploy/$f" "$pkgdir/usr/share/kobot/deploy/$f"
   done
-  install -Dm644 "$startdir/weave-eigen/weave.toml" "$pkgdir/usr/share/weave/deploy/weave.toml"
+  install -Dm644 "$startdir/kobot/kobot.toml" "$pkgdir/usr/share/kobot/deploy/kobot.toml"
 }

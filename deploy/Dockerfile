@@ -1,4 +1,4 @@
-# Weave met de AI-programma's erbij. Bouwen: deploy/image.sh NAAM
+# Kobot met de AI-programma's erbij. Bouwen: deploy/image.sh NAAM
 FROM node:22-bookworm-slim AS brains
 RUN n=0; until apt-get update && apt-get install -y --no-install-recommends ca-certificates curl; do n=$((n+1)); [ $n -lt 6 ] || exit 1; sleep 5; done && rm -rf /var/lib/apt/lists/*
 # Elk programma heeft een vaste versie en een controlegetal.
@@ -13,13 +13,13 @@ FROM node:22-bookworm-slim
 RUN n=0; until apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git openssh-client python3 ripgrep; do n=$((n+1)); [ $n -lt 6 ] || exit 1; sleep 5; done && rm -rf /var/lib/apt/lists/*
 RUN npm install -g --no-audit --no-fund @agentclientprotocol/codex-acp@2.18.0 @qwen-code/qwen-code@0.33.1 && npm cache clean --force
 COPY --from=brains /brains /opt/brains
-RUN ln -s /opt/brains/claude/claude-agent-acp /opt/brains/antigravity/antigravity /opt/brains/opencode/opencode /opt/brains/claude/claude /usr/local/bin/ && ln -s /usr/local/lib/node_modules/@agentclientprotocol/codex-acp/node_modules/@openai/codex/bin/codex.js /usr/local/bin/codex && mkdir -p /data/run /etc/weave && chown -R node:node /data
-COPY qwen-token-plan.json weave.toml boxes.toml weave-shielded.toml weave-full.toml /etc/weave/
+RUN ln -s /opt/brains/claude/claude-agent-acp /opt/brains/antigravity/antigravity /opt/brains/opencode/opencode /opt/brains/claude/claude /usr/local/bin/ && ln -s /usr/local/lib/node_modules/@agentclientprotocol/codex-acp/node_modules/@openai/codex/bin/codex.js /usr/local/bin/codex && mkdir -p /data/run /etc/kobot && chown -R node:node /data
+COPY qwen-token-plan.json kobot.toml boxes.toml kobot-shielded.toml kobot-full.toml /etc/kobot/
 COPY web /srv/web
-COPY weave /usr/local/bin/weave
+COPY kobot /usr/local/bin/kobot
 USER node
 ENV HOME=/data/home
 WORKDIR /data
 EXPOSE 8790
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD curl -fsS http://127.0.0.1:8790/health || exit 1
-CMD ["weave", "serve", "/etc/weave/weave.toml"]
+CMD ["kobot", "serve", "/etc/kobot/kobot.toml"]

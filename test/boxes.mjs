@@ -1,6 +1,6 @@
 // Tests shielded mode with real Docker containers and volumes named we-d-*.
 // Uses the fake brain inside the box, so no real AI login or key is involved.
-// node test/boxes.mjs [path of the weave program]
+// node test/boxes.mjs [path of the kobot program]
 import { execSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, copyFileSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,8 +10,8 @@ import { createServer as createHttpServer } from 'node:http';
 
 // Append --without-ssh to exercise clean server and agent images in both modes.
 const noSSH = process.argv.includes('--without-ssh');
-const program = process.argv[2] ?? 'target/release/weave';
-const root = mkdtempSync(`${tmpdir()}/weave-boxes-`);
+const program = process.argv[2] ?? 'target/release/kobot';
+const root = mkdtempSync(`${tmpdir()}/kobot-boxes-`);
 const runId = randomBytes(10).toString('hex');
 const resourcePrefix = `we-d-${runId}`;
 const resource = (name) => `${resourcePrefix}-${name}`;
@@ -132,7 +132,7 @@ web = "/none"
 zone = "Europe/Amsterdam"
 trusted_proxy = "127.0.0.1"
 ${commonBoxes}`);
-  writeFileSync(`${runRoot}/weave.toml`, `listen = "0.0.0.0:8790"
+  writeFileSync(`${runRoot}/kobot.toml`, `listen = "0.0.0.0:8790"
 data = "/data"
 web = "/srv/web"
 zone = "Europe/Amsterdam"
@@ -153,8 +153,8 @@ env = { FAKE = "" }
 }
 
 function buildImages() {
-  copyFileSync(program, `${buildRoot}/box/weave`);
-  copyFileSync(program, `${buildRoot}/ctl/weave`);
+  copyFileSync(program, `${buildRoot}/box/kobot`);
+  copyFileSync(program, `${buildRoot}/ctl/kobot`);
   copyFileSync('test/brain.mjs', `${buildRoot}/box/brain.mjs`);
   copyFileSync('test/brain.mjs', `${buildRoot}/ctl/brain.mjs`);
   sh(`cp -r web/dist/. ${buildRoot}/ctl/web/`);
@@ -165,9 +165,9 @@ RUN (userdel -r node || true) && (groupdel node || true) && \\
     useradd -m -u 1000 -s /bin/bash agent && \\
     echo 'agent ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/agent && chmod 0440 /etc/sudoers.d/agent && \\
     mkdir -p /home/agent/work/inbox && chown -R 1000:1000 /home/agent
-COPY weave /usr/local/bin/weave
+COPY kobot /usr/local/bin/kobot
 COPY brain.mjs /opt/brain.mjs
-RUN chmod 0755 /usr/local/bin/weave && chmod 0644 /opt/brain.mjs
+RUN chmod 0755 /usr/local/bin/kobot && chmod 0644 /opt/brain.mjs
 USER agent
 WORKDIR /home/agent/work
 `);
@@ -181,12 +181,12 @@ echo "Login done"
   chmodSync(`${buildRoot}/ctl/fakebin/claude`, 0o755);
   writeFileSync(`${buildRoot}/ctl/Dockerfile`, `FROM docker:29.1.3-cli AS dockercli
 FROM node:22-bookworm-slim
-COPY weave /usr/local/bin/weave
+COPY kobot /usr/local/bin/kobot
 COPY --from=dockercli /usr/local/bin/docker /usr/local/bin/docker
 COPY web /srv/web
 COPY fakebin /opt/fakebin
 COPY brain.mjs /opt/brain.mjs
-RUN ${noSSH ? '' : 'apt-get update && apt-get install -y --no-install-recommends openssh-client && rm -rf /var/lib/apt/lists/* && '}chmod 0755 /usr/local/bin/weave /opt/fakebin/* && chmod 0644 /opt/brain.mjs && mkdir -p /data/run /data/files /boxes && chown -R 1000:1000 /data /boxes && chmod -R a+rX /srv/web
+RUN ${noSSH ? '' : 'apt-get update && apt-get install -y --no-install-recommends openssh-client && rm -rf /var/lib/apt/lists/* && '}chmod 0755 /usr/local/bin/kobot /opt/fakebin/* && chmod 0644 /opt/brain.mjs && mkdir -p /data/run /data/files /boxes && chown -R 1000:1000 /data /boxes && chmod -R a+rX /srv/web
 USER node
 `);
   writeFileSync(`${buildRoot}/ssh/Dockerfile`, `FROM ubuntu:24.04
@@ -209,10 +209,10 @@ CMD ["/usr/sbin/sshd","-D","-e"]
 function startStack() {
   configs();
   for (const v of ['data', 'tools', 'boxes']) sh(`docker volume create ${resource(v)}`);
-  sh(`docker create --name ${resource('boxes')} --user 1000:983 -v /var/run/docker.sock:/var/run/docker.sock -v ${resource('boxes')}:/boxes -e HOME=/tmp ${ctlImage} weave boxes /boxes/boxes.toml`);
+  sh(`docker create --name ${resource('boxes')} --user 1000:983 -v /var/run/docker.sock:/var/run/docker.sock -v ${resource('boxes')}:/boxes -e HOME=/tmp ${ctlImage} kobot boxes /boxes/boxes.toml`);
   sh(`docker cp ${runRoot}/boxes.toml ${resource('boxes')}:/boxes/boxes.toml`);
-  sh(`docker create --name ${resource('server')} --user 1000:1000 -v ${resource('data')}:/data -v ${resource('tools')}:/data/run -v ${resource('boxes')}:/boxes -e WEAVE_SECRET_TEST=do-not-leak -e PATH=/opt/fakebin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin -p 127.0.0.1:${port}:8790 ${ctlImage} weave serve /data/weave.toml`);
-  sh(`docker cp ${runRoot}/weave.toml ${resource('server')}:/data/weave.toml`);
+  sh(`docker create --name ${resource('server')} --user 1000:1000 -v ${resource('data')}:/data -v ${resource('tools')}:/data/run -v ${resource('boxes')}:/boxes -e KOBOT_SECRET_TEST=do-not-leak -e PATH=/opt/fakebin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin -p 127.0.0.1:${port}:8790 ${ctlImage} kobot serve /data/kobot.toml`);
+  sh(`docker cp ${runRoot}/kobot.toml ${resource('server')}:/data/kobot.toml`);
   sh(`docker start ${resource('boxes')}`);
   sh(`docker start ${resource('server')}`);
 }
@@ -225,7 +225,7 @@ async function waitUp() {
   throw new Error('server does not start: ' + shQuiet(`docker logs ${resource('server')} 2>&1`));
 }
 
-const boxOf = (agent) => shQuiet(`docker ps -a --filter label=weave.agent=${agent} --format '{{.Names}}'`).split('\n')[0];
+const boxOf = (agent) => shQuiet(`docker ps -a --filter label=kobot.agent=${agent} --format '{{.Names}}'`).split('\n')[0];
 const inspectBox = (name, fmt) => shQuiet(`docker inspect --format '${fmt}' ${name}`);
 
 async function runTests() {
@@ -293,7 +293,7 @@ async function runTests() {
   // Inspect the container limits and mounts from outside.
   const bname = boxOf(bob.id);
   is('box container exists with own name', bname.startsWith(`${imagePrefix}-`), true);
-  const labels = inspectBox(bname, '{{index .Config.Labels "weave.box"}} {{index .Config.Labels "weave.instance"}} {{index .Config.Labels "weave.agent"}}');
+  const labels = inspectBox(bname, '{{index .Config.Labels "kobot.box"}} {{index .Config.Labels "kobot.instance"}} {{index .Config.Labels "kobot.agent"}}');
   isIn('box labels', labels, ['1', bob.id]);
   const limits = inspectBox(bname, '{{.HostConfig.Memory}} {{.HostConfig.MemorySwap}} {{.HostConfig.NanoCpus}} {{.HostConfig.PidsLimit}} {{.Config.User}}');
   is('memory, swap, cpu, pids and user', limits, `${256 << 20} ${256 << 20} 1000000000 128 agent`);
@@ -301,22 +301,22 @@ async function runTests() {
   is('capabilities are dropped and limited', [caps.includes('"ALL"'), /NET_RAW|MKNOD|NET_ADMIN/.test(caps)], [true, false]);
   const mounts = inspectBox(bname, '{{range .Mounts}}{{.Type}}:{{.Name}}:{{.Destination}}:{{.RW}} {{end}}');
   const initialInstance = shQuiet(`docker exec ${resource('boxes')} cat /boxes/instance`);
-  isIn('only own home and tools', mounts, [`volume:${imagePrefix}-${initialInstance}-${bob.id}-home:/home/agent:true`, `volume:${resource('tools')}:/run/weave:false`]);
+  isIn('only own home and tools', mounts, [`volume:${imagePrefix}-${initialInstance}-${bob.id}-home:/home/agent:true`, `volume:${resource('tools')}:/run/kobot:false`]);
   is('no docker socket in the box', inspectBox(bname, '{{range .HostConfig.Binds}}{{.}} {{end}}').includes('docker.sock'), false);
   is('closed network by default', inspectBox(bname, '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}').trim().endsWith('-net'), true);
 
   // Escapes from inside the box.
-  is('database not reachable', (await runBox(bob, 'cat /data/weave.db')).status === 0, false);
-  is('no Weave data folder', (await runBox(bob, 'ls /data')).stdout.includes('weave.db'), false);
+  is('database not reachable', (await runBox(bob, 'cat /data/kobot.db')).status === 0, false);
+  is('no Kobot data folder', (await runBox(bob, 'ls /data')).stdout.includes('kobot.db'), false);
   is('no docker socket path', (await runBox(bob, 'ls -l /var/run/docker.sock')).status === 0, false);
   is('no docker socket by sudo', (await runBox(bob, 'sudo test -S /var/run/docker.sock')).status === 0, false);
   out = await runBox(bob, 'env');
   isIn('no server secrets in env', out.stdout, ['FAKE=', 'HOME=/home/agent']);
   is('server env secret not there', out.stdout.includes('do-not-leak'), false);
-  is('no Weave env names in the brain', /^WEAVE_/m.test(out.stdout), false);
+  is('no Kobot env names in the brain', /^KOBOT_/m.test(out.stdout), false);
   out = await runBox(bob, 'for p in /proc/[0-9]*; do tr "\\0" " " < $p/cmdline 2>/dev/null; echo; done');
-  is('no Weave server process visible', out.stdout.includes('weave serve'), false);
-  isIn('box processes only', out.stdout, ['/bin/sleep infinity', 'weave boxrun']);
+  is('no Kobot server process visible', out.stdout.includes('kobot serve'), false);
+  isIn('box processes only', out.stdout, ['/bin/sleep infinity', 'kobot boxrun']);
   const serverIp = inspectBox(resource('server'), '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}').trim();
   // Simpler: let node read the route itself and report whether any target answers.
   const probe = `node -e "const net=require('net'),fs=require('fs');const ifs=fs.readFileSync('/proc/net/route','utf8').trim().split('\\n').slice(1).map(l=>l.trim().split(/\\s+/)).find(c=>c[1]==='00000000');const h=(ifs?ifs[2]:'00000000').match(/../g).reverse().map(x=>parseInt(x,16)).join('.');const targets=[['127.0.0.1',8790],['${serverIp}',8790],[h,${port}]];let left=targets.length,hit=[];for(const [hh,pp] of targets){const s=net.connect({host:hh,port:pp});const t=setTimeout(()=>{s.destroy();if(--left===0)console.log(JSON.stringify(hit));},1200);s.on('connect',()=>{clearTimeout(t);hit.push(hh+':'+pp);s.destroy();if(--left===0)console.log(JSON.stringify(hit));});s.on('error',()=>{clearTimeout(t);s.destroy();if(--left===0)console.log(JSON.stringify(hit));});}"`;
@@ -330,8 +330,8 @@ async function runTests() {
   const kimIp = inspectBox(kimName, '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}').trim();
   const cross = `node -e "const net=require('net');const s=net.connect({host:'${kimIp}',port:22});const t=setTimeout(()=>{s.destroy();console.log('blocked')},1200);s.on('connect',()=>{clearTimeout(t);s.destroy();console.log('open')});s.on('error',()=>{clearTimeout(t);s.destroy();console.log('blocked')});"`;
   is('boxes cannot reach each other', (await runBox(bob, cross)).stdout.trim(), 'blocked');
-  // A symlink in the work folder cannot make Weave read its database.
-  out = await runBox(bob, 'ln -s /data/weave.db leak.db; ln -s /etc/hostname host-name');
+  // A symlink in the work folder cannot make Kobot read its database.
+  out = await runBox(bob, 'ln -s /data/kobot.db leak.db; ln -s /etc/hostname host-name');
   is('symlinks made', out.status, 0);
   const leak = await use('send_file', { path: 'leak.db' });
   is('symlink to database is refused', leak.startsWith('wrong'), true);
@@ -343,9 +343,9 @@ async function runTests() {
     is('container hostname only', content.trim().length >= 6 && !content.includes('do-not-leak'), true);
   }
 
-  // Tools run inside the box and still reach Weave over the mounted socket.
+  // Tools run inside the box and still reach Kobot over the mounted socket.
   is('remember inside box', (await use('remember', { text: 'Bob tested the box' })).startsWith('right (15): Remembered as'), true);
-  is('memory reached Weave', (await app.ask('memories')).memories.some((x) => x.text === 'Bob tested the box'), true);
+  is('memory reached Kobot', (await app.ask('memories')).memories.some((x) => x.text === 'Bob tested the box'), true);
   is('agents cannot change rights', (await use('set_rights', { mode: 'full' })).startsWith('wrong'), true);
   await app.ask({ save_skill: { id: '', name: 'box-skill', description: 'Inside the box', body: 'BOX SKILL BODY', on: true, all_agents: true, agents: [] } });
   is('a skill reaches an agent inside a shielded computer', [(await use('skills', {})).includes('box-skill'), (await use('read_skill', { name: 'box-skill' })).includes('BOX SKILL BODY')], [true, true]);
@@ -365,7 +365,7 @@ async function runTests() {
   is('box file made', out.status, 0);
   is('send_file from box', await use('send_file', { path: 'sent.txt' }), 'right (15): Sent.');
   const sent = app.events.map((e) => e.message?.parts?.[0]?.file).reverse().find((f) => f?.name === 'sent.txt');
-  is('file from box is in Weave', (await (await fetch(`${base}/files/${sent.id}/${encodeURIComponent(sent.name)}`, { headers: { cookie } })).text()).trim(), 'from the box');
+  is('file from box is in Kobot', (await (await fetch(`${base}/files/${sent.id}/${encodeURIComponent(sent.name)}`, { headers: { cookie } })).text()).trim(), 'from the box');
 
   // Closed network: no server, no private addresses, no sudo escape, but internet and DNS work.
   const hostProbe = `node -e "const fs=require('fs');const ifs=fs.readFileSync('/proc/net/route','utf8').trim().split('\\n').slice(1).map(l=>l.trim().split(/\\s+/)).find(c=>c[1]==='00000000');const h=(ifs?ifs[2]:'00000000').match(/../g).reverse().map(x=>parseInt(x,16)).join('.');fetch('http://'+h+':${listenPort}/',{signal:AbortSignal.timeout(1500)}).then(r=>r.text()).then(t=>console.log('OPEN:'+t)).catch(e=>console.log('BLOCKED'))"`;
@@ -385,7 +385,7 @@ async function runTests() {
   await wait(400);
   const fwIp = inspectBox(resource('fw-listen'), '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}').trim();
   const fwFetch = `node -e "fetch('http://${fwIp}:${listenPort}',{signal:AbortSignal.timeout(1500)}).then(r=>r.text()).then(t=>console.log('OPEN:'+t)).catch(e=>console.log('BLOCKED'))"`;
-  const guard = (mode) => sh(`docker run --rm --user 0:0 --network container:${resource('fw-box')} --cap-drop ALL --cap-add NET_ADMIN --entrypoint /usr/local/bin/weave ${boxImage} netguard ${mode}`);
+  const guard = (mode) => sh(`docker run --rm --user 0:0 --network container:${resource('fw-box')} --cap-drop ALL --cap-add NET_ADMIN --entrypoint /usr/local/bin/kobot ${boxImage} netguard ${mode}`);
   is('before guard the test listener is reachable', sh(`docker exec ${resource('fw-box')} ${fwFetch}`).trim(), 'OPEN:reachable');
   guard('closed');
   is('closed guard blocks private peer', sh(`docker exec ${resource('fw-box')} ${fwFetch}`).trim(), 'BLOCKED');
@@ -492,7 +492,7 @@ async function runTests() {
     await wait(60);
   }
   is('box refreshes login back to account', grew, true);
-  is('box login stays encrypted in db', shQuiet(`docker exec ${resource('server')} sh -c "grep -aq 'box-new' /data/weave.db /data/weave.db-wal && echo yes || echo no"`), 'no');
+  is('box login stays encrypted in db', shQuiet(`docker exec ${resource('server')} sh -c "grep -aq 'box-new' /data/kobot.db /data/kobot.db-wal && echo yes || echo no"`), 'no');
   const keyAcc = (await app.ask({ account_key: { service: 'qwen_token_plan', name: 'Box key', key: 'box-key-123456' } })).account;
   await app.ask({ save_agent: { ...acctAgent, account: keyAcc.id } });
   am = await app.talk(acctAgent.chat, 'run test -n "$QWEN_TOKEN_PLAN_API_KEY" && echo key || echo none');
@@ -547,7 +547,7 @@ async function runTests() {
   const closedSrv = (await app.ask({ save_ssh_server: { id: '', name: 'Closed network', host: serverIpForTest, port: 22, user: 'tester', host_key: scanLine || '', agents: [bob.id] } })).ssh_server;
   const closedTest = await app.ask({ ssh_test: { id: closedSrv.id, agent: bob.id } });
   is('closed network test explains which switch to turn on', [closedTest.refused?.other?.includes('own network is closed') || closedTest.refused?.other?.includes('Own network open'), closedTest.ssh_test], [true, undefined]);
-  is('SSH error has no command prefix', [closedTest.refused?.other?.includes('weave:'), closedTest.refused?.other?.includes('ssh:')], [false, false]);
+  is('SSH error has no command prefix', [closedTest.refused?.other?.includes('kobot:'), closedTest.refused?.other?.includes('ssh:')], [false, false]);
   out = await runBox(bob, `ssh -o BatchMode=yes -o ConnectTimeout=5 ${sshSrv.id} 'echo ssh-ok'`);
   is('agent uses its key through the box SSH config', [out.status, out.stdout.trim()], [0, 'ssh-ok']);
   out = await runBox(bob, 'stat -c %a ~/.ssh/id_ed25519; grep -c StrictHostKeyChecking ~/.ssh/config');
@@ -561,7 +561,7 @@ async function runTests() {
   sh(`docker exec ${resource('boxes')} sh -c 'echo OLD > /boxes/env-stale'`);
   const instance = shQuiet(`docker exec ${resource('boxes')} cat /boxes/instance`);
   // A measuring container that stays behind when boxes stops halfway a measurement.
-  const leftMeasure = (id) => sh(`docker create --label weave.measure=${id} --label weave.instance=${instance} --entrypoint /usr/bin/du --mount type=volume,source=${imagePrefix}-${instance}-${id}-home,destination=/home/agent,readonly ${boxImage} -sb /home/agent`).trim();
+  const leftMeasure = (id) => sh(`docker create --label kobot.measure=${id} --label kobot.instance=${instance} --entrypoint /usr/bin/du --mount type=volume,source=${imagePrefix}-${instance}-${id}-home,destination=/home/agent,readonly ${boxImage} -sb /home/agent`).trim();
   const staleMeasure = leftMeasure(kim.id);
   sh(`docker restart ${resource('boxes')}`);
   await wait(700);

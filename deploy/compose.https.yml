@@ -1,15 +1,15 @@
 # Your own web address with a certificate that renews itself. Use with compose.net.yml.
-# WEAVE_DOMAIN must point to this computer, and ports 80 and 443 must be reachable.
+# KOBOT_DOMAIN must point to this computer, and ports 80 and 443 must be reachable.
 services:
   https:
     image: caddy:2-alpine
     depends_on:
-      - weave
+      - kobot
     ports:
       - "80:80"
       - "443:443"
     environment:
-      WEAVE_DOMAIN: ${WEAVE_DOMAIN:?Set WEAVE_DOMAIN}
+      KOBOT_DOMAIN: ${KOBOT_DOMAIN:?Set KOBOT_DOMAIN}
     command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile"]
     volumes:
       - https:/data
@@ -18,16 +18,16 @@ services:
         target: /etc/caddy/Caddyfile
     networks:
       default:
-        ipv4_address: ${WEAVE_NET}.2
+        ipv4_address: ${KOBOT_NET}.2
     restart: unless-stopped
 volumes:
   https:
-    name: ${WEAVE_PROJECT}-https
+    name: ${KOBOT_PROJECT}-https
 configs:
   https-config:
     content: |
-      ${WEAVE_DOMAIN} {
-        ${WEAVE_TLS:-}
+      ${KOBOT_DOMAIN} {
+        ${KOBOT_TLS:-}
         encode gzip
-        reverse_proxy weave:8790
+        reverse_proxy kobot:8790
       }

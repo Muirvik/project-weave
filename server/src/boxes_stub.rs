@@ -3,14 +3,14 @@
 
 use std::path::Path;
 
-use weave_shared::{Computer, RightsMode};
+use kobot_shared::{Computer, RightsMode};
 
 use crate::config::Config;
 use crate::hub::{Hub, RIGHTS_BAD};
 
-pub const TOOLS_DIR: &str = "/run/weave";
-pub const TOOLS_SOCKET: &str = "/run/weave/tools.sock";
-pub const WEAVE_IN_BOX: &str = "/usr/local/bin/weave";
+pub const TOOLS_DIR: &str = "/run/kobot";
+pub const TOOLS_SOCKET: &str = "/run/kobot/tools.sock";
+pub const KOBOT_IN_BOX: &str = "/usr/local/bin/kobot";
 pub const BOX_HOME: &str = "/home/agent";
 pub const BOX_WORK: &str = "/home/agent/work";
 

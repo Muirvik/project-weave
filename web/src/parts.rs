@@ -1,10 +1,10 @@
 //! The small pieces that every screen uses.
 
+use kobot_shared::*;
 use leptos::ev::MouseEvent;
 use leptos::prelude::*;
-use weave_shared::*;
 
-use crate::state::{Place, weave};
+use crate::state::{Place, kobot};
 use crate::words::{self, t};
 
 /// Drawn on a grid of 24, with one kind of line.
@@ -60,7 +60,7 @@ pub fn Go(
     #[prop(optional)] label: &'static str,
     children: Children,
 ) -> impl IntoView {
-    let w = weave();
+    let w = kobot();
     let go = move |e: MouseEvent| {
         if !(e.ctrl_key() || e.meta_key() || e.shift_key()) {
             e.prevent_default();
@@ -140,7 +140,7 @@ pub fn Settings(
     #[prop(into)] options: Signal<Options>,
     #[prop(into)] change: Callback<Options>,
 ) -> impl IntoView {
-    let w = weave();
+    let w = kobot();
     let list = RwSignal::new(Vec::<Setting>::new());
     let busy = RwSignal::new(false);
     let problem = RwSignal::new(String::new());

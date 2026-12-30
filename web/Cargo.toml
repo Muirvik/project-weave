@@ -1,10 +1,10 @@
 [package]
-name = "weave-web"
+name = "kobot-web"
 version.workspace = true
 edition.workspace = true
 
 [dependencies]
-weave-shared.workspace = true
+kobot-shared.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 futures-channel = "0.3"

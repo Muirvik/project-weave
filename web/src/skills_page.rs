@@ -1,14 +1,14 @@
 //! Skills: the owner's list, the bundled library and safe imports, always shown before adding.
 
+use kobot_shared::*;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
-use weave_shared::*;
 
 use crate::parts::{Icon, Page, Sure};
-use crate::state::{Place, weave};
+use crate::state::{Place, kobot};
 use crate::words::{self, t};
 
 async fn file_bytes(file: web_sys::File) -> Option<Vec<u8>> {
@@ -41,7 +41,7 @@ async fn post_skill(kind: &str, bytes: Vec<u8>) -> Result<SkillPreview, Fault> {
 
 #[component]
 pub fn SkillsPage() -> impl IntoView {
-    let w = weave();
+    let w = kobot();
     let query = RwSignal::new(String::new());
     let editing = RwSignal::new(None::<Skill>);
     let viewing = RwSignal::new(None::<Skill>);

@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Weave
+Name=Kobot
 Comment=Your own AI agents
-Exec=weave-desktop
-Icon=weave-desktop
+Exec=kobot-desktop
+Icon=kobot-desktop
 Terminal=false
 Categories=Network;Office;

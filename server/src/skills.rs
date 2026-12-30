@@ -6,8 +6,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use kobot_shared::*;
 use serde::Deserialize;
-use weave_shared::*;
 
 use crate::clock;
 use crate::hub::{Hub, db};
@@ -179,7 +179,7 @@ pub fn read_for(hub: &Hub, agent: &str, name: &str) -> Result<String, String> {
         return Err("give the name of a skill".into());
     }
     let found = db(hub.store.all::<Skill>())
-        .map_err(|_| "Weave could not read its skills".to_string())?
+        .map_err(|_| "Kobot could not read its skills".to_string())?
         .into_iter()
         .find(|s| s.name == name);
     match found {
@@ -206,9 +206,9 @@ pub fn propose(
     let (name, description, body) = check_fields(name, description, body)?;
     let why: String = why.trim().chars().take(500).collect();
     let all: Vec<SkillProposal> = db(hub.store.all::<SkillProposal>())
-        .map_err(|_| "Weave could not read its proposals".to_string())?;
+        .map_err(|_| "Kobot could not read its proposals".to_string())?;
     let existing: Vec<Skill> =
-        db(hub.store.all::<Skill>()).map_err(|_| "Weave could not read its skills".to_string())?;
+        db(hub.store.all::<Skill>()).map_err(|_| "Kobot could not read its skills".to_string())?;
     let target = existing
         .iter()
         .find(|s| s.name == name)
@@ -227,7 +227,7 @@ pub fn propose(
             target,
             at: clock::now(),
         };
-        db(hub.store.put(&updated)).map_err(|_| "Weave could not keep the proposal".to_string())?;
+        db(hub.store.put(&updated)).map_err(|_| "Kobot could not keep the proposal".to_string())?;
         hub.live().publish(Event::SkillProposal(updated));
         return Ok(format!(
             "Proposed an update for skill {name:?} for the owner to keep."
@@ -249,7 +249,7 @@ pub fn propose(
         target,
         at: clock::now(),
     };
-    db(hub.store.put(&p)).map_err(|_| "Weave could not keep the proposal".to_string())?;
+    db(hub.store.put(&p)).map_err(|_| "Kobot could not keep the proposal".to_string())?;
     hub.live().publish(Event::SkillProposal(p));
     if improves {
         Ok(format!(
@@ -716,7 +716,7 @@ mod tests {
     use super::*;
 
     fn temp_hub() -> (Arc<Hub>, std::path::PathBuf) {
-        let dir = std::env::temp_dir().join(format!("weave-skills-{}", random(6)));
+        let dir = std::env::temp_dir().join(format!("kobot-skills-{}", random(6)));
         std::fs::create_dir_all(&dir).unwrap();
         let text = format!(
             "listen='127.0.0.1:1'\ndata='{}'\nweb='{}'\nzone='Europe/Amsterdam'\ntrusted_proxy='127.0.0.1'\n",
@@ -845,7 +845,7 @@ mod tests {
     #[test]
     fn the_bundled_library_can_be_searched_and_read_without_the_old_server() {
         let web = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../web/static");
-        let dir = std::env::temp_dir().join(format!("weave-skills-lib-{}", random(6)));
+        let dir = std::env::temp_dir().join(format!("kobot-skills-lib-{}", random(6)));
         std::fs::create_dir_all(&dir).unwrap();
         let text = format!(
             "listen='127.0.0.1:1'\ndata='{}'\nweb='{}'\nzone='Europe/Amsterdam'\ntrusted_proxy='127.0.0.1'\n",

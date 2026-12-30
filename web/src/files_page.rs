@@ -1,13 +1,13 @@
 //! All files with search, kind, chat and agent filters, a preview for images, PDF
 //! and text, a download link and deletion with confirmation.
 
+use kobot_shared::*;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use weave_shared::*;
 
 use crate::line::address;
 use crate::parts::{Go, Icon, Page, Sure};
-use crate::state::{Place, weave};
+use crate::state::{Place, kobot};
 use crate::words::{self, t};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -114,7 +114,7 @@ fn TextPreview(entry: FileEntry) -> impl IntoView {
 
 #[component]
 fn Preview(entry: FileEntry, on_delete: Callback<()>, on_back: Callback<()>) -> impl IntoView {
-    let w = weave();
+    let w = kobot();
     let file = entry.file.clone();
     let to = address(&file);
     let kind = kind_of(&file);
@@ -173,7 +173,7 @@ fn Preview(entry: FileEntry, on_delete: Callback<()>, on_back: Callback<()>) -> 
 
 #[component]
 pub fn FilesPage() -> impl IntoView {
-    let w = weave();
+    let w = kobot();
     let files = RwSignal::new(Vec::<FileEntry>::new());
     let loading = RwSignal::new(true);
     let search = RwSignal::new(String::new());

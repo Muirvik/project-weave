@@ -90,7 +90,7 @@ fn script_command(brain: &config::Brain) -> Command {
 
 impl Client {
     /// Starts the program in `folder` and shakes hands. It gets only the environment
-    /// it needs, never that of Weave itself.
+    /// it needs, never that of Kobot itself.
     pub async fn start(
         brain: &config::Brain,
         home: &Path,
@@ -107,13 +107,13 @@ impl Client {
         #[cfg(not(windows))]
         let mut command = base_command(brain);
         command.current_dir(folder).env_clear();
-        // Full rights means the real environment of the user, without Weave's own
+        // Full rights means the real environment of the user, without Kobot's own
         // connection details. The brain may use local programs and its home.
         for (name, value) in std::env::vars_os() {
             if !name
                 .to_string_lossy()
                 .to_ascii_uppercase()
-                .starts_with("WEAVE_")
+                .starts_with("KOBOT_")
             {
                 command.env(name, value);
             }
@@ -327,7 +327,7 @@ async fn ready(mut client: Client) -> Result<Client, Problem> {
         json!({
             "protocolVersion": 1,
             "clientCapabilities": { "session": { "configOptions": { "boolean": {} }, "notices": {} } },
-            "clientInfo": { "name": "weave", "title": "Weave", "version": env!("CARGO_PKG_VERSION") },
+            "clientInfo": { "name": "kobot", "title": "Kobot", "version": env!("CARGO_PKG_VERSION") },
         }),
     );
     let hello = tokio::time::timeout(Duration::from_secs(90), hello)

@@ -1,21 +1,23 @@
 #!/usr/bin/env bash
-# Installs Weave on a Linux computer or server, one question at a time.
+# Installs Kobot on a Linux computer or server, one question at a time.
 #
-#   curl -fsSL https://raw.githubusercontent.com/Muirvik/project-weave/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/Muirvik/kobot/main/install.sh | bash
 #
 # or, from a copy of the source:  ./install.sh
-# Afterwards the same program is there as `weave-server` (status, update, backup, uninstall).
-# Everything lives in ~/.local/share/weave-server and in Docker volumes that start with "weave".
+# Afterwards the same program is there as `kobot-server` (status, update, backup, uninstall).
+# Everything lives in ~/.local/share/kobot-server and in Docker volumes that start with "kobot".
 set -euo pipefail
 
-REPO=${WEAVE_REPO:-Muirvik/project-weave}
-DOWNLOADS=${WEAVE_DOWNLOADS:-https://github.com/$REPO/releases/latest/download}
-SOURCE=${WEAVE_SOURCE:-https://github.com/$REPO/archive/refs/heads/main.tar.gz}
-BASE=${WEAVE_DIR:-$HOME/.local/share/weave-server}
-if [ -z "${WEAVE_DIR:-}" ] && [ "$(basename "$0")" = weave-server ] && [ -L "$0" ]; then
+REPO=${KOBOT_REPO:-Muirvik/kobot}
+DOWNLOADS=${KOBOT_DOWNLOADS:-https://github.com/$REPO/releases/latest/download}
+SOURCE=${KOBOT_SOURCE:-https://github.com/$REPO/archive/refs/heads/main.tar.gz}
+BASE=${KOBOT_DIR:-$HOME/.local/share/kobot-server}
+if [ -z "${KOBOT_DIR:-}" ] && [ "$(basename "$0")" = kobot-server ] && [ -L "$0" ]; then
   BASE=$(dirname "$(dirname "$(readlink -f "$0")")")
 fi
-UNIT=weave-server.service
+# Until version 0.2.0 Kobot was called Weave. An installation from then moves over, see move_in below.
+OLD_BASE=${WEAVE_DIR:-$(dirname "$BASE")/weave-server}
+UNIT=kobot-server.service
 UNITS=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
 
 # ---- words ----------------------------------------------------------------
@@ -30,13 +32,13 @@ die() { printf '\n%s%s%s\n' "$red" "$(t "$1" "$2")" "$plain" >&2; exit 1; }
 
 usage() {
   say "Gebruik: install.sh [keuzes]           installeren, met vragen
-        weave-server status             draait Weave, en op welk adres
-        weave-server link               het adres, en de startlink zolang er geen eigenaar is
-        weave-server start | stop
-        weave-server backup             kopie van je gegevens maken
-        weave-server update             nieuwste versie, met vooraf een kopie
-        weave-server uninstall          Weave weghalen, je gegevens blijven staan
-        weave-server uninstall --erase-data   ook alle gegevens wissen
+        kobot-server status             draait Kobot, en op welk adres
+        kobot-server link               het adres, en de startlink zolang er geen eigenaar is
+        kobot-server start | stop
+        kobot-server backup             kopie van je gegevens maken
+        kobot-server update             nieuwste versie, met vooraf een kopie
+        kobot-server uninstall          Kobot weghalen, je gegevens blijven staan
+        kobot-server uninstall --erase-data   ook alle gegevens wissen
 
 Keuzes, voor installeren zonder vragen:
   --yes                      geen vragen, wat je niet noemt krijgt de aanbevolen keuze
@@ -44,17 +46,17 @@ Keuzes, voor installeren zonder vragen:
   --rights shielded|full     elke AI een eigen afgeschermde computer, of volledige rechten
   --reach domain|proxy|home  eigen webadres met https, eigen proxy, of alleen het thuisnetwerk
   --domain NAAM              webadres, bij domain en proxy
-  --bind IP  --proxy IP      bij proxy: waar Weave luistert en waar de proxy staat (of: --proxy here)
+  --bind IP  --proxy IP      bij proxy: waar Kobot luistert en waar de proxy staat (of: --proxy here)
   --port NUMMER              standaard 8790
   --programs yes|no          bij volledige rechten: ontbrekende AI-programma's installeren
   --lang nl|en" "Usage: install.sh [choices]             install, with questions
-       weave-server status              is Weave running, and at which address
-       weave-server link                the address, and the start link while there is no owner
-       weave-server start | stop
-       weave-server backup              make a copy of your data
-       weave-server update              newest version, with a copy made first
-       weave-server uninstall           remove Weave, your data stays
-       weave-server uninstall --erase-data   erase all data too
+       kobot-server status              is Kobot running, and at which address
+       kobot-server link                the address, and the start link while there is no owner
+       kobot-server start | stop
+       kobot-server backup              make a copy of your data
+       kobot-server update              newest version, with a copy made first
+       kobot-server uninstall           remove Kobot, your data stays
+       kobot-server uninstall --erase-data   erase all data too
 
 Choices, to install without questions:
   --yes                      no questions, anything you leave out gets the recommended choice
@@ -62,7 +64,7 @@ Choices, to install without questions:
   --rights shielded|full     a shielded computer for each AI, or full rights
   --reach domain|proxy|home  own web address with https, own proxy, or only the home network
   --domain NAME              web address, with domain and proxy
-  --bind IP  --proxy IP      with proxy: where Weave listens and where the proxy is (or: --proxy here)
+  --bind IP  --proxy IP      with proxy: where Kobot listens and where the proxy is (or: --proxy here)
   --port NUMBER              8790 unless you say otherwise
   --programs yes|no          with full rights: install missing AI programs
   --lang nl|en"
@@ -183,8 +185,8 @@ need_docker() {
     else
       local how="curl -fsSL https://get.docker.com | sudo sh"
       ! have pacman || how="sudo pacman -S docker docker-compose docker-buildx"
-      agree "Docker ontbreekt. Weave gebruikt het om alles klaar te zetten. Nu installeren? ($how)" \
-        "Docker is missing. Weave uses it to get everything ready. Install it now? ($how)" ||
+      agree "Docker ontbreekt. Kobot gebruikt het om alles klaar te zetten. Nu installeren? ($how)" \
+        "Docker is missing. Kobot uses it to get everything ready. Install it now? ($how)" ||
         die "Zonder Docker gaat het niet verder." "This cannot continue without Docker."
       say "Docker installeren ..." "Installing Docker ..."
       as_root true
@@ -216,7 +218,7 @@ save() {
   mv "$BASE/settings.new" "$BASE/settings"
 }
 load() {
-  [ -f "$BASE/settings" ] || die "Weave is hier nog niet geinstalleerd." "Weave is not installed here yet."
+  [ -f "$BASE/settings" ] || die "Kobot is hier nog niet geinstalleerd." "Kobot is not installed here yet."
   local language=${ASKED_LANGUAGE:-}
   # shellcheck disable=SC1091
   . "$BASE/settings"
@@ -242,15 +244,15 @@ stack() {
   if [ -n "$NET" ]; then extra=net; fi
   if [ "$REACH" = domain ]; then extra="net https"; proxy=$NET.2; elif [ "$PROXY" = here ]; then proxy=$NET.1; fi
   [ "${DOCKER[0]}" != sudo ] || lift=(sudo)
-  "${lift[@]}" env WEAVE_TAG="$TAG" WEAVE_PROJECT="$PROJECT" WEAVE_PORT="$PORT" WEAVE_BIND="$BIND" WEAVE_PROXY="$proxy" \
-    WEAVE_PUBLIC_URL="$(public_url)" WEAVE_ZONE="$ZONE" WEAVE_NET="$NET" WEAVE_DOMAIN="$DOMAIN" WEAVE_TLS="${WEAVE_TLS:-}" \
-    WEAVE_EXTRA="$extra" "$BASE/app/deploy/install.sh" shielded "$@"
+  "${lift[@]}" env KOBOT_TAG="$TAG" KOBOT_PROJECT="$PROJECT" KOBOT_PORT="$PORT" KOBOT_BIND="$BIND" KOBOT_PROXY="$proxy" \
+    KOBOT_PUBLIC_URL="$(public_url)" KOBOT_ZONE="$ZONE" KOBOT_NET="$NET" KOBOT_DOMAIN="$DOMAIN" KOBOT_TLS="${KOBOT_TLS:-}" \
+    KOBOT_EXTRA="$extra" "$BASE/app/deploy/install.sh" shielded "$@"
 }
-# The web address in front of a Weave with full rights.
+# The web address in front of a Kobot with full rights.
 outside() {
   local lift=()
   [ "${DOCKER[0]}" != sudo ] || lift=(sudo)
-  "${lift[@]}" env WEAVE_PROJECT="$PROJECT" WEAVE_PORT="$PORT" WEAVE_DOMAIN="$DOMAIN" WEAVE_TLS="${WEAVE_TLS:-}" \
+  "${lift[@]}" env KOBOT_PROJECT="$PROJECT" KOBOT_PORT="$PORT" KOBOT_DOMAIN="$DOMAIN" KOBOT_TLS="${KOBOT_TLS:-}" \
     docker compose -f "$BASE/app/deploy/compose.outside.yml" -p "$PROJECT" "$@"
 }
 user_units() { XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)} systemctl --user "$@"; }
@@ -275,7 +277,7 @@ healthy() {
   return 1
 }
 
-# The https part starts a moment later than Weave itself; it may take longer when the certificate is new.
+# The https part starts a moment later than Kobot itself; it may take longer when the certificate is new.
 front() {
   [ "$REACH" = domain ] || return 0
   for _ in $(seq 1 10); do
@@ -286,7 +288,7 @@ front() {
 
 start_code() {
   if [ "$RIGHTS" = shielded ]; then
-    "${DOCKER[@]}" exec "$PROJECT-weave-1" cat /data/setup-code 2>/dev/null || true
+    "${DOCKER[@]}" exec "$PROJECT-kobot-1" cat /data/setup-code 2>/dev/null || true
   else
     cat "$BASE/data/setup-code" 2>/dev/null || true
   fi
@@ -302,12 +304,12 @@ De link werkt een keer. Deel hem met niemand: wie hem gebruikt, wordt eigenaar."
       "There you create the owner, connect an AI and make your first agent.
 The link works once. Do not share it: whoever uses it becomes the owner."
   else
-    head_ "Weave staat op:" "Weave is at:"
+    head_ "Kobot staat op:" "Kobot is at:"
     printf '\n  %s\n\n' "$(address)"
   fi
 }
 
-# ---- getting Weave --------------------------------------------------------
+# ---- getting Kobot --------------------------------------------------------
 
 # Puts a new version in $BASE/app.new, ready to use.
 fetch() {
@@ -316,14 +318,14 @@ fetch() {
   rm -rf "$new"; mkdir -p "$new"
   if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then here=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd); fi
   if [ -n "$here" ] && [ "$here" != "$BASE/app" ] && [ -f "$here/deploy/compose.shielded.yml" ]; then
-    head_ "Weave uit $here gebruiken" "Using Weave from $here"
+    head_ "Kobot uit $here gebruiken" "Using Kobot from $here"
     if [ -f "$here/RELEASE" ]; then tar -C "$here" -cf - . | tar -C "$new" -xf -; return; fi
     tar -C "$here" --exclude=./.git --exclude=./.test --exclude=target --exclude=node_modules --exclude=./web/dist -cf - . | tar -C "$new" -xf -
   else
-    head_ "Weave ophalen" "Getting Weave"
+    head_ "Kobot ophalen" "Getting Kobot"
     pack=$BASE/download.tar.gz
-    if curl -fsSL --retry 2 -o "$pack" "$DOWNLOADS/weave-linux-x64.tar.gz" 2>/dev/null; then
-      sum=$(curl -fsSL --retry 2 "$DOWNLOADS/SHA256SUMS" | awk '$2 ~ /^\*?weave-linux-x64\.tar\.gz$/ {print $1}') || true
+    if curl -fsSL --retry 2 -o "$pack" "$DOWNLOADS/kobot-linux-x64.tar.gz" 2>/dev/null; then
+      sum=$(curl -fsSL --retry 2 "$DOWNLOADS/SHA256SUMS" | awk '$2 ~ /^\*?kobot-linux-x64\.tar\.gz$/ {print $1}') || true
       if [ -z "$sum" ] || [ "$sum" != "$(sha256sum "$pack" | cut -d' ' -f1)" ]; then
         rm -f "$pack"
         die "De download klopt niet met zijn controlegetal. Er is niets veranderd." "The download does not match its checksum. Nothing has changed."
@@ -348,17 +350,17 @@ build_source() {
     agree "Er is maar $memory MB geheugen vrij en bouwen vraagt ongeveer 2500 MB. Toch proberen?" \
       "Only $memory MB of memory is free and building needs about 2500 MB. Try anyway?" || die "Gestopt." "Stopped."
   fi
-  say "Er is nog geen kant-en-klare download, dus Weave wordt hier gebouwd. Dat duurt vaak 5 tot 20 minuten." \
-    "There is no ready-made download yet, so Weave is built here. That often takes 5 to 20 minutes."
+  say "Er is nog geen kant-en-klare download, dus Kobot wordt hier gebouwd. Dat duurt vaak 5 tot 20 minuten." \
+    "There is no ready-made download yet, so Kobot is built here. That often takes 5 to 20 minutes."
   jobs=$((memory / 1200)); [ "$jobs" -ge 1 ] || jobs=1
   [ "$jobs" -le "$(nproc)" ] || jobs=$(nproc)
-  quietly "${DOCKER[@]}" build --build-arg "JOBS=$jobs" -f "$new/deploy/source.Dockerfile" -t "weave-source:$NEW_TAG" "$new"
-  box=$("${DOCKER[@]}" create "weave-source:$NEW_TAG")
+  quietly "${DOCKER[@]}" build --build-arg "JOBS=$jobs" -f "$new/deploy/source.Dockerfile" -t "kobot-source:$NEW_TAG" "$new"
+  box=$("${DOCKER[@]}" create "kobot-source:$NEW_TAG")
   mkdir -p "$new/target/release"
-  "${DOCKER[@]}" cp -q "$box:/weave" "$new/target/release/weave"
+  "${DOCKER[@]}" cp -q "$box:/kobot" "$new/target/release/kobot"
   "${DOCKER[@]}" cp -q "$box:/web" "$new/web/dist"
   "${DOCKER[@]}" rm "$box" >/dev/null
-  "${DOCKER[@]}" image rm "weave-source:$NEW_TAG" >/dev/null 2>&1 || true
+  "${DOCKER[@]}" image rm "kobot-source:$NEW_TAG" >/dev/null 2>&1 || true
   [ "${DOCKER[0]}" != sudo ] || sudo chown -R "$(id -u):$(id -g)" "$new"
 }
 
@@ -378,7 +380,7 @@ images() {
   local lift=()
   head_ "De programma's voor de agents klaarzetten (ongeveer 3,5 GB)" "Getting the programs for the agents ready (about 3.5 GB)"
   [ "${DOCKER[0]}" != sudo ] || lift=(sudo)
-  quietly "${lift[@]}" env WEAVE_TAG="$NEW_TAG" "$BASE/app.new/deploy/build.sh"
+  quietly "${lift[@]}" env KOBOT_TAG="$NEW_TAG" "$BASE/app.new/deploy/build.sh"
 }
 
 swap_in() {
@@ -390,7 +392,7 @@ swap_in() {
 command_link() {
   mkdir -p "$HOME/.local/bin"
   chmod +x "$BASE/app/install.sh"
-  ln -sfn "$BASE/app/install.sh" "$HOME/.local/bin/weave-server"
+  ln -sfn "$BASE/app/install.sh" "$HOME/.local/bin/kobot-server"
 }
 
 # ---- full rights: AI programs and the service -----------------------------
@@ -432,12 +434,12 @@ programs() {
           528ca8f31e1260ac12e3a1898227637fec5254fd0286f0b56dbe740b8ba87217 opencode ;;
       codex-acp) npm_program @agentclientprotocol/codex-acp@2.18.0 codex-acp codex ;;
       qwen) npm_program @qwen-code/qwen-code@0.33.1 qwen ;;
-    esac || say "  $p is niet gelukt. Weave werkt ook zonder; probeer het later met: weave-server update" \
-      "  $p did not work. Weave works without it; try again later with: weave-server update"
+    esac || say "  $p is niet gelukt. Kobot werkt ook zonder; probeer het later met: kobot-server update" \
+      "  $p did not work. Kobot works without it; try again later with: kobot-server update"
   done
 }
 
-# Two of the AI programs need Node.js 22 or newer. If it is not there, Weave gets its own copy, only for itself.
+# Two of the AI programs need Node.js 22 or newer. If it is not there, Kobot gets its own copy, only for itself.
 own_node() {
   local path found name=node-v24.24.0-linux-x64 c; path=$(brain_path):$PATH
   found=$(PATH="$path" node --version 2>/dev/null || true); found=${found#v}; found=${found%%.*}
@@ -457,16 +459,16 @@ npm_program() { # package commands...
   done
 }
 
-toml() { # key value: replaces one line of weave.toml
+toml() { # key value: replaces one line of kobot.toml
   local value=${2//\\/\\\\}; value=${value//&/\\&}; value=${value//|/\\|}
-  sed -i "s|^$1 = .*|$1 = $value|" "$BASE/weave.toml"
+  sed -i "s|^$1 = .*|$1 = $value|" "$BASE/kobot.toml"
 }
 service() {
   local proxy=$PROXY
   case "$proxy" in here|'') proxy=127.0.0.1 ;; esac
-  if [ ! -f "$BASE/weave.toml" ]; then
-    cp "$BASE/app/deploy/weave-full.toml" "$BASE/weave.toml"
-    chmod 600 "$BASE/weave.toml"
+  if [ ! -f "$BASE/kobot.toml" ]; then
+    cp "$BASE/app/deploy/kobot-full.toml" "$BASE/kobot.toml"
+    chmod 600 "$BASE/kobot.toml"
     toml container false
   fi
   toml listen "\"$BIND:$PORT\""
@@ -476,14 +478,14 @@ service() {
   toml trusted_proxy "\"$proxy\""
   toml public_url "\"$(public_url)\""
   mkdir -p "$BASE/data" "$UNITS"; chmod 700 "$BASE/data"
-  "$BASE/app/target/release/weave" check "$BASE/weave.toml" >/dev/null || return 1
+  "$BASE/app/target/release/kobot" check "$BASE/kobot.toml" >/dev/null || return 1
   cat >"$UNITS/$UNIT" <<UNIT_END
 [Unit]
-Description=Weave, your own AI agents
+Description=Kobot, your own AI agents
 After=network-online.target
 
 [Service]
-ExecStart="$BASE/app/target/release/weave" serve "$BASE/weave.toml"
+ExecStart="$BASE/app/target/release/kobot" serve "$BASE/kobot.toml"
 Environment="PATH=$(brain_path)"
 WorkingDirectory=%h
 Restart=on-failure
@@ -511,7 +513,7 @@ backup() {
   file=$(mktemp "$BASE/backups/$(date +%Y%m%d-%H%M%S%N).XXXXXX.part") || return 1
   if ! (umask 077
     if [ "$RIGHTS" = shielded ]; then
-      "${DOCKER[@]}" run --rm -u 0 --entrypoint tar -v "$PROJECT-data:/data:ro" "weave-eigen:$TAG" -C /data --exclude=./run -czf - . >"$file"
+      "${DOCKER[@]}" run --rm -u 0 --entrypoint tar -v "$PROJECT-data:/data:ro" "kobot:$TAG" -C /data --exclude=./run -czf - . >"$file"
     else
       tar -C "$BASE/data" --exclude=./run -czf - . >"$file"
     fi) || ! valid_backup "$file"; then
@@ -524,13 +526,13 @@ backup() {
   say "Kopie van je gegevens: $LAST_BACKUP" "Copy of your data: $LAST_BACKUP"
 }
 valid_backup() {
-  gzip -t "$1" && tar -tzf "$1" ./weave.db >/dev/null
+  gzip -t "$1" && tar -tzf "$1" ./kobot.db >/dev/null
 }
 # Pause writes to SQLite and files together. Leave a stopped installation stopped.
 manual_backup() (
   local active
   if [ "$RIGHTS" = shielded ]; then
-    active=$("${DOCKER[@]}" inspect -f '{{.State.Running}}' "$PROJECT-weave-1")
+    active=$("${DOCKER[@]}" inspect -f '{{.State.Running}}' "$PROJECT-kobot-1")
   elif user_units is-active --quiet "$UNIT"; then active=true
   elif [ "$?" = 3 ]; then active=false
   else die "Kan de status niet bepalen." "Cannot determine service state."; fi
@@ -543,7 +545,7 @@ manual_backup() (
 put_back() { # file
   valid_backup "$1" || die "Ongeldige back-up." "Invalid backup."
   if [ "$RIGHTS" = shielded ]; then
-    "${DOCKER[@]}" run --rm -i -u 0 --entrypoint sh -v "$PROJECT-data:/data" "weave-eigen:$TAG" \
+    "${DOCKER[@]}" run --rm -i -u 0 --entrypoint sh -v "$PROJECT-data:/data" "kobot:$TAG" \
       -c 'find /data -mindepth 1 -maxdepth 1 ! -name run -exec rm -rf {} + && tar -C /data -xzpf -' <"$1"
   else
     find "$BASE/data" -mindepth 1 -maxdepth 1 ! -name run -exec rm -rf {} +
@@ -563,16 +565,97 @@ free_net() {
   die "Er is geen vrij intern netwerk te vinden." "No free internal network was found."
 }
 
-install() {
-  [ "$(uname -s)" = Linux ] || die "Dit script is voor Linux. Voor Windows is er WeaveSetup, zie de README." "This script is for Linux. For Windows there is WeaveSetup, see the README."
-  [ "$(uname -m)" = x86_64 ] || die "Weave werkt nu alleen op computers met een 64-bits Intel- of AMD-processor (x86_64)." "Weave only works on computers with a 64-bit Intel or AMD processor (x86_64) for now."
-  local p; for p in curl tar gzip sha256sum awk sed; do have "$p" || die "Het programma $p ontbreekt. Installeer het en start opnieuw." "The program $p is missing. Install it and start again."; done
-  [ ! -f "$BASE/settings" ] || die "Weave staat er al. Gebruik: weave-server update, status of uninstall." "Weave is already installed. Use: weave-server update, status or uninstall."
+check_room() {
+  local room; room=$(df -Pm "$HOME" | awk 'NR == 2 {print $4}')
+  [ "$room" -ge 12000 ] || agree "Er is maar $room MB vrij op de schijf en Kobot vraagt ongeveer 12000 MB. Toch doorgaan?" \
+    "Only $room MB is free on the disk and Kobot needs about 12000 MB. Continue anyway?" || die "Gestopt." "Stopped."
+}
 
-  head_ "Weave installeren" "Installing Weave"
+# ---- moving over from Weave ----------------------------------------------
+
+old_server() { WEAVE_DIR=$OLD_BASE "$OLD_BASE/app/install.sh" "$@" --lang "$LANGUAGE" 9>&-; }
+
+# Puts everything back as it was: the new installation goes, the old one runs again.
+undo_move() {
+  trap - EXIT INT TERM HUP
+  if [ "$copied" = 1 ]; then
+    if [ -d "$BASE/app" ]; then
+      (YES=1 ERASE=0; save; uninstall) >/dev/null 2>&1 || true
+    fi
+    if [ "$RIGHTS" = shielded ]; then
+      "${DOCKER[@]}" volume ls -q --filter "name=^$PROJECT-(data|tools|boxes|https|box-.*)$" | xargs -r "${DOCKER[@]}" volume rm >/dev/null || true
+    fi
+    rm -rf "$BASE/data" "$BASE/programs" "$BASE/kobot.toml" "$BASE/settings" "$BASE/settings.old"
+  fi
+  rm -rf "$BASE/app.new"
+  if [ "$ran" = 1 ] && ! old_server start >/dev/null 2>&1; then
+    die "Overzetten is niet gelukt en Weave start niet. Probeer: weave-server start" "Moving over failed and Weave does not start. Try: weave-server start"
+  fi
+  die "Overzetten is niet gelukt. Weave staat weer zoals het was. Meer in $BASE/install.log" \
+    "Moving over failed. Weave is back as it was. See $BASE/install.log"
+}
+
+# The old installation keeps running until the new one is ready to start.
+move_in() (
+  local language=$LANGUAGE old_project old_net copied=0 ran=0 lift=()
+  # shellcheck disable=SC1091
+  . "$OLD_BASE/settings"
+  LANGUAGE=$language old_project=$PROJECT old_net=$NET
+  head_ "Weave heet nu Kobot" "Weave is now called Kobot"
+  agree "Je Weave overzetten naar Kobot? Je agents, gesprekken, logins en adres blijven. De oude gegevens blijven als kopie staan." \
+    "Move your Weave to Kobot? Your agents, chats, logins and address stay. The old data stays as a copy." || die "Er is niets veranderd." "Nothing has changed."
+  PROJECT=${KOBOT_PROJECT:-kobot} OLD_TAG="" NET=""
+  check_project
+  NEW_TAG=0.2.0-$(date +%Y%m%d%H%M%S%N)
+  if [ "$RIGHTS" = shielded ] || [ "$REACH" = domain ]; then need_docker; fi
+  [ "${DOCKER[0]:-}" != sudo ] || lift=(sudo)
+  if [ "$RIGHTS" = shielded ] && [ -n "$({ "${DOCKER[@]}" ps -aq --filter "label=com.docker.compose.project=$PROJECT"
+    "${DOCKER[@]}" volume ls -q --filter "name=^$PROJECT-(data|tools|boxes|https|box-.*)$"; })" ]; then
+    die "Er staat al iets met de naam $PROJECT in Docker. Kies een andere naam: KOBOT_PROJECT=kobot2 $0" "Something named $PROJECT is already in Docker. Choose another name: KOBOT_PROJECT=kobot2 $0"
+  fi
+  [ -z "$old_net" ] || NET=$(free_net)
+  check_room
+  fetch
+  if [ "$RIGHTS" = shielded ]; then images; fi
+
+  head_ "Je gegevens overzetten" "Moving your data over"
+  if healthy 2; then ran=1; fi
+  trap undo_move EXIT
+  trap 'exit 1' INT TERM HUP
+  old_server stop
+  copied=1
+  if [ "$RIGHTS" = shielded ]; then
+    "${lift[@]}" "$BASE/app.new/deploy/move-in.sh" volumes "$old_project" "$PROJECT" "kobot:$NEW_TAG" >"$BASE/install.log" 2>&1
+  else
+    "$BASE/app.new/deploy/move-in.sh" files "$OLD_BASE" "$BASE" >"$BASE/install.log" 2>&1
+  fi
+  swap_in
+  TAG=$NEW_TAG
+  if [ "$RIGHTS" = full ]; then programs; service; fi
+  save
+  command_link
+  begin >>"$BASE/install.log" 2>&1
+  healthy
+  trap - EXIT INT TERM HUP
+  old_server uninstall --yes >>"$BASE/install.log" 2>&1 ||
+    say "Het oude programma opruimen is niet gelukt. Doe het later met: weave-server uninstall" "Removing the old program failed. Do it later with: weave-server uninstall"
+  say "Overgezet. De oude gegevens staan nog in $OLD_BASE$([ "$RIGHTS" = full ] || printf ' en in Docker-volumes die met %s- beginnen' "$old_project")." \
+    "Moved over. The old data is still in $OLD_BASE$([ "$RIGHTS" = full ] || printf ' and in Docker volumes that start with %s-' "$old_project")."
+  show_link
+)
+
+install() {
+  [ "$(uname -s)" = Linux ] || die "Dit script is voor Linux. Voor Windows is er KobotSetup, zie de README." "This script is for Linux. For Windows there is KobotSetup, see the README."
+  [ "$(uname -m)" = x86_64 ] || die "Kobot werkt nu alleen op computers met een 64-bits Intel- of AMD-processor (x86_64)." "Kobot only works on computers with a 64-bit Intel or AMD processor (x86_64) for now."
+  local p; for p in curl tar gzip sha256sum awk sed; do have "$p" || die "Het programma $p ontbreekt. Installeer het en start opnieuw." "The program $p is missing. Install it and start again."; done
+  [ ! -f "$BASE/settings" ] || die "Kobot staat er al. Gebruik: kobot-server update, status of uninstall." "Kobot is already installed. Use: kobot-server update, status or uninstall."
+
+  if [ -f "$OLD_BASE/settings" ] && [ ! -e "$BASE/data" ] && [ ! -e "$BASE/settings.old" ]; then move_in; return; fi
+
+  head_ "Kobot installeren" "Installing Kobot"
   [ "$YES" = 1 ] || say "Een paar vragen, daarna gaat het vanzelf. Enter kiest steeds nummer 1." "A few questions, then it runs by itself. Enter picks number 1 each time."
 
-  pick PLACE "$(t "Waar gebruik je Weave?" "Where will you use Weave?")" \
+  pick PLACE "$(t "Waar gebruik je Kobot?" "Where will you use Kobot?")" \
     "pc|$(t "Alleen op deze computer" "Only on this computer")" \
     "server|$(t "Ook vanaf mijn telefoon en andere computers (deze computer is de server)" "From my phone and other computers too (this computer is the server)")"
   one_of "$PLACE" pc server || die "--place is pc of server." "--place is pc or server."
@@ -594,20 +677,20 @@ install() {
     case "$REACH" in
       domain|proxy)
         DOMAIN=${DOMAIN#https://}; DOMAIN=${DOMAIN%/}
-        fill DOMAIN "$(t "Welk webadres? Bijvoorbeeld weave.example.com:" "Which web address? For example weave.example.com:")" "" is_domain ;;
+        fill DOMAIN "$(t "Welk webadres? Bijvoorbeeld kobot.example.com:" "Which web address? For example kobot.example.com:")" "" is_domain ;;
       home) BIND=0.0.0.0 ;;
     esac
     if [ "$REACH" = proxy ]; then
       fill PROXY "$(t "Op welk IP-adres staat de proxy? Typ here als hij op deze computer draait:" "At which IP address is the proxy? Type here if it runs on this computer:")" here is_proxy
       if [ "$PROXY" != here ]; then
         BIND=$BIND_ASKED
-        fill BIND "$(t "Op welk adres van deze computer moet Weave luisteren?" "On which address of this computer should Weave listen?")" "$(own_ip)" is_ip
+        fill BIND "$(t "Op welk adres van deze computer moet Kobot luisteren?" "On which address of this computer should Kobot listen?")" "$(own_ip)" is_ip
       fi
     else PROXY=""; fi
     if [ "$REACH" = domain ]; then
       local n; for n in 80 443; do
-        ! port_used "$n" || die "Poort $n is al in gebruik, dus hier draait al een webserver. Kies \"eigen reverse proxy\" en laat die naar Weave wijzen." \
-          "Port $n is in use, so a web server already runs here. Choose \"my own reverse proxy\" and point it to Weave."
+        ! port_used "$n" || die "Poort $n is al in gebruik, dus hier draait al een webserver. Kies \"eigen reverse proxy\" en laat die naar Kobot wijzen." \
+          "Port $n is in use, so a web server already runs here. Choose \"my own reverse proxy\" and point it to Kobot."
       done
       have getent && ! getent hosts "$DOMAIN" >/dev/null && say "Let op: $DOMAIN wijst nog nergens heen. Stel dat eerst in bij je domeinnaam, anders komt er geen https." \
         "Note: $DOMAIN does not point anywhere yet. Set that up at your domain provider first, otherwise there will be no https."
@@ -622,19 +705,17 @@ install() {
   fi
 
   ZONE=$(own_zone)
-  PROJECT=${WEAVE_PROJECT:-weave}
+  PROJECT=${KOBOT_PROJECT:-kobot}
   check_project
-  NEW_TAG=0.1.1-$(date +%Y%m%d%H%M%S%N)
+  NEW_TAG=0.2.0-$(date +%Y%m%d%H%M%S%N)
   if [ "$RIGHTS" = shielded ] || [ "$REACH" = domain ]; then need_docker; fi
   if [ "$RIGHTS" = shielded ]; then
     if [ -n "$("${DOCKER[@]}" ps -aq --filter "label=com.docker.compose.project=$PROJECT")" ]; then
-      die "Er draait al iets met de naam $PROJECT in Docker. Kies een andere naam: WEAVE_PROJECT=weave2 $0" "Something named $PROJECT already runs in Docker. Choose another name: WEAVE_PROJECT=weave2 $0"
+      die "Er draait al iets met de naam $PROJECT in Docker. Kies een andere naam: KOBOT_PROJECT=kobot2 $0" "Something named $PROJECT already runs in Docker. Choose another name: KOBOT_PROJECT=kobot2 $0"
     fi
     if [ "$REACH" = domain ] || [ "$PROXY" = here ]; then NET=$(free_net); fi
   fi
-  local room; room=$(df -Pm "$HOME" | awk 'NR == 2 {print $4}')
-  [ "$room" -ge 12000 ] || agree "Er is maar $room MB vrij op de schijf en Weave vraagt ongeveer 12000 MB. Toch doorgaan?" \
-    "Only $room MB is free on the disk and Weave needs about 12000 MB. Continue anyway?" || die "Gestopt." "Stopped."
+  check_room
 
   fetch
   if [ "$RIGHTS" = shielded ]; then images; fi
@@ -647,14 +728,14 @@ install() {
   fi
   save
   command_link
-  head_ "Weave starten" "Starting Weave"
+  head_ "Kobot starten" "Starting Kobot"
   begin >"$BASE/install.log" 2>&1 || { tail -20 "$BASE/install.log" >&2; die "Starten lukt niet." "Starting failed."; }
-  healthy || die "Weave antwoordt niet. Kijk met: weave-server status" "Weave does not answer. Look with: weave-server status"
+  healthy || die "Kobot antwoordt niet. Kijk met: kobot-server status" "Kobot does not answer. Look with: kobot-server status"
   if [ "$REACH" = domain ]; then
     local ok=0
     for _ in $(seq 1 30); do ! curl -fsS --max-time 4 "https://$DOMAIN/health" >/dev/null 2>&1 || { ok=1; break; }; sleep 2; done
-    [ "$ok" = 1 ] || say "Let op: https://$DOMAIN antwoordt nog niet. Kijk of het adres naar deze server wijst en of poort 80 en 443 open staan. Weave blijft het zelf proberen." \
-      "Note: https://$DOMAIN does not answer yet. Check that the address points to this server and that ports 80 and 443 are open. Weave keeps trying by itself."
+    [ "$ok" = 1 ] || say "Let op: https://$DOMAIN antwoordt nog niet. Kijk of het adres naar deze server wijst en of poort 80 en 443 open staan. Kobot blijft het zelf proberen." \
+      "Note: https://$DOMAIN does not answer yet. Check that the address points to this server and that ports 80 and 443 are open. Kobot keeps trying by itself."
   fi
   if [ "$REACH" = proxy ]; then
     say "Laat je proxy https://$DOMAIN doorsturen naar $(inside), met WebSocket en X-Forwarded-For en X-Forwarded-Proto. Bij Caddy gaat dat vanzelf." \
@@ -665,7 +746,7 @@ install() {
       "Without https the traffic can be read inside your network, and phone notifications do not work. Do not open this port to the internet."
   fi
   show_link
-  say "Later: weave-server status, update of uninstall ($HOME/.local/bin/weave-server)." "Later: weave-server status, update or uninstall ($HOME/.local/bin/weave-server)."
+  say "Later: kobot-server status, update of uninstall ($HOME/.local/bin/kobot-server)." "Later: kobot-server status, update or uninstall ($HOME/.local/bin/kobot-server)."
   if [ "$PLACE" = pc ] && [ "$YES" = 0 ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && have xdg-open; then
     xdg-open "$(address)/#code=$(start_code)&rights=$RIGHTS" >/dev/null 2>&1 9>&- || true
   fi
@@ -696,7 +777,7 @@ recover_update() {
 
 update() (
   local before=$TAG older=$OLD_TAG swapping=0 started=0 copies
-  NEW_TAG=0.1.1-$(date +%Y%m%d%H%M%S%N)
+  NEW_TAG=0.2.0-$(date +%Y%m%d%H%M%S%N)
   fetch
   if [ "$RIGHTS" = shielded ]; then images; fi
   head_ "Bijwerken" "Updating"
@@ -717,7 +798,7 @@ update() (
   command_link
   trap - EXIT INT TERM HUP
   if [ -n "$older" ] && [ "$RIGHTS" = shielded ]; then
-    "${DOCKER[@]}" image rm "weave-boxes:$older" "weave-box:$older" "weave-eigen:$older" >/dev/null 2>&1 || true
+    "${DOCKER[@]}" image rm "kobot-boxes:$older" "kobot-box:$older" "kobot:$older" >/dev/null 2>&1 || true
   fi
   # Only rotate archives named by this installer, preserving spaces in paths.
   copies=("$BASE"/backups/[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9]*.??????.tar.gz)
@@ -727,8 +808,8 @@ update() (
 )
 
 status() {
-  if healthy 2; then say "Weave draait op $(address)" "Weave is running at $(address)"; else
-    say "Weave draait niet. Start met: weave-server start" "Weave is not running. Start it with: weave-server start"
+  if healthy 2; then say "Kobot draait op $(address)" "Kobot is running at $(address)"; else
+    say "Kobot draait niet. Start met: kobot-server start" "Kobot is not running. Start it with: kobot-server start"
     if [ "$RIGHTS" = shielded ]; then stack logs --tail 15 --no-color 2>/dev/null || true; else journalctl --user -u "$UNIT" -n 15 --no-pager 2>/dev/null || true; fi
     return 1
   fi
@@ -744,10 +825,10 @@ uninstall() {
       one_of "$typed" WIS ERASE || die "Er is niets veranderd." "Nothing has changed."
     fi
   else
-    agree "Weave weghalen? Je gegevens blijven staan." "Remove Weave? Your data stays." || die "Er is niets veranderd." "Nothing has changed."
+    agree "Kobot weghalen? Je gegevens blijven staan." "Remove Kobot? Your data stays." || die "Er is niets veranderd." "Nothing has changed."
   fi
   if [ "$RIGHTS" = shielded ]; then
-    # The computers of the agents are made by Weave itself, so compose does not know them.
+    # The computers of the agents are made by Kobot itself, so compose does not know them.
     "${DOCKER[@]}" ps -aq --filter "name=^$PROJECT-box-" | xargs -r "${DOCKER[@]}" rm -f >/dev/null
     stack down
     "${DOCKER[@]}" network ls -q --filter "name=^$PROJECT-box-" | xargs -r "${DOCKER[@]}" network rm >/dev/null
@@ -755,7 +836,7 @@ uninstall() {
       "${DOCKER[@]}" volume ls -q --filter "name=^$PROJECT-(data|tools|boxes|https|box-.*)$" | xargs -r "${DOCKER[@]}" volume rm >/dev/null
     fi
     for typed in "$TAG" "$OLD_TAG"; do
-      [ -z "$typed" ] || "${DOCKER[@]}" image rm "weave-boxes:$typed" "weave-box:$typed" "weave-eigen:$typed" >/dev/null 2>&1 || true
+      [ -z "$typed" ] || "${DOCKER[@]}" image rm "kobot-boxes:$typed" "kobot-box:$typed" "kobot:$typed" >/dev/null 2>&1 || true
     done
   else
     user_units disable --now "$UNIT" >/dev/null
@@ -763,23 +844,23 @@ uninstall() {
     user_units daemon-reload || true
     if [ "$REACH" = domain ]; then if [ "$ERASE" = 1 ]; then outside down -v; else outside down; fi; fi
   fi
-  rm -f "$HOME/.local/bin/weave-server"
+  rm -f "$HOME/.local/bin/kobot-server"
   if [ "$ERASE" = 1 ]; then
     rm -rf "$BASE"
-    say "Weave en alle gegevens zijn weg." "Weave and all data are gone."
+    say "Kobot en alle gegevens zijn weg." "Kobot and all data are gone."
   else
     rm -rf "$BASE/app" "$BASE/app.old" "$BASE/app.new" "$BASE/app.failed"
     mv "$BASE/settings" "$BASE/settings.old"
-    say "Weave is weg. Je gegevens staan er nog; installeer je opnieuw met dezelfde keuzes, dan gaat alles verder waar je was." \
-      "Weave is gone. Your data is still there; install again with the same choices and everything continues where you left off."
+    say "Kobot is weg. Je gegevens staan er nog; installeer je opnieuw met dezelfde keuzes, dan gaat alles verder waar je was." \
+      "Kobot is gone. Your data is still there; install again with the same choices and everything continues where you left off."
   fi
 }
 
 main() {
   local command=install
   PLACE="" RIGHTS="" REACH="" DOMAIN="" BIND="" PROXY="" PORT="" TAG="" OLD_TAG="" NET="" ZONE="" PROJECT="" PROGRAMS="" ERASE=0 NEW_TAG=""
-  [ -z "${WEAVE_LANG:-}" ] || LANGUAGE=$WEAVE_LANG
-  if [ "$(basename "$0")" = weave-server ]; then command=help; fi
+  [ -z "${KOBOT_LANG:-}" ] || LANGUAGE=$KOBOT_LANG
+  if [ "$(basename "$0")" = kobot-server ]; then command=help; fi
   while [ $# -gt 0 ]; do
     case "$1" in
       install|update|status|link|start|stop|backup|uninstall|help) command=$1 ;;
@@ -816,7 +897,7 @@ main() {
   case "$command" in
     backup) manual_backup ;;
     start) begin; healthy && show_link ;;
-    stop) halt; say "Weave is gestopt." "Weave has stopped." ;;
+    stop) halt; say "Kobot is gestopt." "Kobot has stopped." ;;
     link) show_link ;;
     *) "$command" ;;
   esac

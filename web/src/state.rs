@@ -1,9 +1,9 @@
 //! What the app knows. Everything on the screen follows from this, and only `hear` and
 //! `begin` change it with what the server says.
 
+use kobot_shared::*;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use weave_shared::*;
 
 use crate::line::ask;
 use crate::words;
@@ -159,7 +159,7 @@ pub struct Letter {
 }
 
 #[derive(Clone, Copy)]
-pub struct Weave {
+pub struct Kobot {
     pub place: RwSignal<Place>,
     /// The first answer of the server is in.
     pub ready: RwSignal<bool>,
@@ -194,7 +194,7 @@ pub struct Weave {
     pub toast: RwSignal<String>,
 }
 
-pub fn weave() -> Weave {
+pub fn kobot() -> Kobot {
     expect_context()
 }
 
@@ -216,10 +216,10 @@ fn put<T: Clone + PartialEq + Send + Sync + 'static>(
     });
 }
 
-impl Weave {
-    pub fn new() -> Weave {
+impl Kobot {
+    pub fn new() -> Kobot {
         let path = window().location().pathname().unwrap_or_default();
-        Weave {
+        Kobot {
             place: RwSignal::new(Place::read(&path)),
             ready: RwSignal::default(),
             online: RwSignal::default(),

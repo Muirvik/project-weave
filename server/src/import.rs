@@ -1,12 +1,12 @@
-//! Takes over the agents, chats, memories and files of the old Weave. It only reads the
-//! old data, and only fills an empty new Weave: a half import never stays behind.
+//! Takes over the agents, chats, memories and files of the previous app. It only reads the
+//! old data, and only fills an empty Kobot: a half import never stays behind.
 
 use std::collections::HashMap;
 use std::path::Path;
 
+use kobot_shared::*;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
-use weave_shared::*;
 
 use crate::clock;
 use crate::config::Config;
@@ -15,13 +15,13 @@ use crate::skills;
 use crate::store::Store;
 
 /// The database that is being filled. It gets its real name when everything is in it.
-const NEW: &str = "weave.db.new";
+const NEW: &str = "kobot.db.new";
 
 pub fn run(config: &Config, old: &Path, files: &Path) -> Result<String, String> {
-    let real = config.data.join("weave.db");
+    let real = config.data.join("kobot.db");
     if real.exists() {
         return Err(format!(
-            "{} is there already. An import only fills a new, empty Weave",
+            "{} is there already. An import only fills a new, empty Kobot",
             real.display()
         ));
     }
@@ -94,7 +94,7 @@ impl Import<'_> {
             self.notes
                 .push(format!("{missing} tools have no details any more"));
         }
-        // Imported data never choose rights. Use the setting in weave.toml, or shielded.
+        // Imported data never choose rights. Use the setting in kobot.toml, or shielded.
         self.store
             .ensure_rights(self.config.rights.mode.unwrap_or(RightsMode::Shielded))?;
         let mut said = format!(
@@ -152,7 +152,7 @@ impl Import<'_> {
             let name = word(&old, "name");
             if brain.is_empty() {
                 self.notes.push(format!(
-                    "{name} used {program:?}, that is not in weave.toml: choose a brain for it"
+                    "{name} used {program:?}, that is not in kobot.toml: choose a brain for it"
                 ));
             }
             let options = match &old["config"] {
@@ -278,7 +278,7 @@ impl Import<'_> {
         Ok(list)
     }
 
-    /// The old Weave kept what a tool did in its list of events, apart from the message.
+    /// The previous app kept what a tool did in its list of events, apart from the message.
     fn tools(&self) -> Try<HashMap<String, Tool>> {
         let mut all: HashMap<String, Tool> = HashMap::new();
         for (json, _, _) in self.rows("SELECT json, '', 0 FROM events WHERE user = ?1 AND json LIKE '%\"kind\":\"tool.%' ORDER BY seq")? {
@@ -364,7 +364,7 @@ impl Import<'_> {
                 author: match old["role"].as_str() {
                     Some("person") => Author::Owner,
                     Some("agent") => Author::Agent(word(&old, "agent")),
-                    _ => Author::Weave,
+                    _ => Author::Kobot,
                 },
                 at,
                 state: match old["status"].as_str() {
@@ -543,7 +543,7 @@ fn word(v: &Value, name: &str) -> String {
     v[name].as_str().unwrap_or("").to_string()
 }
 
-/// The new Weave keeps this much of a tool too.
+/// Kobot keeps this much of a tool too.
 fn cut(text: &str) -> String {
     text.chars().take(16_000).collect()
 }
@@ -554,7 +554,7 @@ fn push(parts: &mut Vec<Part>, part: Part) {
     }
 }
 
-/// `[@Genie](loom:agent/a_1)` was how the old Weave wrote a name.
+/// `[@Genie](loom:agent/a_1)` was how the previous app wrote a name.
 fn names(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
@@ -624,7 +624,7 @@ fn old_days(value: &Value) -> Result<Vec<u8>, String> {
     Ok(days)
 }
 
-/// The old Weave had daily, weekdays, every N minutes and several times a day.
+/// The previous app had daily, weekdays, every N minutes and several times a day.
 fn old_schedule(old: &Value) -> Result<Vec<When>, String> {
     let schedule = &old["schedule"];
     if schedule.is_null() {
@@ -737,14 +737,14 @@ mod tests {
         ('r1','u','{"id":"r1","name":"Morning","agent":"a","prompt":"Give the news","schedule":{"daily":"07:00"},"on":true}',123),
         ('r2','u','{"id":"r2","name":"Pulse","agent":"a","prompt":"Check","schedule":{"every":30},"on":true}',456),
         ('r3','u','{"id":"r3","name":"Webhook","agent":"a","prompt":"Listen","schedule":null,"webhook":true,"on":true}',789);
-    INSERT INTO skills VALUES ('u','old-skill','A skill from the old Weave','# Old\n\nDo it.',7);
+    INSERT INTO skills VALUES ('u','old-skill','A skill from the previous app','# Old\n\nDo it.',7);
     "#;
 
     #[tokio::test]
     async fn the_old_password_still_works_after_import() {
         use argon2::password_hash::{PasswordHasher, SaltString};
         use argon2::{Algorithm, Argon2, Params, Version};
-        let dir = std::env::temp_dir().join(format!("weave-import-pw-{}", crate::reply::random(6)));
+        let dir = std::env::temp_dir().join(format!("kobot-import-pw-{}", crate::reply::random(6)));
         std::fs::create_dir_all(dir.join("old")).unwrap();
         let argon = Argon2::new(
             Algorithm::Argon2id,
@@ -765,7 +765,7 @@ mod tests {
         );
         let config = Config::parse(&text).unwrap();
         run(&config, &dir.join("old.db"), &dir.join("old")).unwrap();
-        let store = Store::open(&dir.join("new/weave.db")).unwrap();
+        let store = Store::open(&dir.join("new/kobot.db")).unwrap();
         let hub = std::sync::Arc::new(crate::hub::Hub::new(config, store).unwrap());
         assert!(
             crate::auth::check(&hub, Some("Sam"), "correct horse".into())
@@ -782,8 +782,8 @@ mod tests {
     }
 
     #[test]
-    fn the_old_weave_moves_in() {
-        let dir = std::env::temp_dir().join(format!("weave-import-{}", crate::reply::random(6)));
+    fn the_previous_app_moves_in() {
+        let dir = std::env::temp_dir().join(format!("kobot-import-{}", crate::reply::random(6)));
         std::fs::create_dir_all(dir.join("old")).unwrap();
         let old = Connection::open(dir.join("old.db")).unwrap();
         old.execute_batch(OLD).unwrap();
@@ -812,8 +812,8 @@ mod tests {
         );
         assert!(go().unwrap_err().contains("already"));
 
-        let s = Store::open(&dir.join("new/weave.db")).unwrap();
-        // Imported data without a choice in weave.toml becomes shielded.
+        let s = Store::open(&dir.join("new/kobot.db")).unwrap();
+        // Imported data without a choice in kobot.toml becomes shielded.
         assert_eq!(
             s.setting("rights_mode").unwrap().as_deref(),
             Some("shielded")

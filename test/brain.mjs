@@ -72,7 +72,7 @@ async function prompt(s, blocks) {
   if (last.includes('show')) { // a bit of everything, to look at
     const think = 'Eerst kijk ik welke bestanden er zijn, daarna vergelijk ik de cijfers. ';
     for (const w of think.split(/(?<= )/)) { update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: w } }); await wait(40); }
-    for (const [id, title, out] of [['a', 'ls -la /home/apps/weave', 'Cargo.toml\nserver\nshared\nweb'], ['b', 'grep -rn "kwartaal" --include=*.csv . | sort | uniq -c', 'cijfers.csv:1: kwartaal,omzet'], ['c', 'curl https://voorbeeld.invalid', 'Could not resolve host']]) {
+    for (const [id, title, out] of [['a', 'ls -la /home/apps/kobot', 'Cargo.toml\nserver\nshared\nweb'], ['b', 'grep -rn "kwartaal" --include=*.csv . | sort | uniq -c', 'cijfers.csv:1: kwartaal,omzet'], ['c', 'curl https://voorbeeld.invalid', 'Could not resolve host']]) {
       update({ sessionUpdate: 'tool_call', toolCallId: s.heard.length + id, title, kind: 'execute', status: 'in_progress', rawInput: { command: title } });
       await wait(500);
       update({ sessionUpdate: 'tool_call_update', toolCallId: s.heard.length + id, status: id === 'c' ? 'failed' : 'completed', content: [{ type: 'content', content: { type: 'text', text: out } }] });

@@ -1,5 +1,5 @@
-# The same web address and certificate for a Weave that runs directly on this computer.
-name: ${WEAVE_PROJECT:-weave-https}
+# The same web address and certificate for a Kobot that runs directly on this computer.
+name: ${KOBOT_PROJECT:-kobot-https}
 services:
   https:
     image: caddy:2-alpine
@@ -13,12 +13,12 @@ services:
     restart: unless-stopped
 volumes:
   https:
-    name: ${WEAVE_PROJECT:-weave-https}-https
+    name: ${KOBOT_PROJECT:-kobot-https}-https
 configs:
   https-config:
     content: |
-      ${WEAVE_DOMAIN:?Set WEAVE_DOMAIN} {
-        ${WEAVE_TLS:-}
+      ${KOBOT_DOMAIN:?Set KOBOT_DOMAIN} {
+        ${KOBOT_TLS:-}
         encode gzip
-        reverse_proxy 127.0.0.1:${WEAVE_PORT:?Set WEAVE_PORT}
+        reverse_proxy 127.0.0.1:${KOBOT_PORT:?Set KOBOT_PORT}
       }

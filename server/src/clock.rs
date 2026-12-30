@@ -1,7 +1,7 @@
 //! Time, and when a routine runs next.
 
 use jiff::{Timestamp, ToSpan, Zoned, civil::Weekday, tz::TimeZone};
-use weave_shared::{Time, When};
+use kobot_shared::{Time, When};
 
 pub fn now() -> Time {
     Timestamp::now().as_millisecond()

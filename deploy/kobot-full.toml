@@ -17,7 +17,7 @@ silent_minutes = 30
 hops = 6
 
 [push]
-public_url = "" # the https address of this Weave, needed for phone notifications
+public_url = "" # the https address of this Kobot, needed for phone notifications
 
 [[brain]]
 id = "claude"

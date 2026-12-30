@@ -1,4 +1,4 @@
-param([string]$ShortcutPath, [string]$AppId = "io.weave.desktop")
+param([string]$ShortcutPath, [string]$AppId = "io.kobot.desktop")
 $ErrorActionPreference = "Stop"
 Add-Type -TypeDefinition @"
 using System;

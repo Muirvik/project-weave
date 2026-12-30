@@ -60,15 +60,15 @@ fn docker_build(args: &[&str]) -> Result<(), String> {
     Err(tail)
 }
 
-fn resolve_weave() -> Result<PathBuf, String> {
-    let bin = config::weave_bin();
+fn resolve_kobot() -> Result<PathBuf, String> {
+    let bin = config::kobot_bin();
     if bin.is_file() {
         return Ok(bin);
     }
-    programs::which("weave").ok_or_else(|| {
+    programs::which("kobot").ok_or_else(|| {
         t(
-            "Het weave-programma is niet gevonden; herinstalleer het pakket.",
-            "The weave program was not found; reinstall the package.",
+            "Het kobot-programma is niet gevonden; herinstalleer het pakket.",
+            "The kobot program was not found; reinstall the package.",
         )
         .to_string()
     })
@@ -80,10 +80,10 @@ fn prepare_context() -> Result<PathBuf, String> {
         "Dockerfile",
         "box.Dockerfile",
         "qwen-token-plan.json",
-        "weave.toml",
+        "kobot.toml",
         "boxes.toml",
-        "weave-shielded.toml",
-        "weave-full.toml",
+        "kobot-shielded.toml",
+        "kobot-full.toml",
     ] {
         if !deploy.join(name).is_file() {
             return Err(format!(
@@ -118,20 +118,20 @@ fn prepare_context() -> Result<PathBuf, String> {
         "Dockerfile",
         "box.Dockerfile",
         "qwen-token-plan.json",
-        "weave.toml",
+        "kobot.toml",
         "boxes.toml",
-        "weave-shielded.toml",
-        "weave-full.toml",
+        "kobot-shielded.toml",
+        "kobot-full.toml",
     ] {
         copy_file(&deploy.join(name), &ctx.join(name))?;
     }
-    let weave = resolve_weave()?;
-    copy_file(&weave, &ctx.join("weave"))?;
+    let kobot = resolve_kobot()?;
+    copy_file(&kobot, &ctx.join("kobot"))?;
     copy_dir(&web, &ctx.join("web"))?;
     Ok(ctx)
 }
 
-/// Builds weave-eigen and weave-box from the shipped build files.
+/// Builds kobot and kobot-box from the shipped build files.
 pub fn prepare_shielded(progress: impl Fn(&str)) -> Result<(), String> {
     let docker = programs::docker_status();
     if !docker.available {
@@ -154,7 +154,7 @@ pub fn prepare_shielded(progress: impl Fn(&str)) -> Result<(), String> {
     ));
     let ctx = prepare_context()?;
     let version = programs::version();
-    let base = format!("weave-eigen:{version}");
+    let base = format!("kobot:{version}");
     let box_image = programs::box_image();
     let ctx_str = ctx.display().to_string();
     progress(t(

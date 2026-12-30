@@ -6,12 +6,12 @@ use std::sync::Arc;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::{Algorithm, Argon2, Params, Version};
 use axum::http::header::{self, HeaderMap};
+use kobot_shared::{Fault, Pairing, Time};
 use tokio::sync::Semaphore;
-use weave_shared::{Fault, Pairing, Time};
 
 use crate::hub::{Hub, db};
 use crate::reply::{random, sha};
-use crate::{clock, visitor::Visitor};
+use crate::{before, clock, visitor::Visitor};
 
 const DAY: Time = 86_400_000;
 /// A device that was not used for this long has to sign in again.
@@ -99,7 +99,7 @@ pub fn device_cookie(key: &str, who: Visitor) -> String {
 /// `Strict`: another site can never let the browser use this cookie.
 pub fn cookie(key: &str, seconds: i64, who: Visitor) -> String {
     let secure = if who.https { "; Secure" } else { "" };
-    format!("weave={key}; Path=/; Max-Age={seconds}; HttpOnly; SameSite=Strict{secure}")
+    format!("kobot={key}; Path=/; Max-Age={seconds}; HttpOnly; SameSite=Strict{secure}")
 }
 
 /// The key of a device: an app sends it by itself, a browser has it in the cookie.
@@ -111,12 +111,15 @@ fn key(headers: &HeaderMap) -> Option<&str> {
     if named.is_some() {
         return named.map(str::trim);
     }
-    let all = headers
-        .get_all(header::COOKIE)
-        .iter()
-        .filter_map(|v| v.to_str().ok());
-    all.flat_map(|v| v.split(';'))
-        .find_map(|c| c.trim().strip_prefix("weave="))
+    let named = |name: &str| {
+        headers
+            .get_all(header::COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .flat_map(|v| v.split(';'))
+            .find_map(|c| c.trim().strip_prefix(name)?.strip_prefix('='))
+    };
+    named("kobot").or_else(|| named(before::NAME))
 }
 
 /// The device behind a request, when it is signed in.
@@ -225,7 +228,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_password_of_the_old_weave_still_works() {
+    fn a_password_of_the_previous_app_still_works() {
         // The same kind of hash: Argon2id, 64 MB.
         let salt = SaltString::encode_b64(b"0123456789abcdef").unwrap();
         let made = argon()
@@ -249,9 +252,14 @@ mod tests {
     #[test]
     fn the_cookie() {
         let mut h = HeaderMap::new();
-        h.insert("cookie", "a=b; weave=xyz; c=d".parse().unwrap());
+        h.insert("cookie", "a=b; kobot=xyz; c=d".parse().unwrap());
         assert_eq!(key(&h), Some("xyz"));
-        h.insert("cookie", "notweave=xyz".parse().unwrap());
+        // A browser that signed in before the app got its new name stays signed in.
+        h.insert("cookie", "weave=old; a=b".parse().unwrap());
+        assert_eq!(key(&h), Some("old"));
+        h.insert("cookie", "weave=old; kobot=new".parse().unwrap());
+        assert_eq!(key(&h), Some("new"));
+        h.insert("cookie", "notkobot=xyz".parse().unwrap());
         assert_eq!(key(&h), None);
         h.insert("authorization", "Bearer abc".parse().unwrap());
         assert_eq!(key(&h), Some("abc"));

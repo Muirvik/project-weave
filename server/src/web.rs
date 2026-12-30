@@ -383,7 +383,7 @@ mod tests {
 
     #[test]
     fn the_app_is_served() {
-        let dir = std::env::temp_dir().join(format!("weave-web-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kobot-web-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("assets")).unwrap();
         std::fs::create_dir_all(dir.join("sounds")).unwrap();
         std::fs::write(dir.join("index.html"), "<p>").unwrap();
@@ -483,7 +483,7 @@ mod tests {
 
     #[test]
     fn the_service_worker_is_served_from_the_root_without_cache() {
-        let dir = std::env::temp_dir().join(format!("weave-web-sw-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kobot-web-sw-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("index.html"), "<p>").unwrap();
         std::fs::write(

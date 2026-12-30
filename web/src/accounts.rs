@@ -1,12 +1,12 @@
 //! The AI accounts page: a panel that asks which AI to connect, the list of accounts, and
 //! login cards with an https link, a large code and the raw output folded away.
 
+use kobot_shared::*;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use weave_shared::*;
 
 use crate::parts::{Page, Sure};
-use crate::state::{Place, weave};
+use crate::state::{Place, kobot};
 use crate::words::t;
 
 const PROVIDERS: [(&str, &str); 12] = [
@@ -252,7 +252,7 @@ pub fn login_code(detail: &str) -> Option<String> {
     None
 }
 
-fn login_card(w: crate::state::Weave, a: Account) -> impl IntoView {
+fn login_card(w: crate::state::Kobot, a: Account) -> impl IntoView {
     let detail = a.detail.clone();
     let link = login_link(&detail);
     let code = login_code(&detail);
@@ -280,7 +280,7 @@ fn login_card(w: crate::state::Weave, a: Account) -> impl IntoView {
     }
 }
 
-fn account_row(w: crate::state::Weave, a: Account) -> impl IntoView {
+fn account_row(w: crate::state::Kobot, a: Account) -> impl IntoView {
     let id = StoredValue::new(a.id.clone());
     let code = RwSignal::new(String::new());
     let busy = RwSignal::new(false);
@@ -483,7 +483,7 @@ fn account_row(w: crate::state::Weave, a: Account) -> impl IntoView {
 
 #[component]
 pub fn AccountsPage() -> impl IntoView {
-    let w = weave();
+    let w = kobot();
     let loaded = RwSignal::new(false);
     let refresh = move || {
         spawn_local(async move {
@@ -592,7 +592,7 @@ pub fn AccountsPage() -> impl IntoView {
                 <h2>{t("{} koppelen", "Connect {}").replace("{}", service_title(service))}</h2>
                 <div class="form">
                     {can_login(service).then(|| view! {
-                        <p class="hint">{t("Je logt in met je eigen account bij deze AI. Weave laat zien welke pagina je opent.", "You sign in with your own account for this AI. Weave shows which page to open.")}</p>
+                        <p class="hint">{t("Je logt in met je eigen account bij deze AI. Kobot laat zien welke pagina je opent.", "You sign in with your own account for this AI. Kobot shows which page to open.")}</p>
                         <div class="row end">
                             <button type="button" class="main" disabled=move || busy.get() on:click=move |_| start_login()>{t("Inloggen", "Sign in")}</button>
                         </div>

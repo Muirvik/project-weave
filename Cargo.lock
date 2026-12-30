@@ -1301,6 +1301,67 @@ dependencies = [
 ]
 
 [[package]]
+name = "kobot"
+version = "0.2.0"
+dependencies = [
+ "aes-gcm",
+ "argon2",
+ "axum",
+ "base64",
+ "brotli",
+ "bytes",
+ "chacha20poly1305",
+ "flate2",
+ "fs2",
+ "futures-util",
+ "getrandom 0.3.4",
+ "hkdf",
+ "hmac",
+ "httpdate",
+ "jiff",
+ "kobot-shared",
+ "p256",
+ "rusqlite",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "tokio-util",
+ "toml 0.9.12+spec-1.1.0",
+ "ureq",
+ "url",
+ "zip",
+]
+
+[[package]]
+name = "kobot-shared"
+version = "0.2.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "kobot-web"
+version = "0.2.0"
+dependencies = [
+ "futures-channel",
+ "gloo-net",
+ "gloo-timers",
+ "js-sys",
+ "kobot-shared",
+ "leptos",
+ "pulldown-cmark",
+ "qrcodegen",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
 name = "konst"
 version = "0.2.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2925,67 +2986,6 @@ dependencies = [
  "quote",
  "sha2",
  "syn 2.0.119",
-]
-
-[[package]]
-name = "weave"
-version = "0.1.1"
-dependencies = [
- "aes-gcm",
- "argon2",
- "axum",
- "base64",
- "brotli",
- "bytes",
- "chacha20poly1305",
- "flate2",
- "fs2",
- "futures-util",
- "getrandom 0.3.4",
- "hkdf",
- "hmac",
- "httpdate",
- "jiff",
- "p256",
- "rusqlite",
- "rustix",
- "serde",
- "serde_json",
- "sha2",
- "tokio",
- "tokio-util",
- "toml 0.9.12+spec-1.1.0",
- "ureq",
- "url",
- "weave-shared",
- "zip",
-]
-
-[[package]]
-name = "weave-shared"
-version = "0.1.1"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "weave-web"
-version = "0.1.1"
-dependencies = [
- "futures-channel",
- "gloo-net",
- "gloo-timers",
- "js-sys",
- "leptos",
- "pulldown-cmark",
- "qrcodegen",
- "serde",
- "serde_json",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "weave-shared",
- "web-sys",
 ]
 
 [[package]]

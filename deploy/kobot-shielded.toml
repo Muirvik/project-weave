@@ -1,4 +1,4 @@
-# Web server with shielded AI computers. Start `weave boxes` separately.
+# Web server with shielded AI computers. Start `kobot boxes` separately.
 listen = "0.0.0.0:8790"
 data = "/data"
 web = "/srv/web"
@@ -11,14 +11,14 @@ mode = "shielded"
 container = true
 
 [boxes]
-image = "weave-box:0.1.1"
-name_prefix = "weave-box"
+image = "kobot-box:0.2.0"
+name_prefix = "kobot-box"
 memory_mb = 1024
 cpus = 2.0
 pids = 256
 disk_mb = 1024
 guard_ms = 2000
-tools_volume = "weave-shielded-tools"
+tools_volume = "kobot-shielded-tools"
 socket = "/boxes/boxes.sock"
 
 [work]
@@ -28,7 +28,7 @@ silent_minutes = 30
 hops = 6
 
 [push]
-public_url = "" # the https address of this Weave, needed for phone notifications
+public_url = "" # the https address of this Kobot, needed for phone notifications
 
 [[brain]]
 id = "claude"

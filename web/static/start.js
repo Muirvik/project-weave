@@ -1,8 +1,8 @@
-import start from './weave.js';
+import start from './kobot.js';
 
 const broken = document.getElementById('broken');
 const dutch = document.documentElement.lang !== 'en';
-const brand = (window.__WEAVE_BRAND__ && window.__WEAVE_BRAND__.name) || 'Weave';
+const brand = (window.__KOBOT_BRAND__ && window.__KOBOT_BRAND__.name) || 'Kobot';
 
 if (broken) {
   const p = broken.querySelector('p');
@@ -19,8 +19,8 @@ if (broken) {
 }
 
 const showBroken = () => {
-  if (window.__weaveBoot && !window.__weaveBoot.isFinished()) {
-    window.__weaveBoot.fail(
+  if (window.__kobotBoot && !window.__kobotBoot.isFinished()) {
+    window.__kobotBoot.fail(
       brand + ' kon niet starten. Probeer het opnieuw.',
       brand + ' could not start. Please try again.'
     );
@@ -29,8 +29,8 @@ const showBroken = () => {
   }
 };
 
-addEventListener('weave-broken', showBroken);
-start({ module_or_path: new URL('./weave_bg.wasm', import.meta.url) }).catch((e) => {
+addEventListener('kobot-broken', showBroken);
+start({ module_or_path: new URL('./kobot_bg.wasm', import.meta.url) }).catch((e) => {
   console.error(e);
   showBroken();
 });

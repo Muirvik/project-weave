@@ -5,13 +5,13 @@ use std::collections::HashMap;
 
 use futures_channel::oneshot;
 use gloo_net::http::Request;
+use kobot_shared::*;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use wasm_bindgen::prelude::*;
-use weave_shared::*;
 use web_sys::{MessageEvent, WebSocket};
 
-use crate::state::Weave;
+use crate::state::Kobot;
 
 #[derive(Default)]
 struct Line {
@@ -53,7 +53,7 @@ pub async fn ask(ask: Ask) -> Result<Answer, Fault> {
     }
 }
 
-pub fn connect(w: Weave) {
+pub fn connect(w: Kobot) {
     let https = window().location().protocol().is_ok_and(|p| p == "https:");
     let host = window().location().host().unwrap_or_default();
     let Ok(socket) = WebSocket::new(&format!("{}://{host}/ws", if https { "wss" } else { "ws" }))
@@ -113,7 +113,7 @@ fn settle(id: u32, answer: Result<Answer, Fault>) {
     }
 }
 
-fn lost(w: Weave) {
+fn lost(w: Kobot) {
     w.online.set(false);
     let (turn, tries) = LINE.with_borrow_mut(|l| {
         l.waiting.clear();
@@ -135,7 +135,7 @@ fn lost(w: Weave) {
 }
 
 /// The phone woke up, or the network came back: no need to wait for the next try.
-pub fn hurry(w: Weave) {
+pub fn hurry(w: Kobot) {
     let dead = LINE.with_borrow(|l| {
         l.socket
             .as_ref()

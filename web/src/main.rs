@@ -1,4 +1,4 @@
-//! The web app of Weave.
+//! The web app of Kobot.
 
 mod accounts;
 mod brand;
@@ -25,13 +25,13 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use wasm_bindgen::prelude::*;
 
-use state::{Place, Weave};
-use weave_shared::{Ask, RightsMode};
+use kobot_shared::{Ask, RightsMode};
+use state::{Kobot, Place};
 use words::t;
 
 /// Talks to the pre-WASM boot overlay in `boot.js`.
 fn boot_fn(name: &str) -> Option<(JsValue, js_sys::Function)> {
-    let obj = js_sys::Reflect::get(&window().into(), &JsValue::from_str("__weaveBoot")).ok()?;
+    let obj = js_sys::Reflect::get(&window().into(), &JsValue::from_str("__kobotBoot")).ok()?;
     if obj.is_undefined() || obj.is_null() {
         return None;
     }
@@ -50,7 +50,7 @@ fn boot_status(nl: &str, en: &str) {
 
 fn boot_fail(nl: &str, en: &str) {
     let retry = Closure::<dyn FnMut()>::new(|| {
-        if let Ok(e) = web_sys::Event::new("weave-boot-retry") {
+        if let Ok(e) = web_sys::Event::new("kobot-boot-retry") {
             let _ = window().dispatch_event(&e);
         }
     });
@@ -102,12 +102,12 @@ enum Stage {
 
 #[component]
 fn App() -> impl IntoView {
-    let w = Weave::new();
+    let w = Kobot::new();
     provide_context(w);
     let stage = RwSignal::new(Stage::Waiting);
     let retry_tick = RwSignal::new(0u32);
     let on_retry = window_event_listener(
-        leptos::ev::Custom::<web_sys::Event>::new("weave-boot-retry"),
+        leptos::ev::Custom::<web_sys::Event>::new("kobot-boot-retry"),
         move |_| {
             retry_tick.update(|n| *n = n.wrapping_add(1));
             if stage.get_untracked() == Stage::In && !w.ready.get_untracked() {
@@ -213,7 +213,7 @@ fn Splash() -> impl IntoView {
 
 #[component]
 fn Main() -> impl IntoView {
-    let w = state::weave();
+    let w = state::kobot();
     let back = window_event_listener(leptos::ev::popstate, move |_| {
         w.place.set(Place::read(
             &window().location().pathname().unwrap_or_default(),
@@ -222,7 +222,7 @@ fn Main() -> impl IntoView {
     let online = window_event_listener(leptos::ev::online, move |_| line::hurry(w));
     let visible = RwSignal::new(document().visibility_state() == web_sys::VisibilityState::Visible);
     let seen = window_event_listener(
-        leptos::ev::Custom::<web_sys::Event>::new("weave-seen"),
+        leptos::ev::Custom::<web_sys::Event>::new("kobot-seen"),
         move |_| {
             visible.set(document().visibility_state() == web_sys::VisibilityState::Visible);
             if visible.get_untracked() {
@@ -368,7 +368,7 @@ fn main() {
     // Something is broken for good after this, so say it and offer the way out.
     std::panic::set_hook(Box::new(|info| {
         web_sys::console::error_1(&info.to_string().into());
-        if let Ok(e) = web_sys::Event::new("weave-broken") {
+        if let Ok(e) = web_sys::Event::new("kobot-broken") {
             let _ = window().dispatch_event(&e);
         }
     }));
@@ -377,7 +377,7 @@ fn main() {
         copy_code(e);
     });
     let seen = Closure::<dyn FnMut()>::new(|| {
-        if let Ok(e) = web_sys::Event::new("weave-seen") {
+        if let Ok(e) = web_sys::Event::new("kobot-seen") {
             let _ = window().dispatch_event(&e);
         }
     });
@@ -400,9 +400,9 @@ mod tests {
 
     #[test]
     fn the_title_marks_answers_and_questions() {
-        assert_eq!(page_title("Weave", 0, false), "Weave");
-        assert_eq!(page_title("Koen | Weave", 2, false), "(2) Koen | Weave");
-        assert_eq!(page_title("Koen | Weave", 0, true), "! Koen | Weave");
-        assert_eq!(page_title("Weave", 2, true), "! (2) Weave");
+        assert_eq!(page_title("Kobot", 0, false), "Kobot");
+        assert_eq!(page_title("Koen | Kobot", 2, false), "(2) Koen | Kobot");
+        assert_eq!(page_title("Koen | Kobot", 0, true), "! Koen | Kobot");
+        assert_eq!(page_title("Kobot", 2, true), "! (2) Kobot");
     }
 }

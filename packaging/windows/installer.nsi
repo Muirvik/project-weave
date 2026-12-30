@@ -1,49 +1,70 @@
 Unicode True
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
-!define APPNAME "Weave"
-!define VERSION "0.1.1"
+!define APPNAME "Kobot"
+!define VERSION "0.2.0"
 
-Name "Weave"
-OutFile "WeaveSetup-0.1.1.exe"
-InstallDir "$LOCALAPPDATA\Programs\Weave"
-InstallDirRegKey HKCU "Software\Weave" "InstallDir"
-BrandingText "Weave"
+Name "Kobot"
+OutFile "KobotSetup-0.2.0.exe"
+InstallDir "$LOCALAPPDATA\Programs\Kobot"
+InstallDirRegKey HKCU "Software\Kobot" "InstallDir"
+BrandingText "Kobot"
 Page instfiles
 UninstPage uninstConfirm
 UninstPage instfiles
 
-!macro StopInstalledWeave
+!macro StopInstalledKobot
   InitPluginsDir
-  File /oname=$PLUGINSDIR\stop-weave.ps1 "stop-weave.ps1"
-  nsExec::ExecToLog '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "$PLUGINSDIR\stop-weave.ps1" "$INSTDIR"'
+  File /oname=$PLUGINSDIR\stop-kobot.ps1 "stop-kobot.ps1"
+  nsExec::ExecToLog '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "$PLUGINSDIR\stop-kobot.ps1" "$INSTDIR"'
   Pop $0
   StrCmp $0 "0" +2
-  Abort "Sluit Weave en probeer opnieuw. Close Weave and try again."
+  Abort "Sluit Kobot en probeer opnieuw. Close Kobot and try again."
 !macroend
 
-Section "Weave" SecMain
+; Until version 0.2.0 this program was called Weave. Its own uninstaller removes the old
+; program and, because it runs silently, keeps the data. Kobot takes that over at its first start.
+!macro RemoveOldName
+  ReadRegStr $4 HKCU "Software\Weave" "InstallDir"
+  StrCmp $4 "" old_name_done
+  IfFileExists "$4\uninstall.exe" 0 old_name_done
+  ReadRegStr $5 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Weave"
+  DetailPrint "Weave heet nu Kobot. Weave is now called Kobot."
+  ; "_?=" makes it wait until the old program is really gone; it cannot remove itself then.
+  ExecWait '"$4\uninstall.exe" /S _?=$4' $3
+  StrCmp $3 "0" +2
+  Abort "Sluit Weave en probeer opnieuw. Close Weave and try again."
+  Delete "$4\uninstall.exe"
+  RMDir "$4"
+  ; Leaves the wish to start with Windows for Kobot, which replaces this entry.
+  StrCmp $5 "" old_name_done
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Weave" $5
+old_name_done:
+!macroend
+
+Section "Kobot" SecMain
   SetShellVarContext current
-  !insertmacro StopInstalledWeave
+  !insertmacro StopInstalledKobot
+  !insertmacro RemoveOldName
   SetOutPath "$INSTDIR"
   File /r "payload\*.*"
   WriteUninstaller "$INSTDIR\uninstall.exe"
-  CreateDirectory "$SMPROGRAMS\Weave"
-  CreateShortcut "$SMPROGRAMS\Weave\Weave.lnk" "$INSTDIR\weave-desktop.exe" "" "$INSTDIR\icon.ico"
-  CreateShortcut "$SMPROGRAMS\Weave\Uninstall Weave.lnk" "$INSTDIR\uninstall.exe"
-  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "$INSTDIR\set_aumid.ps1" -ShortcutPath "$SMPROGRAMS\Weave\Weave.lnk" -AppId "io.weave.desktop"'
+  CreateDirectory "$SMPROGRAMS\Kobot"
+  CreateShortcut "$SMPROGRAMS\Kobot\Kobot.lnk" "$INSTDIR\kobot-desktop.exe" "" "$INSTDIR\icon.ico"
+  CreateShortcut "$SMPROGRAMS\Kobot\Uninstall Kobot.lnk" "$INSTDIR\uninstall.exe"
+  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "$INSTDIR\set_aumid.ps1" -ShortcutPath "$SMPROGRAMS\Kobot\Kobot.lnk" -AppId "io.kobot.desktop"'
 
-  WriteRegStr HKCU "Software\Weave" "InstallDir" "$INSTDIR"
-  WriteRegStr HKCU "Software\Weave" "Version" "${VERSION}"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Weave" "DisplayName" "Weave"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Weave" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Weave" "Publisher" "Weave"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Weave" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Weave" "DisplayIcon" "$INSTDIR\icon.ico"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Weave" "UninstallString" '"$INSTDIR\uninstall.exe"'
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Weave" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
-  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Weave" "NoModify" 1
-  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Weave" "NoRepair" 1
+  WriteRegStr HKCU "Software\Kobot" "InstallDir" "$INSTDIR"
+  WriteRegStr HKCU "Software\Kobot" "Version" "${VERSION}"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Kobot" "DisplayName" "Kobot"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Kobot" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Kobot" "Publisher" "Kobot"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Kobot" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Kobot" "DisplayIcon" "$INSTDIR\icon.ico"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Kobot" "UninstallString" '"$INSTDIR\uninstall.exe"'
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Kobot" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
+  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Kobot" "NoModify" 1
+  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Kobot" "NoRepair" 1
   SetRegView 64
   ReadRegStr $0 HKLM "SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
   ReadRegStr $1 HKLM "SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
@@ -59,22 +80,22 @@ SectionEnd
 
 Section "Uninstall"
   SetShellVarContext current
-  !insertmacro StopInstalledWeave
-  Delete "$SMPROGRAMS\Weave\Weave.lnk"
-  Delete "$SMPROGRAMS\Weave\Uninstall Weave.lnk"
-  RMDir "$SMPROGRAMS\Weave"
-  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Weave"
-  DeleteRegKey HKCU "Software\Weave"
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Weave"
+  !insertmacro StopInstalledKobot
+  Delete "$SMPROGRAMS\Kobot\Kobot.lnk"
+  Delete "$SMPROGRAMS\Kobot\Uninstall Kobot.lnk"
+  RMDir "$SMPROGRAMS\Kobot"
+  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Kobot"
+  DeleteRegKey HKCU "Software\Kobot"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Kobot"
   IfSilent keep_data
-  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Verwijder ook de Weave-gegevens (gesprekken, instellingen en lokale server)? Kies Nee om ze te bewaren.$\r$\n$\r$\nAlso remove Weave data (chats, settings and local server)? Choose No to keep it." IDNO keep_data
-  RMDir /r "$LOCALAPPDATA\Weave"
-  RMDir /r "$APPDATA\weave-desktop"
+  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Verwijder ook de Kobot-gegevens (gesprekken, instellingen en lokale server)? Kies Nee om ze te bewaren.$\r$\n$\r$\nAlso remove Kobot data (chats, settings and local server)? Choose No to keep it." IDNO keep_data
+  RMDir /r "$LOCALAPPDATA\Kobot"
+  RMDir /r "$APPDATA\kobot-desktop"
   ; Browser data of the app window, including the login cookie.
-  RMDir /r "$LOCALAPPDATA\io.weave.desktop"
+  RMDir /r "$LOCALAPPDATA\io.kobot.desktop"
 keep_data:
-  Delete "$INSTDIR\weave-desktop.exe"
-  Delete "$INSTDIR\weave.exe"
+  Delete "$INSTDIR\kobot-desktop.exe"
+  Delete "$INSTDIR\kobot.exe"
   Delete "$INSTDIR\MicrosoftEdgeWebView2Setup.exe"
   Delete "$INSTDIR\WebView2Loader.dll"
   Delete "$INSTDIR\icon.ico"

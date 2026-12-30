@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds the three images for one version tag: weave-eigen, weave-box and weave-boxes.
+# Builds the three images for one version tag: kobot, kobot-box and kobot-boxes.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-tag=${WEAVE_TAG:-0.1.1}
-"$here/image.sh" "weave-eigen:$tag"
-docker build -f "$here/box.Dockerfile" --build-arg "BASE=weave-eigen:$tag" -t "weave-box:$tag" "$here"
-docker build -f "$here/boxes.Dockerfile" --build-arg "BASE=weave-eigen:$tag" -t "weave-boxes:$tag" "$here"
+tag=${KOBOT_TAG:-0.2.0}
+"$here/image.sh" "kobot:$tag"
+docker build -f "$here/box.Dockerfile" --build-arg "BASE=kobot:$tag" -t "kobot-box:$tag" "$here"
+docker build -f "$here/boxes.Dockerfile" --build-arg "BASE=kobot:$tag" -t "kobot-boxes:$tag" "$here"

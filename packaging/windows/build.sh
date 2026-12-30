@@ -1,9 +1,9 @@
 #!/bin/bash
-# Builds weave.exe, weave-desktop.exe and WeaveSetup-0.1.1.exe from one command.
+# Builds kobot.exe, kobot-desktop.exe and KobotSetup-0.2.0.exe from one command.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
-out=${WEAVE_WIN_OUT:-"$root/.test/windows-build"}
-container=${WEAVE_WIN_CONTAINER:-we-d-win-build}
+out=${KOBOT_WIN_OUT:-"$root/.test/windows-build"}
+container=${KOBOT_WIN_CONTAINER:-we-d-win-build}
 if [ ! -f "$root/web/dist/index.html" ]; then
   echo "web/dist/index.html ontbreekt; draai eerst web/build.sh (wasm32, wasm-bindgen 0.2.131, binaryen)." >&2
   exit 1
@@ -12,7 +12,7 @@ archive=$(mktemp)
 created=0
 cleanup() {
   rm -f "$archive"
-  if [ "$created" = 1 ] && [ "${WEAVE_WIN_KEEP:-0}" != "1" ]; then
+  if [ "$created" = 1 ] && [ "${KOBOT_WIN_KEEP:-0}" != "1" ]; then
     docker rm -f "$container" >/dev/null 2>&1 || true
   fi
 }
@@ -29,12 +29,12 @@ fi
 rm -rf "$out/payload"
 mkdir -p "$out/payload"
 tar --exclude=target --exclude=.test -czf "$archive" -C "$root" .
-docker cp "$archive" "$container:/tmp/weave-win-src.tgz" >/dev/null
-docker exec "$container" sh -c 'rm -rf /work/weave-eigen && mkdir -p /work/weave-eigen && tar -xzf /tmp/weave-win-src.tgz -C /work/weave-eigen'
-docker exec "$container" sh -c 'cd /work/weave-eigen && cargo build --release --locked -p weave --target x86_64-pc-windows-gnu && cd desktop && cargo build --release --target x86_64-pc-windows-gnu'
-docker cp "$container:/work/weave-eigen/target/x86_64-pc-windows-gnu/release/weave.exe" "$out/payload/weave.exe" >/dev/null
-docker cp "$container:/work/weave-eigen/desktop/target/x86_64-pc-windows-gnu/release/weave-desktop.exe" "$out/payload/weave-desktop.exe" >/dev/null
-docker cp "$container:/work/weave-eigen/desktop/target/x86_64-pc-windows-gnu/release/WebView2Loader.dll" "$out/payload/WebView2Loader.dll" >/dev/null
+docker cp "$archive" "$container:/tmp/kobot-win-src.tgz" >/dev/null
+docker exec "$container" sh -c 'rm -rf /work/kobot && mkdir -p /work/kobot && tar -xzf /tmp/kobot-win-src.tgz -C /work/kobot'
+docker exec "$container" sh -c 'cd /work/kobot && cargo build --release --locked -p kobot --target x86_64-pc-windows-gnu && cd desktop && cargo build --release --target x86_64-pc-windows-gnu'
+docker cp "$container:/work/kobot/target/x86_64-pc-windows-gnu/release/kobot.exe" "$out/payload/kobot.exe" >/dev/null
+docker cp "$container:/work/kobot/desktop/target/x86_64-pc-windows-gnu/release/kobot-desktop.exe" "$out/payload/kobot-desktop.exe" >/dev/null
+docker cp "$container:/work/kobot/desktop/target/x86_64-pc-windows-gnu/release/WebView2Loader.dll" "$out/payload/WebView2Loader.dll" >/dev/null
 cp -R "$root/web/dist" "$out/payload/web"
 cp "$root/desktop/icons/icon.ico" "$out/payload/icon.ico"
 cp "$root/packaging/windows/set_aumid.ps1" "$out/payload/set_aumid.ps1"
@@ -43,11 +43,11 @@ if [ ! -f "$out/webview2/MicrosoftEdgeWebView2Setup.exe" ]; then
   curl -fsSL --retry 3 -o "$out/webview2/MicrosoftEdgeWebView2Setup.exe" "https://go.microsoft.com/fwlink/?linkid=2124703"
 fi
 cp "$out/webview2/MicrosoftEdgeWebView2Setup.exe" "$out/payload/MicrosoftEdgeWebView2Setup.exe"
-printf 'Weave Windows build %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$out/payload/build.txt"
-docker exec "$container" sh -c 'rm -rf /work/payload /work/WeaveSetup-0.1.1.exe' >/dev/null
+printf 'Kobot Windows build %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$out/payload/build.txt"
+docker exec "$container" sh -c 'rm -rf /work/payload /work/KobotSetup-0.2.0.exe' >/dev/null
 docker cp "$out/payload" "$container:/work/payload" >/dev/null
-docker cp "$root/packaging/windows/stop-weave.ps1" "$container:/work/stop-weave.ps1" >/dev/null
+docker cp "$root/packaging/windows/stop-kobot.ps1" "$container:/work/stop-kobot.ps1" >/dev/null
 docker cp "$root/packaging/windows/installer.nsi" "$container:/work/installer.nsi" >/dev/null
 docker exec "$container" sh -c 'cd /work && makensis /work/installer.nsi >/tmp/nsis.log 2>&1; rc=$?; tail -12 /tmp/nsis.log; exit $rc'
-docker cp "$container:/work/WeaveSetup-0.1.1.exe" "$out/WeaveSetup-0.1.1.exe" >/dev/null
-ls -lh "$out/WeaveSetup-0.1.1.exe"
+docker cp "$container:/work/KobotSetup-0.2.0.exe" "$out/KobotSetup-0.2.0.exe" >/dev/null
+ls -lh "$out/KobotSetup-0.2.0.exe"

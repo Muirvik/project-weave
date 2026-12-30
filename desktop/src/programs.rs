@@ -460,7 +460,7 @@ pub fn version() -> &'static str {
 }
 
 pub fn box_image() -> String {
-    format!("weave-box:{}", version())
+    format!("kobot-box:{}", version())
 }
 
 /// Checks Docker and the box image; shielded mode needs both.
@@ -475,8 +475,8 @@ pub fn docker_status() -> DockerStatus {
     #[cfg(windows)]
     {
         status.detail = "Docker Desktop".into();
-        status.explanation_nl = "Afgeschermd draaien op Windows is nog niet getest met Docker Desktop en staat daarom uit. Gebruik volledige rechten, of draai Weave in Docker op een Linux-computer.".into();
-        status.explanation_en = "Shielded mode on Windows has not been tested with Docker Desktop, so it is turned off. Use full rights, or run Weave in Docker on a Linux computer.".into();
+        status.explanation_nl = "Afgeschermd draaien op Windows is nog niet getest met Docker Desktop en staat daarom uit. Gebruik volledige rechten, of draai Kobot in Docker op een Linux-computer.".into();
+        status.explanation_en = "Shielded mode on Windows has not been tested with Docker Desktop, so it is turned off. Use full rights, or run Kobot in Docker on a Linux computer.".into();
     }
     #[cfg(not(windows))]
     match docker_command(&["info", "--format", "{{.ServerVersion}}"]) {

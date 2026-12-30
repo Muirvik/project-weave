@@ -27,25 +27,25 @@ if [ -n "${DOCKER_GID:-}" ] && [ "$DOCKER_GID" != "$actual" ]; then
 fi
 # A numeric group id is enough for group_add, also when the group has no name.
 export DOCKER_GID="$actual"
-export WEAVE_TAG="${WEAVE_TAG:-0.1.1}"
-export WEAVE_PROJECT="${WEAVE_PROJECT:-weave-$mode}"
-export WEAVE_PORT="${WEAVE_PORT:-8790}"
-# WEAVE_EXTRA adds compose files from this folder, such as "net https".
+export KOBOT_TAG="${KOBOT_TAG:-0.2.0}"
+export KOBOT_PROJECT="${KOBOT_PROJECT:-kobot-$mode}"
+export KOBOT_PORT="${KOBOT_PORT:-8790}"
+# KOBOT_EXTRA adds compose files from this folder, such as "net https".
 [ "$action" != up ] || set -- -d "$@"
-set -- -p "$WEAVE_PROJECT" "$action" "$@"
-for extra in ${WEAVE_EXTRA:-}; do
+set -- -p "$KOBOT_PROJECT" "$action" "$@"
+for extra in ${KOBOT_EXTRA:-}; do
   set -- -f "$here/compose.$extra.yml" "$@"
 done
 set -- -f "$here/compose.$mode.yml" "$@"
 if [ "$action" = "up" ]; then
-  for image in "weave-eigen:$WEAVE_TAG" "weave-box:$WEAVE_TAG"; do
+  for image in "kobot:$KOBOT_TAG" "kobot-box:$KOBOT_TAG"; do
     if ! docker image inspect "$image" >/dev/null 2>&1; then
       echo "Image $image is missing; run deploy/build.sh first." >&2
       exit 1
     fi
   done
-  if [ "$mode" = "shielded" ] && ! docker image inspect "weave-boxes:$WEAVE_TAG" >/dev/null 2>&1; then
-    echo "Image weave-boxes:$WEAVE_TAG is missing; run deploy/build.sh first." >&2
+  if [ "$mode" = "shielded" ] && ! docker image inspect "kobot-boxes:$KOBOT_TAG" >/dev/null 2>&1; then
+    echo "Image kobot-boxes:$KOBOT_TAG is missing; run deploy/build.sh first." >&2
     exit 1
   fi
 fi

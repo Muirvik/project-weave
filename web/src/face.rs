@@ -1,9 +1,9 @@
 //! The faces of the agents. Everyone gets their own from the id, and keeps it.
 
+use kobot_shared::Agent;
 use leptos::prelude::*;
-use weave_shared::Agent;
 
-use crate::state::weave;
+use crate::state::kobot;
 
 /// Colours that stay readable on black and on white.
 pub const COLORS: [(&str, &str, &str); 10] = [
@@ -97,7 +97,7 @@ pub fn Faces(
     #[prop(into)] members: Signal<Vec<String>>,
     #[prop(into, optional)] busy: Signal<bool>,
 ) -> impl IntoView {
-    let w = weave();
+    let w = kobot();
     let first = move || {
         members.with(|m| {
             m.iter()
