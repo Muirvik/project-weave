@@ -1,6 +1,6 @@
 # Builds the Taltho desktop app and local server package from the source folder taltho.
 pkgname=taltho-desktop
-pkgver=0.3.0
+pkgver=0.3.1
 pkgrel=1
 pkgdesc="Taltho desktop app and local web server with AI agents"
 arch=('x86_64')
@@ -8,9 +8,9 @@ url="https://github.com/Muirvik/taltho"
 license=('MIT')
 depends=('gtk3' 'webkit2gtk-4.1' 'libsoup3' 'openssl' 'librsvg' 'libayatana-appindicator' 'glib2' 'pango' 'cairo' 'gdk-pixbuf2' 'xdg-utils' 'openssh')
 makedepends=('cargo' 'rust' 'pkgconf' 'base-devel')
-# The names of this package until version 0.3.0.
-replaces=('kobot-desktop' 'weave-desktop')
-conflicts=('kobot-desktop' 'weave-desktop')
+# The name of this package until version 0.3.0.
+replaces=('kobot-desktop')
+conflicts=('kobot-desktop')
 source=()
 options=('!strip' '!lto')
 

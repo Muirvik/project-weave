@@ -435,8 +435,8 @@ pub enum Author {
     Owner,
     Agent(String),
     /// Taltho itself, such as a routine that starts. Messages from before the app got its
-    /// new name still carry an old one.
-    #[serde(alias = "kobot", alias = "weave")]
+    /// new name still carry the old one.
+    #[serde(alias = "kobot")]
     Taltho,
 }
 
@@ -919,7 +919,7 @@ mod tests {
 
     #[test]
     fn messages_from_before_the_new_name_are_still_read() {
-        for text in ["\"weave\"", "\"kobot\"", "\"taltho\""] {
+        for text in ["\"kobot\"", "\"taltho\""] {
             let author: Author = serde_json::from_str(text).unwrap();
             assert_eq!(author, Author::Taltho);
             assert_eq!(serde_json::to_string(&author).unwrap(), "\"taltho\"");

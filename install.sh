@@ -15,11 +15,8 @@ BASE=${TALTHO_DIR:-$HOME/.local/share/taltho-server}
 if [ -z "${TALTHO_DIR:-}" ] && [ "$(basename "$0")" = taltho-server ] && [ -L "$0" ]; then
   BASE=$(dirname "$(dirname "$(readlink -f "$0")")")
 fi
-# Taltho had other names until version 0.3.0. An installation from then moves over, see move_in below.
+# Taltho was called Kobot until version 0.3.0. An installation from then moves over, see move_in below.
 OLD_NAME=kobot OLD_TITLE=Kobot OLD_BASE=${KOBOT_DIR:-$(dirname "$BASE")/kobot-server}
-if [ ! -f "$OLD_BASE/settings" ]; then
-  OLD_NAME=weave OLD_TITLE=Weave OLD_BASE=${WEAVE_DIR:-$(dirname "$BASE")/weave-server}
-fi
 UNIT=taltho-server.service
 UNITS=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
 
@@ -609,7 +606,7 @@ move_in() (
     "Move your $OLD_TITLE to Taltho? Your agents, chats, logins and address stay. The old data stays as a copy." || die "Er is niets veranderd." "Nothing has changed."
   PROJECT=${TALTHO_PROJECT:-taltho} OLD_TAG="" NET=""
   check_project
-  NEW_TAG=0.3.0-$(date +%Y%m%d%H%M%S%N)
+  NEW_TAG=0.3.1-$(date +%Y%m%d%H%M%S%N)
   if [ "$RIGHTS" = shielded ] || [ "$REACH" = domain ]; then need_docker; fi
   [ "${DOCKER[0]:-}" != sudo ] || lift=(sudo)
   if [ "$RIGHTS" = shielded ] && [ -n "$({ "${DOCKER[@]}" ps -aq --filter "label=com.docker.compose.project=$PROJECT"
@@ -710,7 +707,7 @@ install() {
   ZONE=$(own_zone)
   PROJECT=${TALTHO_PROJECT:-taltho}
   check_project
-  NEW_TAG=0.3.0-$(date +%Y%m%d%H%M%S%N)
+  NEW_TAG=0.3.1-$(date +%Y%m%d%H%M%S%N)
   if [ "$RIGHTS" = shielded ] || [ "$REACH" = domain ]; then need_docker; fi
   if [ "$RIGHTS" = shielded ]; then
     if [ -n "$("${DOCKER[@]}" ps -aq --filter "label=com.docker.compose.project=$PROJECT")" ]; then
@@ -780,7 +777,7 @@ recover_update() {
 
 update() (
   local before=$TAG older=$OLD_TAG swapping=0 started=0 copies
-  NEW_TAG=0.3.0-$(date +%Y%m%d%H%M%S%N)
+  NEW_TAG=0.3.1-$(date +%Y%m%d%H%M%S%N)
   fetch
   if [ "$RIGHTS" = shielded ]; then images; fi
   head_ "Bijwerken" "Updating"

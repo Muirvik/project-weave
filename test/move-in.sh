@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Offline test of moving an installation from before version 0.3.0, with another name, to Taltho.
-# Needs an old release file: test/move-in.sh NAME-linux-x64.tar.gz
+# Offline test of moving an installation from before version 0.3.0, when Taltho was called Kobot.
+# Needs an old release file: test/move-in.sh kobot-linux-x64.tar.gz
 # No root, Docker or AI accounts; the service manager is a private replacement.
 set -euo pipefail
 pack=$(realpath "$1") was=$(basename "$1" -linux-x64.tar.gz)
 cd "$(dirname "$0")/.."
 root=$(mktemp -d)
 export HOME="$root/Home folder"
-export XDG_CONFIG_HOME="$HOME/.config" PATH="$root/bin:$PATH" WEAVE_LANG=en KOBOT_LANG=en TALTHO_LANG=en
-unset TALTHO_DIR KOBOT_DIR WEAVE_DIR
+export XDG_CONFIG_HOME="$HOME/.config" PATH="$root/bin:$PATH" KOBOT_LANG=en TALTHO_LANG=en
+unset TALTHO_DIR KOBOT_DIR
 share=$HOME/.local/share
 old=$share/$was-server new=$share/taltho-server
 mkdir -p "$root/bin" "$root/old" "$root/new"/{web/dist,target/release} "$HOME"

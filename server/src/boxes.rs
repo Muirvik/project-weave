@@ -653,7 +653,7 @@ impl Boxes {
 
     /// Made by this program, also when that was before the app got its new name.
     fn ours(&self, labels: &Value) -> bool {
-        std::iter::once("taltho").chain(before::NAMES).any(|app| {
+        ["taltho", before::NAME].iter().any(|app| {
             labels[format!("{app}.box")] == "1"
                 && labels[format!("{app}.instance")] == self.instance
         })

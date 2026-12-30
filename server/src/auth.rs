@@ -119,7 +119,7 @@ fn key(headers: &HeaderMap) -> Option<&str> {
             .flat_map(|v| v.split(';'))
             .find_map(|c| c.trim().strip_prefix(name)?.strip_prefix('='))
     };
-    named("taltho").or_else(|| before::NAMES.into_iter().find_map(named))
+    named("taltho").or_else(|| named(before::NAME))
 }
 
 /// The device behind a request, when it is signed in.
@@ -255,9 +255,7 @@ mod tests {
         h.insert("cookie", "a=b; taltho=xyz; c=d".parse().unwrap());
         assert_eq!(key(&h), Some("xyz"));
         // A browser that signed in before the app got its new name stays signed in.
-        h.insert("cookie", "weave=old; a=b".parse().unwrap());
-        assert_eq!(key(&h), Some("old"));
-        h.insert("cookie", "weave=older; kobot=old".parse().unwrap());
+        h.insert("cookie", "kobot=old; a=b".parse().unwrap());
         assert_eq!(key(&h), Some("old"));
         h.insert("cookie", "kobot=old; taltho=new".parse().unwrap());
         assert_eq!(key(&h), Some("new"));

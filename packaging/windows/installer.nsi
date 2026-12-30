@@ -2,10 +2,10 @@ Unicode True
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 !define APPNAME "Taltho"
-!define VERSION "0.3.0"
+!define VERSION "0.3.1"
 
 Name "Taltho"
-OutFile "TalthoSetup-0.3.0.exe"
+OutFile "TalthoSetup-0.3.1.exe"
 InstallDir "$LOCALAPPDATA\Programs\Taltho"
 InstallDirRegKey HKCU "Software\Taltho" "InstallDir"
 BrandingText "Taltho"
@@ -22,7 +22,7 @@ UninstPage instfiles
   Abort "Sluit Taltho en probeer opnieuw. Close Taltho and try again."
 !macroend
 
-; Until version 0.3.0 this program had other names. Its own uninstaller removes the old
+; Until version 0.3.1 this program was called Kobot. Its own uninstaller removes the old
 ; program and, because it runs silently, keeps the data. Taltho takes that over at its first start.
 !macro RemoveOldName NAME
   ReadRegStr $4 HKCU "Software\${NAME}" "InstallDir"
@@ -45,7 +45,6 @@ old_name_done_${NAME}:
 Section "Taltho" SecMain
   SetShellVarContext current
   !insertmacro StopInstalledTaltho
-  !insertmacro RemoveOldName "Weave"
   !insertmacro RemoveOldName "Kobot"
   SetOutPath "$INSTDIR"
   File /r "payload\*.*"

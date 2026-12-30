@@ -1,5 +1,5 @@
-//! Taltho had other names until version 0.3.0. This is the only place in the desktop app
-//! that still knows them: the first start moves the settings and data to the new names.
+//! Taltho was called Kobot until version 0.3.0. This is the only place in the desktop app
+//! that still knows that name: the first start moves the settings and data to the new one.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -8,18 +8,13 @@ use std::time::Duration;
 use crate::autostart;
 use crate::config::{self, t, toml_string};
 
-/// Newest first: for programs and folders, and as people saw it.
-const NAMES: [(&str, &str); 2] = [("kobot", "Kobot"), ("weave", "Weave")];
+/// The old name for programs and folders, and as people saw it.
+const NAME: &str = "kobot";
+const TITLE: &str = "Kobot";
 
-/// Moves everything of an old name that has no new version yet. Doing it twice is harmless.
+/// Moves everything of the old name that has no new version yet. Doing it twice is harmless.
 pub fn move_in() -> Result<(), String> {
-    for (name, title) in NAMES {
-        move_from(name, title)?;
-    }
-    Ok(())
-}
-
-fn move_from(name: &str, title: &str) -> Result<(), String> {
+    let (name, title) = (NAME, TITLE);
     let data = config::data_dir();
     let old_data = data.with_file_name(if cfg!(windows) { title } else { name });
     let settings = config::config_dir();
@@ -102,7 +97,7 @@ fn config_text(title: &str, text: &str, old_data: &Path, data: &Path) -> String 
             let line = if line.starts_with('#') {
                 line.replace(title, "Taltho")
             } else {
-                // Only the folder itself or something in it, not a neighbour like "weave-2".
+                // Only the folder itself or something in it, not a neighbour like "kobot-2".
                 ["\"", "/", "\\"]
                     .iter()
                     .fold(line.to_string(), |line, end| {
@@ -168,16 +163,16 @@ mod tests {
     #[test]
     fn folders_move_once_and_never_over_something_new() {
         let dir = std::env::temp_dir().join(format!("taltho-move-{}", std::process::id()));
-        let (old, new) = (dir.join("weave"), dir.join("taltho"));
+        let (old, new) = (dir.join("kobot"), dir.join("taltho"));
         std::fs::create_dir_all(&old).unwrap();
         std::fs::write(
-            old.join("weave.toml"),
+            old.join("kobot.toml"),
             format!("data = {}\n", toml_string(&old.display().to_string())),
         )
         .unwrap();
-        adopt_config("weave", "Weave", &old, &new).unwrap();
+        adopt_config("kobot", "Kobot", &old, &new).unwrap();
         move_folder(&old, &new).unwrap();
-        assert!(!old.exists() && !new.join("weave.toml").exists());
+        assert!(!old.exists() && !new.join("kobot.toml").exists());
         let text = std::fs::read_to_string(new.join("taltho.toml")).unwrap();
         assert_eq!(
             text,
@@ -191,10 +186,10 @@ mod tests {
 
     #[test]
     fn own_lines_in_the_settings_stay() {
-        let text = "# Kept by the Weave app\nsocket = \"/h/weave/boxes.sock\"\nx = \"/h/weave-2\"\nname_prefix = \"weave-box\"\n";
+        let text = "# Kept by the Kobot app\nsocket = \"/h/kobot/boxes.sock\"\nx = \"/h/kobot-2\"\nname_prefix = \"kobot-box\"\n";
         assert_eq!(
-            config_text("Weave", text, Path::new("/h/weave"), Path::new("/h/taltho")),
-            "# Kept by the Taltho app\nsocket = \"/h/taltho/boxes.sock\"\nx = \"/h/weave-2\"\nname_prefix = \"weave-box\"\n"
+            config_text("Kobot", text, Path::new("/h/kobot"), Path::new("/h/taltho")),
+            "# Kept by the Taltho app\nsocket = \"/h/taltho/boxes.sock\"\nx = \"/h/kobot-2\"\nname_prefix = \"kobot-box\"\n"
         );
     }
 
