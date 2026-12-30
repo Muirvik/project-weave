@@ -25,8 +25,8 @@ const menus=[
 ];
 const routes=menus.flatMap(([,items])=>items);
 export const path=k=>k==='vault'?'/vault':'/settings/'+k;
-function navlink(key,title){
-  const a=el('a',{href:path(key)},title);
+function navlink(key,title,cls=''){
+  const a=el('a',{href:path(key),class:cls||null},title);
   a.onclick=e=>{
     if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
     e.preventDefault();
@@ -77,7 +77,7 @@ class Settings extends HTMLElement {
     this.replaceChildren(el('header',{},menu,title,close),nav,div('set-main',status,scroll));
     list.querySelector('[aria-current]')?.scrollIntoView({block:'nearest'});
     title.focus({preventScroll:true});
-    const ctx={go,navlink,key,alive:()=>this.isConnected};
+    const ctx={go,navlink:(k,label)=>navlink(k,label,'button'),key,alive:()=>this.isConnected};
     let epoch=0;
     ctx.render=async(reset=false)=>{
       if(!this.isConnected)return;

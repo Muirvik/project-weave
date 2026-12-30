@@ -4,7 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/Muirvik/taltho/main/install.sh | bash
 #
 # or, from a copy of the source:  ./install.sh
-# Afterwards the same program is there as `taltho-server` (status, update, backup, uninstall).
+# Afterwards the same program is there as `taltho` (status, update, backup, uninstall).
 # Everything lives in ~/.local/share/taltho-server and in Docker volumes that start with "taltho".
 set -euo pipefail
 
@@ -12,7 +12,7 @@ REPO=${TALTHO_REPO:-Muirvik/taltho}
 DOWNLOADS=${TALTHO_DOWNLOADS:-https://github.com/$REPO/releases/latest/download}
 SOURCE=${TALTHO_SOURCE:-https://github.com/$REPO/archive/refs/heads/main.tar.gz}
 BASE=${TALTHO_DIR:-$HOME/.local/share/taltho-server}
-if [ -z "${TALTHO_DIR:-}" ] && [ "$(basename "$0")" = taltho-server ] && [ -L "$0" ]; then
+if [ -z "${TALTHO_DIR:-}" ] && { [ "$(basename "$0")" = taltho ] || [ "$(basename "$0")" = taltho-server ]; } && [ -L "$0" ]; then
   BASE=$(dirname "$(dirname "$(readlink -f "$0")")")
 fi
 # Taltho was called Kobot until version 0.3.0. An installation from then moves over, see move_in below.
@@ -31,14 +31,14 @@ head_() { printf '\n%s%s%s\n' "$bold" "$(t "$1" "$2")" "$plain"; }
 die() { printf '\n%s%s%s\n' "$red" "$(t "$1" "$2")" "$plain" >&2; exit 1; }
 
 usage() {
-  say "Gebruik: install.sh [keuzes]           installeren, met vragen
-        taltho-server status             draait Taltho, en op welk adres
-        taltho-server link               het adres, en de startlink zolang er geen eigenaar is
-        taltho-server start | stop
-        taltho-server backup             kopie van je gegevens maken
-        taltho-server update             nieuwste versie, met vooraf een kopie
-        taltho-server uninstall          kies bewaren, alles wissen of stoppen
-        taltho-server uninstall --erase-data   ook alle gegevens wissen
+  say "Gebruik: taltho status                   draait Taltho, en op welk adres
+        taltho link                      het adres, en de startlink zolang er geen eigenaar is
+        taltho start | stop
+        taltho backup                    kopie van je gegevens maken
+        taltho update                    nieuwste versie, met vooraf een kopie
+        taltho uninstall                 kies bewaren, alles wissen of stoppen
+        taltho uninstall --erase-data    ook alle gegevens wissen
+        install.sh [keuzes]              nieuw installeren, met vragen
 
 Keuzes, voor installeren zonder vragen:
   --fresh                    stop als er oude gegevens zijn, neem niets over
@@ -50,14 +50,14 @@ Keuzes, voor installeren zonder vragen:
   --bind IP  --proxy IP      bij proxy: waar Taltho luistert en waar de proxy staat (of: --proxy here)
   --port NUMMER              standaard 8790
   --programs yes|no          bij volledige rechten: ontbrekende AI-programma's installeren
-  --lang nl|en" "Usage: install.sh [choices]             install, with questions
-       taltho-server status              is Taltho running, and at which address
-       taltho-server link                the address, and the start link while there is no owner
-       taltho-server start | stop
-       taltho-server backup              make a copy of your data
-       taltho-server update              newest version, with a copy made first
-       taltho-server uninstall           choose keep, erase or cancel
-       taltho-server uninstall --erase-data   erase all data too
+  --lang nl|en" "Usage: taltho status                    is Taltho running, and at which address
+       taltho link                       the address, and the start link while there is no owner
+       taltho start | stop
+       taltho backup                     make a copy of your data
+       taltho update                     newest version, with a copy made first
+       taltho uninstall                  choose keep, erase or cancel
+       taltho uninstall --erase-data     erase all data too
+       install.sh [choices]              fresh install, with questions
 
 Choices, to install without questions:
   --fresh                    stop if old data exists, skip migration
@@ -392,10 +392,63 @@ swap_in() {
   mv "$BASE/app.new" "$BASE/app"
 }
 
+is_our_cli_link() {
+  local p=$1 raw resolved base_real
+  [ -L "$p" ] || return 1
+  raw=$(readlink -- "$p" 2>/dev/null || true)
+  resolved=$(readlink -m -- "$p" 2>/dev/null || true)
+  base_real=$(realpath -m -- "$BASE" 2>/dev/null || printf '%s' "$BASE")
+  case "$raw" in
+    "$BASE/app/install.sh"|"$BASE/app.old/install.sh") return 0 ;;
+  esac
+  case "$resolved" in
+    "$base_real/app/install.sh"|"$base_real/app.old/install.sh") return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+remove_cli_links() {
+  local p
+  for p in "$HOME/.local/bin/taltho" "$HOME/.local/bin/taltho-server"; do
+    if is_our_cli_link "$p"; then rm -f "$p"; fi
+  done
+}
+
 command_link() {
+  local cli=$HOME/.local/bin/taltho legacy=$HOME/.local/bin/taltho-server
   mkdir -p "$HOME/.local/bin"
   chmod +x "$BASE/app/install.sh"
-  ln -sfn "$BASE/app/install.sh" "$HOME/.local/bin/taltho-server"
+  if [ -e "$cli" ] || [ -L "$cli" ]; then
+    if is_our_cli_link "$cli"; then
+      ln -sfn "$BASE/app/install.sh" "$cli"
+    else
+      if is_our_cli_link "$legacy"; then
+        ln -sfn "$BASE/app/install.sh" "$legacy"
+        say "Let op: $cli bestaat al en is niet van Taltho; niet overschreven. Blijf '$legacy' of '$BASE/app/install.sh' gebruiken." \
+          "Note: $cli already exists and is not managed by Taltho; left untouched. Keep using '$legacy' or '$BASE/app/install.sh'." >&2
+      else
+        say "Let op: $cli bestaat al en is niet van Taltho; niet overschreven. Gebruik '$BASE/app/install.sh' voor beheer." \
+          "Note: $cli already exists and is not managed by Taltho; left untouched. Use '$BASE/app/install.sh' to manage Taltho." >&2
+      fi
+    fi
+  else
+    ln -sfn "$BASE/app/install.sh" "$cli"
+  fi
+  if is_our_cli_link "$cli" && [ "$(readlink -- "$cli" 2>/dev/null || true)" = "$BASE/app/install.sh" ] && is_our_cli_link "$legacy"; then
+    rm -f "$legacy"
+  fi
+}
+
+migrate_cli_link() {
+  local cli=$HOME/.local/bin/taltho legacy=$HOME/.local/bin/taltho-server
+  [ -f "$BASE/app/install.sh" ] || return 0
+  if is_our_cli_link "$legacy"; then
+    command_link
+    if is_our_cli_link "$cli"; then
+      say "Terminalcommando bijgewerkt: gebruik voortaan 'taltho' (bijvoorbeeld 'taltho status' of 'taltho update')." \
+        "Terminal command updated: use 'taltho' from now on (for example 'taltho status' or 'taltho update')." >&2
+    fi
+  fi
 }
 
 # ---- full rights: AI programs and the service -----------------------------
@@ -437,8 +490,8 @@ programs() {
           528ca8f31e1260ac12e3a1898227637fec5254fd0286f0b56dbe740b8ba87217 opencode ;;
       codex-acp) npm_program @agentclientprotocol/codex-acp@2.18.0 codex-acp codex ;;
       qwen) npm_program @qwen-code/qwen-code@0.33.1 qwen ;;
-    esac || say "  $p is niet gelukt. Taltho werkt ook zonder; probeer het later met: taltho-server update" \
-      "  $p did not work. Taltho works without it; try again later with: taltho-server update"
+    esac || say "  $p is niet gelukt. Taltho werkt ook zonder; probeer het later met: taltho update" \
+      "  $p did not work. Taltho works without it; try again later with: taltho update"
   done
 }
 
@@ -663,7 +716,7 @@ install() {
   [ "$(uname -s)" = Linux ] || die "Dit script is voor Linux. Voor Windows is er TalthoSetup, zie de README." "This script is for Linux. For Windows there is TalthoSetup, see the README."
   [ "$(uname -m)" = x86_64 ] || die "Taltho werkt nu alleen op computers met een 64-bits Intel- of AMD-processor (x86_64)." "Taltho only works on computers with a 64-bit Intel or AMD processor (x86_64) for now."
   local p; for p in curl tar gzip sha256sum awk sed; do have "$p" || die "Het programma $p ontbreekt. Installeer het en start opnieuw." "The program $p is missing. Install it and start again."; done
-  [ ! -f "$BASE/settings" ] || die "Taltho staat er al. Gebruik: taltho-server update, status of uninstall." "Taltho is already installed. Use: taltho-server update, status or uninstall."
+  [ ! -f "$BASE/settings" ] || die "Taltho staat er al. Gebruik: taltho update, status of uninstall." "Taltho is already installed. Use: taltho update, status or uninstall."
 
   if [ -z "${ASKED_LANGUAGE:-${TALTHO_LANG:-}}" ]; then
     local chosen=""
@@ -788,7 +841,7 @@ install() {
   command_link
   head_ "Taltho starten" "Starting Taltho"
   begin >"$BASE/install.log" 2>&1 || { tail -20 "$BASE/install.log" >&2; die "Starten lukt niet." "Starting failed."; }
-  healthy || die "Taltho antwoordt niet. Kijk met: taltho-server status" "Taltho does not answer. Look with: taltho-server status"
+  healthy || die "Taltho antwoordt niet. Kijk met: taltho status" "Taltho does not answer. Look with: taltho status"
   if [ "$REACH" = domain ]; then
     local ok=0
     for _ in $(seq 1 30); do ! curl -fsS --max-time 4 "https://$DOMAIN/health" >/dev/null 2>&1 || { ok=1; break; }; sleep 2; done
@@ -804,7 +857,7 @@ install() {
       "Without https the traffic can be read inside your network, and phone notifications do not work. Do not open this port to the internet."
   fi
   show_link
-  say "Later: taltho-server status, update of uninstall ($HOME/.local/bin/taltho-server)." "Later: taltho-server status, update or uninstall ($HOME/.local/bin/taltho-server)."
+  say "Later: taltho status, update of uninstall ($HOME/.local/bin/taltho)." "Later: taltho status, update or uninstall ($HOME/.local/bin/taltho)."
   if [ "$PLACE" = pc ] && [ "$YES" = 0 ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && have xdg-open; then
     xdg-open "$(address)/#code=$(start_code)&rights=$RIGHTS" >/dev/null 2>&1 9>&- || true
   fi
@@ -867,7 +920,7 @@ update() (
 
 status() {
   if healthy 2; then say "Taltho draait op $(address)" "Taltho is running at $(address)"; else
-    say "Taltho draait niet. Start met: taltho-server start" "Taltho is not running. Start it with: taltho-server start"
+    say "Taltho draait niet. Start met: taltho start" "Taltho is not running. Start it with: taltho start"
     if [ "$RIGHTS" = shielded ]; then stack logs --tail 15 --no-color 2>/dev/null || true; else journalctl --user -u "$UNIT" -n 15 --no-pager 2>/dev/null || true; fi
     return 1
   fi
@@ -939,7 +992,7 @@ uninstall() {
     if [ "$REACH" = domain ]; then outside down; fi
   fi
   if (( ${#volumes[@]} )); then "${DOCKER[@]}" volume rm "${volumes[@]}" >/dev/null; fi
-  if [ "$retained" = 0 ]; then rm -f "$HOME/.local/bin/taltho-server"; fi
+  remove_cli_links
   if [ "$ERASE" = 1 ]; then
     rm -rf -- "$target"
     say "De installatiemap en vermelde volumes zijn gewist." "Installation folder and listed volumes erased."
@@ -955,7 +1008,7 @@ main() {
   local command=install
   PLACE="" RIGHTS="" REACH="" DOMAIN="" BIND="" PROXY="" PORT="" TAG="" OLD_TAG="" NET="" ZONE="" PROJECT="" PROGRAMS="" ERASE=0 NEW_TAG=""
   [ -z "${TALTHO_LANG:-}" ] || LANGUAGE=$TALTHO_LANG
-  if [ "$(basename "$0")" = taltho-server ]; then command=help; fi
+  if [ "$(basename "$0")" = taltho ] || [ "$(basename "$0")" = taltho-server ]; then command=help; fi
   while [ $# -gt 0 ]; do
     case "$1" in
       install|update|status|link|start|stop|backup|uninstall|help) command=$1 ;;
@@ -976,7 +1029,10 @@ main() {
     shift
   done
   case "$command" in
-    help) usage; return ;;
+    help)
+      if [ "$(basename "$0")" = taltho-server ]; then migrate_cli_link; fi
+      usage
+      return ;;
   esac
   case "$command" in
     install|uninstall|start|stop|update|backup)
@@ -1002,6 +1058,7 @@ main() {
     return
   fi
   load
+  if [ "$command" != uninstall ] && [ "$command" != update ]; then migrate_cli_link; fi
   if [ "$RIGHTS" = shielded ] || [ "$REACH" = domain ]; then need_docker; fi
   case "$command" in
     backup) manual_backup ;;

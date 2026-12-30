@@ -27,6 +27,7 @@ build() {
     echo "Draai eerst web/build.sh en bouw daarna opnieuw." >&2
     return 1
   fi
+  export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$HOME=/home/build --remap-path-prefix=$startdir/taltho=/src --remap-path-prefix=$srcdir=/build"
   cargo build --release --locked -p taltho --target-dir "$srcdir/taltho-target"
   cd desktop
   cargo build --release --manifest-path Cargo.toml --target-dir "$srcdir/taltho-target"

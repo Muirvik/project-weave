@@ -1391,7 +1391,7 @@ pub fn Door(
                         <p class="step">{t("Stap 1 van 2 · Startcode", "Step 1 of 2 · Setup code")}</p>
                         <p>{t("Met de startlink van de installatie vul je de code automatisch in. Houd die link privé. De eerste gebruiker beheert deze Taltho.", "Open the link from installation to fill in the code automatically. Keep the link private. The first person to sign up controls this Taltho.")}</p>
                         <label class="field"><span>{t("Startcode", "Setup code")}</span><input class="setup-code" type="password" required autocomplete="off" spellcheck="false" prop:value=form.with_untracked(|f| f.code.clone()) on:input=move |e| form.update(|f| f.code = event_target_value(&e).trim().into()) /></label>
-                        <details><summary>{t("Waar vind ik de code?", "Where is my code?")}</summary><p>{t("Voer op de server dit commando uit om de startlink te zien.", "Run this command on the server to see the setup link.")} " "<code>"taltho-server link"</code></p><p>{t("Je vindt de code ook in het bestand setup-code in de gegevensmap.", "You can also find the code in the setup-code file in the data folder.")}</p></details>
+                        <details><summary>{t("Waar vind ik de code?", "Where is my code?")}</summary><p>{t("Voer op de server dit commando uit om de startlink te zien.", "Run this command on the server to see the setup link.")} " "<code>"taltho link"</code></p><p>{t("Je vindt de code ook in het bestand setup-code in de gegevensmap.", "You can also find the code in the setup-code file in the data folder.")}</p></details>
                     })}
                     {(!first).then(move || view! {
                         {setup.then(|| view! {

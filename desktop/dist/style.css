@@ -1,25 +1,56 @@
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#fcf8f0, #0b1c20);
-  --card: light-dark(#fffdf8, #13292d);
-  --ink: light-dark(#112528, #faf1df);
-  --soft: light-dark(#364849, #d4d8cf);
-  --line: light-dark(#d9cebc, #304549);
-  --main: light-dark(#923b18, #ffb57d);
-  --main-ink: light-dark(#fffaf2, #152325);
-  --bad: light-dark(#982719, #ffaaa0);
-  --ok: light-dark(#135a43, #93e2bc);
-  --warn: light-dark(#773a0c, #ffc28c);
+  --bg: #f7f3ec;
+  --card: #ffffff;
+  --ink: #1e1a21;
+  --soft: #4a424d;
+  --line: #ddd4c5;
+  --edge: #8c8071;
+  --main: #a34f1e;
+  --main-ink: #fffaf4;
+  --bad: #b33428;
+  --ok: #1e6b48;
+  --warn: #8c4a0d;
   accent-color: var(--main);
   --mono: ui-monospace, "Geist Mono", SFMono-Regular, Menlo, Consolas, monospace;
 }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme=light]) {
+    --bg: #131116;
+    --card: #211d27;
+    --ink: #f3ede3;
+    --soft: #c8bfb2;
+    --line: #322b3b;
+    --edge: #746b82;
+    --main: #e39d5c;
+    --main-ink: #161112;
+    --bad: #eb7a70;
+    --ok: #78c99a;
+    --warn: #f0b36b;
+  }
+}
+[data-theme=dark] {
+  color-scheme: dark;
+  --bg: #131116;
+  --card: #211d27;
+  --ink: #f3ede3;
+  --soft: #c8bfb2;
+  --line: #322b3b;
+  --edge: #746b82;
+  --main: #e39d5c;
+  --main-ink: #161112;
+  --bad: #eb7a70;
+  --ok: #78c99a;
+  --warn: #f0b36b;
+}
+[data-theme=light] { color-scheme: light; }
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--ink); font: 400 15px/1.5 system-ui, "Geist", sans-serif; }
 button, input { font: inherit; }
 .page { max-width: 68rem; margin: 0 auto; padding: 1.5rem 1.25rem 2.5rem; }
 .top { display: flex; align-items: center; gap: .875rem; margin-bottom: 1.25rem; }
 .top img { flex: none; width: 3.5rem; height: 3.5rem; }
-.top h1 { margin: 0; font: bold 2rem/1.15 Georgia, "Times New Roman", serif; letter-spacing: -.035em; }
+.top h1 { margin: 0; font: 600 1.875rem/1.15 Geist, system-ui, sans-serif; letter-spacing: -.03em; }
 .top p { margin: .125rem 0 0; color: var(--soft); }
 .top #lang { flex: none; margin-left: auto; white-space: nowrap; }
 h2 { font-size: 1.1rem; margin: 0 0 .75rem; }
@@ -34,10 +65,10 @@ h4 { font-size: .875rem; margin: 0; }
 .options[hidden] { display: none; }
 .field { display: grid; gap: .25rem; font-size: .8125rem; color: var(--soft); }
 .field input::placeholder { opacity: 1; color: var(--soft); }
-.field input { min-width: 0; width: 100%; padding: .5rem .625rem; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); color: var(--ink); }
+.field input { min-width: 0; width: 100%; padding: .5rem .625rem; border: 1px solid var(--edge); border-radius: 9px; background: var(--bg); color: var(--ink); }
 .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .row.end { justify-content: flex-end; }
-button { padding: .5rem .875rem; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); cursor: pointer; }
+button { padding: .5rem .875rem; border-radius: 9px; border: 1px solid var(--edge); background: var(--bg); color: var(--ink); cursor: pointer; }
 button.main { background: var(--main); border-color: var(--main); color: var(--main-ink); font-weight: 500; }
 button.quiet { background: none; border-color: transparent; color: var(--soft); }
 button.small { padding: .25rem .5rem; font-size: .8125rem; }
@@ -95,14 +126,14 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--main); outl
 .page [hidden] { display: none; }
 .choice > .cards:not(#routes) { grid-template-columns: minmax(0, 1fr); }
 .route { text-align: left; padding: 1.25rem; display: grid; align-content: start; gap: .625rem; background: var(--card); border-top: 3px solid var(--main); }
-.route b { font: bold 1.375rem/1.2 Georgia, serif; }
+.route b { font: 600 1.25rem/1.2 Geist, system-ui, sans-serif; letter-spacing: -.02em; }
 .route span { color: var(--soft); }
 .route:hover, .route:focus-visible { border-color: var(--main); }
 #back { padding-left: 0; margin-bottom: .5rem; color: var(--main); }
 #lang, .row button, #back { min-height: 44px; }
 summary { color: var(--main); cursor: pointer; font-weight: 500; }
 summary:focus-visible { outline: 2px solid var(--main); outline-offset: 3px; }
-.card h3 { font: bold 1.5rem/1.15 Georgia, serif; }
+.card h3 { font: 600 1.25rem/1.2 Geist, system-ui, sans-serif; letter-spacing: -.02em; }
 .card .lead { margin-bottom: .25rem; }
 @media (max-width: 30rem) {
   .top { display: grid; grid-template-columns: auto 1fr auto; }

@@ -5,8 +5,8 @@
 <title>Taltho</title>
 <meta name="description" content="Your own AI agents on your own server.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#fcf8f0" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0b1c20" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f7f3ec" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#131116" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-title" content="Taltho">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -14,28 +14,28 @@
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon-180.png">
 <style>
-:root{color-scheme:light dark;--boot-bg:#0b1c20;--boot-ink:#fff5e3;--boot-soft:#ffdfbd;--boot-bad:#ffb6a7}
+:root{color-scheme:light dark;--boot-bg:#131116;--boot-ink:#f3ede3;--boot-soft:#c8bfb2;--boot-bad:#eb7a70;--boot-brand:#e39d5c;--boot-shadow:#13111680}
 [data-theme=dark]{color-scheme:dark}[data-theme=light]{color-scheme:light}
-html{margin:0;background:#0b1c20;color:var(--boot-ink)}
+html{margin:0;background:var(--boot-bg);color:var(--boot-ink)}
 body{margin:0}
-html:has(.boot:not([hidden],.out)){overflow:hidden;background:#0b1c20}
+html:has(.boot:not([hidden],.out)){overflow:hidden;background:var(--boot-bg)}
 .boot{position:fixed;inset:0;z-index:20;overflow:hidden;display:grid;place-items:center;padding:1.5rem;background:var(--boot-bg);color:var(--boot-ink);font:400 .9375rem/1.5 Geist,system-ui,sans-serif;transition:opacity .2s ease-out;isolation:isolate}
 .boot[hidden],.boot-error[hidden],.boot-status[hidden]{display:none!important}
 .boot.out{opacity:0;pointer-events:none}
 .boot-stage{display:grid;justify-items:center;gap:clamp(.25rem,1.2vh,.75rem);text-align:center;max-width:22rem;z-index:2}
-.boot-mark{width:clamp(4rem,14vmin,9rem);color:var(--brand,#ffb57d);display:block}
+.boot-mark{width:clamp(4rem,14vmin,8.5rem);color:var(--brand,var(--boot-brand));display:block}
 .boot-lines{display:grid;justify-items:center;gap:.45rem}
-.boot-name{font:bold clamp(2.5rem,7.8vmin,5rem)/1 Georgia,"Times New Roman",serif;letter-spacing:-.04em;margin:0}
+.boot-name{font:600 clamp(2.25rem,7vmin,4.25rem)/1 Geist,system-ui,sans-serif;letter-spacing:-.04em;margin:0}
 .boot-status{margin:0;font-size:.875rem;color:var(--boot-soft);opacity:0;transition:opacity .2s}
 .boot[data-slow="1"] .boot-status,[data-boot=still] .boot-status{opacity:1}
 .harbor{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .boot.show .boot-stage{transform:translateY(-16vh)}
 @media (max-height:400px){.boot.show .boot-stage{transform:translateY(-8vh)}.boot-mark{width:3.25rem}.boot-name{font-size:2rem}}
-.boot.show .boot-name{text-shadow:0 2px 5px #0b1c2066}
-.boot.show .boot-status{background:#0b1c20;padding:.25rem .75rem;border-radius:.5rem}
+.boot.show .boot-name{text-shadow:0 2px 6px var(--boot-shadow)}
+.boot.show .boot-status{background:var(--boot-bg);padding:.25rem .75rem;border-radius:.5rem}
 .boot-error{display:grid;justify-items:center;gap:.75rem;margin-top:.25rem}
 .boot-error p{margin:0;font-size:.9375rem;color:var(--boot-bad);text-wrap:pretty}
-.boot-error button{min-height:2.5rem;padding:.5rem 1rem;border-radius:8px;border:0;background:var(--brand,#ffb57d);color:var(--boot-bg);font:500 .9rem/1.2 Geist,system-ui,sans-serif;cursor:pointer}
+.boot-error button{min-height:2.5rem;padding:.5rem 1.125rem;border-radius:8px;border:0;background:var(--brand,var(--boot-brand));color:var(--boot-bg);font:600 .9rem/1.2 Geist,system-ui,sans-serif;cursor:pointer}
 .boot-error button:focus-visible{outline:2px solid var(--boot-ink);outline-offset:3px}
 .boot[data-state=error]{overflow-y:auto}
 @media (prefers-reduced-motion:reduce){.boot,.boot *{animation:none!important;transition:none!important}}

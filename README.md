@@ -24,7 +24,7 @@ Taltho is written in Rust: one server program, a web app and a desktop app. Your
 
 ### Linux-pc of server
 
-**Nieuwe installatie** · Open een terminal als de gebruiker die Taltho gaat draaien. Plak deze regel en druk op Enter. Kies 2 voor Nederlands. Heb je Taltho al? Gebruik dan `taltho-server update`.
+**Nieuwe installatie** · Open een terminal als de gebruiker die Taltho gaat draaien. Plak deze regel en druk op Enter. Kies 2 voor Nederlands. Heb je Taltho al? Gebruik dan `taltho update`. Had je nog het oude commando `taltho-server`? Stap eenmalig over met `curl -fsSL https://raw.githubusercontent.com/Muirvik/taltho/main/install.sh | bash -s -- update` (of voer na `taltho-server update` eenmalig `taltho-server status` uit); daarna werkt `taltho` in een nieuwe terminal.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Muirvik/taltho/main/install.sh | bash -s -- --fresh
@@ -40,14 +40,14 @@ Controleer je keuzes. Kies 1 om te stoppen of 2 om te installeren. Houd de start
 
 Je hebt een 64-bit Linux-computer nodig (x86-64) met ongeveer 12 GB vrije ruimte. Docker wordt op jouw akkoord geïnstalleerd als het ontbreekt. Zolang er geen kant-en-klare download is, bouwt het script Taltho zelf uit de broncode. Dat duurt vaak 5 tot 20 minuten.
 
-Daarna beheer je Taltho met `taltho-server`:
+Daarna beheer je Taltho met `taltho`:
 
 ```bash
-taltho-server status      # draait hij, en op welk adres
-taltho-server link        # de startlink opnieuw tonen
-taltho-server backup      # back-up maken (korte onderbreking)
-taltho-server update      # bijwerken, met een back-up vooraf
-taltho-server uninstall   # stoppen, gegevens bewaren of alles wissen
+taltho status      # draait hij, en op welk adres
+taltho link        # de startlink opnieuw tonen
+taltho backup      # back-up maken (korte onderbreking)
+taltho update      # bijwerken, met een back-up vooraf
+taltho uninstall   # stoppen, gegevens bewaren of alles wissen
 ```
 
 Kies bij verwijderen optie 3 en typ `WIS` om de installatiemap, interne back-ups en bijbehorende Docker-volumes te wissen. Na een eerdere verwijdering met behoud van gegevens kan dit ook vanuit de bronmap met `bash install.sh uninstall --erase-data`. Externe back-ups, het Linux-account en los geïnstalleerde software blijven staan.
@@ -94,7 +94,7 @@ Een eigen iPhone-app is er nog niet. De serverkant is er klaar voor, zie [een ei
 
 ### Linux PC or server
 
-**New installation** · Open a terminal as the user who will run Taltho. Paste this line and press Enter. Press Enter again for English. Already installed? Use `taltho-server update`.
+**New installation** · Open a terminal as the user who will run Taltho. Paste this line and press Enter. Press Enter again for English. Already installed? Use `taltho update`. Still on the old `taltho-server` command? Switch once with `curl -fsSL https://raw.githubusercontent.com/Muirvik/taltho/main/install.sh | bash -s -- update` (or run `taltho-server status` once after `taltho-server update`); afterwards `taltho` works in a new terminal.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Muirvik/taltho/main/install.sh | bash -s -- --fresh
@@ -110,14 +110,14 @@ Check your choices. Choose 1 to stop or 2 to install. Keep the setup link privat
 
 You need a 64-bit Linux computer (x86-64) with about 12 GB of free space. If Docker is missing, the script offers to install it. As long as there is no ready-made download, the script builds Taltho from source, which often takes 5 to 20 minutes.
 
-Afterwards you manage Taltho with `taltho-server`:
+Afterwards you manage Taltho with `taltho`:
 
 ```bash
-taltho-server status      # is it running, and at which address
-taltho-server link        # show the start link again
-taltho-server backup      # make a back-up (brief interruption)
-taltho-server update      # update, with a back-up first
-taltho-server uninstall   # cancel, keep data or erase everything
+taltho status      # is it running, and at which address
+taltho link        # show the start link again
+taltho backup      # make a back-up (brief interruption)
+taltho update      # update, with a back-up first
+taltho uninstall   # cancel, keep data or erase everything
 ```
 
 Choose option 3 and type `ERASE` to remove the installation folder, internal backups and associated Docker volumes. After a keep-data uninstall, run `bash install.sh uninstall --erase-data` from the source directory. External backups, the Linux account and independently installed software remain.
@@ -162,7 +162,7 @@ node test/all.mjs target/release/taltho   # the real server with a fake AI
 target/release/taltho check taltho.toml    # validate the container configuration
 ```
 
-The supplied `taltho.toml` is for containers. It uses `/data` and `/srv/web` and listens on all interfaces. For a local installation, run `bash install.sh` and choose **Only on this computer**. Use `taltho-server link` to see the one-time setup link. A manually configured server stores the code in `setup-code` in its data directory.
+The supplied `taltho.toml` is for containers. It uses `/data` and `/srv/web` and listens on all interfaces. For a local installation, run `bash install.sh` and choose **Only on this computer**. Use `taltho link` to see the one-time setup link. A manually configured server stores the code in `setup-code` in its data directory.
 
 The desktop app is a separate crate in `desktop`. On Arch and CachyOS, name the source folder `taltho`, copy `packaging/PKGBUILD` to the folder that holds it and run `makepkg -s` there. For Windows use `packaging/windows/build.sh`.
 

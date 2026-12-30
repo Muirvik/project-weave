@@ -1020,7 +1020,7 @@ fn create_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let loading_workspace = workspace.clone();
     let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("Taltho")
-        .background_color(tauri::webview::Color(11, 28, 32, 255))
+        .background_color(tauri::webview::Color(19, 17, 22, 255))
         .inner_size(1280.0, 820.0)
         .min_inner_size(640.0, 480.0)
         .visible(!minimized)

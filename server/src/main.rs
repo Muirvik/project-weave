@@ -155,7 +155,7 @@ async fn serve(path: &Path) -> Result<(), String> {
     })?;
     if auth::setup_code(&hub)?.is_some() {
         println!(
-            "taltho: use taltho-server link or read setup-code in the data folder to create the owner"
+            "taltho: use taltho link or read setup-code in the data folder to create the owner"
         );
     }
     // Before anything new starts: finish what a stop cut off.

@@ -215,7 +215,7 @@ fn detail(text: &str) -> String {
             "Docker is niet gevonden. Start taltho boxes op een computer met Docker."
         }
         _ if text.starts_with("the computer image ") => {
-            "De image voor afgeschermde computers is niet gevonden. Draai taltho-server update, of installeer Taltho opnieuw."
+            "De image voor afgeschermde computers is niet gevonden. Draai taltho update, of installeer Taltho opnieuw."
         }
         "a skill name uses lowercase letters, digits and hyphens, up to 64" => {
             "Een naam van een skill gebruikt kleine letters, cijfers en streepjes, hooguit 64 tekens."

@@ -31,7 +31,7 @@ mkdir -p "$out/payload"
 tar --exclude=target --exclude=.test -czf "$archive" -C "$root" .
 docker cp "$archive" "$container:/tmp/taltho-win-src.tgz" >/dev/null
 docker exec "$container" sh -c 'rm -rf /work/taltho && mkdir -p /work/taltho && tar -xzf /tmp/taltho-win-src.tgz -C /work/taltho'
-docker exec "$container" sh -c 'cd /work/taltho && cargo build --release --locked -p taltho --target x86_64-pc-windows-gnu && cd desktop && cargo build --release --target x86_64-pc-windows-gnu'
+docker exec "$container" sh -c 'export RUSTFLAGS="--remap-path-prefix=/usr/local/cargo=/cargo --remap-path-prefix=/root/.cargo=/cargo --remap-path-prefix=/work/taltho=/src --remap-path-prefix=/work=/build"; cd /work/taltho && cargo build --release --locked -p taltho --target x86_64-pc-windows-gnu && cd desktop && cargo build --release --target x86_64-pc-windows-gnu'
 docker cp "$container:/work/taltho/target/x86_64-pc-windows-gnu/release/taltho.exe" "$out/payload/taltho.exe" >/dev/null
 docker cp "$container:/work/taltho/desktop/target/x86_64-pc-windows-gnu/release/taltho-desktop.exe" "$out/payload/taltho-desktop.exe" >/dev/null
 docker cp "$container:/work/taltho/desktop/target/x86_64-pc-windows-gnu/release/WebView2Loader.dll" "$out/payload/WebView2Loader.dll" >/dev/null

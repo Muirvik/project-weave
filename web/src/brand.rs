@@ -22,7 +22,7 @@ pub fn name() -> &'static str {
 
 pub fn color() -> &'static str {
     static COLOR: OnceLock<String> = OnceLock::new();
-    COLOR.get_or_init(|| field("color", "#ffb57d")).as_str()
+    COLOR.get_or_init(|| field("color", "#e39d5c")).as_str()
 }
 
 #[cfg(test)]

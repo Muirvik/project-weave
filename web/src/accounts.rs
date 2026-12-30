@@ -533,6 +533,9 @@ pub fn AccountsPage() -> impl IntoView {
         let snapshot = w.accounts.with_untracked(Clone::clone);
         let added = new_connections(&before, &snapshot);
         if added.is_empty() {
+            if connected != before {
+                seen.set(Some(connected));
+            }
             return;
         }
         seen.set(Some(connected));
@@ -706,8 +709,8 @@ pub fn AccountsPage() -> impl IntoView {
                         </div>
                     </Show>
                     <div class="row end">
-                        <button type="button" class="main" on:click=move |_| chooser.set(true)>{t("AI koppelen", "Connect an AI")}</button>
-                        <Show when=move || any_connected.get()>
+                        <button type="button" class=move || if any_connected.get() && w.agents.with(Vec::is_empty) { "" } else { "main" } on:click=move |_| chooser.set(true)>{t("AI koppelen", "Connect an AI")}</button>
+                        <Show when=move || any_connected.get() && !w.agents.with(Vec::is_empty)>
                             <Go to=Place::Settings class="button">{t("Verder naar instellingen", "Continue to settings")}</Go>
                         </Show>
                     </div>

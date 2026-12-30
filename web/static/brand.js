@@ -2,7 +2,7 @@
 (function () {
   var brand = {
     name: "Taltho",
-    color: "#ffb57d",
+    color: "#e39d5c",
     taglineNl: "Je eigen AI-agents, op je eigen server.",
     taglineEn: "Your own AI agents, on your own server."
   };

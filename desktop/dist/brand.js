@@ -3,7 +3,7 @@
   var root = document.documentElement;
   var brand = {
     name: "Taltho",
-    color: "#ffb57d"
+    color: "#e39d5c"
   };
   window.__TALTHO_BRAND__ = brand;
   try {

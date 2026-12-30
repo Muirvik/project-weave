@@ -20,7 +20,7 @@
     var choice = root.dataset.theme;
     document.querySelectorAll('meta[name="theme-color"]').forEach(function (meta) {
       var dark = choice === "dark" || (choice !== "light" && meta.media.includes("dark"));
-      meta.content = dark ? "#0b1c20" : "#fcf8f0";
+      meta.content = dark ? "#131116" : "#f7f3ec";
     });
   }
   tint();

@@ -182,7 +182,11 @@ pub fn FirstSteps() -> impl IntoView {
     let full = move || w.rights.get() == RightsMode::Full && !w.about.with(|a| a.container);
     view! {
         <h1>{format!("{} {}", t("Welkom bij", "Welcome to"), crate::brand::name())}</h1>
-        <p>{t("Een agent is je AI-assistent. Kies eerst de AI die je wilt gebruiken.", "An agent is your AI assistant. First choose which AI to use.")}</p>
+        <p>{move || if linked.get() {
+            t("Je AI is gekoppeld. Controleer je instellingen en maak daarna je eerste agent.", "Your AI is connected. Check your settings and then create your first agent.")
+        } else {
+            t("Een agent is je AI-assistent. Kies eerst de AI die je wilt gebruiken.", "An agent is your AI assistant. First choose which AI to use.")
+        }}</p>
         <ol class="begin">
             <li class:done=linked>
                 <span class="mark" aria-hidden="true">{move || if linked.get() { view! { <Icon name="check" /> }.into_any() } else { "1".into_any() }}</span>

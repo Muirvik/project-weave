@@ -63,7 +63,7 @@ touch "$HOME/fail"
 if move; then echo 'Unexpected success'; exit 1; fi
 runs "$was"
 test ! -e "$new/data"; test ! -e "$new/settings"; test ! -e "$new/app"; test -f "$old/data/$was.db"
-test -L "$HOME/.local/bin/$was-server"; test ! -L "$HOME/.local/bin/taltho-server"
+test -L "$HOME/.local/bin/$was-server"; test ! -L "$HOME/.local/bin/taltho"; test ! -L "$HOME/.local/bin/taltho-server"
 ok 'a failed move puts the old version back'
 
 move || { cat "$root/out"; exit 1; }
@@ -77,5 +77,5 @@ test ! -L "$HOME/.local/bin/$was-server"; test ! -e "$XDG_CONFIG_HOME/systemd/us
 ok 'the move keeps data, port and programs, and leaves a copy'
 
 if move; then echo 'Unexpected success'; exit 1; fi
-env "$HOME/.local/bin/taltho-server" backup --yes >"$root/out" 2>&1
+env "$HOME/.local/bin/taltho" backup --yes >"$root/out" 2>&1
 runs taltho; ok 'afterwards it is a normal installation'

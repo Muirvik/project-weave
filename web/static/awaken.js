@@ -7,11 +7,11 @@
     const repeat = (n, draw) => Array.from({length: n}, (_, i) => draw(i)).join("");
     const cypress = (x, y, h) => `<path transform="translate(${x} ${y}) scale(${h / 100})"
       d="M-1 0v-12Q-10-12-8-44L-6-61Q-4-89 0-100Q5-86 7-50L9-35Q10-13 1-12V0Z"/>`;
-    const temple = `<g transform="translate(-525 32)" fill="#112d32">
+    const temple = `<g transform="translate(-525 32)" fill="#1d1826">
       <path d="M-108 0H108V8H-108ZM-101-7H101V0H-101ZM-94-16H94V-7H-94Z"/>
-      ${repeat(8, i => `<g transform="translate(${i * 24 - 84} -16)"><path d="M-7 0L-5-81H5L7 0ZM-9-85H9V-80H-9Z"/><path fill="#bf7350" d="M4-80L5-80L7 0H4Z"/></g>`)}
+      ${repeat(8, i => `<g transform="translate(${i * 24 - 84} -16)"><path d="M-7 0L-5-81H5L7 0ZM-9-85H9V-80H-9Z"/><path fill="#c47c4c" d="M4-80L5-80L7 0H4Z"/></g>`)}
       <path d="M-101-101H101V-85H-101ZM-108-105L0-142L108-105V-101H-108Z"/>
-      <path fill="#925343" d="M-89-106L0-136L89-106L0-130Z M-95-91H95V-89H-95Z"/>
+      <path fill="#8e5642" d="M-89-106L0-136L89-106L0-130Z M-95-91H95V-89H-95Z"/>
     </g>`;
     // Short, broken reflections follow the disc down the water.
     const glints = repeat(35, i => {
@@ -25,10 +25,10 @@
     frame.innerHTML = `<svg class="harbor" aria-hidden="true" focusable="false" viewBox="-1200 -450 2400 900" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
       <defs>
         <linearGradient id="dawn" x2="0" y2="1">
-          <stop stop-color="#081b21"/><stop offset=".43" stop-color="#16383e"/><stop offset=".65" stop-color="#37575b"/><stop offset=".78" stop-color="#d5825f"/><stop offset="1" stop-color="#ffdea2"/>
+          <stop stop-color="#131116"/><stop offset=".43" stop-color="#261f33"/><stop offset=".65" stop-color="#4e3952"/><stop offset=".78" stop-color="#c4784d"/><stop offset="1" stop-color="#f5cc96"/>
         </linearGradient>
         <linearGradient id="strait" x2="0" y2="1">
-          <stop stop-color="#e79a70"/><stop offset=".32" stop-color="#6b7970"/><stop offset=".69" stop-color="#235057"/><stop offset="1" stop-color="#0b252c"/>
+          <stop stop-color="#d68c5e"/><stop offset=".32" stop-color="#5d4c5c"/><stop offset=".69" stop-color="#2a2234"/><stop offset="1" stop-color="#131116"/>
         </linearGradient>
         <radialGradient id="corona"><stop stop-color="#fff3ba"/><stop offset="1" stop-color="#ffa15b" stop-opacity="0"/></radialGradient>
       </defs>
@@ -46,29 +46,29 @@
       <path fill="#715855" d="M-1200 182V62L-448 85L-294 139L-270 152L-231 149L-122 182ZM1200 182V60L445 96L208 171L163 173L123 182Z"/>
       <path fill="url(#strait)" d="M-1200 182H1200V450H-1200Z"/>
       <g fill="#ffe7a8" class="glints">${glints}</g>
-      <g fill="#113138" opacity=".55">${repeat(24,i=>`<path d="M${(i*197)%1200-600} ${221+(i*61)%226}h${27+i*3}l-53 ${1+i%4}Z"/>`)}</g>
-      <g class="gulls" fill="#223639">${birds.map(([x,y,k])=>`<path transform="translate(${x} ${y}) scale(${k})" d="M-18-6Q-8-7 0 1Q9-6 19-4Q8-3 0 6Q-8-3-18-6Z"/>`).join("")}</g>
+      <g fill="#211b2b" opacity=".55">${repeat(24,i=>`<path d="M${(i*197)%1200-600} ${221+(i*61)%226}h${27+i*3}l-53 ${1+i%4}Z"/>`)}</g>
+      <g class="gulls" fill="#2c2438">${birds.map(([x,y,k])=>`<path transform="translate(${x} ${y}) scale(${k})" d="M-18-6Q-8-7 0 1Q9-6 19-4Q8-3 0 6Q-8-3-18-6Z"/>`).join("")}</g>
       <g class="sailing"><g transform="translate(78 281)">
-        <path fill="#122d30" d="M-90-11Q-56-2 86-12L67 5H-61Q-78 3-90-11ZM-84-9Q-100-38-79-32Q-95-32-76-8ZM-3-6V-137H0V-6Z"/>
+        <path fill="#1b1623" d="M-90-11Q-56-2 86-12L67 5H-61Q-78 3-90-11ZM-84-9Q-100-38-79-32Q-95-32-76-8ZM-3-6V-137H0V-6Z"/>
         <path stroke="#60382b" stroke-width="3" d="M-63-104L55-116"/>
         <path fill="#913e20" d="M-57-102L51-114Q21-82 56-23Q-6-38-67-18Q-87-59-57-102"/>
         <path fill="#c76030" d="M-57-102L-35-104Q-64-69-46-24L-67-18Q-87-59-57-102M-16-106L26-111Q2-70 29-28L-14-29Q-35-67-16-106"/>
         <path fill="#ffdd99" d="M-1-137L39-130L-1-124Z"/>
-        <path fill="#132d30" opacity=".6" d="M-60 9H69L-21 13L44 18L-50 17L-8 12Z"/>
+        <path fill="#1b1623" opacity=".6" d="M-60 9H69L-21 13L44 18L-50 17L-8 12Z"/>
       </g></g>
       <g class="shore">
-        <g fill="#22464a">
+        <g fill="#2e253a">
           <path d="M-1200 0L-593 0L-440 43L-399 87L-322 124L-297 172L-219 193L-1200 214ZM1200-65L711-65L540 15L407 65L336 145L269 164L248 198L1200 224Z"/>
           ${cypress(-399,93,106)}${cypress(-373,106,81)}${cypress(418,90,128)}${cypress(447,66,156)}
         </g>
         ${temple}
-        <g fill="#102c31">
+        <g fill="#1c1724">
           <path d="M-1200-170L-721-141L-656 12L-630 38L-415 38L-398 78L-399 92L-371 159L-309 190L-293 222L-1200 317ZM1200-182L749-155L662-89L556 1L505 32L418 141L380 201L292 234L1200 293Z"/>
           ${cypress(-659,48,212)}${cypress(-691,38,243)}${cypress(521,59,214)}${cypress(560,23,248)}${cypress(606,9,184)}
           <path d="M307 172L313 95H335L343 179ZM307 87H341V95H307ZM310 87V69H314V87ZM334 87V69H338V87ZM301 69L324 55L346 69Z"/>
           <path fill="#fff3b1" d="M314 69H334V87H314Z"/>
         </g>
-        <path fill="#0a2026" d="M-1200 53L-613 203L-497 288L-324 324L-264 373L-149 417L-104 450H-1200ZM1200 108L793 181L648 224L559 314L385 337L341 399L243 416L187 450H1200Z"/>
+        <path fill="#131116" d="M-1200 53L-613 203L-497 288L-324 324L-264 373L-149 417L-104 450H-1200ZM1200 108L793 181L648 224L559 314L385 337L341 399L243 416L187 450H1200Z"/>
       </g>
     </svg>`;
     return frame.firstElementChild;

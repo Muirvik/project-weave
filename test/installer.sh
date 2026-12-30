@@ -7,7 +7,8 @@ root=$(mktemp -d)
 export HOME="$root/Home folder" TALTHO_DIR="$root/My Taltho" TALTHO_PROJECT=taltho-local-qa
 export XDG_CONFIG_HOME="$HOME/.config" PATH="$root/bin:$PATH" TALTHO_LANG=en
 src="$root/Local release"
-link=$HOME/.local/bin/taltho-server
+link=$HOME/.local/bin/taltho
+legacy_link=$HOME/.local/bin/taltho-server
 mkdir -p "$src"/{deploy,web/dist,target/release} "$HOME" "$root/bin"
 cleanup() {
   "$root/bin/systemctl" --user stop || true
@@ -94,13 +95,48 @@ alive; grep -qx original "$TALTHO_DIR/data/marker"; ok 'failed start restores th
 touch "$HOME/interrupt"
 fails run update
 alive; grep -qx original "$TALTHO_DIR/data/marker"; ok 'interrupted update rolls back'
+ln -sfn "$TALTHO_DIR/app/install.sh" "$legacy_link"
 for _ in {1..3}; do manage backup; done
 run update
 alive; copies=("$TALTHO_DIR"/backups/[0-9]*.tar.gz)
-[ "${#copies[@]}" = 5 ]; test -e "$TALTHO_DIR/backups/zzz.tar.gz"; ok 'update and rotate only installer archives'
+[ "${#copies[@]}" = 5 ]; test -e "$TALTHO_DIR/backups/zzz.tar.gz"
+test -L "$link"; test ! -L "$legacy_link"; ok 'update rotates installer archives and migrates legacy CLI symlink'
+# Simulate a real update started from the previous taltho-server script, which left only taltho-server behind.
+rm -f "$link"
+ln -sfn "$TALTHO_DIR/app/install.sh" "$legacy_link"
+env -u TALTHO_DIR "$legacy_link" status >"$root/out" 2>&1
+test -L "$link"; test ! -L "$legacy_link"
+manage status
+ok 'legacy taltho-server invocation migrates cleanly to taltho'
+# Unrelated files in ~/.local/bin must never be overwritten or deleted, and a conflict on taltho keeps a working taltho-server link.
+rm -f "$link" "$legacy_link"
+printf '#!/bin/sh\necho foreign\n' >"$link"
+chmod +x "$link"
+ln -sfn "$TALTHO_DIR/app/install.sh" "$legacy_link"
+run update
+test -f "$link" && test ! -L "$link" && grep -q foreign "$link"
+test -L "$legacy_link" && [ "$(readlink -- "$legacy_link")" = "$TALTHO_DIR/app/install.sh" ]
+grep -q "$legacy_link" "$root/out"
+env -u TALTHO_DIR "$legacy_link" status >"$root/out" 2>&1
+test -L "$legacy_link" && [ "$(readlink -- "$legacy_link")" = "$TALTHO_DIR/app/install.sh" ]
+grep -q "$legacy_link" "$root/out"
+rm -f "$legacy_link"
+printf '#!/bin/sh\necho foreign-legacy\n' >"$legacy_link"
+chmod +x "$legacy_link"
+run update
+test -f "$link" && test ! -L "$link" && grep -q foreign "$link"
+test -f "$legacy_link" && test ! -L "$legacy_link" && grep -q foreign-legacy "$legacy_link"
+grep -q "$TALTHO_DIR/app/install.sh" "$root/out"
+rm -f "$link" "$legacy_link"
+ln -sfn "$TALTHO_DIR/app/install.sh" "$link"
+ok 'command_link protects unrelated binaries and preserves working taltho-server on conflict'
 manage uninstall
 test ! -L "$link"; grep -qx original "$TALTHO_DIR/data/marker"; ok 'keep data'
+# Simulate an orphan CLI symlink left behind before explicit erase.
+ln -sfn "$TALTHO_DIR/app/install.sh" "$legacy_link"
+run uninstall --erase-data
+test ! -e "$TALTHO_DIR"; test ! -L "$legacy_link"; ok 'orphan erase removes lingering Taltho CLI symlink'
 install_local
-alive; grep -qx original "$TALTHO_DIR/data/marker"; ok 'reinstall'
+alive; test -L "$link"; ok 'reinstall after erase'
 manage uninstall --erase-data
-test ! -e "$TALTHO_DIR"; ok 'explicit erase'
+test ! -e "$TALTHO_DIR"; test ! -L "$link"; ok 'explicit erase'

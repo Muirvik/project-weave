@@ -5,6 +5,10 @@
 set -eu
 cd "$(dirname "$0")"
 profile=${1:-web}
+repo_root=$(cd .. && pwd)
+cargo_home=${CARGO_HOME:-${HOME:-/root}/.cargo}
+RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }--remap-path-prefix=$cargo_home=/cargo --remap-path-prefix=$repo_root=/src"
+export RUSTFLAGS
 cargo build --quiet --profile "$profile" --target wasm32-unknown-unknown -p taltho-web
 [ -n "${TALTHO_PACK:-}" ] || [ "$profile" = quick ] || cargo build --quiet -p taltho
 target=$(cargo metadata --format-version 1 --no-deps | sed 's/.*"target_directory":"\([^"]*\)".*/\1/')
