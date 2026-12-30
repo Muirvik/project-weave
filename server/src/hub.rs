@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use taltho_shared::*;
-use tokio::sync::{Semaphore, mpsc, oneshot};
+use tokio::sync::{Semaphore, mpsc, oneshot, watch};
 
 use crate::accounts::LoginHandle;
 use crate::config::Config;
@@ -26,8 +26,8 @@ pub struct Hub {
     pub logins: tokio::sync::Mutex<HashMap<String, LoginHandle>>,
     redact_values: Mutex<Vec<String>>,
     live: Mutex<Live>,
-    /// One place for each brain that may run at the same time.
-    pub places: Arc<Semaphore>,
+    /// Global and per-agent limits for running brains.
+    pub limits: Arc<crate::limits::Limiter>,
     /// One place for each file that may come in at the same time.
     pub uploads: Semaphore,
     /// Only one probe at a time.
@@ -57,6 +57,13 @@ pub struct Live {
     pub hops: HashMap<String, u32>,
     pub tokens: HashMap<String, (String, String)>,
     pub brains: HashMap<String, Brain>,
+    /// People allowed to see each chat; empty means the owner.
+    pub chat_people: HashMap<String, Vec<String>>,
+    /// Agents in each chat, for live filtering of member access.
+    pub chat_members: HashMap<String, Vec<String>>,
+    pub question_chat: HashMap<String, String>,
+    /// Last time a device called or opened a socket.
+    pub last_active: HashMap<String, Time>,
 }
 
 pub struct WaitingQuestion {
@@ -67,7 +74,13 @@ pub struct WaitingQuestion {
 
 struct App {
     device: String,
+    member: Option<String>,
+    member_role: String,
+    /// The agents this member may use right now, kept current on every change.
+    member_agents: Vec<String>,
     lines: mpsc::Sender<Arc<str>>,
+    /// Stops the socket at once when access is revoked or the role changes.
+    stop: watch::Sender<bool>,
     /// The chat this app shows and has visible, if any.
     viewing: Option<String>,
 }
@@ -78,42 +91,103 @@ const PAGE: usize = 50;
 
 impl Live {
     pub fn publish(&mut self, event: Event) {
+        let (people, members): (Vec<String>, Vec<String>) = match &event {
+            Event::Chat(c) => {
+                self.chat_people.insert(c.id.clone(), c.people.clone());
+                self.chat_members.insert(c.id.clone(), c.members.clone());
+                (c.people.clone(), c.members.clone())
+            }
+            Event::ChatGone { id } => {
+                let people = self.chat_people.remove(id).unwrap_or_default();
+                let members = self.chat_members.remove(id).unwrap_or_default();
+                (people, members)
+            }
+            Event::Message(m) => {
+                let people = self.chat_people.get(&m.chat).cloned().unwrap_or_default();
+                let members = self.chat_members.get(&m.chat).cloned().unwrap_or_default();
+                (people, members)
+            }
+            Event::Part { chat, .. } | Event::More { chat, .. } | Event::Working { chat, .. } => {
+                let people = self.chat_people.get(chat).cloned().unwrap_or_default();
+                let members = self.chat_members.get(chat).cloned().unwrap_or_default();
+                (people, members)
+            }
+            Event::Question(q) => {
+                self.question_chat.insert(q.id.clone(), q.chat.clone());
+                let people = self.chat_people.get(&q.chat).cloned().unwrap_or_default();
+                let members = self.chat_members.get(&q.chat).cloned().unwrap_or_default();
+                (people, members)
+            }
+            Event::QuestionGone { id } => {
+                let chat = self.question_chat.remove(id);
+                let people = chat
+                    .as_ref()
+                    .and_then(|c| self.chat_people.get(c).cloned())
+                    .unwrap_or_default();
+                let members = chat
+                    .and_then(|c| self.chat_members.get(&c).cloned())
+                    .unwrap_or_default();
+                (people, members)
+            }
+            _ => (Vec::new(), Vec::new()),
+        };
         let line = line(&Said::Event(event));
-        self.apps
-            .retain(|_, app| app.lines.try_send(line.clone()).is_ok());
+        self.apps.retain(|_, app| {
+            let visible = match &app.member {
+                None => people.is_empty(),
+                Some(m) => {
+                    people.iter().any(|p| p == m)
+                        && !members.is_empty()
+                        && members
+                            .iter()
+                            .all(|a| app.member_agents.iter().any(|x| x == a))
+                }
+            };
+            if !visible {
+                return true;
+            }
+            if app.lines.try_send(line.clone()).is_err() {
+                let _ = app.stop.send(true);
+                return false;
+            }
+            true
+        });
     }
 
     fn send(&mut self, app: u64, said: &Said) {
-        if self
+        let failed = self
             .apps
             .get(&app)
-            .is_some_and(|a| a.lines.try_send(line(said)).is_err())
-        {
-            self.apps.remove(&app);
+            .is_some_and(|a| a.lines.try_send(line(said)).is_err());
+        if failed && let Some(a) = self.apps.remove(&app) {
+            let _ = a.stop.send(true);
         }
     }
 
     /// Lets the apps of devices go that `gone` picks.
     pub fn close(&mut self, gone: impl Fn(&str) -> bool) {
-        self.apps.retain(|_, a| !gone(&a.device));
+        let mut closed = Vec::new();
+        for (id, a) in &self.apps {
+            if gone(&a.device) {
+                let _ = a.stop.send(true);
+                closed.push(*id);
+            }
+        }
+        self.apps.retain(|id, _| !closed.contains(id));
     }
 }
 
 fn load_redactions(store: &Store, vault: &Vault) -> Vec<String> {
-    let mut values = Vec::new();
-    if let Ok(list) = store.all::<Secret>() {
-        for s in list {
-            if let Ok(Some(sealed)) = store.secret_data(&s.id)
-                && let Ok(bytes) = vault.open("secret", &sealed)
-                && let Ok(text) = String::from_utf8(bytes)
-                && !text.is_empty()
-            {
-                values.push(text);
-            }
-        }
-    }
+    let mut values = crate::vault_items::values(store, vault);
     if let Ok(Some(sealed)) = store.setting("sudo_password")
         && let Ok(bytes) = vault.open("sudo", &sealed)
+        && let Ok(text) = String::from_utf8(bytes)
+        && !text.is_empty()
+    {
+        values.push(text);
+    }
+    if let Ok(Some(sealed)) = store.setting("gemini_live_key")
+        && let Ok(bytes) = vault.open("gemini_live", &sealed)
         && let Ok(text) = String::from_utf8(bytes)
         && !text.is_empty()
     {
@@ -141,7 +215,6 @@ pub fn db<T>(r: rusqlite::Result<T>) -> Result<T, Fault> {
 
 impl Hub {
     pub fn new(config: Config, store: Store) -> Result<Hub, Fault> {
-        let places = Arc::new(Semaphore::new(config.work.most));
         let mut live = Live::default();
         for b in &config.brain {
             let kept = store
@@ -159,6 +232,8 @@ impl Hub {
         let vault = Vault::new(&config.data);
         let has_data = db(store.has_encrypted_data())?;
         vault.check(has_data)?;
+        crate::vault_items::migrate_legacy(&store, &vault)?;
+        crate::settings::ensure_defaults(&store)?;
         let redact_values = load_redactions(&store, &vault);
         let hub = Hub {
             config,
@@ -167,14 +242,24 @@ impl Hub {
             logins: Default::default(),
             redact_values: Mutex::new(redact_values),
             live: Mutex::new(live),
-            places,
-            uploads: Semaphore::new(crate::files::AT_ONCE),
+            limits: Arc::new(crate::limits::Limiter::new()),
+            uploads: tokio::sync::Semaphore::new(crate::files::AT_ONCE),
             probing: Default::default(),
             sessions: Default::default(),
             library: OnceLock::new(),
             push_runtime: Mutex::new(push::Runtime::default()),
         };
+        {
+            let mut live = hub.live();
+            for c in db(hub.store.chats())? {
+                live.chat_people.insert(c.id.clone(), c.people.clone());
+                live.chat_members.insert(c.id.clone(), c.members.clone());
+            }
+        }
         for question in db(hub.store.all::<Question>())? {
+            hub.live()
+                .question_chat
+                .insert(question.id.clone(), question.chat.clone());
             hub.live().questions.insert(
                 question.id.clone(),
                 WaitingQuestion {
@@ -188,6 +273,32 @@ impl Hub {
 
     pub fn live(&self) -> MutexGuard<'_, Live> {
         self.live.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// All brains: the ones in taltho.toml plus ACP agents saved in settings.
+    pub fn brain_defs(&self) -> Vec<crate::config::Brain> {
+        let mut list = self.config.brain.clone();
+        if let Ok(agents) = crate::settings::acp_agents(self) {
+            for a in agents {
+                if list.iter().any(|b| b.id == a.id) {
+                    continue;
+                }
+                list.push(crate::config::Brain {
+                    id: a.id,
+                    name: a.name,
+                    command: a.command,
+                    args: a.args,
+                    env: Default::default(),
+                    env_file: None,
+                    member_safe: false,
+                });
+            }
+        }
+        list
+    }
+
+    pub fn find_brain(&self, id: &str) -> Option<crate::config::Brain> {
+        self.brain_defs().into_iter().find(|b| b.id == id)
     }
 
     /// Loads all secret values into memory once, for removing them from messages.
@@ -375,20 +486,242 @@ impl Hub {
         self.config.data.join("files").join(id)
     }
 
-    pub fn join(&self, device: String) -> (u64, mpsc::Receiver<Arc<str>>) {
+    pub fn join(
+        &self,
+        device: String,
+        member: Option<Member>,
+    ) -> (u64, mpsc::Receiver<Arc<str>>, watch::Receiver<bool>) {
+        let (member_id, member_role, member_agents) = match &member {
+            Some(m) => (
+                Some(m.id.clone()),
+                m.role.clone(),
+                self.member_effective_agents(m),
+            ),
+            None => (None, String::new(), Vec::new()),
+        };
         let (lines, rx) = mpsc::channel(BEHIND_MOST);
+        let (stop, stop_rx) = watch::channel(false);
         let mut live = self.live();
         live.next_app += 1;
         let id = live.next_app;
+        live.last_active.insert(device.clone(), clock::now());
         live.apps.insert(
             id,
             App {
                 device,
+                member: member_id,
+                member_role,
+                member_agents,
                 lines,
+                stop,
                 viewing: None,
             },
         );
-        (id, rx)
+        (id, rx, stop_rx)
+    }
+
+    /// Updates the in-memory people and agents when a chat changes.
+    pub fn chat_cache_put(&self, chat: &Chat) {
+        let mut live = self.live();
+        live.chat_people
+            .insert(chat.id.clone(), chat.people.clone());
+        live.chat_members
+            .insert(chat.id.clone(), chat.members.clone());
+    }
+
+    /// Agents a member may use now: granted by the owner and still allowed by roles.
+    pub fn member_effective_agents(&self, member: &Member) -> Vec<String> {
+        let agents = db(self.store.all::<Agent>()).unwrap_or_default();
+        member
+            .allowed_agents
+            .iter()
+            .filter(|id| {
+                agents.iter().any(|a| &a.id == *id)
+                    && crate::settings::agent_access(self, id).ok() != Some(RoleAccess::None)
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Strict chat access for a member, including current agent roles.
+    pub fn member_can_chat(&self, member: &Member, chat: &Chat) -> bool {
+        if !crate::members::chat_accessible(Some(member), chat) {
+            return false;
+        }
+        let allowed = self.member_effective_agents(member);
+        !chat.members.is_empty() && chat.members.iter().all(|a| allowed.iter().any(|x| x == a))
+    }
+
+    /// Private workspace for one member and one agent, separate from the owner's folder.
+    pub fn member_folder(&self, member: &str, agent: &str) -> PathBuf {
+        self.config
+            .data
+            .join("members")
+            .join(member)
+            .join("agents")
+            .join(agent)
+    }
+
+    /// Private home for one member and one agent in full mode.
+    pub fn member_home(&self, member: &str, agent: &str) -> PathBuf {
+        self.config
+            .data
+            .join("members")
+            .join(member)
+            .join("home")
+            .join(agent)
+    }
+
+    /// Stable box id for a member chat, separate from the owner's box of that agent.
+    pub fn member_box_key(&self, member: &str, agent: &str) -> String {
+        let digest = crate::reply::sha(format!("{member}:{agent}").as_bytes());
+        format!("mb-{}", &digest[..24])
+    }
+
+    /// A member chat must not run with the owner's workspace or a provider shell in full rights.
+    pub fn member_chat_safe(&self, agent: &Agent) -> Result<(), Fault> {
+        let rights = self.rights()?;
+        if rights == RightsMode::Shielded {
+            return Ok(());
+        }
+        let brain = self.find_brain(&agent.brain).ok_or(Fault::NoBrain)?;
+        if !brain.member_safe {
+            return Err(Fault::Other(
+                "member chats are blocked for this agent: full rights let the provider use its own shell and read the owner's files. Use shielded rights or mark the brain member_safe in taltho.toml only when it has no shell or filesystem access.".into(),
+            ));
+        }
+        if agent.sudo_mode != SudoMode::Never {
+            return Err(Fault::Other(
+                "member chats are blocked for this agent: switch off sudo for it first".into(),
+            ));
+        }
+        if agent.local_login {
+            return Err(Fault::Other(
+                "member chats are blocked for this agent: local login cannot be shared with a member"
+                    .into(),
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn member_chat_safe_for(&self, chat: &str) -> Result<(), Fault> {
+        let chat = db(self.store.chat(chat))?.ok_or(Fault::Gone)?;
+        for id in &chat.members {
+            if let Some(agent) = db(self.store.get::<Agent>(id))? {
+                self.member_chat_safe(&agent)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Stops turns and filters live events right away after grants, roles or members change.
+    pub fn refresh_member_access(&self) {
+        let chats = db(self.store.chats()).unwrap_or_default();
+        let members = crate::members::active_members(self).unwrap_or_default();
+        let effective: HashMap<String, (String, Vec<String>)> = members
+            .iter()
+            .map(|m| {
+                (
+                    m.id.clone(),
+                    (m.role.clone(), self.member_effective_agents(m)),
+                )
+            })
+            .collect();
+        let mut stops = Vec::new();
+        for chat in &chats {
+            if chat.people.is_empty() {
+                continue;
+            }
+            let accessible = chat.people.iter().any(|p| {
+                let Some((_, allowed)) = effective.get(p) else {
+                    return false;
+                };
+                !chat.members.is_empty()
+                    && chat.members.iter().all(|a| allowed.iter().any(|x| x == a))
+            });
+            if !accessible {
+                stops.push(chat.id.clone());
+            }
+        }
+        // Block and close live member sending under the same lock before stopping turns.
+        let mut closed = Vec::new();
+        {
+            let mut live = self.live();
+            for (id, app) in live.apps.iter_mut() {
+                let Some(mid) = app.member.clone() else {
+                    continue;
+                };
+                let next = effective.get(&mid);
+                let new_agents = next.map(|(_, a)| a.clone()).unwrap_or_default();
+                let new_role = next.map(|(r, _)| r.clone()).unwrap_or_default();
+                let lost = next.is_none()
+                    || app.member_role != new_role
+                    || app
+                        .member_agents
+                        .iter()
+                        .any(|a| !new_agents.iter().any(|x| x == a));
+                app.member_agents = new_agents;
+                app.member_role = new_role;
+                if lost {
+                    let _ = app.stop.send(true);
+                    closed.push(*id);
+                } else if let Some(view) = app.viewing.clone() {
+                    let ok = chats.iter().find(|c| c.id == view).is_some_and(|c| {
+                        c.people.contains(&mid)
+                            && !c.members.is_empty()
+                            && c.members.iter().all(|a| app.member_agents.contains(a))
+                    });
+                    if !ok {
+                        app.viewing = None;
+                    }
+                }
+            }
+            live.apps.retain(|id, _| !closed.contains(id));
+        }
+        for id in stops {
+            self.stop(&id, None);
+        }
+    }
+
+    pub fn member_for_device(&self, device: &str) -> Result<Option<Member>, Fault> {
+        crate::members::for_device(self, device)
+    }
+
+    pub fn chat_accessible_device(&self, device: &str, chat: &str) -> bool {
+        let Ok(member) = crate::members::for_device(self, device) else {
+            return false;
+        };
+        self.store
+            .chat(chat)
+            .ok()
+            .flatten()
+            .is_some_and(|c| match member {
+                Some(m) => self.member_can_chat(&m, &c),
+                None => crate::members::chat_accessible(None, &c),
+            })
+    }
+
+    pub fn mark_active(&self, device: &str) {
+        self.live()
+            .last_active
+            .insert(device.to_string(), clock::now());
+    }
+
+    /// True when this device has no chat visibly open and was not active recently.
+    pub fn device_is_away(&self, device: &str, after_seconds: u32) -> bool {
+        let live = self.live();
+        if live
+            .apps
+            .values()
+            .any(|a| a.device == device && a.viewing.is_some())
+        {
+            return false;
+        }
+        let recent = live
+            .last_active
+            .get(device)
+            .is_some_and(|at| clock::now() - *at < i64::from(after_seconds) * 1000);
+        !recent
     }
 
     pub fn leave(&self, app: u64) {
@@ -414,7 +747,11 @@ impl Hub {
             id,
             App {
                 device: device.into(),
+                member: None,
+                member_role: String::new(),
+                member_agents: Vec::new(),
                 lines,
+                stop: watch::channel(false).0,
                 viewing: None,
             },
         );
@@ -439,54 +776,189 @@ impl Hub {
             return;
         }
         let id = call.id;
+        self.mark_active(device);
+        let member = match crate::members::for_device(self, device) {
+            Ok(m) => m,
+            Err(why) => {
+                self.live().send(app, &Said::Refused { id, why });
+                return;
+            }
+        };
         // A page of messages is read under the lock. Otherwise an event could slip in
         // between reading it and sending it.
-        if let Ask::Viewing { chat } = call.ask {
-            {
-                let mut live = self.live();
-                if let Some(app) = live.apps.get_mut(&app) {
-                    app.viewing = chat.filter(|c| !c.is_empty());
+        match call.ask {
+            Ask::Viewing { chat } => {
+                let allowed = match &chat {
+                    None => true,
+                    Some(c) => self
+                        .store
+                        .chat(c)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|ch| match &member {
+                            Some(m) => self.member_can_chat(m, &ch),
+                            None => crate::members::chat_accessible(None, &ch),
+                        }),
+                };
+                let set = if allowed {
+                    chat.filter(|c| !c.is_empty())
+                } else {
+                    None
+                };
+                {
+                    let mut live = self.live();
+                    if let Some(app) = live.apps.get_mut(&app) {
+                        app.viewing = set;
+                    }
+                    live.send(
+                        app,
+                        &Said::Answer {
+                            id,
+                            answer: Answer::Done,
+                        },
+                    );
                 }
-                live.send(
-                    app,
-                    &Said::Answer {
-                        id,
-                        answer: Answer::Done,
-                    },
-                );
             }
-            return;
-        }
-        if let Ask::Messages { chat, before } = call.ask {
-            let mut live = self.live();
-            let said = match db(self.store.page(&chat, before, PAGE)) {
-                Ok((mut list, more)) => {
-                    for m in &mut list {
-                        if let Some(newer) = live.writing.get(&m.id) {
-                            m.parts = newer.parts.clone();
+            Ask::Messages { chat, before } => {
+                if self.require_chat(member.as_ref(), &chat).is_err() {
+                    self.live().send(
+                        app,
+                        &Said::Refused {
+                            id,
+                            why: Fault::Gone,
+                        },
+                    );
+                    return;
+                }
+                let mut live = self.live();
+                let said = match db(self.store.page(&chat, before, PAGE)) {
+                    Ok((mut list, more)) => {
+                        for m in &mut list {
+                            if let Some(newer) = live.writing.get(&m.id) {
+                                m.parts = newer.parts.clone();
+                            }
+                        }
+                        Said::Answer {
+                            id,
+                            answer: Answer::Messages { list, more },
                         }
                     }
-                    Said::Answer {
-                        id,
-                        answer: Answer::Messages { list, more },
+                    Err(why) => Said::Refused { id, why },
+                };
+                live.send(app, &said);
+            }
+            ask => {
+                let said = match self.answer(device, ask).await {
+                    Ok(answer) => Said::Answer { id, answer },
+                    Err(why) => Said::Refused { id, why },
+                };
+                self.live().send(app, &said);
+            }
+        }
+    }
+
+    fn require_chat(&self, member: Option<&Member>, chat: &str) -> Result<(), Fault> {
+        let chat = db(self.store.chat(chat))?.ok_or(Fault::Gone)?;
+        let ok = match member {
+            Some(m) => self.member_can_chat(m, &chat),
+            None => crate::members::chat_accessible(None, &chat),
+        };
+        if ok { Ok(()) } else { Err(Fault::Gone) }
+    }
+
+    fn question_chat(&self, question: &str) -> Option<String> {
+        let live = self.live();
+        if let Some(w) = live.questions.get(question) {
+            return Some(w.question.chat.clone());
+        }
+        live.question_chat.get(question).cloned()
+    }
+
+    fn check_ask(&self, member: Option<&Member>, ask: &Ask) -> Result<(), Fault> {
+        if let Some(m) = member {
+            match ask {
+                Ask::Start
+                | Ask::Messages { .. }
+                | Ask::Send { .. }
+                | Ask::Read { .. }
+                | Ask::Stop { .. }
+                | Ask::Decide { .. }
+                | Ask::Viewing { .. }
+                | Ask::PushState
+                | Ask::PushSubscribe { .. }
+                | Ask::PushUnsubscribe
+                | Ask::SetPushEnabled { .. }
+                | Ask::SetNotifyText { .. }
+                | Ask::TestPush
+                | Ask::MuteChat { .. }
+                | Ask::Password { .. } => {}
+                _ => return Err(Fault::Other("not allowed for this member".into())),
+            }
+            if m.role == "viewer"
+                && matches!(
+                    ask,
+                    Ask::Send { .. } | Ask::Stop { .. } | Ask::Decide { .. }
+                )
+            {
+                return Err(Fault::Other("not allowed for this member".into()));
+            }
+            // The answer-text switch is a server-wide setting, not a member preference.
+            if matches!(ask, Ask::SetNotifyText { .. }) {
+                return Err(Fault::Other("not allowed for this member".into()));
+            }
+            match ask {
+                Ask::Send { chat, files, .. } => {
+                    self.require_chat(Some(m), chat)?;
+                    if m.role == "member" {
+                        self.member_chat_safe_for(chat)?;
+                    }
+                    for f in files {
+                        let owner = db(self.store.file_owner(&f.id))?;
+                        if owner != Some((m.id.clone(), chat.clone())) {
+                            return Err(Fault::Gone);
+                        }
                     }
                 }
-                Err(why) => Said::Refused { id, why },
-            };
-            live.send(app, &said);
-            return;
+                Ask::Read { chat } | Ask::Stop { chat } => self.require_chat(Some(m), chat)?,
+                Ask::MuteChat { chat, .. } => self.require_chat(Some(m), chat)?,
+                Ask::Decide { question, .. } => {
+                    let chat = self.question_chat(question).ok_or(Fault::Gone)?;
+                    self.require_chat(Some(m), &chat)?;
+                }
+                _ => {}
+            }
+            return Ok(());
         }
-        let said = match self.answer(device, call.ask).await {
-            Ok(answer) => Said::Answer { id, answer },
-            Err(why) => Said::Refused { id, why },
-        };
-        self.live().send(app, &said);
+        match ask {
+            Ask::Send { chat, .. } | Ask::Read { chat } => self.require_chat(None, chat)?,
+            Ask::Stop { chat } => {
+                if db(self.store.chat(chat))?.is_some() {
+                    self.require_chat(None, chat)?;
+                }
+            }
+            Ask::MuteChat { chat, .. } => self.require_chat(None, chat)?,
+            Ask::Decide { question, .. } => {
+                if let Some(chat) = self.question_chat(question) {
+                    self.require_chat(None, &chat)?;
+                }
+            }
+            Ask::SaveChat(c) if !c.id.is_empty() => {
+                self.require_chat(None, &c.id)?;
+            }
+            Ask::DeleteChat { id } => self.require_chat(None, id)?,
+            _ => {}
+        }
+        Ok(())
     }
 
     async fn answer(self: &Arc<Self>, device: &str, ask: Ask) -> Result<Answer, Fault> {
+        let member = crate::members::for_device(self, device)?;
+        self.check_ask(member.as_ref(), &ask)?;
         match ask {
             Ask::Messages { .. } => unreachable!("done in handle"),
-            Ask::Start => return Ok(Answer::Start(Box::new(self.start()?))),
+            Ask::Start => {
+                return Ok(Answer::Start(Box::new(self.start_for(member.as_ref())?)));
+            }
             Ask::Send {
                 id,
                 chat,
@@ -560,14 +1032,52 @@ impl Hub {
             Ask::Memories => return Ok(Answer::Memories(db(self.store.all())?)),
             Ask::SaveMemory(mut m) => {
                 m.text = trimmed(&m.text, 4000)?;
+                let limit = crate::settings::memory_settings(self)?.memories_per_agent as usize;
+                let was_new = m.id.is_empty();
                 if m.id.is_empty() {
+                    let all = db(self.store.all::<Memory>())?;
+                    let count = all
+                        .iter()
+                        .filter(|x| match (&x.agent, &m.agent) {
+                            (None, _) | (_, None) => true,
+                            (Some(a), Some(b)) => a == b,
+                        })
+                        .count();
+                    if count >= limit {
+                        return Err(Fault::Other(format!(
+                            "the memory limit of {limit} has been reached"
+                        )));
+                    }
                     (m.id, m.at) = (random(8), clock::now());
                 } else if db(self.store.get::<Memory>(&m.id))?.is_none() {
                     return Err(Fault::Gone);
                 }
                 db(self.store.put(&m))?;
+                crate::settings::audit(
+                    self,
+                    if was_new {
+                        "memory.create"
+                    } else {
+                        "memory.save"
+                    },
+                    m.agent.as_deref().unwrap_or("global"),
+                    if was_new { "new" } else { "edited" },
+                    &format!("{} characters", m.text.chars().count()),
+                )?;
             }
-            Ask::DeleteMemory { id } => drop(db(self.store.drop_one::<Memory>(&id))?),
+            Ask::DeleteMemory { id } => {
+                let old: Option<Memory> = db(self.store.get(&id))?;
+                let gone = db(self.store.drop_one::<Memory>(&id))?;
+                if gone && let Some(m) = old {
+                    crate::settings::audit(
+                        self,
+                        "memory.delete",
+                        m.agent.as_deref().unwrap_or("global"),
+                        &format!("{} characters", m.text.chars().count()),
+                        "deleted",
+                    )?;
+                }
+            }
             Ask::SaveRoutine(r) => return Ok(Answer::Routine(self.save_routine(r)?)),
             Ask::DeleteRoutine { id } => self.delete_routine(&id)?,
             Ask::RenewHook { id } => self.renew_hook(&id)?,
@@ -588,14 +1098,23 @@ impl Hub {
                 if !db(self.store.devices())?.iter().any(|d| d.id == device) {
                     return Err(Fault::Gone);
                 }
-                return Ok(Answer::Pairing(auth::pair_code(self)));
+                let pairing = auth::pair_code(self);
+                crate::settings::audit(self, "device.pair", "new pairing code", "none", "issued")?;
+                return Ok(Answer::Pairing(pairing));
             }
             Ask::DropDevice { id } => {
+                let name = db(self.store.devices())?
+                    .into_iter()
+                    .find(|d| d.id == id)
+                    .map(|d| d.name)
+                    .unwrap_or_else(|| id.clone());
                 let _guard = self.sessions.write().await;
                 db(self.store.drop_device(&id))?;
                 let mut live = self.live();
                 live.pairing = None;
                 live.close(|d| d == id);
+                drop(live);
+                crate::settings::audit(self, "device.remove", &name, "device", "removed")?;
             }
             Ask::Accounts => {
                 let mut list = db(self.store.all::<Account>())?;
@@ -605,9 +1124,15 @@ impl Hub {
                 return Ok(Answer::Accounts(list));
             }
             Ask::StartAccountLogin { service, name } => {
-                return Ok(Answer::Account(
-                    accounts::start_login(self, service, &name).await?,
-                ));
+                let account = accounts::start_login(self, service, &name).await?;
+                crate::settings::audit(
+                    self,
+                    "account.login_start",
+                    &account.name,
+                    "new",
+                    &format!("{:?}", account.service),
+                )?;
+                return Ok(Answer::Account(account));
             }
             Ask::AccountKey {
                 service,
@@ -617,28 +1142,80 @@ impl Hub {
                 model,
                 provider,
             } => {
-                return Ok(Answer::Account(
+                let account =
                     accounts::add_key(self, service, &name, &key, &base_url, &model, &provider)
-                        .await?,
-                ));
+                        .await?;
+                crate::settings::audit(
+                    self,
+                    "account.key_add",
+                    &account.name,
+                    "new key account",
+                    &format!("{:?}", account.service),
+                )?;
+                return Ok(Answer::Account(account));
             }
             Ask::RetryAccount { id } => {
-                return Ok(Answer::Account(accounts::retry(self, &id).await?));
+                let account = accounts::retry(self, &id).await?;
+                crate::settings::audit(
+                    self,
+                    "account.retry",
+                    &account.name,
+                    "retry",
+                    &format!("{:?}", account.status),
+                )?;
+                return Ok(Answer::Account(account));
             }
             Ask::AccountCode { id, code } => {
                 accounts::send_code(self, &id, &code).await?;
             }
             Ask::CancelAccount { id } => {
+                let old: Option<Account> = db(self.store.get(&id))?;
                 accounts::cancel(self, &id).await?;
+                if let Some(a) = old {
+                    crate::settings::audit(
+                        self,
+                        "account.cancel",
+                        &a.name,
+                        "pending",
+                        "cancelled",
+                    )?;
+                }
             }
             Ask::DeleteAccount { id } => {
+                let old: Option<Account> = db(self.store.get(&id))?;
                 accounts::delete(self, &id).await?;
+                if let Some(a) = old {
+                    crate::settings::audit(
+                        self,
+                        "account.delete",
+                        &a.name,
+                        &format!("{:?}", a.service),
+                        "deleted",
+                    )?;
+                }
             }
             Ask::CheckAccount { id } => {
-                return Ok(Answer::Account(accounts::check(self, &id).await?));
+                let account = accounts::check(self, &id).await?;
+                crate::settings::audit(
+                    self,
+                    "account.check",
+                    &account.name,
+                    "check",
+                    &format!("{:?}", account.status),
+                )?;
+                return Ok(Answer::Account(account));
             }
             Ask::RenameAccount { id, name } => {
-                return Ok(Answer::Account(accounts::rename(self, &id, &name)?));
+                let old: Option<Account> = db(self.store.get(&id))?;
+                let account = accounts::rename(self, &id, &name)?;
+                crate::settings::audit(
+                    self,
+                    "account.rename",
+                    &account.name,
+                    old.as_ref().map(|a| a.name.as_str()).unwrap_or("account"),
+                    &account.name,
+                )?;
+                return Ok(Answer::Account(account));
             }
             Ask::SetSudoPassword { password } => {
                 let password = password.trim_end();
@@ -648,12 +1225,26 @@ impl Hub {
                 let sealed = self.vault.seal("sudo", password.as_bytes())?;
                 db(self.store.set("sudo_password", Some(&sealed)))?;
                 self.refresh_redactions();
+                crate::settings::audit(self, "vault.sudo", "sudo password", "none/set", "set")?;
             }
             Ask::Files => {
                 return Ok(Answer::Files(crate::files::list(self)?));
             }
             Ask::DeleteFile { id } => {
+                if db(self.store.file_owner(&id))?.is_some() {
+                    return Err(Fault::Gone);
+                }
+                let info = db(self.store.all_files())?.into_iter().find(|f| f.0 == id);
                 let changed = crate::files::delete(self, &id)?;
+                if let Some((_, size, _, name, _)) = info {
+                    crate::settings::audit(
+                        self,
+                        "file.delete",
+                        if name.is_empty() { &id } else { &name },
+                        &format!("{size} bytes"),
+                        "deleted",
+                    )?;
+                }
                 self.live().publish(Event::FileGone { id: id.clone() });
                 for m in changed {
                     self.live().publish(Event::Message(m));
@@ -667,10 +1258,28 @@ impl Hub {
                 return Ok(Answer::SshServers(list));
             }
             Ask::SaveSshServer(s) => {
-                return Ok(Answer::SshServer(ssh::save_server(self, s).await?));
+                let server = ssh::save_server(self, s).await?;
+                crate::settings::audit(
+                    self,
+                    "ssh.save",
+                    &server.name,
+                    "ssh server",
+                    &format!("{}@{}:{}", server.user, server.host, server.port),
+                )?;
+                return Ok(Answer::SshServer(server));
             }
             Ask::DeleteSshServer { id } => {
+                let old: Option<SshServer> = db(self.store.get(&id))?;
                 ssh::delete_server(self, &id).await?;
+                if let Some(server) = old {
+                    crate::settings::audit(
+                        self,
+                        "ssh.delete",
+                        &server.name,
+                        &server.host,
+                        "deleted",
+                    )?;
+                }
             }
             Ask::SshHostKey { host, port } => {
                 return Ok(Answer::SshHostKey(ssh::scan_host_key(&host, port).await?));
@@ -682,30 +1291,43 @@ impl Hub {
             Ask::SshTest { id, agent } => {
                 return Ok(Answer::SshTest(ssh::test_server(self, &id, &agent).await?));
             }
-            Ask::Secrets => {
-                let mut list = db(self.store.all::<Secret>())?;
-                list.sort_by(|a, b| a.name.cmp(&b.name));
-                return Ok(Answer::Secrets(list));
-            }
+            Ask::Secrets => return Ok(Answer::Secrets(crate::vault_items::legacy_list(self)?)),
             Ask::SaveSecret {
                 id,
                 name,
                 value,
                 agents,
-            } => self.save_secret(id, name, value, agents)?,
+            } => {
+                let s = crate::vault_items::save_legacy(self, device, id, name, value, agents)?;
+                self.live().publish(Event::Secret(s));
+            }
             Ask::DeleteSecret { id } => {
-                db(self.store.drop_secret(&id))?;
+                crate::vault_items::delete(self, &id, true)?;
                 self.live().publish(Event::SecretGone { id });
-                self.refresh_redactions();
             }
             Ask::Skills => return Ok(Answer::Skills(skills::list(self)?)),
             Ask::Skill { id } => {
                 let skill: Skill = db(self.store.get(&id))?.ok_or(Fault::Gone)?;
                 return Ok(Answer::Skill(skill));
             }
-            Ask::SaveSkill(skill) => return Ok(Answer::Skill(skills::save(self, skill)?)),
+            Ask::SaveSkill(skill) => {
+                let new = skill.id.is_empty();
+                let saved = skills::save(self, skill)?;
+                crate::settings::audit(
+                    self,
+                    if new { "skill.create" } else { "skill.save" },
+                    &saved.name,
+                    if new { "new" } else { "edited" },
+                    &format!("on {}; {} agents", saved.on, saved.agents.len()),
+                )?;
+                return Ok(Answer::Skill(saved));
+            }
             Ask::DeleteSkill { id } => {
+                let old: Option<Skill> = db(self.store.get(&id))?;
                 skills::delete(self, &id)?;
+                if let Some(s) = old {
+                    crate::settings::audit(self, "skill.delete", &s.name, &s.name, "deleted")?;
+                }
             }
             Ask::SkillLibrary { query, source } => {
                 return Ok(Answer::Library(skills::library_search(
@@ -723,7 +1345,17 @@ impl Hub {
                 return Ok(Answer::SkillPreview(preview));
             }
             Ask::KeepProposal { id, accept } => {
+                let old: Option<SkillProposal> = db(self.store.get(&id))?;
                 skills::keep_proposal(self, &id, accept)?;
+                if let Some(p) = old {
+                    crate::settings::audit(
+                        self,
+                        "skill.proposal",
+                        &p.name,
+                        "waiting",
+                        if accept { "accepted" } else { "refused" },
+                    )?;
+                }
             }
             Ask::PushState => return Ok(Answer::PushState(push::state(self, device))),
             Ask::PushSubscribe {
@@ -754,21 +1386,299 @@ impl Hub {
                 )?));
             }
             Ask::Viewing { .. } => unreachable!("handled in handle"),
+            Ask::Settings => {
+                return Ok(Answer::Settings(Box::new(crate::settings::settings_view(
+                    self, device,
+                )?)));
+            }
+            Ask::SaveProfile(edit) => {
+                return Ok(Answer::Settings(Box::new(crate::settings::save_profile(
+                    self, device, edit,
+                )?)));
+            }
+            Ask::SavePreferences(prefs) => {
+                return Ok(Answer::Settings(Box::new(
+                    crate::settings::save_preferences(self, device, prefs)?,
+                )));
+            }
+            Ask::SaveShortcuts { shortcuts } => {
+                return Ok(Answer::Settings(Box::new(crate::settings::save_shortcuts(
+                    self, device, shortcuts,
+                )?)));
+            }
+            Ask::SaveNotificationPrefs(prefs) => {
+                return Ok(Answer::Settings(Box::new(
+                    crate::settings::save_notifications(self, device, prefs)?,
+                )));
+            }
+            Ask::SaveProactivity(p) => {
+                return Ok(Answer::Settings(Box::new(
+                    crate::settings::save_proactivity(self, device, p)?,
+                )));
+            }
+            Ask::SaveServerGeneral(g) => {
+                return Ok(Answer::Settings(Box::new(
+                    crate::settings::save_server_general(self, device, g)?,
+                )));
+            }
+            Ask::SaveProviderSettings {
+                default_provider,
+                default_model,
+                default_effort,
+                auto_discover_local,
+                scan_hosts,
+            } => {
+                return Ok(Answer::Settings(Box::new(
+                    crate::settings::save_provider_settings(
+                        self,
+                        device,
+                        default_provider,
+                        default_model,
+                        default_effort,
+                        auto_discover_local,
+                        scan_hosts,
+                    )?,
+                )));
+            }
+            Ask::RefreshProviders => {
+                return Ok(Answer::Settings(Box::new(
+                    crate::settings::do_refresh_providers(self, device)?,
+                )));
+            }
+            Ask::SaveAcpAgent(a) => {
+                return Ok(Answer::Settings(Box::new(crate::settings::save_acp_agent(
+                    self, device, a,
+                )?)));
+            }
+            Ask::DeleteAcpAgent { id, confirm } => {
+                return Ok(Answer::Settings(Box::new(
+                    crate::settings::delete_acp_agent(self, device, &id, confirm)?,
+                )));
+            }
+            Ask::SavePersonality(p) => {
+                return Ok(Answer::Settings(Box::new(
+                    crate::settings::save_personality(self, device, p)?,
+                )));
+            }
+            Ask::SaveAgentDefaults(d) => {
+                return Ok(Answer::Settings(Box::new(
+                    crate::settings::save_agent_defaults(self, device, d)?,
+                )));
+            }
+            Ask::SetGeminiLiveKey { key } => {
+                return Ok(Answer::Settings(Box::new(crate::settings::set_gemini_key(
+                    self, device, key,
+                )?)));
+            }
+            Ask::ClearGeminiLiveKey => {
+                return Ok(Answer::Settings(Box::new(
+                    crate::settings::clear_gemini_key(self, device)?,
+                )));
+            }
+            Ask::SaveMemorySettings(m) => {
+                return Ok(Answer::Settings(Box::new(
+                    crate::settings::save_memory_settings(self, device, m)?,
+                )));
+            }
+            Ask::SaveStorageSettings(s) => {
+                return Ok(Answer::Settings(Box::new(
+                    crate::settings::save_storage_settings(self, device, s)?,
+                )));
+            }
+            Ask::RemeasureStorage => {
+                return Ok(Answer::Settings(Box::new(crate::settings::settings_view(
+                    self, device,
+                )?)));
+            }
+            Ask::SaveUpdateSettings(s) => {
+                return Ok(Answer::Settings(Box::new(
+                    crate::settings::save_update_settings(self, device, s)?,
+                )));
+            }
+            Ask::CheckUpdates => {
+                crate::updates::check_async(self).await?;
+                return Ok(Answer::Settings(Box::new(crate::settings::settings_view(
+                    self, device,
+                )?)));
+            }
+            Ask::SaveExternalDesktop(s) => {
+                return Ok(Answer::Settings(Box::new(
+                    crate::settings::save_external_desktop(self, device, s)?,
+                )));
+            }
+            Ask::SaveGoogleApps(s) => {
+                return Ok(Answer::Settings(Box::new(
+                    crate::settings::save_google_apps(self, device, s)?,
+                )));
+            }
+            Ask::SaveBrowserProfile(p) => {
+                return Ok(Answer::Settings(Box::new(
+                    crate::settings::save_browser_profile(self, device, p)?,
+                )));
+            }
+            Ask::DeleteBrowserProfile { id, confirm } => {
+                return Ok(Answer::Settings(Box::new(
+                    crate::settings::delete_browser_profile(self, device, &id, confirm)?,
+                )));
+            }
+            Ask::SaveSite(s) => {
+                return Ok(Answer::Settings(Box::new(crate::settings::save_site(
+                    self, device, s,
+                )?)));
+            }
+            Ask::DeleteSite { id, confirm } => {
+                return Ok(Answer::Settings(Box::new(crate::settings::delete_site(
+                    self, device, &id, confirm,
+                )?)));
+            }
+            Ask::SaveMcpAccess(m) => {
+                return Ok(Answer::Settings(Box::new(
+                    crate::settings::save_mcp_access(self, device, m)?,
+                )));
+            }
+            Ask::SaveExperimental(e) => {
+                return Ok(Answer::Settings(Box::new(
+                    crate::settings::save_experimental(self, device, e)?,
+                )));
+            }
+            Ask::CreateInvite {
+                label,
+                role,
+                hours,
+                max_uses,
+            } => {
+                return Ok(Answer::InviteMade(crate::settings::create_invite(
+                    self, label, role, hours, max_uses,
+                )?));
+            }
+            Ask::RevokeInvite { id } => {
+                return Ok(Answer::Settings(Box::new(crate::settings::revoke_invite(
+                    self, device, &id,
+                )?)));
+            }
+            Ask::SaveBilling(b) => {
+                return Ok(Answer::Settings(Box::new(crate::settings::save_billing(
+                    self, device, b,
+                )?)));
+            }
+            Ask::VaultItems => return Ok(Answer::VaultItems(crate::vault_items::all(self)?)),
+            Ask::VaultItem { id } => {
+                return Ok(Answer::VaultItem(crate::vault_items::get(self, &id)?));
+            }
+            Ask::SaveVaultItem(input) => {
+                return Ok(Answer::VaultItem(crate::vault_items::save(
+                    self, device, input,
+                )?));
+            }
+            Ask::DeleteVaultItem { id, confirm } => {
+                crate::vault_items::delete(self, &id, confirm)?;
+            }
+            Ask::ImportVaultCsv { csv, confirm } => {
+                return Ok(Answer::VaultImport(crate::vault_items::import_csv(
+                    self, device, &csv, confirm,
+                )?));
+            }
+            Ask::VaultTotp { id } => {
+                return Ok(Answer::Totp(crate::vault_items::totp(self, &id)?));
+            }
+            Ask::Roles => return Ok(Answer::Roles(crate::settings::roles(self)?)),
+            Ask::SaveRole(role) => {
+                return Ok(Answer::Role(crate::settings::save_role(self, role)?));
+            }
+            Ask::DeleteRole { id, confirm } => {
+                crate::settings::delete_role(self, &id, confirm)?;
+            }
+            Ask::Members => return Ok(Answer::Members(crate::settings::members(self)?)),
+            Ask::PreviewStorageCleanup => {
+                return Ok(Answer::StoragePreview(crate::storage_cleanup::preview(
+                    self,
+                )?));
+            }
+            Ask::ApplyStorageCleanup {
+                preview_id,
+                confirm,
+            } => {
+                return Ok(Answer::StorageCleanup(crate::storage_cleanup::apply(
+                    self,
+                    &preview_id,
+                    confirm,
+                )?));
+            }
+            Ask::CheckProviderUpdates { id } => {
+                return Ok(Answer::ProviderCheck(
+                    crate::connections::check_provider(self, &id).await?,
+                ));
+            }
+            Ask::SaveMember(edit) => {
+                return Ok(Answer::Member(
+                    crate::members::save(self, device, edit).await?,
+                ));
+            }
+            Ask::DeleteMember { id, confirm } => {
+                crate::members::delete(self, device, &id, confirm).await?;
+            }
+            Ask::RunProactivity => {
+                return Ok(Answer::Proactive(
+                    crate::activity::run_proactivity(self, true).await?,
+                ));
+            }
+            Ask::ReviewMemories { agent } => {
+                return Ok(Answer::MemoryReview(
+                    crate::activity::request_memory_review(self, &agent)?,
+                ));
+            }
+            Ask::SpeechStatus => {
+                return Ok(Answer::SpeechStatus(crate::connections::speech_status(
+                    self, device,
+                )?));
+            }
+            Ask::ConnectionStatus => {
+                return Ok(Answer::Connections(crate::connections::connections_status(
+                    self,
+                )?));
+            }
+            Ask::Audit {
+                query,
+                action,
+                before,
+                limit,
+            } => {
+                return Ok(Answer::Audit(crate::settings::audit_page(
+                    self, &query, &action, before, limit,
+                )?));
+            }
             Ask::Password { old, new } => {
                 let _guard = self.sessions.write().await;
                 if !db(self.store.devices())?.iter().any(|d| d.id == device) {
                     return Err(Fault::Gone);
                 }
-                auth::change(self, device, old, new).await?;
-                let mut live = self.live();
-                live.pairing = None;
-                live.close(|d| d != device);
+                match crate::members::for_device(self, device)? {
+                    Some(m) => {
+                        crate::members::change_password(self, &m.id, device, old, new).await?;
+                    }
+                    None => {
+                        auth::change(self, device, old, new).await?;
+                        let mut live = self.live();
+                        live.pairing = None;
+                        live.close(|d| d != device);
+                        drop(live);
+                        crate::settings::audit(
+                            self,
+                            "password.change",
+                            "owner",
+                            "changed",
+                            "changed",
+                        )?;
+                    }
+                }
             }
             Ask::SetRights { mode } => {
+                let old = self.rights().ok().map(|r| r.as_str()).unwrap_or("unset");
                 db(self.store.set("rights_mode", Some(mode.as_str())))?;
                 self.live().publish(Event::Rights { mode });
                 // Brains that already run were started under the old choice.
                 run::reset_all(self);
+                crate::settings::audit(self, "rights.change", "rights", old, mode.as_str())?;
             }
             Ask::Computer { agent } => {
                 db(self.store.get::<Agent>(&agent))?.ok_or(Fault::Gone)?;
@@ -810,99 +1720,111 @@ impl Hub {
         Ok(Answer::Done)
     }
 
-    fn save_secret(
-        &self,
-        id: String,
-        name: String,
-        value: Option<String>,
-        agents: Vec<String>,
-    ) -> Result<(), Fault> {
-        let name = name.trim();
-        if name.is_empty()
-            || name.len() > 64
-            || !name.chars().next().is_some_and(|c| c.is_ascii_uppercase())
-            || !name
-                .chars()
-                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
-        {
-            return Err(Fault::Other(
-                "a secret name is uppercase letters, numbers and underscores".into(),
-            ));
-        }
-        let known: HashSet<String> = db(self.store.all::<Agent>())?
-            .into_iter()
-            .map(|a| a.id)
-            .collect();
-        let mut agents: Vec<String> = agents.into_iter().filter(|a| known.contains(a)).collect();
-        agents.sort();
-        agents.dedup();
-        let now = clock::now();
-        let value = value.filter(|v| !v.trim().is_empty());
-        let (id, at) = if id.is_empty() {
-            let Some(value) = value else {
-                return Err(Fault::Empty);
-            };
-            let id = random(8);
-            let sealed = self.vault.seal("secret", value.as_bytes())?;
-            db(self.store.put_secret_data(&id, &sealed))?;
-            (id, now)
-        } else {
-            let old: Secret = db(self.store.get(&id))?.ok_or(Fault::Gone)?;
-            if let Some(value) = value {
-                let sealed = self.vault.seal("secret", value.as_bytes())?;
-                db(self.store.put_secret_data(&id, &sealed))?;
-            } else if db(self.store.secret_data(&id))?.is_none() {
-                return Err(Fault::Empty);
-            }
-            (id, old.at)
-        };
-        let s = Secret {
-            id: id.clone(),
-            name: name.to_string(),
-            agents,
-            at,
-            updated: now,
-        };
-        db(self.store.put(&s))?;
-        self.live().publish(Event::Secret(s));
-        self.refresh_redactions();
-        Ok(())
-    }
-
-    fn start(&self) -> Result<Start, Fault> {
+    fn start_for(&self, member: Option<&Member>) -> Result<Start, Fault> {
         let live = self.live();
-        Ok(Start {
-            owner: db(self.store.setting("owner"))?.unwrap_or_default(),
-            version: env!("CARGO_PKG_VERSION").into(),
-            zone: self.config.zone.clone(),
-            rights: self.rights()?,
-            container: self.config.rights.container,
-            sudo_set: db(self.store.setting("sudo_password"))?.is_some(),
-            near: self.config.near(),
-            max_upload_mb: self.config.max_upload_mb,
-            agents: db(self.store.all())?,
-            chats: db(self.store.chats())?,
-            brains: self
+        let chats: Vec<Chat> = db(self.store.chats())?
+            .into_iter()
+            .filter(|c| match member {
+                Some(m) => self.member_can_chat(m, c),
+                None => crate::members::chat_accessible(None, c),
+            })
+            .collect();
+        let chat_ids: HashSet<String> = chats.iter().map(|c| c.id.clone()).collect();
+        let mut agents: Vec<Agent> = db(self.store.all())?;
+        if let Some(m) = member {
+            let mut kept = Vec::new();
+            for a in agents {
+                if m.allowed_agents.iter().any(|id| id == &a.id)
+                    && crate::settings::agent_access(self, &a.id)? != RoleAccess::None
+                {
+                    // Only public identity fields are kept in memory for a member.
+                    kept.push(Agent {
+                        id: a.id,
+                        name: a.name,
+                        color: a.color,
+                        role: a.role,
+                        at: a.at,
+                        ..Default::default()
+                    });
+                }
+            }
+            agents = kept;
+        }
+        let (routines, skills, skill_proposals, brains) = if member.is_some() {
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new())
+        } else {
+            let mut list: Vec<Brain> = self
                 .config
                 .brain
                 .iter()
                 .filter_map(|b| live.brains.get(&b.id).cloned())
-                .collect(),
-            routines: db(self.store.all())?,
-            skills: skills::list(self)?,
-            skill_proposals: skills::proposals(self)?,
+                .collect();
+            for b in self.brain_defs() {
+                if !list.iter().any(|x| x.id == b.id) {
+                    list.push(Brain {
+                        id: b.id,
+                        name: b.name,
+                        ..Default::default()
+                    });
+                }
+            }
+            (
+                db(self.store.all::<Routine>())?,
+                skills::list(self)?,
+                skills::proposals(self)?,
+                list,
+            )
+        };
+        Ok(Start {
+            owner: if member.is_some() {
+                String::new()
+            } else {
+                db(self.store.setting("owner"))?.unwrap_or_default()
+            },
+            version: env!("CARGO_PKG_VERSION").into(),
+            zone: crate::settings::zone(self),
+            rights: self.rights()?,
+            container: self.config.rights.container,
+            sudo_set: member.is_none() && db(self.store.setting("sudo_password"))?.is_some(),
+            near: if member.is_none() {
+                self.config.near()
+            } else {
+                String::new()
+            },
+            max_upload_mb: if member.is_none() {
+                self.config.max_upload_mb
+            } else {
+                0
+            },
+            agents,
+            chats,
+            brains,
+            routines,
+            skills,
+            skill_proposals,
             questions: live
                 .questions
                 .values()
                 .map(|w| w.question.clone())
+                .filter(|q| chat_ids.contains(&q.chat))
                 .collect(),
-            working: live.working.clone(),
+            working: live
+                .working
+                .iter()
+                .filter(|(c, _)| chat_ids.contains(c))
+                .cloned()
+                .collect(),
+            member: member.cloned(),
         })
     }
 
     pub fn tell_chat(&self, id: &str) -> Result<(), Fault> {
         let mut live = self.live();
         if let Some(chat) = db(self.store.chat(id))? {
+            live.chat_people
+                .insert(chat.id.clone(), chat.people.clone());
+            live.chat_members
+                .insert(chat.id.clone(), chat.members.clone());
             live.publish(Event::Chat(chat));
         }
         Ok(())
@@ -1001,10 +1923,21 @@ impl Hub {
                 .collect();
             let named: Vec<String> = named(text, &agents).iter().map(|a| a.id.clone()).collect();
             if !named.is_empty() {
+                for id in &named {
+                    if crate::settings::agent_access(self, id)? == RoleAccess::None {
+                        return Err(Fault::Other("no access for this agent".into()));
+                    }
+                }
                 return Ok(named);
             }
         }
-        Ok(chat.members.first().cloned().into_iter().collect())
+        let target: Vec<String> = chat.members.first().cloned().into_iter().collect();
+        for id in &target {
+            if crate::settings::agent_access(self, id)? == RoleAccess::None {
+                return Err(Fault::Other("no access for this agent".into()));
+            }
+        }
+        Ok(target)
     }
 
     /// Stops the work in a chat, of one agent or of all.
@@ -1017,12 +1950,39 @@ impl Hub {
     }
 
     pub async fn save_agent(self: &Arc<Self>, mut a: Agent) -> Result<Agent, Fault> {
+        let new = a.id.is_empty();
+        if a.brain.trim().is_empty() {
+            let p = crate::settings::provider_settings(self)?;
+            if !p.default_provider.is_empty() {
+                if self.find_brain(&p.default_provider).is_some() {
+                    a.brain = p.default_provider.clone();
+                } else if let Some(svc) = Service::parse(&p.default_provider)
+                    && let Some(b) = self
+                        .brain_defs()
+                        .into_iter()
+                        .find(|b| Service::of_brain(&b.id) == Some(svc))
+                {
+                    a.brain = b.id;
+                }
+            }
+        }
+        if new {
+            let p = crate::settings::provider_settings(self)?;
+            if !p.default_model.is_empty() && !a.options.contains_key("model") {
+                a.options
+                    .insert("model".into(), serde_json::Value::String(p.default_model));
+            }
+            if !p.default_effort.is_empty() && !a.options.contains_key("effort") {
+                a.options
+                    .insert("effort".into(), serde_json::Value::String(p.default_effort));
+            }
+        }
         a.name = trimmed(&a.name, 40)?;
         a.role = a.role.trim().chars().take(200).collect();
         if a.instructions.len() > 60_000 {
             return Err(Fault::TooLong);
         }
-        if !self.config.brain.iter().any(|b| b.id == a.brain) {
+        if self.find_brain(&a.brain).is_none() {
             return Err(Fault::NoBrain);
         }
         if a.sudo_mode != SudoMode::Never && self.rights()? != RightsMode::Full {
@@ -1059,26 +2019,61 @@ impl Hub {
                 .find(|n| !taken.contains(&handle(n)))
                 .unwrap_or(name);
         }
-        let new = a.id.is_empty();
         let previous = if new {
             None
         } else {
             Some(db(self.store.get::<Agent>(&a.id))?.ok_or(Fault::Gone)?)
         };
         if new {
+            let most = crate::settings::agent_defaults(self)?.max_agents as usize;
+            if db(self.store.all::<Agent>())?.len() >= most {
+                return Err(Fault::Other(format!(
+                    "the limit of {most} agents has been reached"
+                )));
+            }
             (a.id, a.at) = (random(8), clock::now());
         } else if let Some(old) = &previous {
             a.at = old.at;
         }
         db(self.store.put(&a))?;
+        if new {
+            crate::settings::ensure_agent_in_everyone(self, &a.id, RoleAccess::Manage)?;
+        }
+        crate::settings::audit(
+            self,
+            if new { "agent.create" } else { "agent.save" },
+            &a.name,
+            if new { "new" } else { "edited" },
+            &format!("brain {} trust {:?}", a.brain, a.trust),
+        )?;
         self.live().publish(Event::Agent(a.clone()));
         if let Some(old) = previous
             && (old.account != a.account
                 || old.brain != a.brain
                 || old.local_login != a.local_login)
-            && let Some(service) = Service::of_brain(&old.brain)
         {
-            accounts::clear_agent_login(self, &a.id, service).await;
+            let mut services: Vec<Service> = Vec::new();
+            let mut add = |service: Service| {
+                if !services.contains(&service) {
+                    services.push(service);
+                }
+            };
+            if old.account != a.account {
+                for id in [&old.account, &a.account].into_iter().flatten() {
+                    if let Ok(Some(account)) = db(self.store.get::<Account>(id)) {
+                        add(account.service);
+                    }
+                }
+            }
+            for id in [&old.brain, &a.brain] {
+                if let Some(service) = Service::of_brain(id) {
+                    add(service);
+                }
+            }
+            for service in services {
+                accounts::clear_agent_login(self, &a.id, service).await;
+            }
+            run::reset_agent(self, &a.id);
         }
         if new {
             let chat = Chat {
@@ -1088,6 +2083,7 @@ impl Hub {
                 ..Default::default()
             };
             db(self.store.put(&chat))?;
+            self.chat_cache_put(&chat);
             self.tell_chat(&chat.id)?;
         }
         Ok(a)
@@ -1095,6 +2091,7 @@ impl Hub {
 
     async fn delete_agent(&self, id: &str) -> Result<(), Fault> {
         db(self.store.get::<Agent>(id))?.ok_or(Fault::Gone)?;
+        crate::settings::remove_agent_from_roles(self, id)?;
         let chats: Vec<Chat> = db(self.store.all::<Chat>())?
             .into_iter()
             .filter(|c| c.members.iter().any(|m| m == id))
@@ -1115,6 +2112,15 @@ impl Hub {
                 return Err(Fault::Other(format!(
                     "the agent login files could not be removed: {e}"
                 )));
+            }
+        }
+        for c in chats.iter().filter(|c| !c.people.is_empty()) {
+            run::reset_chat(self, &c.id);
+        }
+        let member_boxes = accounts::clear_member_agent_files(self, id)?;
+        for c in chats.iter().filter(|c| !c.people.is_empty()) {
+            for file in db(self.store.member_files_for_chat(&c.id))? {
+                let _ = crate::files::delete(self, &file);
             }
         }
         ssh::delete_agent(self, id).await?;
@@ -1140,7 +2146,11 @@ impl Hub {
         {
             db(self.store.drop_one::<Memory>(&m.id))?;
         }
+        let gone_agent: Option<Agent> = db(self.store.get(id))?;
         db(self.store.drop_one::<Agent>(id))?;
+        if let Some(a) = &gone_agent {
+            crate::settings::audit(self, "agent.delete", &a.name, &a.name, "deleted")?;
+        }
         self.live().publish(Event::AgentGone { id: id.into() });
         // Its files are kept, out of the way: they can be more than the agent itself.
         let trash = self.config.data.join("trash");
@@ -1149,13 +2159,25 @@ impl Hub {
             self.folder(id),
             trash.join(format!("{id}-{}", clock::now())),
         );
+        self.refresh_member_access();
+        accounts::remove_member_boxes(&self.config, &member_boxes).await;
         Ok(())
     }
 
     fn delete_chat(&self, id: &str) -> Result<(), Fault> {
         self.stop(id, None);
+        let old = db(self.store.get::<Chat>(id))?;
         db(self.store.drop_chat(id))?;
         db(self.store.set(&format!("report:{id}"), None))?;
+        if let Some(c) = &old {
+            crate::settings::audit(
+                self,
+                "chat.delete",
+                if c.title.is_empty() { id } else { &c.title },
+                &format!("{:?}", c.kind),
+                "deleted",
+            )?;
+        }
         let mut live = self.live();
         live.hops.remove(id);
         live.publish(Event::ChatGone { id: id.into() });
@@ -1180,6 +2202,11 @@ impl Hub {
             }
             if asked.kind == ChatKind::Thread {
                 members.truncate(1);
+            }
+            for m in &members {
+                if crate::settings::agent_access(self, m)? == RoleAccess::None {
+                    return Err(Fault::Other("no access for this agent".into()));
+                }
             }
             let id = random(8);
             Chat {
@@ -1213,6 +2240,22 @@ impl Hub {
             chat
         };
         db(self.store.put(&chat))?;
+        self.chat_cache_put(&chat);
+        crate::settings::audit(
+            self,
+            if asked.id.is_empty() {
+                "chat.create"
+            } else {
+                "chat.save"
+            },
+            if chat.title.is_empty() {
+                &chat.id
+            } else {
+                &chat.title
+            },
+            &format!("{:?}", chat.kind),
+            &format!("{} members", chat.members.len()),
+        )?;
         self.tell_chat(&chat.id)?;
         db(self.store.chat(&chat.id))?.ok_or(Fault::Gone)
     }
@@ -1221,7 +2264,11 @@ impl Hub {
         r.name = trimmed(&r.name, 80)?;
         r.prompt = trimmed(&r.prompt, 20_000)?;
         db(self.store.get::<Agent>(&r.agent))?.ok_or(Fault::Gone)?;
-        let old = if r.id.is_empty() {
+        if crate::settings::agent_access(self, &r.agent)? == RoleAccess::None {
+            return Err(Fault::Other("no access for this agent".into()));
+        }
+        let new = r.id.is_empty();
+        let old = if new {
             None
         } else {
             Some(db(self.store.get::<Routine>(&r.id))?.ok_or(Fault::Gone)?)
@@ -1241,12 +2288,23 @@ impl Hub {
         } else {
             r.hook = None;
         }
-        r.next =
-            clock::next(&r.when, clock::now(), &self.config.zone).map_err(|_| Fault::BadTime)?;
+        r.next = clock::next(&r.when, clock::now(), &crate::settings::zone(self))
+            .map_err(|_| Fault::BadTime)?;
         if r.on && r.next.is_none() && r.when != When::Called {
             return Err(Fault::BadTime);
         }
         db(self.store.put(&r))?;
+        crate::settings::audit(
+            self,
+            if new {
+                "routine.create"
+            } else {
+                "routine.save"
+            },
+            &r.name,
+            if new { "new" } else { "edited" },
+            &format!("on {}; agent {}", r.on, r.agent),
+        )?;
         self.live().publish(Event::Routine(r.clone()));
         Ok(r)
     }
@@ -1256,6 +2314,7 @@ impl Hub {
         if r.when == When::Called {
             r.hook = Some(random(24));
             db(self.store.put(&r))?;
+            crate::settings::audit(self, "routine.hook", &r.name, "old hook", "new hook")?;
             self.live().publish(Event::Routine(r));
         }
         Ok(())
@@ -1273,7 +2332,11 @@ impl Hub {
     }
 
     pub fn delete_routine(&self, id: &str) -> Result<(), Fault> {
+        let old: Option<Routine> = db(self.store.get(id))?;
         db(self.store.drop_one::<Routine>(id))?;
+        if let Some(r) = old {
+            crate::settings::audit(self, "routine.delete", &r.name, &r.name, "deleted")?;
+        }
         self.live().publish(Event::RoutineGone { id: id.into() });
         Ok(())
     }
@@ -1328,6 +2391,17 @@ impl Hub {
             }
             live.publish(Event::Message(task));
         }
+        crate::settings::audit(
+            self,
+            "routine.run",
+            &r.name,
+            if called_with.is_some() {
+                "webhook"
+            } else {
+                "scheduled/manual"
+            },
+            "started",
+        )?;
         run::wake(self, &chat, &r.agent);
         Ok(())
     }
@@ -1335,14 +2409,21 @@ impl Hub {
     /// Runs what is due, every two seconds. A routine that was missed while Taltho was
     /// off runs once.
     pub async fn keep_time(self: Arc<Self>) {
+        let mut ticks: u64 = 0;
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            ticks = ticks.wrapping_add(1);
+            if ticks.is_multiple_of(15) {
+                crate::activity::maybe_background(&self).await;
+            }
             let now = clock::now();
             for mut r in self.store.all::<Routine>().unwrap_or_default() {
                 if !r.on || r.next.is_none_or(|n| n > now) {
                     continue;
                 }
-                r.next = clock::next(&r.when, now, &self.config.zone).ok().flatten();
+                r.next = clock::next(&r.when, now, &crate::settings::zone(self.as_ref()))
+                    .ok()
+                    .flatten();
                 r.on = r.next.is_some();
                 let name = r.name.clone();
                 if let Err(e) = self.run_routine(r, None) {
@@ -1402,5 +2483,233 @@ mod tests {
         assert!(hub.rights().is_err());
         hub.store.set("rights_mode", Some("shielded")).unwrap();
         assert_eq!(hub.rights().unwrap(), RightsMode::Shielded);
+    }
+    #[tokio::test]
+    async fn role_without_access_refuses_sending_and_custom_acp_brain_works() {
+        let dir = std::env::temp_dir().join(format!("taltho-hub-role-{}", random(6)));
+        std::fs::create_dir_all(&dir).unwrap();
+        let text = format!(
+            "listen='127.0.0.1:1'\ndata='{}'\nweb='/w'\nzone='Europe/Amsterdam'\ntrusted_proxy='127.0.0.1'\n[[brain]]\nid='plain'\nname='Plain'\ncommand='true'\n",
+            dir.display()
+        );
+        let config = Config::parse(&text).unwrap();
+        let store = Store::open(&dir.join("taltho.db")).unwrap();
+        store.claim("Sam", "$argon2id$x").unwrap();
+        store.set("rights_mode", Some("full")).unwrap();
+        let hub = Arc::new(Hub::new(config, store).unwrap());
+        let a = hub
+            .save_agent(Agent {
+                name: "One".into(),
+                brain: "plain".into(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let chat = db(hub.store.chats())
+            .unwrap()
+            .into_iter()
+            .find(|c| c.members.contains(&a.id))
+            .unwrap();
+        let ok = hub.send("abcdefgh".into(), &chat.id, "hallo".into(), vec![]);
+        assert!(ok.is_ok());
+        let mut ev = crate::settings::roles(&hub)
+            .unwrap()
+            .into_iter()
+            .find(|r| r.id == crate::settings::ROLE_EVERYONE)
+            .unwrap();
+        for x in &mut ev.agents {
+            if x.agent == a.id {
+                x.access = RoleAccess::None;
+            }
+        }
+        crate::settings::save_role(&hub, ev).unwrap();
+        let denied = hub
+            .send("abcdefgi".into(), &chat.id, "hallo".into(), vec![])
+            .unwrap_err();
+        assert!(format!("{denied:?}").contains("no access"), "{denied:?}");
+        let made = crate::settings::save_acp_agent(
+            &hub,
+            "d",
+            AcpAgent {
+                id: "extra".into(),
+                name: "Extra".into(),
+                command: "true".into(),
+                args: vec![],
+                description: String::new(),
+                at: 0,
+                updated: 0,
+            },
+        )
+        .unwrap();
+        assert!(made.providers.acp_agents.iter().any(|x| x.id == "extra"));
+        assert!(hub.find_brain("extra").is_some());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[tokio::test]
+    async fn revoked_member_app_is_closed_before_stop_and_gets_no_new_events() {
+        let dir = std::env::temp_dir().join(format!("taltho-hub-revoke-{}", random(6)));
+        std::fs::create_dir_all(dir.join("files")).unwrap();
+        let text = format!(
+            "listen='127.0.0.1:1'\ndata='{}'\nweb='/w'\nzone='Europe/Amsterdam'\ntrusted_proxy='127.0.0.1'\n[[brain]]\nid='safe'\nname='Safe'\ncommand='true'\nmember_safe=true\n",
+            dir.display()
+        );
+        let config = Config::parse(&text).unwrap();
+        let store = Store::open(&dir.join("taltho.db")).unwrap();
+        store.claim("Sam", "$argon2id$x").unwrap();
+        store.set("rights_mode", Some("full")).unwrap();
+        let hub = Arc::new(Hub::new(config, store).unwrap());
+        hub.store
+            .put(&Agent {
+                id: "a1".into(),
+                name: "Mia".into(),
+                brain: "safe".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        crate::settings::ensure_agent_in_everyone(&hub, "a1", RoleAccess::Manage).unwrap();
+        let rec = crate::members::MemberRecord {
+            public: Member {
+                id: "m1".into(),
+                name: "Gast".into(),
+                role: "member".into(),
+                owner: false,
+                at: 1,
+                active: true,
+                allowed_agents: Vec::new(),
+                updated: 1,
+            },
+            hash: "x".into(),
+        };
+        hub.store
+            .item_put("member", "m1", &serde_json::to_string(&rec).unwrap())
+            .unwrap();
+        let member = crate::members::save(
+            &hub,
+            "d",
+            MemberEdit {
+                id: "m1".into(),
+                name: "Gast".into(),
+                role: "member".into(),
+                active: true,
+                allowed_agents: vec!["a1".into()],
+            },
+        )
+        .await
+        .unwrap();
+        let chat = db(hub.store.chats())
+            .unwrap()
+            .into_iter()
+            .find(|c| c.people.iter().any(|p| p == "m1"))
+            .unwrap();
+        let (_, mut rx, stop) = hub.join("dev".into(), Some(member));
+        hub.live().publish(Event::Working {
+            chat: chat.id.clone(),
+            agent: "a1".into(),
+            on: true,
+        });
+        assert!(rx.try_recv().is_ok());
+        crate::members::save(
+            &hub,
+            "d",
+            MemberEdit {
+                id: "m1".into(),
+                name: "Gast".into(),
+                role: "member".into(),
+                active: true,
+                allowed_agents: Vec::new(),
+            },
+        )
+        .await
+        .unwrap();
+        assert!(*stop.borrow(), "revoked app must be told to stop");
+        assert!(
+            hub.live().apps.is_empty(),
+            "revoked app must lose live access"
+        );
+        while rx.try_recv().is_ok() {}
+        hub.live().publish(Event::Working {
+            chat: chat.id.clone(),
+            agent: "a1".into(),
+            on: true,
+        });
+        assert!(rx.try_recv().is_err(), "no new event after revoke");
+
+        // A role change closes the old socket as well.
+        let m2 = crate::members::save(
+            &hub,
+            "d",
+            MemberEdit {
+                id: "m1".into(),
+                name: "Gast".into(),
+                role: "viewer".into(),
+                active: true,
+                allowed_agents: vec!["a1".into()],
+            },
+        )
+        .await
+        .unwrap();
+        let (_, _rx2, stop2) = hub.join("dev2".into(), Some(m2));
+        crate::members::save(
+            &hub,
+            "d",
+            MemberEdit {
+                id: "m1".into(),
+                name: "Gast".into(),
+                role: "member".into(),
+                active: true,
+                allowed_agents: vec!["a1".into()],
+            },
+        )
+        .await
+        .unwrap();
+        assert!(*stop2.borrow(), "role change must close the old socket");
+        assert!(hub.live().apps.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn member_chat_safety_refuses_unsafe_full_mode_and_keeps_shielded() {
+        let dir = std::env::temp_dir().join(format!("taltho-hub-safe-{}", random(6)));
+        std::fs::create_dir_all(dir.join("files")).unwrap();
+        let text = format!(
+            "listen='127.0.0.1:1'\ndata='{}'\nweb='/w'\nzone='Europe/Amsterdam'\ntrusted_proxy='127.0.0.1'\n[[brain]]\nid='plain'\nname='Plain'\ncommand='true'\n[[brain]]\nid='safe'\nname='Safe'\ncommand='true'\nmember_safe=true\n",
+            dir.display()
+        );
+        let config = Config::parse(&text).unwrap();
+        let store = Store::open(&dir.join("taltho.db")).unwrap();
+        store.claim("Sam", "$argon2id$x").unwrap();
+        store.set("rights_mode", Some("full")).unwrap();
+        let hub = Arc::new(Hub::new(config, store).unwrap());
+        let plain = Agent {
+            id: "plain1".into(),
+            name: "Plain".into(),
+            brain: "plain".into(),
+            ..Default::default()
+        };
+        hub.store.put(&plain).unwrap();
+        assert!(
+            format!("{:?}", hub.member_chat_safe(&plain).unwrap_err())
+                .contains("member chats are blocked")
+        );
+        let mut safe = Agent {
+            id: "safe1".into(),
+            name: "Safe".into(),
+            brain: "safe".into(),
+            ..Default::default()
+        };
+        assert!(hub.member_chat_safe(&safe).is_ok());
+        safe.sudo_mode = SudoMode::Ask;
+        assert!(
+            format!("{:?}", hub.member_chat_safe(&safe).unwrap_err()).contains("switch off sudo")
+        );
+        safe.sudo_mode = SudoMode::Never;
+        safe.local_login = true;
+        assert!(format!("{:?}", hub.member_chat_safe(&safe).unwrap_err()).contains("local login"));
+        // Shielded mode uses a separate member computer instead of refusing.
+        hub.store.set("rights_mode", Some("shielded")).unwrap();
+        assert!(hub.member_chat_safe(&plain).is_ok());
+        assert_ne!(hub.member_box_key("m1", "a1"), "a1");
+        assert!(hub.member_folder("m1", "a1") != hub.folder("a1"));
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

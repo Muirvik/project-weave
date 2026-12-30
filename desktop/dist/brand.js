@@ -10,8 +10,8 @@
     document.title = brand.name;
   } catch (e) {}
 
-  var lang = (typeof window.__TALTHO_DESKTOP_LANG__ === "string" && window.__TALTHO_DESKTOP_LANG__)
-    || ((navigator.language || "en").toLowerCase().indexOf("nl") === 0 ? "nl" : "en");
+  var lang = window.__TALTHO_DESKTOP_LANG__ || "en";
+  try { lang = localStorage.getItem("wizard.language") || lang; } catch (e) {}
   root.lang = lang === "nl" ? "nl" : "en";
 
   // While a saved Taltho is being opened, the show waits here until the workspace is available.

@@ -36,6 +36,15 @@ pub async fn save<B: AsRef<[u8]>>(
     name: &str,
     pieces: impl Stream<Item = Result<B, String>>,
 ) -> Result<File, Fault> {
+    save_owned(hub, name, pieces, None).await
+}
+
+pub async fn save_owned<B: AsRef<[u8]>>(
+    hub: &Hub,
+    name: &str,
+    pieces: impl Stream<Item = Result<B, String>>,
+    owner: Option<(&str, &str)>,
+) -> Result<File, Fault> {
     let mut pieces = std::pin::pin!(pieces);
     let place = timeout(SILENT, hub.uploads.acquire()).await;
     let _place = place.map_err(|_| Fault::TooMany)?;
@@ -76,9 +85,21 @@ pub async fn save<B: AsRef<[u8]>>(
         .map_err(ours)?;
     let name: String = name.chars().filter(|c| !c.is_control()).take(200).collect();
     let mime = crate::web::mime_of(&name);
-    db(hub
+    if !db(hub
         .store
-        .add_file_named(&id, size, clock::now(), &name, mime))?;
+        .add_file_named_owned(&id, size, clock::now(), &name, mime, owner))?
+    {
+        return Err(Fault::Other(
+            "this file content already belongs to another owner or chat".into(),
+        ));
+    }
+    let _ = crate::settings::audit(
+        hub,
+        "file.save",
+        if name.is_empty() { &id } else { &name },
+        "none",
+        &format!("{size} bytes"),
+    );
     Ok(File {
         id,
         mime: mime.into(),
@@ -135,6 +156,9 @@ pub fn list(hub: &Hub) -> Result<Vec<FileEntry>, Fault> {
     }
     let mut list = Vec::new();
     for (id, size, at, name, mime) in rows {
+        if db(hub.store.file_owner(&id))?.is_some() {
+            continue;
+        }
         let use_at = recent.get(&id).map(|(m, _)| m.at);
         let (file, chat, chat_title, agent, message) = if let Some((m, f)) = recent.remove(&id) {
             (

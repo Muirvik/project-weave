@@ -3,25 +3,37 @@
   const brand = (window.__TALTHO_BRAND__ && window.__TALTHO_BRAND__.name) || "Taltho";
   const T = {
     nl: {
-      tagline: "Je eigen AI-agents, op je computer of op een bestaande {brand}.",
-      chooseTitle: "Wat wil je doen?",
-      existingTitle: "Verbind met een bestaande {brand}",
-      existingLead: "Open een {brand} die al draait, bijvoorbeeld op een server of een andere computer.",
+      back: "Terug naar de keuze",
+      configure: "Stap 2 van 2 · Verbinding instellen",
+      configureLocal: "Stap 2 van 2 · Toegang kiezen",
+      addressHelp: "Controleer het adres voordat je verbinding maakt. Gebruik alleen een link die je vertrouwt.",
+      localHelp: "Kies wat AI-programma’s mogen doen. Na het starten maak je je eigen account.",
+      pickRights: "Kies eerst de toegang. Voor afgeschermd gebruik start je Docker en kies je Opnieuw zoeken.",
+      temporary: "Je browser blokkeert opslag. Deze taal geldt tot je de pagina herlaadt.",
+      removed: "Het adres is gewijzigd. Vul de koppelcode opnieuw in als die bij dit adres hoort.",
+      badCode: "Controleer het adres en de acht tekens van je koppelcode.",
+      localRetry: "Controleer de gekozen toegang en probeer opnieuw. Start Docker als je Afgeschermd kiest.",
+      retry: "Controleer het adres en probeer opnieuw.",
+      programSummary: "AI-programma’s zoeken of installeren (optioneel)",
+      tagline: "Kies waar je je AI-assistenten wilt gebruiken.",
+      chooseTitle: "Stap 1 van 2 · Waar staat Taltho?",
+      existingTitle: "Ik heb al een adres",
+      existingLead: "Gebruik deze optie als Taltho al draait op een server of een andere computer.",
       addressLabel: "Adres of koppellink",
       codeLabel: "Koppelcode (mag leeg blijven)",
-      codeNote: "Maak een code in {brand} onder Instellingen, Apparaat koppelen. Zonder code log je in met je naam en wachtwoord.",
+      codeNote: "Zonder code kun je gewoon inloggen. Een koppelcode maak je op je andere apparaat bij Instellingen, Apparaat koppelen. Houd die code privé.",
       test: "Adres controleren",
       connect: "Verbinden",
       confirmLogin: "Bevestigen en openen",
-      localTitle: "Draai {brand} op deze computer",
-      localLead: "Alles draait en blijft op deze computer.",
+      localTitle: "Op deze computer beginnen",
+      localLead: "Taltho bewaart je gegevens hier. Een AI-dienst kan je berichten verwerken.",
       networkName: "Ook voor andere apparaten in mijn thuisnetwerk",
-      networkNote: "Koppel daarna je telefoon of laptop in {brand} onder Instellingen, Apparaat koppelen. Deze computer moet dan aan staan. Vraagt je firewall om toestemming, kies dan alleen privénetwerken.",
+      networkNote: "Laat dit uit als je alleen deze computer gebruikt. Zet het alleen aan op een vertrouwd thuisnetwerk.",
       rightsLegend: "Rechten voor AI-programma's",
       fullName: "Volledige rechten",
       fullNote: "AI-programma's draaien rechtstreeks op deze computer als jouw gebruiker en kunnen je lokale bestanden en programma's bedienen. Kies dit alleen voor programma's die je vertrouwt.",
       shieldedName: "Afgeschermd",
-      shieldedNote: "Elke agent krijgt een eigen computer via Docker en kan niet bij je gesprekken, sleutels of andere agents.",
+      shieldedNote: "Aanbevolen. Elke agent werkt in een aparte omgeving. Hiervoor heb je Docker nodig.",
       prepareShielded: "Afgeschermd klaarzetten",
       programsTitle: "AI-programma's op deze computer",
       rescan: "Opnieuw zoeken",
@@ -29,7 +41,7 @@
       copy: "Kopieer",
       copied: "Gekopieerd",
       startLocal: "{brand} hier starten",
-      optionsTitle: "Algemene opties",
+      optionsTitle: "Opstarten en afsluiten (optioneel)",
       keepName: "In het systeemvak blijven als ik het venster sluit",
       keepNote: "Uit: sluiten stopt {brand} netjes. Aan: {brand} blijft op de achtergrond draaien.",
       autostartName: "Starten bij aanmelden",
@@ -41,10 +53,10 @@
       startingTitle: "{brand} start",
       preparingTitle: "Afgeschermd klaarzetten",
       okAddress: "Gevonden: {brand} {version}.",
-      needSetup: "Deze {brand} is nog niet ingesteld. Open hem en maak de eigenaar aan.",
+      needSetup: "Maak na het verbinden je beheerdersaccount met de startlink van de installatie.",
       signedIn: "Deze {brand} is ingesteld.",
       loginRedirect: "Deze {brand} stuurt door naar het logindomein {host}. Na bevestiging mag alleen dat ene domein in dit venster openen om in te loggen.",
-      fillAddress: "Vul een adres in.",
+      fillAddress: "Plak het adres van je Taltho, bijvoorbeeld https://taltho.example.com.",
       lang: "English",
       saved: "Huidige keuze: {what}.",
       savedLocal: "lokaal op deze computer",
@@ -52,25 +64,37 @@
       retrying: "{brand} blijft het vanzelf proberen.",
     },
     en: {
-      tagline: "Your own AI agents, on your computer or on an existing {brand}.",
-      chooseTitle: "What do you want to do?",
-      existingTitle: "Connect to an existing {brand}",
-      existingLead: "Open a {brand} that already runs, for example on a server or another computer.",
+      back: "Back to choices",
+      configure: "Step 2 of 2 · Set up your connection",
+      configureLocal: "Step 2 of 2 · Choose access",
+      addressHelp: "Check the address before connecting. Only use a link you trust.",
+      localHelp: "Choose what AI programs can do. Once Taltho starts, create your account.",
+      pickRights: "Choose access first. For shielded access, start Docker and select Search again.",
+      temporary: "Storage is blocked. This language lasts until you reload.",
+      removed: "The address changed. Enter a code again only if it belongs to this address.",
+      badCode: "Check the address and the eight characters in your pairing code.",
+      localRetry: "Check your access choice and try again. Start Docker if you chose Shielded.",
+      retry: "Check the address and try again.",
+      programSummary: "Find or install AI programs (optional)",
+      tagline: "Choose where to use your AI assistants.",
+      chooseTitle: "Step 1 of 2 · Where is Taltho?",
+      existingTitle: "I have an address",
+      existingLead: "Choose this if Taltho is already running on a server or another computer.",
       addressLabel: "Address or pairing link",
       codeLabel: "Pairing code (optional)",
-      codeNote: "Make a code in {brand} under Settings, Pair a device. Without a code you sign in with your name and password.",
+      codeNote: "Leave this blank to sign in normally. To get a code, open Settings and choose Pair a device on your other device. Keep your code private.",
       test: "Check address",
       connect: "Connect",
       confirmLogin: "Confirm and open",
-      localTitle: "Run {brand} on this computer",
-      localLead: "Everything runs and stays on this computer.",
+      localTitle: "Start on this computer",
+      localLead: "Taltho stores your data here. Your AI provider may process your messages.",
       networkName: "Also for other devices in my home network",
-      networkNote: "Then pair your phone or laptop in {brand} under Settings, Pair a device. This computer has to be on. If your firewall asks for permission, choose private networks only.",
+      networkNote: "Leave this off for this computer only. Turn it on only on a trusted home network.",
       rightsLegend: "Rights for AI programs",
       fullName: "Full rights",
       fullNote: "AI programs run directly on this computer as your user and can use your local files and programs. Choose this only for programs you trust.",
       shieldedName: "Shielded",
-      shieldedNote: "Each agent gets its own computer through Docker and cannot reach your chats, keys or other agents.",
+      shieldedNote: "Recommended. Each agent works in a separate environment. Requires Docker.",
       prepareShielded: "Prepare shielded mode",
       programsTitle: "AI programs on this computer",
       rescan: "Search again",
@@ -78,7 +102,7 @@
       copy: "Copy",
       copied: "Copied",
       startLocal: "Start {brand} here",
-      optionsTitle: "General options",
+      optionsTitle: "Startup and closing options",
       keepName: "Stay in the system tray when I close the window",
       keepNote: "Off: closing stops {brand} cleanly. On: {brand} keeps running in the background.",
       autostartName: "Start when I sign in",
@@ -90,10 +114,10 @@
       startingTitle: "Starting {brand}",
       preparingTitle: "Preparing shielded mode",
       okAddress: "Found: {brand} {version}.",
-      needSetup: "This {brand} is not set up yet. Open it and create the owner.",
+      needSetup: "After connecting, create your owner account using the setup link from installation.",
       signedIn: "This {brand} is already set up.",
       loginRedirect: "This {brand} redirects to the login domain {host}. After you confirm, only that single domain may open in this window to sign in.",
-      fillAddress: "Enter an address.",
+      fillAddress: "Paste your Taltho address, for example https://taltho.example.com.",
       lang: "Nederlands",
       saved: "Current choice: {what}.",
       savedLocal: "local on this computer",
@@ -102,7 +126,13 @@
     },
   };
   let state = null;
-  let lang = (navigator.language || "en").toLowerCase().startsWith("nl") ? "nl" : "en";
+  let choice = null;
+  try { choice = localStorage.getItem("wizard.language"); } catch (e) {}
+  if (!["en","nl"].includes(choice)) choice = null;
+  let lang = choice || "en";
+  let route = "";
+  let codeAddress = "";
+  let pending = false;
   let info = null;
   let checked = "";
   let poll = null;
@@ -214,16 +244,27 @@
     if ($("brand-title")) $("brand-title").textContent = brand;
     $("tagline").textContent = tr("tagline");
     $("lang").textContent = tr("lang");
-    $("choose-title").textContent = tr("chooseTitle");
+    $("lang").lang = lang === "en" ? "nl" : "en";
+    $("choose-title").textContent = tr(!route ? "chooseTitle" : route === "local" ? "configureLocal" : "configure");
+    $("back").textContent = tr("back");
+    $("back").hidden = !route;
+    $("routes").hidden = !!route;
+    document.querySelector(".options").hidden = !route;
+    for (const id of ["existing","local"]) {
+      $(id+"-panel").hidden = id !== route;
+      $("route-"+id).textContent = tr(id+"Title");
+      $("hint-"+id).textContent = tr(id+"Lead");
+    }
+    $("program-summary").textContent = tr("programSummary");
     $("existing-title").textContent = tr("existingTitle");
-    $("existing-lead").textContent = tr("existingLead");
+    $("existing-lead").textContent = tr("addressHelp");
     $("address-label").textContent = tr("addressLabel");
     $("code-label").textContent = tr("codeLabel");
     $("code-note").textContent = tr("codeNote");
     $("test").textContent = tr("test");
     $("connect").textContent = info && info.needsLogin ? tr("confirmLogin") : tr("connect");
     $("local-title").textContent = tr("localTitle");
-    $("local-lead").textContent = tr("localLead");
+    $("local-lead").textContent = tr("localHelp");
     $("rights-legend").textContent = tr("rightsLegend");
     $("full-name").textContent = tr("fullName");
     $("full-note").textContent = tr("fullNote");
@@ -242,10 +283,6 @@
     $("autostart-note").textContent = tr("autostartNote");
     $("later").textContent = tr("later");
     if (state) {
-      $("network").checked = !!state.network;
-      $("keep").checked = !!state.keepTray;
-      $("autostart").checked = !!state.autostart;
-      $("address").value = state.mode === "existing" ? (state.url || "") : "";
       const docker = state.docker || {};
       const note = lang === "nl" ? docker.explanationNl : docker.explanationEn;
       $("docker-note").textContent = docker.available && docker.image ? "" : (note || "");
@@ -254,7 +291,7 @@
       shielded.disabled = unavailable;
       $("shielded-pick").classList.toggle("disabled", unavailable);
       if (unavailable && shielded.checked) {
-        document.querySelector('input[name="rights"][value="full"]').checked = true;
+        shielded.checked = false;
       }
       $("shield-box").hidden = !(docker.available && !docker.image);
       if (state.startupError) {
@@ -269,8 +306,6 @@
 
   async function reloadState() {
     state = await invoke("desktop_state");
-    if (!lang) lang = state.lang || lang;
-    if (!poll && state.lang) lang = state.lang;
     render();
   }
 
@@ -293,7 +328,18 @@
 
   async function load() {
     state = await invoke("desktop_state");
-    if (state.lang) lang = state.lang;
+    lang = choice || (state.lang === "nl" ? "nl" : "en");
+    if (choice) await invoke("wizard_language", {dutch:lang==="nl"});
+    if (state.retry || state.startupError) route = state.mode === "local" ? "local" : state.mode === "existing" ? "existing" : "";
+    // Populate once. Changing language and scanning must never restore stale inputs.
+    $("network").checked = !!state.network;
+    $("keep").checked = !!state.keepTray;
+    $("autostart").checked = !!state.autostart;
+    $("address").value = state.mode === "existing" ? (state.url || "") : "";
+    const docker = state.docker || {};
+    if (docker.available && docker.image && state.rights !== "full") {
+      document.querySelector('input[value="shielded"]').checked = true;
+    }
     render();
     if (state.opening) {
       // The app goes on by itself in a moment, or comes back here with the reason.
@@ -317,7 +363,7 @@
     if (window.__talthoBoot) {
       window.__talthoBoot.done(!!(state.startupError || state.retry));
     }
-    if (state.retry) retrySaved();
+    if (state.retry && state.mode === "existing") retrySaved();
   }
 
   // The saved Taltho did not answer: try again until it does, or until the user
@@ -342,106 +388,160 @@
     setTimeout(again, 4000);
   }
 
+  function go(next) {
+    if (pending) return;
+    if (route === "existing") {
+      $("code").value = "";
+      codeAddress = "";
+      info = null;
+      renderConnResult();
+    }
+    showError("existing-error", "");
+    showError("local-error", "");
+    route = next;
+    render();
+    $(next ? next+"-title" : "choose-title").focus();
+  }
+  $("use-existing").onclick = () => go("existing");
+  $("use-local").onclick = () => go("local");
+  $("back").onclick = () => go("");
   $("lang").addEventListener("click", () => {
-    lang = lang === "nl" ? "en" : "nl";
+    choice = lang = lang === "nl" ? "en" : "nl";
+    invoke("wizard_language", {dutch:lang==="nl"}).catch(() => {});
+    showError("local-error", "");
+    showError("existing-error", "");
+    try {
+      localStorage.setItem("wizard.language",lang);
+      $("language-warning").hidden = true;
+    }
+    catch (e) {
+      $("language-warning").hidden = false;
+      $("language-warning").textContent = tr("temporary");
+    }
     render();
   });
 
-  $("rescan").addEventListener("click", async () => {
-    $("rescan").disabled = true;
-    try { await reloadState(); } catch (e) { showError("local-error", String(e)); }
-    $("rescan").disabled = false;
-  });
-
-  $("test").addEventListener("click", async () => {
-    showError("existing-error", "");
-    $("test").disabled = true;
-    $("test-result").className = "result";
-    $("test-result").textContent = tr("testing");
-    try {
-      checked = $("address").value.trim();
-      info = await invoke("test_connection", { address: checked });
-      renderConnResult();
-    } catch (e) {
-      info = null;
-      $("test-result").textContent = "";
-      $("connect").textContent = tr("connect");
-      showError("existing-error", String(e));
+  // Keep the selected route and permissions stable during native operations.
+  function lockLocal(lock) {
+    pending = lock;
+    for (const id of ["back","lang","prepare-shielded","rescan","network","keep","autostart","start-local"]) {
+      $(id).disabled = lock;
     }
-    $("test").disabled = false;
+    document.querySelector(".rights").disabled = lock;
+  }
+
+  $("rescan").addEventListener("click", async () => {
+    lockLocal(true);
+    showError("local-error", "");
+    try { await reloadState(); } catch (e) { showError("local-error", String(e)+" "+tr("localRetry")); }
+    lockLocal(false);
   });
 
-  // A pairing link brings its own code: show it where it belongs.
+  // A code is valid only for the exact address beside it.
   $("address").addEventListener("input", () => {
-    const [address, code] = $("address").value.split("#pair=");
-    // Typed by hand the code comes letter by letter, so wait until it is complete.
-    if (code === undefined || code.replace(/[^a-z0-9]/gi, "").length < 8) return;
-    $("address").value = address.replace(/\/+$/, "");
-    $("code").value = code.trim();
+    const changed = !!$("code").value;
+    info = null;
+    renderConnResult();
+    $("code").value = "";
+    codeAddress = "";
+    const [address, code] = $("address").value.trim().split("#pair=");
+    if (code && /^[a-z0-9]{4}[- ]?[a-z0-9]{4}$/i.test(code)) {
+      codeAddress = address.replace(/\/+$/, "");
+      $("address").value = codeAddress;
+      $("code").value = code;
+    }
+    showError("existing-error", changed && !codeAddress ? tr("removed") : "");
   });
-
-  $("connect").addEventListener("click", async () => {
-    const address = $("address").value.trim();
-    if (!address) { showError("existing-error", tr("fillAddress")); return; }
+  $("code").addEventListener("input", () => {
+    codeAddress = $("address").value.trim();
     showError("existing-error", "");
-    $("connect").disabled = true;
-    $("test").disabled = true;
+  });
+  async function connect(open) {
+    if (pending) return;
+    const address = $("address").value.trim(), code = $("code").value.trim();
+    if (!address) { showError("existing-error",tr("fillAddress")); $("address").focus(); return; }
+    if (address.includes("#") || (code && (codeAddress !== address || !/^[a-z0-9]{4}[- ]?[a-z0-9]{4}$/i.test(code)))) {
+      showError("existing-error",tr("badCode"));
+      $(address.includes("#") ? "address" : "code").focus();
+      return;
+    }
+    showError("existing-error","");
+    pending = true;
+    const lock = ["address","code","test","connect","back","lang","keep","autostart"];
+    lock.forEach(id => $(id).disabled = true);
     try {
-      if (!info || checked !== address) {
+      if (!open || !info || checked !== address) {
+        info = null;
         $("test-result").textContent = tr("testing");
+        const result = await invoke("test_connection",{address});
+        if ($("address").value.trim() !== address) return;
         checked = address;
-        info = await invoke("test_connection", { address });
+        info = result;
         renderConnResult();
-        if (info.needsLogin) {
-          $("connect").disabled = false;
-          $("test").disabled = false;
-          return;
-        }
+        if (!open || info.needsLogin) return;
       }
+      if (code !== $("code").value.trim() || (code && address !== codeAddress)) return;
       $("connect").textContent = tr("connecting");
       await invoke("choose_existing", {
-        address,
-        code: $("code").value,
-        keepTray: $("keep").checked,
-        autostart: $("autostart").checked,
-        allowLogin: info && info.needsLogin ? info.loginDomain : null,
+        address, code, language:choice,
+        keepTray:$("keep").checked, autostart:$("autostart").checked,
+        allowLogin:info.needsLogin ? info.loginDomain : null,
       });
+      $("code").value = "";
+      codeAddress = "";
     } catch (e) {
-      if (!info) $("test-result").textContent = "";
-      showError("existing-error", String(e));
-      $("connect").disabled = false;
-      $("test").disabled = false;
-      $("connect").textContent = info && info.needsLogin ? tr("confirmLogin") : tr("connect");
+      info = null;
+      renderConnResult();
+      showError("existing-error",String(e)+" "+tr("retry"));
+    } finally {
+      pending = false;
+      lock.forEach(id => $(id).disabled = false);
     }
-  });
+  }
+  for (const id of ["address", "code"]) {
+    $(id).addEventListener("keydown", (e) => {
+      if (!e.isComposing && !e.repeat && e.key === "Enter") {
+        e.preventDefault();
+        if (info?.needsLogin) $("connect").focus();
+        else connect(true);
+      }
+    });
+  }
+  $("test").onclick = () => connect(false);
+  $("connect").onclick = () => connect(true);
 
   $("prepare-shielded").addEventListener("click", async () => {
     showError("local-error", "");
-    $("prepare-shielded").disabled = true;
+    lockLocal(true);
     startProgress(tr("preparingTitle"), tr("prepareShielded"));
     try {
       await invoke("prepare_shielded");
       await reloadState();
     } catch (e) {
-      showError("local-error", String(e));
+      showError("local-error", String(e)+" "+tr("localRetry"));
     }
     stopProgress();
-    $("prepare-shielded").disabled = false;
+    lockLocal(false);
   });
 
   $("start-local").addEventListener("click", async () => {
     showError("local-error", "");
-    const rights = document.querySelector('input[name="rights"]:checked').value;
-    $("start-local").disabled = true;
-    $("prepare-shielded").disabled = true;
+    const picked = document.querySelector('input[name="rights"]:checked:not(:disabled)');
+    if (!picked) {
+      showError("local-error",tr("pickRights"));
+      const shielded = document.querySelector('input[value="shielded"]');
+      (shielded.disabled ? $("rescan") : shielded).focus();
+      return;
+    }
+    const rights = picked.value;
+    lockLocal(true);
     startProgress(tr("startingTitle"), tr("starting"));
     try {
-      await invoke("choose_local", { rights, network: $("network").checked, keepTray: $("keep").checked, autostart: $("autostart").checked });
+      await invoke("choose_local", { rights, language:choice, network: $("network").checked, keepTray: $("keep").checked, autostart: $("autostart").checked });
     } catch (e) {
       stopProgress();
-      showError("local-error", String(e));
-      $("start-local").disabled = false;
-      $("prepare-shielded").disabled = false;
+      showError("local-error", String(e)+" "+tr("localRetry"));
+      lockLocal(false);
       $("start-local").textContent = tr("startLocal");
     }
   });

@@ -275,10 +275,12 @@ pub fn PushSettings() -> impl IntoView {
                     }.into_any()
                 }
             }}
+            <Show when=move || !w.member()>
             <label class="switch">
                 <span>{t("Tekst van het antwoord in meldingen", "Answer text in notifications")}<small>{t("Staat dit uit, dan noemt de melding alleen de naam van de agent en wat er is.", "When off, the notification only names the agent and what happened.")}</small></span>
                 <input type="checkbox" role="switch" prop:checked=move || w.push.with(|p| p.notify_text) on:change=change_text />
             </label>
+            </Show>
             <p class="error" class:hidden=move || problem.with(String::is_empty) role="status">{move || problem.get()}</p>
             <p class="hint" class:hidden=move || result.with(String::is_empty) role="status">{move || result.get()}</p>
         </div>

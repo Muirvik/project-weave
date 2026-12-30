@@ -50,6 +50,18 @@ pub async fn hash(password: String) -> Result<String, Fault> {
         .ok_or(Fault::Other("the password could not be kept".into()))
 }
 
+pub async fn verify_hash(kept: String, password: String) -> Result<bool, Fault> {
+    if password.len() > 1000 {
+        return Ok(false);
+    }
+    let _place = CHECKS.acquire().await;
+    let right = tokio::task::spawn_blocking(move || {
+        PasswordHash::new(&kept)
+            .is_ok_and(|h| argon().verify_password(password.as_bytes(), &h).is_ok())
+    });
+    Ok(right.await.unwrap_or(false))
+}
+
 pub async fn check(hub: &Hub, name: Option<&str>, password: String) -> Result<bool, Fault> {
     let (Some(owner), Some(kept)) = (
         db(hub.store.setting("owner"))?,
@@ -57,16 +69,11 @@ pub async fn check(hub: &Hub, name: Option<&str>, password: String) -> Result<bo
     ) else {
         return Ok(false);
     };
-    if password.len() > 1000 {
+    let same = name.is_none_or(|n| n.trim().to_lowercase() == owner.to_lowercase());
+    if !same {
         return Ok(false);
     }
-    let same = name.is_none_or(|n| n.trim().to_lowercase() == owner.to_lowercase());
-    let _place = CHECKS.acquire().await;
-    let right = tokio::task::spawn_blocking(move || {
-        PasswordHash::new(&kept)
-            .is_ok_and(|h| argon().verify_password(password.as_bytes(), &h).is_ok())
-    });
-    Ok(right.await.unwrap_or(false) && same)
+    verify_hash(kept, password).await
 }
 
 pub async fn change(hub: &Hub, device: &str, old: String, new: String) -> Result<(), Fault> {
@@ -77,18 +84,20 @@ pub async fn change(hub: &Hub, device: &str, old: String, new: String) -> Result
     db(hub.store.change_password(device, &new))
 }
 
-/// Signs a device in and gives its key.
-pub fn sign_in(hub: &Hub, device: &str) -> Result<String, Fault> {
+/// Signs a device in for the owner or for one member account.
+pub fn sign_in_as(hub: &Hub, device: &str, member: Option<&str>) -> Result<String, Fault> {
     let (key, now) = (random(32), clock::now());
     db(hub.store.drop_old_devices(now - KEEP_DAYS * DAY))?;
-    let device: String = device
+    let name: String = device
         .chars()
         .filter(|c| !c.is_control())
         .take(60)
         .collect();
-    db(hub
-        .store
-        .add_device(&sha(key.as_bytes()), &random(8), &device, now))?;
+    let id = random(8);
+    db(hub.store.add_device(&sha(key.as_bytes()), &id, &name, now))?;
+    if let Some(m) = member {
+        db(hub.store.set_device_member(&id, m))?;
+    }
     Ok(key)
 }
 

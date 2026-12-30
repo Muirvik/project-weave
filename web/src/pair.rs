@@ -117,7 +117,7 @@ pub fn PairPage() -> impl IntoView {
             })}
             <ol class="how">
                 <li>{t("Telefoon: scan de QR-code met de camera en open de link.", "Phone: scan the QR code with the camera and open the link.")}</li>
-                <li>{t("Desktop-app: kies \"Verbind met een bestaande Taltho\" en plak de koppellink.", "Desktop app: choose \"Connect to an existing Taltho\" and paste the pairing link.")}</li>
+                <li>{t("Desktop-app: kies \"Ik heb al een adres\" en plak de koppellink.", "Desktop app: choose \"I have an address\" and paste the pairing link.")}</li>
                 <li>{t("Andere browser: open het adres hieronder, kies \"Koppelcode gebruiken\" en typ de code.", "Another browser: open the address below, choose \"Use a pairing code\" and type the code.")}</li>
             </ol>
             <div class="login-code"><span>{t("Adres", "Address")}</span><b class="address">{origin.get_value()}</b></div>
@@ -182,14 +182,14 @@ pub fn FirstSteps() -> impl IntoView {
     let full = move || w.rights.get() == RightsMode::Full && !w.about.with(|a| a.container);
     view! {
         <h1>{format!("{} {}", t("Welkom bij", "Welcome to"), crate::brand::name())}</h1>
-        <p>{t("Nog twee stappen en je kunt praten met je eerste agent.", "Two more steps and you can talk to your first agent.")}</p>
+        <p>{t("Een agent is je AI-assistent. Kies eerst de AI die je wilt gebruiken.", "An agent is your AI assistant. First choose which AI to use.")}</p>
         <ol class="begin">
             <li class:done=linked>
                 <span class="mark" aria-hidden="true">{move || if linked.get() { view! { <Icon name="check" /> }.into_any() } else { "1".into_any() }}</span>
                 <div>
                     <b>{t("Koppel een AI", "Connect an AI")}</b>
                     <small>{move || if linked.get() {
-                        t("Er is een AI gekoppeld.", "An AI is connected.")
+                        t("Er is een AI beschikbaar. Ga verder met stap 2.", "An AI is available. Continue to step 2.")
                     } else if full() {
                         t("Log in met je Claude-, ChatGPT- of Google-account, of vul een sleutel in. Werkt zo'n programma al op deze computer? Ga dan meteen naar stap 2.", "Sign in with your Claude, ChatGPT or Google account, or enter a key. Does such a program already work on this computer? Then go straight to step 2.")
                     } else {
@@ -202,7 +202,7 @@ pub fn FirstSteps() -> impl IntoView {
                 <span class="mark" aria-hidden="true">"2"</span>
                 <div>
                     <b>{t("Maak je eerste agent", "Make your first agent")}</b>
-                    <small>{t("Geef hem een naam en kies welke AI hem laat denken.", "Give it a name and choose the AI it thinks with.")}</small>
+                    <small>{t("Geef je assistent een naam, kies de AI en sla je keuze op.", "Name your assistant, choose the AI and save your choice.")}</small>
                 </div>
                 <Go to=Place::Agent(String::new()) class=Signal::derive(move || if linked.get() { "button main".to_string() } else { "button".to_string() })>{t("Nieuwe agent", "New agent")}</Go>
             </li>
@@ -210,7 +210,7 @@ pub fn FirstSteps() -> impl IntoView {
                 <span class="mark" aria-hidden="true">"3"</span>
                 <div>
                     <b>{t("Koppel je telefoon of andere computer", "Pair your phone or another computer")}</b>
-                    <small>{t("Mag later, via Instellingen.", "You can do this later, in Settings.")}</small>
+                    <small>{t("Optioneel. Deel de koppelcode met niemand.", "Optional. Keep the pairing code private.")}</small>
                 </div>
                 <Go to=Place::Pair class="button">{t("Koppelen", "Pair")}</Go>
             </li>

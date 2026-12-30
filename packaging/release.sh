@@ -10,6 +10,7 @@ out=$1
 shift
 mkdir -p "$out"
 [ -z "$(ls -A "$out")" ] || { echo "$out is not empty." >&2; exit 1; }
+test -s "$root/web/dist/index.html" && test -x "$root/target/release/taltho" || { echo "Missing web or server build" >&2; exit 1; }
 if [ -n "$(find "$root/web/src" "$root/web/static" "$root/shared/src" -newer "$root/web/dist/index.html" -print -quit)" ] ||
   [ -n "$(find "$root/server/src" "$root/shared/src" -newer "$root/target/release/taltho" -print -quit)" ]; then
   echo "The build is older than the source. Build the server and the web app first." >&2
@@ -28,7 +29,12 @@ done
 cp "$root/target/release/taltho" "$work/taltho/target/release/"
 cp -R "$root/web/dist" "$work/taltho/web/"
 # install.sh sees by this file that nothing has to be built.
-sed -n 's/^version = "\(.*\)"/\1/p' "$root/server/Cargo.toml" | head -1 >"$work/taltho/RELEASE"
+version=$(awk -F '"' '
+  /^\[/ { package_section = ($0 == "[workspace.package]") }
+  package_section && /^version[[:space:]]*=/ { print $2; exit }
+' "$root/Cargo.toml")
+[ -n "$version" ] || { echo "Missing workspace version in Cargo.toml" >&2; exit 1; }
+printf '%s\n' "$version" >"$work/taltho/RELEASE"
 chmod -R a+rX "$work/taltho"
 tar -C "$work" --owner=0 --group=0 --sort=name -czf "$out/taltho-linux-x64.tar.gz" taltho
 cp "$root/install.sh" "$out/"

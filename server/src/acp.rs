@@ -4,13 +4,14 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 
 #[cfg(unix)]
 use crate::boxes;
@@ -96,6 +97,7 @@ impl Client {
         home: &Path,
         folder: &Path,
         extra_env: &[(String, String)],
+        restricted_env: bool,
     ) -> Result<Client, Problem> {
         let trouble = |text: String| Problem { code: 0, text };
         #[cfg(windows)]
@@ -107,15 +109,24 @@ impl Client {
         #[cfg(not(windows))]
         let mut command = base_command(brain);
         command.current_dir(folder).env_clear();
-        // Full rights means the real environment of the user, without Taltho's own
-        // connection details. The brain may use local programs and its home.
-        for (name, value) in std::env::vars_os() {
-            if !name
-                .to_string_lossy()
-                .to_ascii_uppercase()
-                .starts_with("TALTHO_")
-            {
-                command.env(name, value);
+        if restricted_env {
+            // Member chats get only a minimal environment, never the server's secrets.
+            for name in ["PATH", "LANG", "LC_ALL", "TZ", "SSL_CERT_FILE"] {
+                if let Some(value) = std::env::var_os(name) {
+                    command.env(name, value);
+                }
+            }
+        } else {
+            // Full rights means the real environment of the user, without Taltho's own
+            // connection details. The brain may use local programs and its home.
+            for (name, value) in std::env::vars_os() {
+                if !name
+                    .to_string_lossy()
+                    .to_ascii_uppercase()
+                    .starts_with("TALTHO_")
+                {
+                    command.env(name, value);
+                }
             }
         }
         command
@@ -154,10 +165,28 @@ impl Client {
             }
         });
         let errors = Arc::new(Mutex::new(String::new()));
-        tokio::spawn(tail(stderr, errors.clone()));
+        let stderr_done = Arc::new(AtomicBool::new(false));
+        let stderr_wake = Arc::new(Notify::new());
+        {
+            let errors = errors.clone();
+            let stderr_done = stderr_done.clone();
+            let stderr_wake = stderr_wake.clone();
+            tokio::spawn(async move {
+                tail(stderr, errors).await;
+                stderr_done.store(true, Ordering::SeqCst);
+                stderr_wake.notify_waiters();
+            });
+        }
         let waiting: Waiting = Arc::new(Mutex::new(Some(HashMap::new())));
         let (say, heard) = mpsc::channel(1024);
-        tokio::spawn(listen(stdout, waiting.clone(), say, lines.clone()));
+        tokio::spawn(listen(
+            stdout,
+            waiting.clone(),
+            say,
+            lines.clone(),
+            stderr_done,
+            stderr_wake,
+        ));
         ready(Client {
             kill: Kill::Local(child),
             lines,
@@ -214,10 +243,28 @@ impl Client {
             }
         });
         let errors = Arc::new(Mutex::new(String::new()));
-        tokio::spawn(tail(err, errors.clone()));
+        let stderr_done = Arc::new(AtomicBool::new(false));
+        let stderr_wake = Arc::new(Notify::new());
+        {
+            let errors = errors.clone();
+            let stderr_done = stderr_done.clone();
+            let stderr_wake = stderr_wake.clone();
+            tokio::spawn(async move {
+                tail(err, errors).await;
+                stderr_done.store(true, Ordering::SeqCst);
+                stderr_wake.notify_waiters();
+            });
+        }
         let waiting: Waiting = Arc::new(Mutex::new(Some(HashMap::new())));
         let (say, heard) = mpsc::channel(1024);
-        tokio::spawn(listen(out, waiting.clone(), say, lines.clone()));
+        tokio::spawn(listen(
+            out,
+            waiting.clone(),
+            say,
+            lines.clone(),
+            stderr_done,
+            stderr_wake,
+        ));
         ready(Client {
             kill: Kill::Box(guard),
             lines,
@@ -403,6 +450,8 @@ async fn listen(
     waiting: Waiting,
     say: mpsc::Sender<Heard>,
     lines: mpsc::Sender<String>,
+    stderr_done: Arc<AtomicBool>,
+    stderr_wake: Arc<Notify>,
 ) {
     let mut out = BufReader::new(out);
     let mut data = Vec::new();
@@ -481,6 +530,13 @@ async fn listen(
             _ => {}
         }
     }
+    // The child may have written its last words on stderr just before closing stdout.
+    let wait = async {
+        while !stderr_done.load(Ordering::SeqCst) {
+            stderr_wake.notified().await;
+        }
+    };
+    let _ = tokio::time::timeout(Duration::from_millis(500), wait).await;
     waiting.lock().unwrap_or_else(|e| e.into_inner()).take();
 }
 

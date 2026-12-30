@@ -9,9 +9,7 @@ use std::time::Duration;
 
 use base64::Engine;
 use serde::{Deserialize, Serialize};
-use taltho_shared::{
-    Account, AccountKind, AccountStatus, Agent, Fault, RightsMode, Secret, Service,
-};
+use taltho_shared::{Account, AccountKind, AccountStatus, Agent, Fault, RightsMode, Service};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::{mpsc, oneshot};
@@ -484,6 +482,7 @@ pub async fn start_login(hub: &Arc<Hub>, service: Service, name: &str) -> Result
             let _ = std::fs::remove_dir_all(workspace_dir);
         }
     });
+    crate::push::signin_request(hub, &account);
     Ok(account)
 }
 
@@ -1234,20 +1233,17 @@ fn full_file_path(root: &Path, service: Service, key: &str) -> Result<PathBuf, S
     })
 }
 
-fn write_full(
-    hub: &Hub,
-    agent_id: &str,
+fn write_full_at(
+    ai: &Path,
     service: Service,
     files: &BTreeMap<String, String>,
 ) -> Result<Vec<(String, String)>, Fault> {
-    let ai = full_ai_dir(hub, agent_id, service);
-    let root = ai.clone();
     for (key, data) in files {
-        let path = full_file_path(&root, service, key).map_err(Fault::Other)?;
+        let path = full_file_path(ai, service, key).map_err(Fault::Other)?;
         let bytes = unb64(data).map_err(Fault::Other)?;
         write_private(&path, &bytes).map_err(Fault::Other)?;
     }
-    let mut env = service_env_dirs(&ai, service);
+    let mut env = service_env_dirs(ai, service);
     for (_, value) in &mut env {
         make_private_dir(Path::new(value)).map_err(Fault::Other)?;
     }
@@ -1272,10 +1268,83 @@ fn read_full(
     out
 }
 
-/// Removes the login files of one service from an agent's own folders and its box.
+fn remove_dir_tree(path: &Path) -> Result<(), Fault> {
+    match std::fs::remove_dir_all(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(Fault::Other(format!("{}: {e}", path.display()))),
+    }
+}
+
+/// Removes the login files of one service from an agent's own folders, all member copies
+/// and the matching shielded computers.
 pub async fn clear_agent_login(hub: &Hub, agent_id: &str, service: Service) {
-    let _ = std::fs::remove_dir_all(full_ai_dir(hub, agent_id, service));
+    let paths = [full_ai_dir(hub, agent_id, service)];
+    for path in &paths {
+        if let Err(e) = remove_dir_tree(path) {
+            eprintln!("taltho: account login cleanup: {e:?}");
+        }
+    }
     let _ = boxes::clear_login(&hub.config, agent_id, service.as_str()).await;
+    for member in crate::members::all(hub)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|m| !m.owner)
+    {
+        let path = hub
+            .member_folder(&member.id, agent_id)
+            .join("ai")
+            .join(service.as_str());
+        if let Err(e) = remove_dir_tree(&path) {
+            eprintln!("taltho: member login cleanup: {e:?}");
+        }
+        let key = hub.member_box_key(&member.id, agent_id);
+        let _ = boxes::clear_login(&hub.config, &key, service.as_str()).await;
+    }
+}
+
+/// Removes a member's copied AI logins and private home for one agent after access is revoked.
+pub async fn clear_member_access(hub: &Hub, member_id: &str, agent_id: &str) -> Result<(), Fault> {
+    let folder = hub.member_folder(member_id, agent_id);
+    remove_dir_tree(&folder.join("ai"))?;
+    remove_dir_tree(&hub.member_home(member_id, agent_id))?;
+    let key = hub.member_box_key(member_id, agent_id);
+    if let Err(e) = boxes::remove(&hub.config, &key).await
+        && !e.contains("not available")
+    {
+        eprintln!("taltho: boxes: remove {key}: {e}");
+    }
+    Ok(())
+}
+
+/// Removes every member workspace for an agent that is being deleted and returns the member
+/// computer keys whose Docker resources still need to be removed.
+pub fn clear_member_agent_files(hub: &Hub, agent_id: &str) -> Result<Vec<String>, Fault> {
+    let mut keys = Vec::new();
+    for member in crate::members::all(hub)?.into_iter().filter(|m| !m.owner) {
+        let path = hub
+            .config
+            .data
+            .join("members")
+            .join(&member.id)
+            .join("agents")
+            .join(agent_id);
+        remove_dir_tree(&path)?;
+        remove_dir_tree(&hub.member_home(&member.id, agent_id))?;
+        keys.push(hub.member_box_key(&member.id, agent_id));
+    }
+    Ok(keys)
+}
+
+/// Removes shielded member computers after their database access has already been revoked.
+pub async fn remove_member_boxes(config: &crate::config::Config, keys: &[String]) {
+    for key in keys {
+        if let Err(e) = boxes::remove(config, key).await
+            && !e.contains("not available")
+        {
+            eprintln!("taltho: boxes: remove {key}: {e}");
+        }
+    }
 }
 
 fn qwen_token_plan_file() -> Option<String> {
@@ -1290,17 +1359,13 @@ pub async fn prepare(
     hub: &Hub,
     agent: &Agent,
     boxed: bool,
+    member_chat: bool,
+    run_key: &str,
+    folder: &Path,
 ) -> Result<Vec<(String, String)>, Fault> {
     let mut env: Vec<(String, String)> = Vec::new();
-    for s in db(hub.store.all::<Secret>())? {
-        if s.agents.iter().any(|a| a == &agent.id) {
-            let sealed = db(hub.store.secret_data(&s.id))?
-                .ok_or_else(|| Fault::Other("a secret is missing from the vault".into()))?;
-            let bytes = hub.vault.open("secret", &sealed)?;
-            let value = String::from_utf8(bytes)
-                .map_err(|_| Fault::Other("a secret is not text".into()))?;
-            env.push((s.name, value));
-        }
+    if !member_chat {
+        env.extend(crate::vault_items::agent_env(hub, &agent.id)?);
     }
     let service = Service::of_brain(&agent.brain);
     if let Some(id) = &agent.account {
@@ -1344,7 +1409,7 @@ pub async fn prepare(
         }
         if !files.is_empty() {
             if boxed {
-                boxes::put_login(&hub.config, &agent.id, account.service.as_str(), &files)
+                boxes::put_login(&hub.config, run_key, account.service.as_str(), &files)
                     .await
                     .map_err(|e| Fault::Other(format!("#box {e}")))?;
                 let root = Path::new(boxes::BOX_HOME);
@@ -1352,7 +1417,8 @@ pub async fn prepare(
                     env.push((name, value));
                 }
             } else {
-                let dirs = write_full(hub, &agent.id, account.service, &files)?;
+                let ai = folder.join("ai").join(account.service.as_str());
+                let dirs = write_full_at(&ai, account.service, &files)?;
                 env.extend(dirs);
             }
         }
@@ -1363,7 +1429,7 @@ pub async fn prepare(
     {
         // Full mode without a chosen account or local login: an empty per-agent folder,
         // so the AI program does not pick up another login or settings by accident.
-        let ai = full_ai_dir(hub, &agent.id, svc);
+        let ai = folder.join("ai").join(svc.as_str());
         let env_dirs = service_env_dirs(&ai, svc);
         for (_, value) in &env_dirs {
             make_private_dir(Path::new(value)).map_err(Fault::Other)?;
@@ -1394,10 +1460,15 @@ pub fn account_stamp(hub: &Hub, agent: &Agent) -> Option<(String, u64)> {
 /// A short fingerprint for the brain mark, so a changed secret or login restarts it.
 pub fn mark_for(hub: &Hub, agent: &Agent) -> String {
     let mut parts = Vec::new();
-    if let Ok(secrets) = hub.store.all::<Secret>() {
+    if let Ok(secrets) = crate::vault_items::all(hub) {
         for s in secrets {
             if s.agents.iter().any(|a| a == &agent.id) {
-                parts.push(format!("{}:{}", s.name, s.updated));
+                let name = if s.env_name.is_empty() {
+                    s.name
+                } else {
+                    s.env_name
+                };
+                parts.push(format!("{}:{}", name, s.updated));
             }
         }
     }

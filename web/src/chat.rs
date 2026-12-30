@@ -127,12 +127,12 @@ pub fn ChatPage(id: String) -> impl IntoView {
                 <Go to=Signal::derive(back) class="tool back" label=t("Terug", "Back")><Icon name="back" /></Go>
                 <Faces members busy=Signal::derive(move || !busy.with(Vec::is_empty)) />
                 <div class="title"><h1>{move || chat.with(|c| if c.kind == ChatKind::Thread && c.title.is_empty() { t("Nieuwe thread", "New thread").into() } else { w.title(c) })}</h1><p>{below}</p></div>
-                {move || { shape.track(); untrack(tools) }}
+                {move || { shape.track(); (!w.member()).then(|| untrack(tools)) }}
                 <Show when=move || w.push.with(|p| p.subscribed)><MuteButton chat=key.get_value() /></Show>
             </header>
             <Talk chat busy />
-            <Questions chat=key.get_value() />
-            {answers(members)}
+            {(!w.viewer()).then(|| view! { <Questions chat=key.get_value() /> })}
+            {if w.viewer() { view! { <p class="hint member-view">{t("Alleen lezen", "Read only")}</p> }.into_any() } else { answers(members).into_any() }}
         </section>
     }
 }
@@ -509,7 +509,18 @@ fn Composer(
     };
     let draft = StoredValue::new(format!("draft:{id}"));
     let id = StoredValue::new(id);
-    let text = RwSignal::new(words::kept(&draft.get_value()).unwrap_or_default());
+    // Do not persist a member's unsent text on a shared device.
+    let text = RwSignal::new(if w.member() {
+        String::new()
+    } else {
+        window()
+            .session_storage()
+            .ok()
+            .flatten()
+            .and_then(|store| store.get_item(&draft.get_value()).ok().flatten())
+            .or_else(|| words::kept(&draft.get_value()))
+            .unwrap_or_default()
+    });
     let files = RwSignal::new(Vec::<Upload>::new());
     let next = StoredValue::new(0);
     let area = NodeRef::<html::Textarea>::new();
@@ -538,10 +549,15 @@ fn Composer(
     });
 
     let add = move |list: Option<web_sys::FileList>| {
+        if w.viewer() {
+            return;
+        }
         let Some(list) = list else { return };
         for file in (0..list.length()).filter_map(|i| list.get(i)) {
             let most = w.about.with_untracked(|a| a.max_upload_mb);
-            if file.size() > most as f64 * 1e6 {
+            // Some servers omit the member's limit (zero). Uploads still have
+            // the same per-chat access and size checks on the server.
+            if !(w.member() && most == 0) && file.size() > most as f64 * 1_048_576.0 {
                 w.say(format!(
                     "{}: {} {most} MB",
                     file.name(),
@@ -558,8 +574,9 @@ fn Composer(
                     done: None,
                 })
             });
+            let member_chat = w.member().then(|| id.get_value());
             spawn_local(async move {
-                let done = crate::line::upload(file).await;
+                let done = crate::line::upload(file, member_chat).await;
                 if let Err(why) = &done {
                     w.say(words::fault(why));
                 }
@@ -595,7 +612,12 @@ fn Composer(
         });
         text.set(String::new());
         files.set(vec![]);
-        words::keep(&draft.get_value(), "");
+        if !w.member() {
+            words::keep(&draft.get_value(), "");
+            if let Ok(Some(store)) = window().session_storage() {
+                let _ = store.remove_item(&draft.get_value());
+            }
+        }
         if let Some(a) = area.get_untracked() {
             let _ = a.focus();
         }
@@ -671,7 +693,12 @@ fn Composer(
             }
             return e.prevent_default();
         }
-        if e.key() == "Enter" && !e.shift_key() && !touch {
+        let send_key = match words::kept("chat.send").as_deref() {
+            Some("ctrl") => e.ctrl_key() || e.meta_key(),
+            Some("enter") => true,
+            _ => !touch,
+        };
+        if e.key() == "Enter" && !e.shift_key() && send_key {
             e.prevent_default();
             send();
         }
@@ -691,7 +718,7 @@ fn Composer(
         })
     };
     view! {
-        <form class="composer" class:over=over
+        <form class="composer" class:over=over data-chat=move || id.get_value() data-direct=move || if chat.with(|c| c.kind == ChatKind::Direct) { "true" } else { "false" } data-agent=move || chat.with(|c| c.members.first().cloned().unwrap_or_default())
             on:submit=move |e| { e.prevent_default(); send() }
             on:dragover=move |e| { e.prevent_default(); over.set(true) }
             on:dragleave=move |_| over.set(false)
@@ -725,7 +752,9 @@ fn Composer(
                 prop:value=text
                 on:input=move |e| {
                     text.set(event_target_value(&e));
-                    words::keep(&draft.get_value(), &text.get_untracked());
+                    if !w.member() && let Ok(Some(store)) = window().session_storage() {
+                        let _ = store.set_item(&draft.get_value(), &text.get_untracked());
+                    }
                     chosen.set(0);
                     shut.set(false);
                     look();
@@ -745,7 +774,8 @@ fn Composer(
             <div class="row">
                 <button type="button" class="tool" on:click=move |_| if let Some(p) = picker.get_untracked() { p.click() } aria-label=t("Bestand toevoegen", "Add a file") title=t("Bestand toevoegen", "Add a file")><Icon name="clip" /></button>
                 <input node_ref=picker type="file" multiple hidden on:change=move |_| if let Some(p) = picker.get_untracked() { add(p.files()); p.set_value(""); } />
-                <Show when=move || !room.get()><Model chat /></Show>
+                <taltho-media></taltho-media>
+                <Show when=move || !w.member() && !room.get()><Model chat /></Show>
                 <span class="gap"></span>
                 <Show when=move || !busy.with(Vec::is_empty)>
                     <button type="button" class="round" on:click=move |_| w.tell(Ask::Stop { chat: id.get_value() }) aria-label="Stop" title="Stop"><Icon name="stop" /></button>

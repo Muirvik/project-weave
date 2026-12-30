@@ -79,6 +79,10 @@ struct Notice {
     body_en: String,
     /// Set when this is an automatic notification. Test notifications pass their own text.
     automatic: bool,
+    /// Category used for per-device notification preferences.
+    kind: &'static str,
+    /// Agent that caused the notice, for agent exceptions.
+    agent: Option<String>,
 }
 
 fn b64url(bytes: &[u8]) -> String {
@@ -404,6 +408,27 @@ pub fn set_enabled(hub: &Arc<Hub>, device: &str, on: bool) -> Result<PushState, 
     Ok(state(hub, device))
 }
 
+/// Keeps the language of existing notifications in step with the chosen language.
+/// `System` leaves the language chosen by the browser when subscribing untouched.
+pub fn sync_language(hub: &Hub, device: &str, language: LanguageChoice) -> Result<(), Fault> {
+    let lang = match language {
+        LanguageChoice::Nl => "nl",
+        LanguageChoice::En => "en",
+        LanguageChoice::System => return Ok(()),
+    };
+    let Some((data, sealed)) = db(hub.store.push_get(device))? else {
+        return Ok(());
+    };
+    let mut d = sub_data(&data);
+    if d.lang == lang {
+        return Ok(());
+    }
+    d.lang = lang.into();
+    let data = serde_json::to_string(&d).map_err(|e| Fault::Other(e.to_string()))?;
+    db(hub.store.push_put(device, &data, &sealed))?;
+    Ok(())
+}
+
 pub fn set_notify_text(hub: &Arc<Hub>, device: &str, on: bool) -> Result<PushState, Fault> {
     db(hub
         .store
@@ -643,6 +668,12 @@ fn notice_answer(hub: &Arc<Hub>, agent: &Agent, chat: &Chat, m: &Message) {
         body_nl: text.clone(),
         body_en: text,
         automatic: true,
+        kind: if chat.kind == ChatKind::Thread {
+            "thread_answer"
+        } else {
+            "answer"
+        },
+        agent: Some(agent.id.clone()),
     };
     dispatch(hub, notice);
 }
@@ -694,6 +725,8 @@ fn notice_failed(hub: &Arc<Hub>, agent: &Agent, chat: &Chat, m: &Message) {
             body_nl: reason_nl,
             body_en: reason_en,
             automatic: true,
+            kind: "routine_failed",
+            agent: Some(agent.id.clone()),
         },
         None => Notice {
             key: format!("failed:{}", m.id),
@@ -703,6 +736,8 @@ fn notice_failed(hub: &Arc<Hub>, agent: &Agent, chat: &Chat, m: &Message) {
             body_nl: reason_nl,
             body_en: reason_en,
             automatic: true,
+            kind: "failed",
+            agent: Some(agent.id.clone()),
         },
     };
     dispatch(hub, notice);
@@ -737,6 +772,39 @@ fn notice_question(hub: &Arc<Hub>, question: &Question) {
             body_nl: body.clone(),
             body_en: body,
             automatic: true,
+            kind: if question.kind == QuestionKind::Confirm {
+                "approval"
+            } else {
+                "question"
+            },
+            agent: Some(question.agent.clone()),
+        },
+    );
+}
+
+/// A pending AI account sign-in needs the owner. No link or code goes into the notification.
+pub fn signin_request(hub: &Arc<Hub>, account: &Account) {
+    let name = account.name.clone();
+    let body = if notify_text(hub) {
+        format!(
+            "{name} ({:?}) waits for a sign-in in Taltho.",
+            account.service
+        )
+    } else {
+        String::new()
+    };
+    dispatch(
+        hub,
+        Notice {
+            key: format!("signin:{}:{}", account.id, account.at),
+            chat: String::new(),
+            title_nl: format!("Aanmelding nodig: {name}"),
+            title_en: format!("Sign-in needed: {name}"),
+            body_nl: body.clone(),
+            body_en: body,
+            automatic: true,
+            kind: "signin",
+            agent: None,
         },
     );
 }
@@ -775,6 +843,29 @@ fn plan(hub: &Arc<Hub>, notice: &Notice) -> (String, Vec<Job>) {
             continue;
         }
         if notice.automatic && hub.visible(&device, &notice.chat) {
+            continue;
+        }
+        if notice.chat.is_empty() {
+            // Account sign-in requests and other non-chat notices belong to the owner only.
+            if crate::members::for_device(hub, &device)
+                .ok()
+                .flatten()
+                .is_some()
+            {
+                continue;
+            }
+        } else if !hub.chat_accessible_device(&device, &notice.chat) {
+            continue;
+        }
+        if notice.automatic
+            && !crate::settings::notice_allowed(
+                hub,
+                &device,
+                notice.kind,
+                &notice.chat,
+                notice.agent.as_deref(),
+            )
+        {
             continue;
         }
         if notice.automatic {
@@ -839,8 +930,11 @@ fn dispatch(hub: &Arc<Hub>, notice: Notice) {
         let subject = subject.clone();
         let key_secret = key.secret.to_bytes().as_slice().to_vec();
         let key_public = key.public.clone();
-        tokio::spawn(async move {
-            let _ = tokio::task::spawn_blocking(move || {
+        // A slow push service must not hold up server shutdown. This runs on a plain
+        // thread, not tokio's blocking pool, which the runtime waits for when it stops.
+        let _ = std::thread::Builder::new()
+            .name("taltho-push".into())
+            .spawn(move || {
                 let Ok(secret) = SecretKey::from_slice(&key_secret) else {
                     return;
                 };
@@ -857,9 +951,7 @@ fn dispatch(hub: &Arc<Hub>, notice: Notice) {
                     Ok(code) => eprintln!("taltho: push service answered {code}"),
                     Err(e) => eprintln!("taltho: push delivery failed: {}", local_error(&e)),
                 }
-            })
-            .await;
-        });
+            });
     }
 }
 
@@ -1300,6 +1392,8 @@ mod tests {
             body_nl: excerpt(&hub.redact(&m.text()), 300),
             body_en: excerpt(&hub.redact(&m.text()), 300),
             automatic: true,
+            kind: "answer",
+            agent: Some("a1".into()),
         };
         // Private by default: no answer text in the payload.
         let (_, jobs) = plan(&hub, &notice);
@@ -1309,9 +1403,60 @@ mod tests {
         assert!(pnl.contains("Tessa heeft geantwoord"));
         assert!(!pnl.contains("geheim"));
         assert!(pen.contains("Tessa answered"));
+        // Changing the device language updates the stored notification language.
+        sync_language(&hub, "phone", LanguageChoice::En).unwrap();
+        assert!(
+            hub.store
+                .push_get("phone")
+                .unwrap()
+                .unwrap()
+                .0
+                .contains("\"lang\":\"en\"")
+        );
+        sync_language(&hub, "phone", LanguageChoice::Nl).unwrap();
+        assert!(
+            hub.store
+                .push_get("phone")
+                .unwrap()
+                .unwrap()
+                .0
+                .contains("\"lang\":\"nl\"")
+        );
         // Same notice is not sent twice, even with a new key object.
         let (_, again) = plan(&hub, &notice);
         assert!(again.is_empty());
+        // A per-device notification preference filters categories.
+        let mut prefs = crate::settings::preferences(&hub, "phone").unwrap();
+        prefs.notifications.answers = false;
+        db(hub
+            .store
+            .set("prefs:phone", Some(&serde_json::to_string(&prefs).unwrap())))
+        .unwrap();
+        let mut other = notice.clone();
+        other.key = "answer:pref-m2".into();
+        let (_, filtered) = plan(&hub, &other);
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].device, "other");
+        // An agent exception mutes one agent for that device.
+        let mut prefs2 = crate::settings::preferences(&hub, "phone").unwrap();
+        prefs2.notifications.answers = true;
+        prefs2
+            .notifications
+            .exceptions
+            .push(taltho_shared::NotificationException {
+                target: "agent:a1".into(),
+                mute: true,
+            });
+        db(hub.store.set(
+            "prefs:phone",
+            Some(&serde_json::to_string(&prefs2).unwrap()),
+        ))
+        .unwrap();
+        let mut third = notice.clone();
+        third.key = "answer:pref-m3".into();
+        let (_, filtered2) = plan(&hub, &third);
+        assert_eq!(filtered2.len(), 1);
+        assert_eq!(filtered2[0].device, "other");
         // Text only with the switch on.
         set_notify_text(&hub, "phone", true).unwrap();
         let payload = payload_for(&hub, &notice, "nl");
@@ -1463,5 +1608,136 @@ mod tests {
         );
         tokio::time::sleep(std::time::Duration::from_millis(150)).await;
         std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn member_notifications_stay_in_member_chats_and_signin_is_owner_only() {
+        let dir = std::env::temp_dir().join(format!("taltho-push-member-{}", random(6)));
+        std::fs::create_dir_all(&dir).unwrap();
+        let text = format!(
+            "listen='127.0.0.1:1'\ndata='{}'\nweb='{}'\nzone='Europe/Amsterdam'\ntrusted_proxy='127.0.0.1'\n[push]\npublic_url='https://taltho.test'\n",
+            dir.join("data").display(),
+            dir.join("web").display()
+        );
+        let hub = Arc::new(
+            Hub::new(
+                crate::config::Config::parse(&text).unwrap(),
+                crate::store::Store::empty(),
+            )
+            .unwrap(),
+        );
+        let (_, ua_public, auth) = receiver();
+        let p256dh = b64url(&ua_public);
+        let authb = b64url(&auth);
+        subscribe(
+            &hub,
+            "odev",
+            "https://push.example.com/o",
+            &p256dh,
+            &authb,
+            "en",
+        )
+        .unwrap();
+        subscribe(
+            &hub,
+            "mdev",
+            "https://push.example.com/m",
+            &p256dh,
+            &authb,
+            "en",
+        )
+        .unwrap();
+        let member = crate::members::MemberRecord {
+            public: Member {
+                id: "m1".into(),
+                name: "Gast".into(),
+                role: "member".into(),
+                owner: false,
+                at: 1,
+                active: true,
+                allowed_agents: vec!["a1".into()],
+                updated: 1,
+            },
+            hash: "x".into(),
+        };
+        hub.store
+            .item_put("member", "m1", &serde_json::to_string(&member).unwrap())
+            .unwrap();
+        hub.store.set_device_member("mdev", "m1").unwrap();
+        let agent = Agent {
+            id: "a1".into(),
+            name: "Tessa".into(),
+            ..Default::default()
+        };
+        hub.store.put(&agent).unwrap();
+        crate::settings::ensure_agent_in_everyone(&hub, "a1", RoleAccess::Manage).unwrap();
+        let owner_chat = Chat {
+            id: "co".into(),
+            title: "Owner".into(),
+            at: 1,
+            ..Default::default()
+        };
+        let member_chat = Chat {
+            id: "cm".into(),
+            kind: ChatKind::Direct,
+            members: vec!["a1".into()],
+            people: vec!["m1".into()],
+            at: 1,
+            ..Default::default()
+        };
+        hub.store.put(&owner_chat).unwrap();
+        hub.store.put(&member_chat).unwrap();
+        hub.chat_cache_put(&owner_chat);
+        hub.chat_cache_put(&member_chat);
+        let notice = |key: &str, chat: &str, kind: &'static str| Notice {
+            key: key.into(),
+            chat: chat.into(),
+            title_nl: "T".into(),
+            title_en: "T".into(),
+            body_nl: String::new(),
+            body_en: String::new(),
+            automatic: true,
+            kind,
+            agent: Some("a1".into()),
+        };
+        let (_, owner_jobs) = plan(&hub, &notice("answer:1", "co", "answer"));
+        assert_eq!(
+            owner_jobs
+                .iter()
+                .map(|j| j.device.as_str())
+                .collect::<Vec<_>>(),
+            ["odev"]
+        );
+        let (_, member_jobs) = plan(&hub, &notice("answer:2", "cm", "answer"));
+        assert_eq!(
+            member_jobs
+                .iter()
+                .map(|j| j.device.as_str())
+                .collect::<Vec<_>>(),
+            ["mdev"]
+        );
+        let (_, signin_jobs) = plan(&hub, &notice("signin:1", "", "signin"));
+        assert_eq!(
+            signin_jobs
+                .iter()
+                .map(|j| j.device.as_str())
+                .collect::<Vec<_>>(),
+            ["odev"]
+        );
+        let mut prefs = crate::settings::preferences(&hub, "mdev").unwrap();
+        prefs.notifications.away_only = true;
+        prefs.notifications.away_after_seconds = 0;
+        db(hub
+            .store
+            .set("prefs:mdev", Some(&serde_json::to_string(&prefs).unwrap())))
+        .unwrap();
+        let app = hub.test_open_app("mdev");
+        hub.test_viewing(app, Some("co"));
+        let (_, away_jobs) = plan(&hub, &notice("answer:3", "cm", "answer"));
+        assert!(away_jobs.is_empty());
+        hub.test_viewing(app, None);
+        let (_, back_jobs) = plan(&hub, &notice("answer:4", "cm", "answer"));
+        assert_eq!(back_jobs.len(), 1);
+        hub.test_close_app(app);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

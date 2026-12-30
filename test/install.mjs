@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
 
 const runId = randomBytes(10).toString('hex');
-const projectPrefix = `we-d-install-${runId}`;
+const projectPrefix = `taltho-qa-install-${runId}`;
 const fullProject = `${projectPrefix}-full`;
 const shieldedProject = `${projectPrefix}-shielded`;
 const tag = `test-${process.env.TALTHO_TEST_TAG || 'install'}-${runId}`;
@@ -137,7 +137,7 @@ async function stack(mode, project, port) {
 try {
   // install.sh must catch a wrong Docker socket group and accept a numeric group without a name.
   const gid = sh('stat -c %g /var/run/docker.sock');
-  const bad = spawnSync('deploy/install.sh', ['full', 'config'], { encoding: 'utf8', env: { ...env, TALTHO_PROJECT: 'we-d-badgid', DOCKER_GID: String(Number(gid) + 1) } });
+  const bad = spawnSync('deploy/install.sh', ['full', 'config'], { encoding: 'utf8', env: { ...env, TALTHO_PROJECT: 'taltho-qa-badgid', DOCKER_GID: String(Number(gid) + 1) } });
   is('install script refuses a wrong Docker socket group', [bad.status !== 0, bad.stderr.includes('does not match group')], [true, true]);
   let unknownGid = 424242;
   while (spawnSync('getent', ['group', String(unknownGid)], { encoding: 'utf8' }).status === 0) unknownGid++;
@@ -146,7 +146,7 @@ try {
   mkdirSync(fakeStat, { recursive: true });
   writeFileSync(`${fakeStat}/stat`, `#!/bin/sh\nif [ "$1" = "-c" ] && [ "$2" = "%g" ]; then echo ${unknownGid}; exit 0; fi\nexec ${statPath} "$@"\n`);
   sh(`chmod 0755 ${fakeStat}/stat`);
-  const gidEnv = { ...env, TALTHO_PROJECT: 'we-d-unknown-gid', PATH: `${fakeStat}:${process.env.PATH}` };
+  const gidEnv = { ...env, TALTHO_PROJECT: 'taltho-qa-unknown-gid', PATH: `${fakeStat}:${process.env.PATH}` };
   delete gidEnv.DOCKER_GID;
   const numeric = spawnSync('deploy/install.sh', ['shielded', 'config'], { encoding: 'utf8', env: gidEnv });
   is('install script accepts a numeric socket group without a name', [numeric.status === 0, numeric.stdout.includes(String(unknownGid)), numeric.stderr.includes('not a known group')], [true, true, false]);

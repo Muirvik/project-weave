@@ -148,6 +148,7 @@ fn App() -> impl IntoView {
             match line::hello().await {
                 Ok(h) if h.signed_in => return enter(),
                 Ok(h) => {
+                    line::clear_drafts();
                     stage.set(Stage::Door {
                         setup: h.setup,
                         rights: h.rights,
@@ -215,9 +216,9 @@ fn Splash() -> impl IntoView {
 fn Main() -> impl IntoView {
     let w = state::taltho();
     let back = window_event_listener(leptos::ev::popstate, move |_| {
-        w.place.set(Place::read(
+        w.place.set(w.allowed_page(Place::read(
             &window().location().pathname().unwrap_or_default(),
-        ))
+        )))
     });
     let online = window_event_listener(leptos::ev::online, move |_| line::hurry(w));
     let visible = RwSignal::new(document().visibility_state() == web_sys::VisibilityState::Visible);
@@ -248,17 +249,10 @@ fn Main() -> impl IntoView {
             push_ui::push_warm();
         }
     });
-    let keys = window_event_listener(leptos::ev::keydown, move |e| {
-        if (e.ctrl_key() || e.meta_key()) && e.key() == "k" {
-            e.prevent_default();
-            w.go(Place::Search);
-        }
-    });
     on_cleanup(move || {
         back.remove();
         online.remove();
         seen.remove();
-        keys.remove();
     });
     // A list that was opened from a chat on a phone counts as read too.
     Effect::new(move || {
@@ -307,10 +301,11 @@ fn Main() -> impl IntoView {
         Place::Routine(id) => view! { <pages::RoutinePage id /> }.into_any(),
         Place::Memory => view! { <pages::MemoryPage /> }.into_any(),
         Place::Search => view! { <pages::SearchPage /> }.into_any(),
-        Place::Settings => view! { <pages::SettingsPage /> }.into_any(),
+        Place::Devices if w.member() => view! { <pages::MemberDevice /> }.into_any(),
+        Place::Devices => view! { <pages::SettingsPage /> }.into_any(),
+        Place::Settings | Place::Vault => view! { <taltho-settings></taltho-settings> }.into_any(),
         Place::Accounts => view! { <accounts::AccountsPage /> }.into_any(),
         Place::Pair => view! { <pair::PairPage /> }.into_any(),
-        Place::Vault => view! { <pages::VaultPage /> }.into_any(),
         Place::Ssh => view! { <ssh_page::SshPage /> }.into_any(),
         Place::Files => view! { <files_page::FilesPage /> }.into_any(),
         Place::Skills => view! { <skills_page::SkillsPage /> }.into_any(),

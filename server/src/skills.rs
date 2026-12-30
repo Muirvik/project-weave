@@ -111,6 +111,16 @@ pub fn validate_skill(hub: &Hub, skill: &mut Skill) -> Result<(), Fault> {
             skill.name
         )));
     }
+    let limit = crate::settings::memory_settings(hub)?.skills_per_agent as usize;
+    let count = db(hub.store.all::<Skill>())?
+        .into_iter()
+        .filter(|s| s.id != skill.id)
+        .count();
+    if count >= limit {
+        return Err(Fault::Other(format!(
+            "the skill limit of {limit} has been reached"
+        )));
+    }
     Ok(())
 }
 
@@ -204,6 +214,12 @@ pub fn propose(
     why: &str,
 ) -> Result<String, String> {
     let (name, description, body) = check_fields(name, description, body)?;
+    let learning = crate::settings::memory_settings(hub)
+        .map_err(|_| "Taltho could not read its settings".to_string())?
+        .skill_learning;
+    if learning == SkillLearning::Off {
+        return Err("skill learning is turned off".into());
+    }
     let why: String = why.trim().chars().take(500).collect();
     let all: Vec<SkillProposal> = db(hub.store.all::<SkillProposal>())
         .map_err(|_| "Taltho could not read its proposals".to_string())?;
@@ -213,6 +229,34 @@ pub fn propose(
         .iter()
         .find(|s| s.name == name)
         .map(|s| s.id.clone());
+    if learning == SkillLearning::Auto {
+        let now = clock::now();
+        let skill = match existing.iter().find(|s| s.name == name) {
+            Some(old) => {
+                let mut s = old.clone();
+                s.description = description;
+                s.body = body;
+                s.updated = now;
+                s
+            }
+            None => Skill {
+                id: String::new(),
+                name: name.clone(),
+                description,
+                body,
+                on: true,
+                all_agents: true,
+                agents: vec![],
+                at: now,
+                updated: now,
+            },
+        };
+        save(hub, skill).map_err(|f| match f {
+            Fault::Other(t) => t,
+            other => format!("{other:?}"),
+        })?;
+        return Ok(format!("Saved skill {name:?} automatically."));
+    }
     if let Some(old) = all
         .iter()
         .find(|p| p.agent == agent && p.target == target && p.name == name)
@@ -840,6 +884,40 @@ mod tests {
         );
         keep_proposal(&hub, &proposals(&hub).unwrap()[0].id, true).unwrap();
         assert!(read_for(&hub, "b", "new-one").is_ok());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn skill_learning_mode_and_limit_apply_to_agents() {
+        let (hub, dir) = temp_hub();
+        hub.store
+            .put(&Agent {
+                id: "a".into(),
+                name: "A".into(),
+                brain: "plain".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        let mut settings = crate::settings::memory_settings(&hub).unwrap();
+        settings.skill_learning = SkillLearning::Off;
+        crate::settings::save_memory_settings(&hub, "d", settings.clone()).unwrap();
+        assert!(
+            propose(&hub, "a", "x", "desc", "body", "")
+                .unwrap_err()
+                .contains("off")
+        );
+        settings.skill_learning = SkillLearning::Auto;
+        settings.skills_per_agent = 1;
+        crate::settings::save_memory_settings(&hub, "d", settings).unwrap();
+        let out = propose(&hub, "a", "auto-one", "desc", "body", "").unwrap();
+        assert!(out.contains("automatically"));
+        assert!(prompt(&hub, "a").unwrap().contains("auto-one"));
+        // The limit of one skill is now full.
+        assert!(
+            propose(&hub, "a", "auto-two", "desc", "body", "")
+                .unwrap_err()
+                .contains("limit")
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 

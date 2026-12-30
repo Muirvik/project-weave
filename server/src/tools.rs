@@ -241,10 +241,21 @@ async fn serve<S: AsyncRead + AsyncWrite + Unpin>(hub: Arc<Hub>, stream: S) -> s
         Ok(r) => {
             let who = hub.live().tokens.get(&r.token).cloned();
             match who {
-                Some((chat, agent)) if r.bytes > 0 || r.name == "send_file" => {
-                    send_file(&hub, &chat, &agent, r, &mut line).await
+                Some((chat, agent)) => {
+                    let member_chat = hub
+                        .store
+                        .chat(&chat)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|c| !c.people.is_empty());
+                    if member_chat {
+                        Err("tools are not available in member chats".into())
+                    } else if r.bytes > 0 || r.name == "send_file" {
+                        send_file(&hub, &chat, &agent, r, &mut line).await
+                    } else {
+                        call(&hub, &chat, &agent, &r.name, &r.with).await
+                    }
                 }
-                Some((chat, agent)) => call(&hub, &chat, &agent, &r.name, &r.with).await,
                 None => Err("this session is over".into()),
             }
         }
@@ -262,6 +273,15 @@ async fn send_file<S: AsyncRead + Unpin>(
     r: Request,
     from: &mut BufReader<S>,
 ) -> Result<String, String> {
+    if hub
+        .store
+        .chat(chat)
+        .ok()
+        .flatten()
+        .is_some_and(|c| !c.people.is_empty())
+    {
+        return Err("tools are not available in member chats".into());
+    }
     if r.bytes == 0 || r.bytes > hub.config.max_upload_mb << 20 {
         return Err(format!(
             "a file is 1 byte to {} MB",
@@ -312,6 +332,15 @@ async fn call(
     name: &str,
     with: &Value,
 ) -> Result<String, String> {
+    if hub
+        .store
+        .chat(chat)
+        .ok()
+        .flatten()
+        .is_some_and(|c| !c.people.is_empty())
+    {
+        return Err("tools are not available in member chats".into());
+    }
     let text = |key: &str| with[key].as_str().unwrap_or("").to_string();
     let agents = db(hub.store.all::<Agent>()).map_err(say)?;
     let name_of = |id: &str| {
@@ -326,7 +355,14 @@ async fn call(
         "remember" => {
             let text = trimmed(&text("text"), 4000).map_err(say)?;
             let mine = db(hub.store.all::<Memory>()).map_err(say)?;
-            if mine.len() >= 2000 {
+            let limit = crate::settings::memory_settings(hub)
+                .map_err(say)?
+                .memories_per_agent as usize;
+            let visible = mine
+                .iter()
+                .filter(|m| m.agent.as_ref().is_none_or(|a| a == me))
+                .count();
+            if visible >= limit {
                 return Err("the memory is full, forget something first".into());
             }
             if mine
@@ -387,7 +423,7 @@ async fn call(
                     Author::Taltho => "Taltho".into(),
                     Author::Agent(id) => name_of(id),
                 };
-                let day = clock::local(f.at, &hub.config.zone)
+                let day = clock::local(f.at, &crate::settings::zone(hub))
                     .map(|t| t.strftime("%Y-%m-%d %H:%M").to_string())
                     .unwrap_or_default();
                 let title = chats
@@ -459,7 +495,7 @@ async fn call(
         "routines" => {
             let list = db(hub.store.all::<Routine>()).map_err(say)?;
             let when = |t: Option<Time>| {
-                t.and_then(|t| clock::local(t, &hub.config.zone).ok())
+                t.and_then(|t| clock::local(t, &crate::settings::zone(hub)).ok())
                     .map(|t| t.strftime("%Y-%m-%d %H:%M").to_string())
             };
             let lines: Vec<String> = list
@@ -485,6 +521,9 @@ async fn call(
             })
         }
         "make_routine" => {
+            if !crate::settings::may_manage(hub, me) {
+                return Err("this agent may not manage".into());
+            }
             let when = if let Some(n) = with["every_minutes"].as_u64() {
                 if n < 5 {
                     return Err("5 minutes is the shortest".into());
@@ -510,7 +549,9 @@ async fn call(
                 let at: jiff::civil::DateTime = t
                     .parse()
                     .map_err(|_| "once is a date and time, such as 2027-01-31T08:30")?;
-                let at = at.in_tz(&hub.config.zone).map_err(|e| e.to_string())?;
+                let at = at
+                    .in_tz(&crate::settings::zone(hub))
+                    .map_err(|e| e.to_string())?;
                 When::Once {
                     at: at.timestamp().as_millisecond(),
                 }
@@ -528,7 +569,7 @@ async fn call(
             let r = hub.save_routine(r).map_err(say)?;
             let next = r
                 .next
-                .and_then(|t| clock::local(t, &hub.config.zone).ok())
+                .and_then(|t| clock::local(t, &crate::settings::zone(hub)).ok())
                 .map(|t| t.strftime("%A %-d %B, %H:%M").to_string());
             Ok(format!(
                 "Made as [{}]. First time: {}.",
@@ -537,6 +578,9 @@ async fn call(
             ))
         }
         "delete_routine" => {
+            if !crate::settings::may_manage(hub, me) {
+                return Err("this agent may not manage".into());
+            }
             let r = db(hub.store.get::<Routine>(&text("id")))
                 .map_err(say)?
                 .filter(|r| r.agent == me)
@@ -953,5 +997,68 @@ mod tests {
             assert!(!alive, "child process {pid} is still running");
         }
         let _ = std::fs::remove_dir_all(dir);
+    }
+    #[tokio::test]
+    async fn memory_limit_and_agent_management_role_are_enforced() {
+        let dir =
+            std::env::temp_dir().join(format!("taltho-tools-settings-{}", crate::reply::random(6)));
+        std::fs::create_dir_all(&dir).unwrap();
+        let text = format!(
+            "listen='127.0.0.1:1'\ndata='{}'\nweb='/w'\nzone='Europe/Amsterdam'\ntrusted_proxy='127.0.0.1'\n",
+            dir.display()
+        );
+        let hub = Arc::new(Hub::new(Config::parse(&text).unwrap(), Store::empty()).unwrap());
+        hub.store
+            .put(&Agent {
+                id: "a".into(),
+                name: "A".into(),
+                brain: "plain".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        crate::settings::ensure_agent_in_everyone(&hub, "a", RoleAccess::Chat).unwrap();
+        let mut ms = crate::settings::memory_settings(&hub).unwrap();
+        ms.memories_per_agent = 1;
+        crate::settings::save_memory_settings(&hub, "d", ms).unwrap();
+        assert!(
+            call(&hub, "c", "a", "remember", &json!({ "text": "one fact" }))
+                .await
+                .is_ok()
+        );
+        let full = call(&hub, "c", "a", "remember", &json!({ "text": "two fact" }))
+            .await
+            .unwrap_err();
+        assert!(full.contains("memory is full"), "{full}");
+        let denied = call(
+            &hub,
+            "c",
+            "a",
+            "make_routine",
+            &json!({ "name": "r", "task": "t", "time": "08:30" }),
+        )
+        .await
+        .unwrap_err();
+        assert!(denied.contains("may not manage"), "{denied}");
+        let mut ev = crate::settings::roles(&hub)
+            .unwrap()
+            .into_iter()
+            .find(|r| r.id == crate::settings::ROLE_EVERYONE)
+            .unwrap();
+        for x in &mut ev.agents {
+            if x.agent == "a" {
+                x.access = RoleAccess::Manage;
+            }
+        }
+        crate::settings::save_role(&hub, ev).unwrap();
+        let allowed = call(
+            &hub,
+            "c",
+            "a",
+            "make_routine",
+            &json!({ "name": "r", "task": "t", "time": "08:30" }),
+        )
+        .await;
+        assert!(allowed.is_ok(), "{allowed:?}");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

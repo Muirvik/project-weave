@@ -8,20 +8,26 @@ profile=${1:-web}
 cargo build --quiet --profile "$profile" --target wasm32-unknown-unknown -p taltho-web
 [ -n "${TALTHO_PACK:-}" ] || [ "$profile" = quick ] || cargo build --quiet -p taltho
 target=$(cargo metadata --format-version 1 --no-deps | sed 's/.*"target_directory":"\([^"]*\)".*/\1/')
-rm -rf dist
-mkdir -p dist/work
-wasm-bindgen --target web --no-typescript --out-name taltho --out-dir dist/work "$target/wasm32-unknown-unknown/$profile/taltho-web.wasm"
-if [ "$profile" = web ]; then
-  wasm-opt -Oz --strip-debug --strip-producers --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --enable-reference-types --enable-multivalue --converge dist/work/taltho_bg.wasm -o dist/work/small.wasm
-  mv dist/work/small.wasm dist/work/taltho_bg.wasm
+# Set an absolute, new output directory to keep the previous build untouched.
+out=${TALTHO_WEB_OUT:-dist}
+if [ -n "${TALTHO_WEB_OUT:-}" ]; then
+  case "$out" in /*) mkdir "$out" ;; *) echo "TALTHO_WEB_OUT must be absolute" >&2; exit 1 ;; esac
+else
+  rm -rf dist
 fi
-cp -R static/fonts static/style.css static/brand.js static/awaken.js static/boot.js static/start.js static/theme.js static/push.js dist/work/
+mkdir -p "$out"/work
+wasm-bindgen --target web --no-typescript --out-name taltho --out-dir "$out"/work "$target/wasm32-unknown-unknown/$profile/taltho-web.wasm"
+if [ "$profile" = web ]; then
+  wasm-opt -Oz --strip-debug --strip-producers --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --enable-reference-types --enable-multivalue --converge "$out"/work/taltho_bg.wasm -o "$out"/work/small.wasm
+  mv "$out"/work/small.wasm "$out"/work/taltho_bg.wasm
+fi
+cp -R static/settings static/fonts static/style.css static/brand.js static/awaken.js static/boot.js static/start.js static/theme.js static/push.js "$out"/work/
 # A new name for every version, so that browsers may keep the files for good.
-hash=$(cd dist/work && find . -type f | sort | xargs sha256sum | sha256sum | cut -c1-12)
-mkdir dist/assets
-mv dist/work "dist/assets/$hash"
-cp static/icon* static/manifest.webmanifest dist/
-cp static/sw.js static/skill-library.json dist/
-cp -R static/skills dist/skills
-sed "s/HASH/$hash/" static/index.html > dist/index.html
-[ "$profile" = quick ] || "${TALTHO_PACK:-$target/debug/taltho}" pack dist
+hash=$(cd "$out"/work && find . -type f | sort | xargs sha256sum | sha256sum | cut -c1-12)
+mkdir "$out"/assets
+mv "$out"/work "$out"/assets/$hash
+cp static/icon* static/manifest.webmanifest "$out"/
+cp static/sw.js static/skill-library.json "$out"/
+cp -R static/skills "$out"/skills
+sed "s/HASH/$hash/" static/index.html > "$out"/index.html
+[ "$profile" = quick ] || "${TALTHO_PACK:-$target/debug/taltho}" pack "$out"

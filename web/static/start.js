@@ -1,4 +1,11 @@
+import './settings/index.js';
 import start from './taltho.js';
+
+// A page restored from the back/forward cache may belong to a previous session.
+addEventListener('pagehide',event=>{
+  if(event.persisted && document.querySelector('.app')) document.documentElement.hidden=true;
+});
+addEventListener('pageshow',event=>{if(event.persisted)location.reload()});
 
 const broken = document.getElementById('broken');
 const dutch = document.documentElement.lang !== 'en';

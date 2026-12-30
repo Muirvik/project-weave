@@ -2,6 +2,7 @@
 
 mod accounts;
 mod acp;
+mod activity;
 mod auth;
 mod before;
 #[cfg(unix)]
@@ -12,18 +13,25 @@ mod boxes;
 mod boxes;
 mod clock;
 mod config;
+mod connections;
 mod files;
 mod http;
 mod hub;
 mod import;
+mod limits;
+mod members;
 mod push;
 mod reply;
 mod run;
+mod settings;
 mod skills;
 mod ssh;
+mod storage_cleanup;
 mod store;
 mod tools;
+mod updates;
 mod vault;
+mod vault_items;
 mod visitor;
 mod web;
 
@@ -156,6 +164,7 @@ async fn serve(path: &Path) -> Result<(), String> {
     tools::listen(&hub).map_err(|e| format!("tools: {e}"))?;
     hub.catch_up();
     tokio::spawn(hub.clone().keep_time());
+    updates::start_if_configured(&hub);
 
     let (close, closing) = tokio::sync::watch::channel(false);
     let app = Arc::new(http::App::new(hub.clone(), web, closing.clone()));

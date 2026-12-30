@@ -70,8 +70,15 @@ fn Line(id: String) -> impl IntoView {
 #[component]
 pub fn Side() -> impl IntoView {
     let w = taltho();
+    let order_revision = RwSignal::new(0_u32);
+    let order = window_event_listener(
+        leptos::ev::Custom::<web_sys::Event>::new("taltho-order"),
+        move |_| order_revision.update(|v| *v += 1),
+    );
+    on_cleanup(move || order.remove());
     let list = move |kind: ChatKind, archived: bool| {
         Memo::new(move |_| {
+            order_revision.track();
             let mut l: Vec<(Time, String)> = w.chats.with(|l| {
                 l.iter()
                     .filter(|c| c.kind == kind && c.archived == archived)
@@ -79,6 +86,25 @@ pub fn Side() -> impl IntoView {
                     .collect()
             });
             l.sort_by(|a, b| b.cmp(a));
+            match words::kept("chat.sort").as_deref() {
+                Some("unread") => w.chats.with(|chats| {
+                    let unread = chats
+                        .iter()
+                        .filter(|c| c.unread > 0)
+                        .map(|c| &c.id)
+                        .collect::<std::collections::HashSet<_>>();
+                    l.sort_by_key(|(_, id)| !unread.contains(id));
+                }),
+                Some("manual") => {
+                    let order: Vec<String> = words::kept("chat.order")
+                        .and_then(|s| serde_json::from_str(&s).ok())
+                        .unwrap_or_default();
+                    l.sort_by_key(|(_, id)| {
+                        order.iter().position(|v| v == id).unwrap_or(usize::MAX)
+                    });
+                }
+                _ => {}
+            }
             l.into_iter().map(|(_, id)| id).collect::<Vec<_>>()
         })
     };
@@ -101,11 +127,39 @@ pub fn Side() -> impl IntoView {
             </section>
         }
     };
+    if w.member() {
+        return view! {
+            <aside class="side">
+                <header class="top"><Go to=Place::Home class="brand">{crate::brand::name()}</Go></header>
+                <nav class="lists" aria-label=t("Gesprekken", "Conversations")>
+                    {part("Agents", direct, None)}
+                    <Show when=move || direct.with(Vec::is_empty)>
+                        <p class="hint">{t("De eigenaar moet je eerst een agent toewijzen.", "The owner needs to grant you access to an agent.")}</p>
+                    </Show>
+                    <button type="button" class="quiet" on:click=move |_| { let _ = window().location().reload(); }>{t("Toegang vernieuwen", "Refresh access")}</button>
+                </nav>
+                <footer><Go to=Place::Devices class="foot"><Icon name="settings" />{t("Apparaat en uitloggen","Device and sign out")}</Go></footer>
+            </aside>
+        }.into_any();
+    }
     view! {
         <aside class="side">
             <header class="top">
-                <Go to=Place::Home class="brand">{crate::brand::name()}</Go>
-                <Go to=Place::Search class="tool" label=t("Zoeken (Ctrl+K)", "Search (Ctrl+K)")><Icon name="search" /></Go>
+                <Go to=Place::Home class="brand">
+                    {move || {
+                        let (name, logo) = w.server_identity.get();
+                        let name = if name.is_empty() || name == "Taltho" {
+                            crate::brand::name().to_owned()
+                        } else {
+                            name
+                        };
+                        view! {
+                            {(!logo.is_empty()).then(|| view! { <img alt="" src=format!("/files/{logo}/image.png") /> })}
+                            <span title=name.clone()>{name.clone()}</span>
+                        }
+                    }}
+                </Go>
+                <Go to=Place::Search class="tool" label=t("Zoeken", "Search")><Icon name="search" /></Go>
             </header>
             <nav class="lists" aria-label=t("Gesprekken", "Conversations")>
                 // A phone shows this list instead of the home page.
@@ -133,7 +187,7 @@ pub fn Side() -> impl IntoView {
                 <Go to=Place::Settings class="foot"><Icon name="settings" />{t("Instellingen", "Settings")}</Go>
             </footer>
         </aside>
-    }
+    }.into_any()
 }
 
 /// What a wide screen shows when no chat is open.
@@ -155,7 +209,7 @@ pub fn Home() -> impl IntoView {
         <section class="home">
             <Show
                 when=move || !w.agents.with(Vec::is_empty)
-                fallback=|| view! { <FirstSteps /> }
+                fallback=move || if w.member() { view! { <p>{t("Nog geen toegang tot agents.", "No agents assigned yet.")}</p> }.into_any() } else { view! { <FirstSteps /> }.into_any() }
             >
                 <h1>{t("Met wie wil je praten?", "Who do you want to talk to?")}</h1>
                 <div class="crowd">

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="nl">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -57,9 +57,10 @@ html:has(.boot:not([hidden],.out)){overflow:hidden;background:#0b1c20}
         <h1 id="brand-title">Taltho</h1>
         <p id="tagline"></p>
       </div>
-      <button id="lang" class="quiet" type="button" aria-label="Language">English</button>
+      <button id="lang" class="quiet" type="button" lang="nl">Nederlands</button>
     </header>
 
+    <p id="language-warning" class="hint" role="status" hidden></p>
     <p id="startup" class="alert bad" role="alert" hidden></p>
     <p id="saved" class="hint" hidden></p>
     <div id="progress" class="progress" role="status" hidden>
@@ -68,16 +69,21 @@ html:has(.boot:not([hidden],.out)){overflow:hidden;background:#0b1c20}
     </div>
 
     <section class="choice">
-      <h2 id="choose-title"></h2>
+      <h2 id="choose-title" tabindex="-1"></h2>
+      <div id="routes" class="cards">
+        <button type="button" class="route" id="use-existing"><b id="route-existing"></b><span id="hint-existing"></span></button>
+        <button type="button" class="route" id="use-local"><b id="route-local"></b><span id="hint-local"></span></button>
+      </div>
+      <button type="button" id="back" class="quiet" hidden></button>
       <div class="cards">
-        <article class="card">
-          <h3 id="existing-title"></h3>
+        <article class="card" id="existing-panel" hidden>
+          <h3 id="existing-title" tabindex="-1"></h3>
           <p id="existing-lead" class="lead"></p>
           <label class="field"><span id="address-label"></span>
-            <input id="address" type="text" inputmode="url" autocomplete="url" placeholder="https://taltho.example.com" spellcheck="false">
+            <input id="address" type="text" inputmode="url" autocomplete="off" placeholder="https://taltho.example.com" spellcheck="false">
           </label>
           <label class="field"><span id="code-label"></span>
-            <input id="code" type="text" autocomplete="off" autocapitalize="characters" maxlength="12" placeholder="XXXX-XXXX" spellcheck="false">
+            <input id="code" type="password" autocomplete="off" autocapitalize="characters" maxlength="12" placeholder="XXXX-XXXX" spellcheck="false">
           </label>
           <p id="code-note" class="hint"></p>
           <div class="row">
@@ -88,20 +94,21 @@ html:has(.boot:not([hidden],.out)){overflow:hidden;background:#0b1c20}
           <p id="existing-error" class="alert bad" role="alert"></p>
         </article>
 
-        <article class="card">
-          <h3 id="local-title"></h3>
+        <article class="card" id="local-panel" hidden>
+          <h3 id="local-title" tabindex="-1"></h3>
           <p id="local-lead" class="lead"></p>
           <fieldset class="rights">
             <legend id="rights-legend"></legend>
             <label class="pick">
-              <input type="radio" name="rights" value="full" checked>
+              <input type="radio" name="rights" value="full">
               <span><b id="full-name"></b><small id="full-note"></small></span>
             </label>
             <label class="pick" id="shielded-pick">
               <input type="radio" name="rights" value="shielded">
               <span><b id="shielded-name"></b><small id="shielded-note"></small></span>
             </label>
-            <p id="docker-note" class="hint"></p>
+            <p id="docker-note" class="hint" role="status"></p>
+            <div class="row"><button id="rescan" type="button" class="quiet"></button></div>
             <div id="shield-box" hidden>
               <button id="prepare-shielded" type="button"></button>
             </div>
@@ -110,13 +117,12 @@ html:has(.boot:not([hidden],.out)){overflow:hidden;background:#0b1c20}
             <input id="network" type="checkbox">
             <span><b id="network-name"></b><small id="network-note"></small></span>
           </label>
-          <div class="programs">
+          <details class="programs"><summary id="program-summary"></summary>
             <div class="programs-head">
               <h4 id="programs-title"></h4>
-              <button id="rescan" type="button" class="quiet small"></button>
             </div>
             <ul id="program-list"></ul>
-          </div>
+          </details>
           <p id="local-error" class="alert bad" role="alert"></p>
           <div class="row end">
             <button id="start-local" type="button" class="main"></button>
@@ -125,8 +131,8 @@ html:has(.boot:not([hidden],.out)){overflow:hidden;background:#0b1c20}
       </div>
     </section>
 
-    <section class="options">
-      <h2 id="options-title"></h2>
+    <details class="options" hidden>
+      <summary id="options-title"></summary>
       <label class="check">
         <input id="keep" type="checkbox">
         <span><b id="keep-name"></b><small id="keep-note"></small></span>
@@ -136,7 +142,7 @@ html:has(.boot:not([hidden],.out)){overflow:hidden;background:#0b1c20}
         <span><b id="autostart-name"></b><small id="autostart-note"></small></span>
       </label>
       <p id="later" class="hint"></p>
-    </section>
+    </details>
   </main>
   <script src="awaken.js"></script>
   <script src="boot.js"></script>

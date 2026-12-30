@@ -220,7 +220,7 @@ fn Steps(
     };
     let numbered = move || parts.get().into_iter().enumerate().collect::<Vec<_>>();
     view! {
-        <details class="steps" class:works=working class:failed=failed on:toggle=move |e| open.set(event_target::<web_sys::Element>(&e).has_attribute("open"))>
+        <details class="steps" open={words::kept("chat.steps").as_deref()==Some("on")} class:works=working class:failed=failed on:toggle=move |e| open.set(event_target::<web_sys::Element>(&e).has_attribute("open"))>
             <summary><span>{title}</span><Icon name="down" /></summary>
             <Show when=move || open.get()>
                 <div class="inside">
@@ -282,6 +282,7 @@ fn Body(row: Row) -> impl IntoView {
             Part::Notice { level, text } => {
                 let (means, detail) = words::notice(&text);
                 let class = match level {
+                    Level::Info if !text.starts_with('#') => "notice acp-note",
                     Level::Info => "notice",
                     Level::Warning => "notice warn",
                     Level::Error => "notice bad",
@@ -365,6 +366,7 @@ pub fn MessageView(row: Row, joined: bool) -> impl IntoView {
             }
         }
         Author::Agent(id) => {
+            let reader = id.clone();
             let agent = Signal::derive(move || {
                 w.agent(&id).unwrap_or_else(|| Agent {
                     id: id.clone(),
@@ -375,7 +377,7 @@ pub fn MessageView(row: Row, joined: bool) -> impl IntoView {
             let head = row.head.clone();
             let busy = Signal::derive(move || head.with(|h| h.state == MessageState::Working));
             view! {
-                <article class="theirs" id=place class:joined=joined>
+                <article class="theirs" id=place data-agent=reader class:joined=joined>
                     {(!joined).then(|| view! { <Face agent busy /><b class="who">{move || agent.with(|a| a.name.clone())}</b> })}
                     <div class="body"><Body row />{foot}</div>
                 </article>

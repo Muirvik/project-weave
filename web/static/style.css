@@ -225,12 +225,24 @@ input.code { font-family: var(--mono); font-size: 1.125rem; letter-spacing: .06e
 .door .harbor { z-index: -1; opacity: .3; mask-image: linear-gradient(transparent, #000 90%); }
 .door .sailing { transform: translate(-352px, 115px) scale(.67); }
 .door > .form { padding: clamp(1.25rem, 4vw, 2rem); width: min(100%, 24rem); min-width: 0; border: 1px solid var(--line); background: var(--bg); border-radius: 18px; box-shadow: 0 16px 54px #07171912; }
+.door-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.625rem; }
+.door-language { display:flex; border:1px solid var(--line); padding:3px; border-radius:14px; background:var(--bg); }
+.door .door-language button { background:transparent; color:var(--soft); border:0; border-radius:10px; padding:.5rem .625rem; min-height:2.5rem; font-size:.875rem; box-shadow:none; }
+.door .door-language button[aria-pressed=true] { background:var(--copper); color:light-dark(white,#24160d); }
+.door .door-language button[aria-pressed=false]:hover { text-decoration:underline; }
 .door .herald { width: 4rem; height: 4rem; background: light-dark(#923b18, var(--gold)); }
 .door h1 { font: bold 2rem/1.125 var(--display); letter-spacing: -.035em; }
 @media (max-width: 430px) { .door { padding: 1rem; grid-template-columns: minmax(0, 1fr); } .door button { white-space: normal; } }
 .door p { color: var(--soft); }
 .door .hint { min-height: 1.25rem; }
 .door .hint:empty { display: none; }
+.door.setup > .form { width: min(100%, 30rem); }
+.door .step { font-weight: 600; color: var(--copper); }
+.door details summary { cursor: pointer; color: var(--copper); padding-block: .5rem; }
+.door details p { margin-top: .5rem; }
+.door .bad { color: var(--bad); }
+.door .door-language button { min-height: 44px; }
+.door fieldset { min-width: 0; }
 .splash { color: var(--faint); }
 [data-app-ready="entering"] .door .form > * { animation: screen-enter .34s var(--out) both; }
 [data-app-ready="entering"] .door .form > :nth-child(2) { animation-delay: .04s; }

@@ -136,6 +136,7 @@ pub fn Page(
 /// The choices a brain gives: model, effort and whatever else it has.
 #[component]
 pub fn Settings(
+    #[prop(optional)] new_agent: bool,
     #[prop(into)] brain: Signal<String>,
     #[prop(into)] options: Signal<Options>,
     #[prop(into)] change: Callback<Options>,
@@ -182,6 +183,30 @@ pub fn Settings(
             }
         });
     });
+    // A provider can expose effort only after selecting a model. Re-evaluate the
+    // advertised choices after each response and never overwrite a manual choice.
+    if new_agent {
+        Effect::new(move |_| {
+            let (provider, model, effort) = w.agent_defaults.get();
+            let id = brain.get();
+            let settings = list.get();
+            if busy.get() || (!provider.is_empty() && provider != id) {
+                return;
+            }
+            let mut selected = options.get_untracked();
+            for (category, value) in [("model", model), ("thought_level", effort)] {
+                if !value.is_empty()
+                    && let Some(s) = settings.iter().find(|s| s.category == category)
+                    && !selected.contains_key(&s.id)
+                    && s.choices.iter().any(|c| c.value == value)
+                {
+                    selected.insert(s.id.clone(), value.into());
+                    change.run(selected);
+                    break;
+                }
+            }
+        });
+    }
     let pick = move |id: String, value: serde_json::Value| {
         let mut o = options.get_untracked();
         o.insert(id, value);

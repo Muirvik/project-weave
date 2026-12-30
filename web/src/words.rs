@@ -7,22 +7,28 @@ use leptos::prelude::window;
 use taltho_shared::{Fault, Time};
 
 thread_local! {
-    static DUTCH: Cell<bool> = const { Cell::new(true) };
+    static DUTCH: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Picks the language, once. A change loads the page again.
+/// Picks the initial language.
 pub fn pick() {
     let kept = kept("language").or_else(|| {
         Reflect::get(&window(), &"__TALTHO_DESKTOP_LANG__".into())
             .ok()
             .and_then(|v| v.as_string())
     });
-    let dutch = kept.map(|l| l == "nl").unwrap_or_else(|| {
-        window()
+    let dutch = match kept.as_deref() {
+        Some("nl") => true,
+        Some("system") => window()
             .navigator()
             .language()
-            .is_none_or(|l| l.starts_with("nl"))
-    });
+            .is_some_and(|l| l.to_ascii_lowercase().starts_with("nl")),
+        _ => false,
+    };
+    select(dutch);
+}
+
+pub fn select(dutch: bool) {
     DUTCH.set(dutch);
     if let Some(root) = leptos::prelude::document().document_element() {
         let _ = root.set_attribute("lang", if dutch { "nl" } else { "en" });
@@ -101,6 +107,18 @@ pub fn fault(f: &Fault) -> String {
             "Te veel tegelijk. Wacht een minuut.",
             "Too much at once. Wait a minute.",
         ),
+        Fault::Other(text) if text.starts_with("member chats are blocked for this agent") => {
+            if text.contains("sudo") {
+                t("Lidchat geblokkeerd. De eigenaar moet eerst sudo voor deze agent uitzetten.", "Member chat blocked. The owner must disable sudo for this agent.")
+            } else if text.contains("local login") {
+                t("Lidchat geblokkeerd. Lokale aanmelding mag niet worden gedeeld.", "Member chat blocked. Local sign-in cannot be shared.")
+            } else {
+                t("Lidchat geblokkeerd. Kies een afgeschermde agent. Dit programma kan mogelijk bestanden van de eigenaar lezen.", "Member chat blocked. Choose a shielded agent. This program may be able to read owner files.")
+            }
+        }
+        Fault::Other(text) if text == "this file content already belongs to another owner or chat" => {
+            t("Dit bestand kan niet aan deze chat worden gekoppeld. Kies een ander bestand.", "This file cannot be attached to this chat. Choose another file.")
+        }
         Fault::Other(text) if text == "offline" => {
             t("Geen verbinding met Taltho.", "No connection to Taltho.")
         }
@@ -528,6 +546,17 @@ pub fn size(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn member_access_errors_explain_the_block_without_server_details() {
+        for reason in ["sudo", "local login", "full rights"] {
+            let why = fault(&Fault::Other(format!(
+                "member chats are blocked for this agent: {reason} INTERNAL"
+            )));
+            assert!(!why.contains("INTERNAL"));
+            assert!(why.contains("geblokkeerd") || why.contains("blocked"));
+        }
+    }
 
     #[test]
     fn errors_are_plain_sentences_and_never_show_internal_prefixes() {

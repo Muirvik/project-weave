@@ -26,6 +26,8 @@ pub struct Config {
     #[serde(default)]
     pub push: Push,
     #[serde(default)]
+    pub updates: Updates,
+    #[serde(default)]
     pub brain: Vec<Brain>,
 }
 
@@ -63,7 +65,7 @@ pub struct Boxes {
 impl Default for Boxes {
     fn default() -> Self {
         Boxes {
-            image: "taltho-box:3b".into(),
+            image: concat!("taltho-box:", env!("CARGO_PKG_VERSION")).into(),
             name_prefix: "taltho-box".into(),
             memory_mb: 1024,
             cpus: 2.0,
@@ -74,6 +76,14 @@ impl Default for Boxes {
             socket: None,
         }
     }
+}
+
+/// Settings for the local or hosted Taltho update manifest check.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Updates {
+    /// Empty uses the official release feed. Loopback http is allowed for a local mirror or test.
+    pub url: Option<String>,
 }
 
 /// Settings for phone notifications.
@@ -104,6 +114,9 @@ pub struct Brain {
     #[serde(default)]
     pub env: HashMap<String, String>,
     pub env_file: Option<PathBuf>,
+    /// Host declaration that this brain has no own shell or filesystem access.
+    #[serde(default)]
+    pub member_safe: bool,
 }
 
 impl Default for Work {
@@ -203,6 +216,25 @@ impl Config {
                 c.push.public_url = Some(raw.to_string());
             }
         }
+        if let Some(raw) = &c.updates.url {
+            let raw = raw.trim();
+            if raw.is_empty() && raw.is_empty() {
+                c.updates.url = None;
+            } else {
+                let url = url::Url::parse(raw)
+                    .map_err(|_| "updates.url must be a valid address".to_string())?;
+                let host = url.host_str().ok_or("updates.url has no host")?;
+                if !url.username().is_empty() || url.password().is_some() {
+                    return Err("updates.url must not contain credentials".into());
+                }
+                match url.scheme() {
+                    "https" => {}
+                    "http" if matches!(host, "127.0.0.1" | "localhost") => {}
+                    _ => return Err("updates.url must be https or a loopback mirror".into()),
+                }
+                c.updates.url = Some(raw.to_string());
+            }
+        }
         jiff::tz::TimeZone::get(&c.zone)
             .map_err(|_| format!("zone {:?} does not exist, try Europe/Amsterdam", c.zone))?;
         for (n, b) in c.brain.iter().enumerate() {
@@ -294,6 +326,10 @@ mod tests {
     fn rights_and_boxes_are_checked() {
         let good = "listen='0.0.0.0:1'\ndata='/d'\nweb='/w'\nzone='Europe/Amsterdam'\ntrusted_proxy='127.0.0.1'\n";
         assert_eq!(Config::parse(good).unwrap().rights.mode, None);
+        assert_eq!(
+            Config::parse(good).unwrap().boxes.image,
+            format!("taltho-box:{}", env!("CARGO_PKG_VERSION"))
+        );
         let shielded = format!("{good}[rights]\nmode='shielded'\n");
         assert_eq!(
             Config::parse(&shielded).unwrap().rights.mode,

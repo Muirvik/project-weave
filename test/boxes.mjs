@@ -1,8 +1,8 @@
-// Tests shielded mode with real Docker containers and volumes named we-d-*.
+// Tests shielded mode with real Docker containers and volumes named taltho-qa-*.
 // Uses the fake brain inside the box, so no real AI login or key is involved.
 // node test/boxes.mjs [path of the taltho program]
 import { execSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, copyFileSync, chmodSync } from 'node:fs';
+import { statSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, copyFileSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
@@ -13,7 +13,7 @@ const noSSH = process.argv.includes('--without-ssh');
 const program = process.argv[2] ?? 'target/release/taltho';
 const root = mkdtempSync(`${tmpdir()}/taltho-boxes-`);
 const runId = randomBytes(10).toString('hex');
-const resourcePrefix = `we-d-${runId}`;
+const resourcePrefix = `taltho-qa-${runId}`;
 const resource = (name) => `${resourcePrefix}-${name}`;
 const buildRoot = `${root}/build`;
 const runRoot = `${root}/run`;
@@ -209,7 +209,7 @@ CMD ["/usr/sbin/sshd","-D","-e"]
 function startStack() {
   configs();
   for (const v of ['data', 'tools', 'boxes']) sh(`docker volume create ${resource(v)}`);
-  sh(`docker create --name ${resource('boxes')} --user 1000:983 -v /var/run/docker.sock:/var/run/docker.sock -v ${resource('boxes')}:/boxes -e HOME=/tmp ${ctlImage} taltho boxes /boxes/boxes.toml`);
+  sh(`docker create --name ${resource('boxes')} --user 1000:${statSync('/var/run/docker.sock').gid} -v /var/run/docker.sock:/var/run/docker.sock -v ${resource('boxes')}:/boxes -e HOME=/tmp ${ctlImage} taltho boxes /boxes/boxes.toml`);
   sh(`docker cp ${runRoot}/boxes.toml ${resource('boxes')}:/boxes/boxes.toml`);
   sh(`docker create --name ${resource('server')} --user 1000:1000 -v ${resource('data')}:/data -v ${resource('tools')}:/data/run -v ${resource('boxes')}:/boxes -e TALTHO_SECRET_TEST=do-not-leak -e PATH=/opt/fakebin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin -p 127.0.0.1:${port}:8790 ${ctlImage} taltho serve /data/taltho.toml`);
   sh(`docker cp ${runRoot}/taltho.toml ${resource('server')}:/data/taltho.toml`);
@@ -621,7 +621,7 @@ try {
   wrong.push(e.stack ?? String(e));
 } finally {
   try { hostListener.close(); } catch {}
-  if (!process.env.WE_D_KEEP) {
+  if (!process.env.TALTHO_TEST_KEEP) {
     cleanAll();
     shQuiet(`docker image rm ${boxImage} ${box2Image} ${ctlImage} ${sshImage}`);
     shQuiet(`rm -rf ${root}`);

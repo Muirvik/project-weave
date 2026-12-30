@@ -3,7 +3,7 @@
 use std::fs::OpenOptions;
 #[cfg(unix)]
 use std::fs::Permissions;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::time::Duration;
 #[cfg(unix)]
@@ -16,7 +16,6 @@ pub struct LocalServer {
     pub url: String,
     pub child: Child,
     pub boxes: Option<Child>,
-    pub db_path: PathBuf,
     pub port: u16,
     stdin: Option<ChildStdin>,
     boxes_stdin: Option<ChildStdin>,
@@ -427,7 +426,6 @@ pub fn start(
         url: String::new(),
         child,
         boxes,
-        db_path: data.join("taltho.db"),
         port,
         stdin,
         boxes_stdin,

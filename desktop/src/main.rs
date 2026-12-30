@@ -45,76 +45,6 @@ const LINK_SCRIPT: &str = r#"(function () {
   };
 })();"#;
 
-const NOTIFY_SCRIPT: &str = r#"(function () {
-  var questions = 0;
-  var unread = 0;
-  function counts() {
-    var q = document.querySelectorAll('.questions .question').length;
-    var u = 0;
-    document.querySelectorAll('.line .new').forEach(function (e) {
-      var n = parseInt(e.textContent || '0', 10);
-      if (!isNaN(n)) u += n;
-    });
-    return { q: q, u: u };
-  }
-  function reset() {
-    var c = counts();
-    questions = c.q;
-    unread = c.u;
-  }
-  function chatId() {
-    var m = location.pathname.match(/\/chat\/([^\/?#]+)/);
-    return m ? decodeURIComponent(m[1]) : '';
-  }
-  function ping(kind) {
-    try {
-      var name = '';
-      var chat = chatId();
-      var text = '';
-      if (kind === 'question') {
-        var b = document.querySelector('.questions .question b');
-        if (b) name = b.textContent.trim();
-      } else {
-        var badge = document.querySelector('.line .new');
-        if (badge) {
-          var row = badge.closest('.line');
-          if (row) {
-            var n = row.querySelector('.name');
-            if (n) name = n.textContent.trim();
-            var href = row.getAttribute('href') || '';
-            var m = href.match(/\/chat\/([^\/?#]+)/);
-            if (m) chat = decodeURIComponent(m[1]);
-          }
-        }
-        var last = document.querySelector('.theirs .md');
-        if (last) text = last.textContent.trim().slice(0, 300);
-      }
-      window.location.href = 'https://taltho-notify.invalid/' + kind
-        + '?name=' + encodeURIComponent(name)
-        + '&chat=' + encodeURIComponent(chat)
-        + '&text=' + encodeURIComponent(text);
-    } catch (e) {}
-  }
-  document.addEventListener('visibilitychange', reset);
-  window.addEventListener('blur', reset);
-  window.addEventListener('focus', reset);
-  function start() {
-    reset();
-    new MutationObserver(function () {
-      var c = counts();
-      if (c.q > questions) ping('question');
-      else if (c.u > unread) ping('answer');
-      questions = c.q;
-      unread = c.u;
-    }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
-  }
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', start);
-  } else {
-    start();
-  }
-})();"#;
-
 struct Inner {
     config: Option<DesktopConfig>,
     local: Option<LocalServer>,
@@ -126,9 +56,6 @@ struct Inner {
     retry: bool,
     opening: bool,
     progress: String,
-    last_notification: String,
-    local_db: Option<std::path::PathBuf>,
-    last_answers: Option<(std::path::PathBuf, i64, i64)>,
     quitting: bool,
     keep_tray: bool,
 }
@@ -167,7 +94,6 @@ struct StateView {
     retry: bool,
     opening: bool,
     progress: String,
-    last_notification: String,
     notify_text: bool,
     programs: Vec<programs::ProgramInfo>,
     docker: programs::DockerStatus,
@@ -225,10 +151,12 @@ fn notification_allowed_text(app: &AppHandle) -> bool {
 fn show_notification(
     app: &AppHandle,
     question: bool,
+    dutch: bool,
     agent: Option<&str>,
     text: Option<&str>,
     chat: Option<&str>,
 ) {
+    let t = |nl: &'static str, en: &'static str| if dutch { nl } else { en };
     let who = agent.map(str::trim).filter(|w| !w.is_empty());
     let title = match (who, question) {
         (Some(who), true) => format!(
@@ -261,157 +189,30 @@ fn show_notification(
     if let Some(chat) = chat.filter(|c| !c.trim().is_empty()) {
         builder = builder.extra("chat", chat.to_string());
     }
-    let result = builder.show();
-    eprintln!(
-        "taltho-desktop: notification: {title}{}",
-        body.as_ref().map(|b| format!(": {b}")).unwrap_or_default()
-    );
-    if let Err(e) = result {
-        eprintln!("taltho-desktop: notification error: {e}");
-    }
-    if let Some(state) = app.try_state::<AppState>() {
-        let mut inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
-        inner.last_notification = match body {
-            Some(body) => format!("{title}: {body}"),
-            None => title,
-        };
+    if builder.show().is_err() {
+        eprintln!("taltho-desktop: could not show notification");
     }
 }
 
-fn open_ro(path: &std::path::Path) -> Option<rusqlite::Connection> {
-    let db = rusqlite::Connection::open_with_flags(
-        path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .ok()?;
-    let _ = db.busy_timeout(Duration::from_millis(200));
-    Some(db)
-}
-
-fn agent_name(db: &rusqlite::Connection, id: &str) -> String {
-    db.query_row("SELECT data FROM agent WHERE id = ?1", [id], |r| {
-        r.get::<_, String>(0)
-    })
-    .ok()
-    .and_then(|data| serde_json::from_str::<serde_json::Value>(&data).ok())
-    .and_then(|v| v["name"].as_str().map(str::to_string))
-    .unwrap_or_else(|| id.to_string())
-}
-
-fn local_counts(path: &std::path::Path) -> Option<(i64, i64)> {
-    let db = open_ro(path)?;
-    let answers: i64 = db
-        .query_row(
-            r#"SELECT count(*) FROM message WHERE state = '"done"' AND author LIKE '{"agent":%'"#,
-            [],
-            |r| r.get(0),
-        )
-        .ok()?;
-    let questions: i64 = db
-        .query_row("SELECT count(*) FROM question", [], |r| r.get(0))
-        .unwrap_or(0);
-    Some((answers, questions))
-}
-
-fn local_latest_answer(path: &std::path::Path) -> Option<(String, String, String)> {
-    let db = open_ro(path)?;
-    let (author, chat, parts): (String, String, String) = db
-        .query_row(
-            r#"SELECT author, chat, parts FROM message WHERE state = '"done"' AND author LIKE '{"agent":%' ORDER BY ready DESC LIMIT 1"#,
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
-        .ok()?;
-    let author: serde_json::Value = serde_json::from_str(&author).ok()?;
-    let id = author["agent"].as_str()?;
-    let name = agent_name(&db, id);
-    let parts: serde_json::Value = serde_json::from_str(&parts).ok()?;
-    let text = parts
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find_map(|p| p["text"].as_str())
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    Some((name, text, chat))
-}
-
-fn local_latest_question(path: &std::path::Path) -> Option<(String, String, String)> {
-    let db = open_ro(path)?;
-    let data: String = db
-        .query_row(
-            "SELECT data FROM question ORDER BY rowid DESC LIMIT 1",
-            [],
-            |r| r.get(0),
-        )
-        .ok()?;
-    let value: serde_json::Value = serde_json::from_str(&data).ok()?;
-    let who = value["agent"].as_str()?.to_string();
-    let name = agent_name(&db, &who);
-    let chat = value["chat"].as_str().unwrap_or("").to_string();
-    let title = value["title"].as_str().unwrap_or("").to_string();
-    Some((name, title, chat))
-}
-
-fn spawn_answer_watcher(app: AppHandle) {
-    std::thread::spawn(move || {
-        loop {
-            std::thread::sleep(Duration::from_millis(600));
-            if app.state::<AppState>().quitting() {
-                break;
-            }
-            let db_path = {
-                let state = app.state::<AppState>();
-                let inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
-                inner.local_db.clone()
-            };
-            let Some(path) = db_path else {
-                continue;
-            };
-            let Some((answers, questions)) = local_counts(&path) else {
-                continue;
-            };
-            let away = app.get_webview_window("main").is_none_or(|w| {
-                !w.is_visible().unwrap_or(true) || !w.is_focused().unwrap_or(false)
-            });
-            let (new_question, new_answer) = {
-                let state = app.state::<AppState>();
-                let mut inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
-                let next = match inner.last_answers {
-                    Some((ref p, a, q)) if p == &path => {
-                        let nq = questions > q;
-                        let na = answers > a;
-                        (nq, na)
-                    }
-                    _ => (false, false),
-                };
-                inner.last_answers = Some((path.clone(), answers, questions));
-                next
-            };
-            if away && new_question {
-                let (name, title, chat) = local_latest_question(&path)
-                    .unwrap_or_else(|| (String::new(), String::new(), String::new()));
-                show_notification(
-                    &app,
-                    true,
-                    (!name.is_empty()).then_some(name.as_str()),
-                    (!title.is_empty()).then_some(title.as_str()),
-                    (!chat.is_empty()).then_some(chat.as_str()),
-                );
-            } else if away && new_answer {
-                let (name, text, chat) = local_latest_answer(&path)
-                    .unwrap_or_else(|| (String::new(), String::new(), String::new()));
-                show_notification(
-                    &app,
-                    false,
-                    (!name.is_empty()).then_some(name.as_str()),
-                    (!text.is_empty()).then_some(text.as_str()),
-                    (!chat.is_empty()).then_some(chat.as_str()),
-                );
-            }
+/// A wizard choice travels only to the selected workspace. Keep existing
+/// single-use fragments intact and never persist them in the desktop config.
+fn with_language(url: &str, language: Option<&str>) -> String {
+    match language {
+        Some(lang @ ("nl" | "en")) => {
+            let separator = if url.contains('#') { '&' } else { '#' };
+            format!("{url}{separator}desktop_lang={lang}")
         }
-    });
+        _ => url.to_owned(),
+    }
+}
+
+fn preview(url: &Url, enabled: bool) -> Option<String> {
+    if !enabled || url.path() != "/answer" {
+        return None;
+    }
+    url::form_urlencoded::parse(url.fragment()?.as_bytes())
+        .find(|(k, _)| k == "text")
+        .map(|(_, v)| v.chars().take(300).collect())
 }
 
 fn navigation_allowed(app: &AppHandle, url: &Url) -> bool {
@@ -498,8 +299,6 @@ fn stop_local(app: &AppHandle) {
     let server = {
         let state = app.state::<AppState>();
         let mut inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
-        inner.local_db = None;
-        inner.last_answers = None;
         inner.local.take()
     };
     if let Some(mut server) = server {
@@ -528,7 +327,6 @@ fn menu_action(app: &AppHandle, id: &str) {
 
 fn friendly_http_error(err: ureq::Error) -> String {
     let raw = err.to_string();
-    eprintln!("taltho-desktop: http error: {raw}");
     let lower = raw.to_lowercase();
     if lower.contains("certificate") || lower.contains("unknown issuer") || lower.contains("tls") {
         return t(
@@ -784,6 +582,8 @@ fn open_when_ready(app: &AppHandle, address: &str) -> Result<(), String> {
 }
 
 fn not_reached(address: &str, problem: &str) -> String {
+    // A local setup URL may contain a private code in its fragment.
+    let address = origin_of(address).unwrap_or_default();
     format!(
         "{} {address}. {problem} {}",
         t("Geen verbinding met", "No connection with"),
@@ -813,6 +613,12 @@ fn set_progress(app: &AppHandle, text: impl Into<String>) {
     }
 }
 
+// Keep native error messages in sync with the local wizard.
+#[tauri::command]
+fn wizard_language(dutch: bool) {
+    config::set_dutch(dutch);
+}
+
 #[tauri::command]
 async fn desktop_state(app: AppHandle) -> StateView {
     let (
@@ -828,7 +634,6 @@ async fn desktop_state(app: AppHandle) -> StateView {
         retry,
         opening,
         progress,
-        last_notification,
         notify_text,
     ) = {
         let state = app.state::<AppState>();
@@ -847,7 +652,6 @@ async fn desktop_state(app: AppHandle) -> StateView {
             inner.retry,
             inner.opening,
             inner.progress.clone(),
-            inner.last_notification.clone(),
             cfg.notify_text,
         )
     };
@@ -868,7 +672,6 @@ async fn desktop_state(app: AppHandle) -> StateView {
         retry,
         opening,
         progress,
-        last_notification,
         notify_text,
         programs,
         docker,
@@ -890,6 +693,7 @@ async fn choose_existing(
     keep_tray: bool,
     autostart: bool,
     allow_login: Option<String>,
+    language: Option<String>,
 ) -> Result<ConnInfo, String> {
     let (address, code) = split_pair(&address, &code);
     let info = tauri::async_runtime::spawn_blocking(move || check_taltho(&address))
@@ -913,7 +717,10 @@ async fn choose_existing(
     let notify_text = {
         let state = app.state::<AppState>();
         let inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
-        inner.config.as_ref().is_some_and(|c| c.notify_text)
+        inner
+            .config
+            .as_ref()
+            .is_some_and(|c| c.notify_text && c.mode == "existing" && c.url == info.url)
     };
     let cfg = DesktopConfig {
         mode: "existing".into(),
@@ -931,11 +738,12 @@ async fn choose_existing(
     };
     update_config(&app, cfg)?;
     // The code goes along once and is never saved.
-    if code.is_empty() {
-        navigate_window(&app, &info.url)?;
+    let target = if code.is_empty() {
+        format!("{}/", info.url)
     } else {
-        navigate_window(&app, &format!("{}/#pair={code}", info.url))?;
-    }
+        format!("{}/#pair={code}", info.url)
+    };
+    navigate_window(&app, &with_language(&target, language.as_deref()))?;
     Ok(info)
 }
 
@@ -946,6 +754,7 @@ async fn choose_local(
     network: bool,
     keep_tray: bool,
     autostart: bool,
+    language: Option<String>,
 ) -> Result<(), String> {
     if rights != "full" && rights != "shielded" {
         return Err(t(
@@ -978,7 +787,10 @@ async fn choose_local(
         let state = app.state::<AppState>();
         let inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
         (
-            inner.config.as_ref().is_some_and(|c| c.notify_text),
+            inner
+                .config
+                .as_ref()
+                .is_some_and(|c| c.notify_text && c.mode == "local"),
             inner.config.as_ref().map(|c| c.port).unwrap_or(0),
         )
     };
@@ -1032,8 +844,6 @@ async fn choose_local(
         let state = app.state::<AppState>();
         let mut inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
         inner.config = Some(cfg);
-        inner.local_db = Some(server.db_path.clone());
-        inner.last_answers = None;
         inner.local = Some(server);
         inner.allowed_origin = origin_of(&url);
         inner.allowed_login_origin = None;
@@ -1042,7 +852,7 @@ async fn choose_local(
         inner.startup_error.clear();
         inner.progress = String::new();
     }
-    navigate_window(&app, &url)
+    navigate_window(&app, &with_language(&url, language.as_deref()))
 }
 
 #[tauri::command]
@@ -1176,8 +986,6 @@ fn startup(app: &tauri::App) {
     let mut inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
     inner.keep_tray = saved.as_ref().is_some_and(|c| c.keep_tray);
     inner.config = saved;
-    inner.local_db = local.as_ref().map(|s| s.db_path.clone());
-    inner.last_answers = None;
     inner.local = local;
     inner.allowed_login_origin = inner
         .config
@@ -1194,7 +1002,7 @@ fn startup(app: &tauri::App) {
 fn desktop_init_script(notify_text: bool) -> String {
     let lang = if config::dutch() { "nl" } else { "en" };
     format!(
-        "(function(){{try{{if(!localStorage.getItem('language'))localStorage.setItem('language','{lang}');}}catch(e){{}}window.__TALTHO_DESKTOP__=true;window.__TALTHO_DESKTOP_LANG__='{lang}';window.__TALTHO_DESKTOP_NOTIFY_TEXT__={notify_text};}})();"
+        "(function(){{window.__TALTHO_DESKTOP__=true;window.__TALTHO_DESKTOP_LANG__='{lang}';window.__TALTHO_DESKTOP_NOTIFY_TEXT__={notify_text};}})();"
     )
 }
 
@@ -1208,6 +1016,8 @@ fn create_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     };
     let first_load = Arc::new(AtomicBool::new(false));
     let load_handle = handle.clone();
+    let workspace = Arc::new(AtomicBool::new(false));
+    let loading_workspace = workspace.clone();
     let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("Taltho")
         .background_color(tauri::webview::Color(11, 28, 32, 255))
@@ -1215,9 +1025,18 @@ fn create_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .min_inner_size(640.0, 480.0)
         .visible(!minimized)
         .initialization_script(LINK_SCRIPT)
-        .initialization_script(NOTIFY_SCRIPT)
         .initialization_script(desktop_init_script(notify_text))
         .on_page_load(move |webview, payload| {
+            let here = load_handle.try_state::<AppState>().is_some_and(|state| {
+                let inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+                inner.allowed_origin.as_deref()
+                    == Some(payload.url().origin().ascii_serialization().as_str())
+            });
+            loading_workspace.store(here, Ordering::SeqCst);
+            if here && payload.event() == tauri::webview::PageLoadEvent::Finished {
+                let enabled = notification_allowed_text(&load_handle);
+                let _ = webview.eval(format!("window.__TALTHO_DESKTOP_NOTIFY_TEXT__={enabled}"));
+            }
             if payload.event() == tauri::webview::PageLoadEvent::Finished
                 && !first_load.swap(true, Ordering::SeqCst)
             {
@@ -1251,7 +1070,7 @@ fn create_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                         let state = app.state::<AppState>();
                         let mut inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
                         inner.startup_error = not_reached(&target, &problem);
-                        inner.retry = true;
+                        inner.retry = inner.config.as_ref().is_some_and(|c| c.mode == "existing");
                         inner.wizard_url.clone()
                     };
                     let _ = navigate_window(&app, &wizard);
@@ -1260,6 +1079,9 @@ fn create_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         })
         .on_navigation(move |url| {
             if url.host_str() == Some("taltho-notify.invalid") {
+                if !workspace.load(Ordering::SeqCst) {
+                    return false;
+                }
                 let path = url.path().trim_matches('/');
                 if path == "wizard" {
                     let app = handle.clone();
@@ -1286,15 +1108,7 @@ fn create_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 let away = handle.get_webview_window("main").is_none_or(|w| {
                     !w.is_visible().unwrap_or(true) || !w.is_focused().unwrap_or(false)
                 });
-                let local = handle.try_state::<AppState>().is_some_and(|state| {
-                    state
-                        .inner
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .local_db
-                        .is_some()
-                });
-                if away && !local {
+                if away && matches!(path, "answer" | "question") {
                     let param = |key: &str| {
                         url.query_pairs()
                             .find(|(k, _)| k == key)
@@ -1303,12 +1117,13 @@ fn create_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                     };
                     let name = param("name");
                     let chat = param("chat");
-                    let text = param("text");
+                    let text = preview(url, notification_allowed_text(&handle));
                     show_notification(
                         &handle,
                         path == "question",
+                        param("lang") == "nl",
                         (!name.is_empty()).then_some(name.as_str()),
-                        (!text.is_empty()).then_some(text.as_str()),
+                        text.as_deref(),
                         (!chat.is_empty()).then_some(chat.as_str()),
                     );
                 }
@@ -1414,9 +1229,6 @@ fn main() {
             retry: false,
             opening: false,
             progress: String::new(),
-            last_notification: String::new(),
-            local_db: None,
-            last_answers: None,
             quitting: false,
             keep_tray,
         }),
@@ -1429,6 +1241,7 @@ fn main() {
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             desktop_state,
+            wizard_language,
             test_connection,
             choose_existing,
             choose_local,
@@ -1454,7 +1267,6 @@ fn main() {
                     }
                 }
             });
-            spawn_answer_watcher(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -1481,7 +1293,43 @@ fn main() {
 
 #[cfg(test)]
 mod window_tests {
-    use super::{fitting_size, split_pair};
+    use super::{Url, fitting_size, preview, split_pair, with_language};
+
+    #[test]
+    fn wizard_language_preserves_setup_and_pairing() {
+        for url in [
+            "https://example.test/#pair=DEMO",
+            "http://localhost/#code=demo&rights=shielded",
+        ] {
+            assert_eq!(
+                with_language(url, Some("nl")),
+                format!("{url}&desktop_lang=nl")
+            );
+            assert_eq!(with_language(url, None), url);
+        }
+        assert_eq!(
+            with_language("https://example.test/", Some("en")),
+            "https://example.test/#desktop_lang=en"
+        );
+    }
+
+    #[test]
+    fn recovery_never_echoes_a_setup_link() {
+        let message = super::not_reached("http://localhost:9000/#code=example", "offline");
+        assert!(message.contains("localhost:9000"));
+        assert!(!message.contains("example"));
+    }
+
+    #[test]
+    fn previews_require_opt_in_and_an_answer() {
+        let mut url =
+            Url::parse("https://taltho-notify.invalid/answer?text=ignored#text=sample%20reply")
+                .unwrap();
+        assert_eq!(preview(&url, false), None);
+        assert_eq!(preview(&url, true).as_deref(), Some("sample reply"));
+        url.set_path("/question");
+        assert_eq!(preview(&url, true), None);
+    }
 
     #[test]
     fn a_pairing_link_becomes_an_address_and_a_code() {

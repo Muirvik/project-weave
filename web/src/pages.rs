@@ -176,9 +176,25 @@ pub fn AgentPage(id: String) -> impl IntoView {
         String::new()
     });
     Effect::new(move |_| {
-        let first = w
-            .brains
-            .with(|b| w.accounts.with(|l| first_choice(b, l, &wanted.get_value())));
+        if !new || touched.get_value() {
+            return;
+        }
+        let preferred = w.agent_defaults.with(|v| v.0.clone());
+        let first = w.brains.with(|b| {
+            w.accounts.with(|l| {
+                let wanted = wanted.get_value();
+                // Never opt into this computer's credentials on behalf of the owner.
+                if wanted.is_empty()
+                    && !preferred.is_empty()
+                    && let Some(c) = ai_choices(b, l, false, "")
+                        .into_iter()
+                        .find(|c| !c.unlinked && Choice::read(&c.value).0 == preferred)
+                {
+                    return Some(c.value);
+                }
+                first_choice(b, l, &wanted)
+            })
+        });
         if let Some(value) = first
             && new
             && !touched.get_value()
@@ -236,7 +252,7 @@ pub fn AgentPage(id: String) -> impl IntoView {
                         )}</p>
                     }
                 >
-                    <Settings brain=Memo::new(move |_| a.with(|a| a.brain.clone())) options=Memo::new(move |_| a.with(|a| a.options.clone())) change=move |o| a.update(|a| a.options = o) />
+                    <Settings new_agent=new brain=Memo::new(move |_| a.with(|a| a.brain.clone())) options=Memo::new(move |_| a.with(|a| a.options.clone())) change=move |o| a.update(|a| a.options = o) />
                 </Show>
                 <Show when=move || w.rights.get() == RightsMode::Full>
                     <label class="field"><span>{t("Sudo op deze computer", "Sudo on this computer")}</span>
@@ -900,35 +916,6 @@ pub fn SettingsPage() -> impl IntoView {
             load()
         }
     });
-    let (old, new) = (RwSignal::new(String::new()), RwSignal::new(String::new()));
-    let changing = RwSignal::new(false);
-    let change = move || {
-        w.once(changing, async move {
-            if w.ask(Ask::Password {
-                old: old.get_untracked(),
-                new: new.get_untracked(),
-            })
-            .await
-            .is_some()
-            {
-                old.try_set(String::new());
-                new.try_set(String::new());
-                w.say(t(
-                    "Je wachtwoord is veranderd. Andere apparaten zijn uitgelogd.",
-                    "Your password was changed. Other devices were signed out.",
-                ));
-                load();
-            }
-        })
-    };
-    let out = move |_| {
-        spawn_local(async move {
-            push_unsubscribe_browser().await;
-            let _ = line::post("/api/logout", &SignIn::default()).await;
-            let _ = window().location().set_href("/");
-        })
-    };
-    let theme = words::kept("theme").unwrap_or_default();
     let checking = RwSignal::new(Vec::<String>::new());
     let checked = RwSignal::new(Vec::<(String, Time)>::new());
     let check = move |id: String| {
@@ -1014,7 +1001,7 @@ pub fn SettingsPage() -> impl IntoView {
     let set_shielded = move || put_rights(RightsMode::Shielded);
     let set_full = move || put_rights(RightsMode::Full);
     view! {
-        <Page title=t("Instellingen", "Settings")>
+        <Page title=t("Apparaten en beveiliging", "Devices and security") back=Place::Settings>
             <h2>{t("Rechten", "Rights")}</h2>
             <div class="form">
                 <p class="lead">{move || match w.rights.get() {
@@ -1041,23 +1028,7 @@ pub fn SettingsPage() -> impl IntoView {
                 </div>
                 <p class="hint">{t("De eigenaar kan dit altijd wijzigen. Agents, gasten en ingevoerde gegevens kunnen het nooit.", "The owner can always change this. Agents, guests and imported data can never change it.")}</p>
             </div>
-            <div class="form">
-                <label class="field"><span>{t("Taal", "Language")}</span>
-                    <select on:change=move |e| { words::keep("language", &event_target_value(&e)); let _ = window().location().reload(); }>
-                        <option value="nl" selected=words::dutch()>"Nederlands"</option><option value="en" selected=!words::dutch()>"English"</option>
-                    </select>
-                </label>
-                <label class="field"><span>{t("Uiterlijk", "Appearance")}</span>
-                    <select on:change=move |e| {
-                        let v = event_target_value(&e);
-                        words::keep("theme", &v);
-                        if let Some(r) = document().document_element() { let _ = r.set_attribute("data-theme", &v); }
-                    }>
-                        {[("", t("Zoals het apparaat", "Same as the device")), ("dark", t("Donker", "Dark")), ("light", t("Licht", "Light"))]
-                            .map(|(v, n)| view! { <option value=v selected=theme == v>{n}</option> }).collect_view()}
-                    </select>
-                </label>
-            </div>
+            <a class="button" href="/settings/preferences">{t("Taal en uiterlijk", "Language and appearance")}</a>
             {move || in_desktop().then(|| {
                 let notify_text = RwSignal::new(desktop_notify_text());
                 view! {
@@ -1070,6 +1041,7 @@ pub fn SettingsPage() -> impl IntoView {
                             <input type="checkbox" role="switch" prop:checked=move || notify_text.get() on:change=move |e| {
                                 let on = event_target_checked(&e);
                                 notify_text.set(on);
+                                let _ = js_sys::Reflect::set(&window(), &"__TALTHO_DESKTOP_NOTIFY_TEXT__".into(), &on.into());
                                 desktop_action(&format!("setting/notify_text?value={}", if on { 1 } else { 0 }));
                             } />
                         </label>
@@ -1102,142 +1074,8 @@ pub fn SettingsPage() -> impl IntoView {
                 </div>
             </For></div>
             <Go to=Place::Pair class="button">{t("Apparaat koppelen", "Pair a device")}</Go>
-            <h2>{t("Wachtwoord", "Password")}</h2>
-            <form class="form" on:submit=move |e| { e.prevent_default(); change() }>
-                <input type="text" autocomplete="username" hidden prop:value=move || w.about.with(|a| a.owner.clone()) />
-                <label class="field"><span>{t("Huidig wachtwoord", "Current password")}</span><input type="password" autocomplete="current-password" required bind:value=old /></label>
-                <label class="field"><span>{t("Nieuw wachtwoord", "New password")}</span><input type="password" autocomplete="new-password" required minlength="10" bind:value=new /></label>
-                <div class="row end"><button disabled=changing>{t("Verander wachtwoord", "Change password")}</button></div>
-            </form>
-            <div class="row bottom"><button type="button" on:click=out>{t("Log uit", "Sign out")}</button><span class="gap"></span><small>{move || w.about.with(|a| format!("{} {}", crate::brand::name(), a.version))}</small></div>
-        </Page>
-    }
-}
-
-#[component]
-pub fn VaultPage() -> impl IntoView {
-    let w = taltho();
-    let refresh = move || {
-        spawn_local(async move {
-            if let Some(Answer::Secrets(list)) = w.ask(Ask::Secrets).await {
-                w.secrets.try_set(list);
-            }
-        });
-    };
-    Effect::new(move |_| {
-        if w.online.get() {
-            refresh();
-        }
-    });
-    let edit = RwSignal::new(None::<Secret>);
-    let name = RwSignal::new(String::new());
-    let value = RwSignal::new(String::new());
-    let chosen = RwSignal::new(Vec::<String>::new());
-    let saving = RwSignal::new(false);
-    let start_edit = move |s: Secret| {
-        name.set(s.name.clone());
-        value.set(String::new());
-        chosen.set(s.agents.clone());
-        edit.set(Some(s));
-    };
-    let save = move || {
-        w.once(saving, async move {
-            let id = edit.get_untracked().map(|s| s.id).unwrap_or_default();
-            let raw = value.get_untracked();
-            let val = if raw.trim().is_empty() {
-                None
-            } else {
-                Some(raw)
-            };
-            if w.ask(Ask::SaveSecret {
-                id,
-                name: name.get_untracked(),
-                value: val,
-                agents: chosen.get_untracked(),
-            })
-            .await
-            .is_some()
-            {
-                edit.try_set(None);
-                name.try_set(String::new());
-                value.try_set(String::new());
-                chosen.try_set(Vec::new());
-                refresh();
-                w.say(t("Bewaard in de kluis", "Kept in the vault"));
-            }
-        });
-    };
-    let agents = move || {
-        let list = untrack(|| w.agents.get());
-        list.into_iter().map(|a| {
-            let id = StoredValue::new(a.id);
-            let on = move || chosen.with(|c| c.contains(&id.get_value()));
-            view! {
-                <label class="pick pick-two">
-                    <span>{a.name.clone()}</span>
-                    <input type="checkbox" prop:checked=on on:change=move |e| chosen.update(|c| {
-                        c.retain(|x| x != &id.get_value());
-                        if event_target_checked(&e) { c.push(id.get_value()) }
-                    }) />
-                </label>
-            }
-        }).collect_view()
-    };
-    let row = move |s: Secret| {
-        let sid = StoredValue::new(s.id.clone());
-        let names = s
-            .agents
-            .iter()
-            .filter_map(|id| w.agent(id).map(|a| a.name))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let when = words::short(s.updated);
-        view! {
-            <div class="entry">
-                <div class="open">
-                    <b>{s.name.clone()}</b>
-                    <small>{if names.is_empty() { t("Voor geen enkele agent", "For no agent").to_string() } else { format!("{}: {names}", t("Voor", "For")) }}</small>
-                    <small>{when}</small>
-                </div>
-                <button type="button" class="tool" aria-label=t("Aanpassen", "Edit") title=t("Aanpassen", "Edit") on:click=move |_| start_edit(s.clone())><Icon name="edit" /></button>
-                <Sure label=t("Verwijderen", "Delete") ask=t("Zeker?","Sure?") yes=move || {
-                    let id = sid.get_value();
-                    spawn_local(async move {
-                        if w.ask(Ask::DeleteSecret { id }).await.is_some() { refresh(); }
-                    });
-                } />
-            </div>
-        }
-    };
-    view! {
-        <Page title=t("Kluis", "Vault")>
-            <p class="lead">{t("Geheimen voor je agents, versleuteld op schijf. Een waarde is na het opslaan nooit meer te zien in de app. Kies per geheim welke agents het mogen gebruiken; het komt dan als omgevingsvariabele in hun programma en wordt uit berichten en fouten weggehaald.", "Secrets for your agents, encrypted on disk. A value can never be seen in the app after saving. Choose per secret which agents may use it; it then becomes an environment variable in their program and is removed from messages and errors.")}</p>
-            <section>
-                <h2>{move || if edit.get().is_some() { t("Geheim aanpassen", "Edit secret").to_string() } else { t("Nieuw geheim", "New secret").to_string() }}</h2>
-                <form class="form" on:submit=move |e| { e.prevent_default(); save() }>
-                    <label class="field"><span>{t("Naam (hoofdletters, zoals OPENAI_API_KEY)", "Name (uppercase, like OPENAI_API_KEY)")}</span>
-                        <input type="text" required maxlength="64" autocomplete="off" prop:value=move || name.get() on:input=move |e| name.set(event_target_value(&e).to_uppercase()) />
-                    </label>
-                    <label class="field"><span>{move || if edit.with(|e| e.is_some()) { t("Nieuwe waarde (laat leeg om de oude te houden)", "New value (leave empty to keep the old one)") } else { t("Waarde", "Value") }}</span>
-                        <input type="password" required=move || edit.with(Option::is_none) autocomplete="new-password" prop:value=move || value.get() on:input=move |e| value.set(event_target_value(&e)) />
-                    </label>
-                    <fieldset>
-                        <legend>{t("Welke agents mogen dit gebruiken?", "Which agents may use this?")}</legend>
-                        {agents}
-                    </fieldset>
-                    <div class="row end">
-                        {move || edit.with(|e| e.is_some()).then(|| view! { <button type="button" class="quiet" on:click=move |_| { edit.try_set(None); name.try_set(String::new()); value.try_set(String::new()); chosen.try_set(Vec::new()); }>{t("Annuleer", "Cancel")}</button> })}
-                        <button class="main" disabled=saving>{t("Bewaar", "Save")}</button>
-                    </div>
-                </form>
-            </section>
-            <section>
-                <h2>{t("Geheimen", "Secrets")}</h2>
-                <div class="list">
-                    <For each=move || w.secrets.get() key=|s| (s.id.clone(), s.name.clone(), s.agents.clone(), s.updated) let:s>{row(s)}</For>
-                </div>
-                <Show when=move || w.secrets.with(Vec::is_empty)><p class="hint">{t("Nog geen geheimen.", "No secrets yet.")}</p></Show>
-            </section>
+            <PasswordForm reload=Callback::new(move |_| load()) />
+            <div class="row bottom"><SignOut /><span class="gap"></span><small>{move || w.about.with(|a| format!("{} {}", crate::brand::name(), a.version))}</small></div>
         </Page>
     }
 }
@@ -1321,6 +1159,87 @@ pub fn desktop_action(path: &str) {
         .set_href(&format!("https://taltho-notify.invalid/{path}"));
 }
 
+#[component]
+fn PasswordForm(#[prop(optional)] reload: Option<Callback<()>>) -> impl IntoView {
+    let w = taltho();
+    let (old, new) = (RwSignal::new(String::new()), RwSignal::new(String::new()));
+    let changing = RwSignal::new(false);
+    let change = move || {
+        w.once(changing, async move {
+            let result = w
+                .ask(Ask::Password {
+                    old: old.get_untracked(),
+                    new: new.get_untracked(),
+                })
+                .await;
+            old.try_set(String::new());
+            new.try_set(String::new());
+            if result.is_some() {
+                w.say(t(
+                    "Je wachtwoord is veranderd. Andere apparaten zijn uitgelogd.",
+                    "Your password was changed. Other devices were signed out.",
+                ));
+                if let Some(done) = reload {
+                    done.run(());
+                }
+            }
+        })
+    };
+    view! {
+            <h2>{t("Wachtwoord", "Password")}</h2>
+            <p class="hint">{t("Kies minstens 10 tekens. Je andere apparaten worden uitgelogd.", "Use at least 10 characters. Your other devices will be signed out.")}</p>
+            <form class="form" on:submit=move |e| { e.prevent_default(); change() }>
+                <input type="text" autocomplete="username" hidden prop:value=move || w.about.with(|a| a.member.as_ref().map(|m| m.name.clone()).unwrap_or_else(|| a.owner.clone())) />
+                <label class="field"><span>{t("Huidig wachtwoord", "Current password")}</span><input type="password" autocomplete="current-password" required bind:value=old /></label>
+                <label class="field"><span>{t("Nieuw wachtwoord", "New password")}</span><input type="password" autocomplete="new-password" required minlength="10" bind:value=new /></label>
+                <div class="row end"><button disabled=changing>{t("Verander wachtwoord", "Change password")}</button></div>
+            </form>
+    }
+}
+
+#[component]
+fn SignOut(#[prop(default = false)] member: bool) -> impl IntoView {
+    let busy = RwSignal::new(false);
+    let error = RwSignal::new("");
+    let out = move |_| {
+        if busy.get_untracked() {
+            return;
+        }
+        busy.set(true);
+        error.set("");
+        spawn_local(async move {
+            if line::post("/api/logout", &SignIn::default()).await.is_err() {
+                error.try_set(t(
+                    "Je bent mogelijk nog ingelogd. Controleer je verbinding en probeer opnieuw.",
+                    "You may still be signed in. Check your connection and try again.",
+                ));
+                busy.try_set(false);
+                return;
+            }
+            line::end_session();
+            spawn_local(push_unsubscribe_browser());
+            let _ = window().location().replace("/");
+        });
+    };
+    view! {
+        <button type="button" disabled=busy on:click=out>{move || if busy.get(){t("Uitloggen...", "Signing out...")}else if member {t("Uitloggen", "Sign out")} else {t("Log uit", "Sign out")}}</button>
+        <span class="bad" role="alert">{error}</span>
+    }
+}
+
+#[component]
+pub fn MemberDevice() -> impl IntoView {
+    let w = taltho();
+    view! {
+        <Page title=t("Dit apparaat", "This device")>
+            <p>{move || w.about.with(|s| s.member.as_ref().map(|m| m.name.clone()))}</p>
+            <PasswordForm />
+            <SignOut member=true />
+            <Show when=move || !in_desktop()><PushSettings /></Show>
+        </Page>
+    }
+}
+
 /// Signing in, and the very first time making the account.
 #[component]
 pub fn Door(
@@ -1336,25 +1255,66 @@ pub fn Door(
         hash_param(&hash, "pair")
     };
     let with_link = !pair_code.is_empty();
-    if with_link {
-        crate::pair::forget_link();
-    }
-    let start_code = if with_link {
-        pair_code
-    } else {
+    let start_code = if setup {
         start_code_from_hash(&hash)
+    } else {
+        pair_code
     };
     let pairing = RwSignal::new(with_link);
-    let prefilled = !start_code.is_empty();
+    let joining = RwSignal::new(false);
+    let prefilled = setup && !start_code.is_empty();
+    let code_step = RwSignal::new(setup && !prefilled);
+    let initial_language = words::language();
+    let language = RwSignal::new(initial_language);
+    let temporary = RwSignal::new(false);
+    let focus = |selector: &'static str| {
+        request_animation_frame(move || {
+            if let Ok(Some(el)) = document().query_selector(selector)
+                && let Ok(el) = el.dyn_into::<web_sys::HtmlElement>()
+            {
+                let _ = el.focus();
+            }
+        })
+    };
     let fixed_rights = rights_from_hash(&hash);
+    if setup || with_link || !hash_param(&hash, "code").is_empty() {
+        crate::pair::forget_link();
+    }
     let form = RwSignal::new(SignIn {
         device: device(),
         code: start_code,
         ..Default::default()
     });
     let rights = RwSignal::new(fixed_rights.unwrap_or(default_rights));
+    // Full access must be chosen by the installer or explicitly in this form.
+    let chosen = RwSignal::new(fixed_rights.is_some() || default_rights == RightsMode::Shielded);
     let (wrong, busy) = (RwSignal::new(String::new()), RwSignal::new(false));
     let enter = move || {
+        if busy.get_untracked() {
+            return;
+        }
+        wrong.set(String::new());
+        if code_step.get_untracked() {
+            if form.with_untracked(|f| f.code.trim().is_empty()) {
+                wrong.set(t("Vul je startcode in.", "Enter your setup code.").into());
+                focus(".door .setup-code");
+                return;
+            }
+            code_step.set(false);
+            focus(".door [autocomplete=username]");
+            return;
+        }
+        if setup && !chosen.get_untracked() {
+            wrong.set(
+                t(
+                    "Kies eerst de toegang voor je AI.",
+                    "Choose access for your AI first.",
+                )
+                .into(),
+            );
+            focus(".door [name=rights]");
+            return;
+        }
         busy.set(true);
         if setup {
             form.update(|f| f.mode = Some(rights.get_untracked()));
@@ -1363,11 +1323,34 @@ pub fn Door(
             let path = match (setup, pairing.get_untracked()) {
                 (true, _) => "/api/setup",
                 (_, true) => "/api/pair",
+                _ if joining.get_untracked() => "/api/join",
                 _ => "/api/login",
             };
             match line::post(path, &form.get_untracked()).await {
+                Ok(())
+                    if language.get_untracked() != initial_language
+                        && !temporary.get_untracked() =>
+                {
+                    // Reinitialize settings modules with the selected language after sign-in.
+                    crate::pair::forget_link();
+                    let _ = window().location().replace("/");
+                }
                 Ok(()) => done.run(()),
-                Err(why) => wrong.set(words::fault(&why)),
+                Err(why) => {
+                    let msg = match why {
+                        Fault::WrongPassword if setup => {
+                            form.update(|f| f.code.clear());
+                            code_step.set(true);
+                            focus(".door .setup-code");
+                            t("De startcode klopt niet. Open de nieuwste startlink of vul de code opnieuw in.", "That setup code did not work. Open the latest setup link or enter the code again.").into()
+                        }
+                        Fault::Gone if setup => t("Er is al een eigenaar. Herlaad de pagina om in te loggen.", "An owner already exists. Reload the page to sign in.").into(),
+                        Fault::BadCode if path=="/api/join" => t("Controleer de uitnodigingscode of vraag om een nieuwe.", "Check your invitation code or ask for a new one.").into(),
+                        Fault::Other(ref why) if why=="offline" => t("Controleer je verbinding en probeer opnieuw. Je invoer blijft hier staan.", "Check your connection and try again. Your entries are still here.").into(),
+                        _ => words::fault(&why),
+                    };
+                    wrong.set(msg);
+                }
             }
             busy.try_set(false);
         });
@@ -1375,54 +1358,106 @@ pub fn Door(
     if with_link {
         enter();
     }
-    view! {
-        <main class="door">
-            <form class="form" on:submit=move |e| { e.prevent_default(); enter() }>
-                <span class="herald" aria-hidden="true" style:--gold=crate::brand::color()></span>
-                <h1>{if setup { format!("{} {}", crate::brand::name(), t("is van jou", "is yours")) } else { crate::brand::name().into() }}</h1>
-                {setup.then(|| view! {
-                    {(!prefilled).then(|| view! {
-                        <p>{t("Kies een naam en wachtwoord. De code vind je op de server met taltho-server link, of in het bestand setup-code in de gegevensmap.", "Choose a name and password. Find the code on the server with taltho-server link, or in the file setup-code in the data folder.")}</p>
-                        <label class="field"><span>{t("Code", "Code")}</span><input type="text" required autocomplete="off" autocapitalize="off" spellcheck="false" on:input=move |e| form.update(|f| f.code = event_target_value(&e).trim().into()) /></label>
+    // Redraw just the form. Its mode and typed values never go into the URL or storage.
+    move || {
+        language.track();
+        let first = code_step.get();
+        view! {
+            <main class="door" class:setup=setup>
+                <form class="form" on:submit=move |e| { e.prevent_default(); enter() }>
+                    <div class="door-head">
+                        <span class="herald" aria-hidden="true" style:--gold=crate::brand::color()></span>
+                        <div class="door-language" role="group" aria-label=t("Taal", "Language")>
+                            {["en", "nl"].into_iter().map(|lang| view! {
+                                <button type="button" lang=lang disabled=move || busy.get()
+                                    aria-pressed=if lang == words::language() { "true" } else { "false" }
+                                    on:click=move |_| {
+                                        words::keep("language", lang);
+                                        temporary.set(words::kept("language").as_deref()!=Some(lang));
+                                        words::select(lang=="nl");
+                                        wrong.set(String::new());
+                                        language.set(lang);
+                                        focus(".door-language [aria-pressed=true]");
+                                    }>{if lang == "en" { "English" } else { "Nederlands" }}</button>
+                            }).collect_view()}
+                        </div>
+                    </div>
+                    <Show when=move || temporary.get()>
+                        <p class="hint" role="status">{t("Je browser blokkeert opslag. Deze taal geldt tot je de pagina herlaadt.", "Your browser blocks storage. This language lasts until you reload.")}</p>
+                    </Show>
+                    <h1>{if first {t("Welkom bij Taltho", "Welcome to Taltho")} else if setup { t("Maak je beheerdersaccount", "Create your owner account") } else {crate::brand::name()}}</h1>
+                    {first.then(|| view! {
+                        <p class="step">{t("Stap 1 van 2 · Startcode", "Step 1 of 2 · Setup code")}</p>
+                        <p>{t("Met de startlink van de installatie vul je de code automatisch in. Houd die link privé. De eerste gebruiker beheert deze Taltho.", "Open the link from installation to fill in the code automatically. Keep the link private. The first person to sign up controls this Taltho.")}</p>
+                        <label class="field"><span>{t("Startcode", "Setup code")}</span><input class="setup-code" type="password" required autocomplete="off" spellcheck="false" prop:value=form.with_untracked(|f| f.code.clone()) on:input=move |e| form.update(|f| f.code = event_target_value(&e).trim().into()) /></label>
+                        <details><summary>{t("Waar vind ik de code?", "Where is my code?")}</summary><p>{t("Voer op de server dit commando uit om de startlink te zien.", "Run this command on the server to see the setup link.")} " "<code>"taltho-server link"</code></p><p>{t("Je vindt de code ook in het bestand setup-code in de gegevensmap.", "You can also find the code in the setup-code file in the data folder.")}</p></details>
                     })}
-                    {prefilled.then(|| view! {
-                        <p>{t("Kies een naam en een wachtwoord.", "Choose a name and password.")}</p>
-                        <p class="hint">{t("De startcode is al ingevuld.", "The start code is already filled in.")}</p>
-                    })}
-                })}
-                <Show when=move || pairing.get() fallback=move || view! {
-                    <label class="field"><span>{t("Naam", "Name")}</span><input type="text" required autocomplete="username" autocapitalize="off" on:input=move |e| form.update(|f| f.name = event_target_value(&e)) /></label>
-                    <label class="field"><span>{t("Wachtwoord", "Password")}</span><input type="password" required minlength=if setup { "10" } else { "1" } autocomplete=if setup { "new-password" } else { "current-password" } on:input=move |e| form.update(|f| f.password = event_target_value(&e)) /></label>
-                }>
-                    <p>{t("Maak een koppelcode op een apparaat waar je al bent ingelogd: Instellingen, Apparaat koppelen.", "Make a pairing code on a device that is already signed in: Settings, Pair a device.")}</p>
-                    <label class="field"><span>{t("Koppelcode", "Pairing code")}</span><input type="text" class="code" required maxlength="12" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX" prop:value=move || form.with(|f| f.code.clone()) on:input=move |e| form.update(|f| f.code = event_target_value(&e)) /></label>
-                </Show>
-                {setup.then(|| view! {
-                    {fixed_rights.is_none().then(|| view! {
-                        <fieldset class="form">
-                            <legend>{t("Rechten voor AI-programma's", "Rights for AI programs")}</legend>
-                            <label class="pick pick-radio">
-                                <input type="radio" name="rights" prop:checked=move || rights.get() == RightsMode::Shielded on:change=move |_| rights.set(RightsMode::Shielded) />
-                                <span>{t("Afgeschermd", "Shielded")}<small>{t("Elke agent krijgt een eigen computer. Een AI-programma kan niet bij je gesprekken, sleutels of andere agents. Hiervoor zijn Docker en taltho boxes nodig.", "Each agent gets its own computer. An AI program cannot reach your chats, keys or other agents. This needs Docker and taltho boxes.")}</small></span>
+                    {(!first).then(move || view! {
+                        {setup.then(|| view! {
+                            <p class="step">{t("Stap 2 van 2 · Startcode ingevuld", "Step 2 of 2 · Setup code filled in")}</p>
+                            <p>{t("Kies een naam en een uniek wachtwoord van minstens 10 tekens. Bewaar het veilig. Daarna kun je een AI koppelen.", "Choose a name and a unique password of at least 10 characters. Keep it safe. Next you can connect an AI.")}</p>
+                        })}
+                        <Show when=move || pairing.get() fallback=move || view! {
+                            <label class="field"><span>{t("Naam", "Name")}</span><input type="text" required autocomplete="username" maxlength="60" prop:value=form.with_untracked(|f| f.name.clone()) autocapitalize="off" on:input=move |e| form.update(|f| f.name = event_target_value(&e)) /></label>
+                            <label class="field"><span>{t("Wachtwoord", "Password")}</span><input type="password" required prop:value=move || form.with(|f| f.password.clone()) minlength=move || if setup || joining.get() { "10" } else { "1" } autocomplete=move || if setup || joining.get() { "new-password" } else { "current-password" } on:input=move |e| form.update(|f| f.password = event_target_value(&e)) /></label>
+                        }>
+                            <p>{t("Maak een koppelcode op een apparaat waar je al bent ingelogd: Instellingen, Apparaat koppelen.", "Make a pairing code on a device that is already signed in: Settings, Pair a device.")}</p>
+                            <label class="field"><span>{t("Koppelcode", "Pairing code")}</span><input type="text" class="code" required maxlength="12" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX" prop:value=move || form.with(|f| f.code.clone()) on:input=move |e| form.update(|f| f.code = event_target_value(&e)) /></label>
+                        </Show>
+                        {setup.then(|| view! {
+                            {fixed_rights.map(|r| view! {
+                               <p class="hint">{match r {
+                                  RightsMode::Shielded => t("Afgeschermd gekozen. Elke agent werkt in een aparte omgeving.", "Shielded access selected. Each agent works in a separate environment."),
+                                  RightsMode::Full if container => t("Volledige toegang tot bestanden en programma’s binnen de container. Ga alleen verder als je dit vertrouwt.", "Full access to files and programs in the container. Continue only if you trust this setup."),
+                                  RightsMode::Full => t("Volledige toegang tot je bestanden en programma’s. Ga alleen verder als je dit vertrouwt.", "Full access to your files and programs. Continue only if you trust this setup.")
+                               }}</p>
+                            })}
+                            {fixed_rights.is_none().then(|| view! {
+                                <fieldset class="form">
+                                    <legend>{t("Rechten voor AI-programma's", "Rights for AI programs")}</legend>
+                                    <label class="pick pick-radio">
+                                        <input type="radio" name="rights" required prop:checked=move || chosen.get() && rights.get() == RightsMode::Shielded on:change=move |_| {chosen.set(true);rights.set(RightsMode::Shielded);} />
+                                        <span>{t("Afgeschermd", "Shielded")}<small>{t("Elke agent werkt apart. Kies dit als Docker en Taltho Boxes zijn geïnstalleerd.", "Each agent works separately. Choose this if Docker and Taltho Boxes are installed.")}</small></span>
+                                    </label>
+                                    <label class="pick pick-radio">
+                                        <input type="radio" name="rights" required prop:checked=move || chosen.get() && rights.get() == RightsMode::Full on:change=move |_| {chosen.set(true);rights.set(RightsMode::Full);} />
+                                        <span>{t("Volledige rechten", "Full rights")}<small>{if container {
+                                            t("AI-programma’s kunnen alle bestanden en programma’s van de container gebruiken. Kies dit alleen voor vertrouwde software.", "AI programs can use the container’s files and programs. Choose this only for software you trust.")
+                                        } else {
+                                            t("AI-programma's draaien als jij op deze computer en kunnen je lokale bestanden en programma's bedienen. Kies dit alleen voor programma's die je vertrouwt.", "AI programs run as you on this computer and can use your local files and programs. Choose this only for programs you trust.")
+                                        }}</small></span>
+                                    </label>
+                                </fieldset>
+                            })}
+                        })}
+                        <Show when=move || joining.get()>
+                            <label class="field"><span>{t("Uitnodigingscode", "Invitation code")}</span>
+                                <input type="password" required prop:value=form.with_untracked(|f| f.code.clone()) autocomplete="one-time-code" spellcheck="false" on:input=move |e| form.update(|f| f.code = event_target_value(&e).trim().into()) />
                             </label>
-                            <label class="pick pick-radio">
-                                <input type="radio" name="rights" prop:checked=move || rights.get() == RightsMode::Full on:change=move |_| rights.set(RightsMode::Full) />
-                                <span>{t("Volledige rechten", "Full rights")}<small>{if container {
-                                    t("Je gebruikt Taltho in Docker. Volledige rechten gelden alleen binnen deze container: de AI kan bestanden en programma's in de container gebruiken, niet je echte computer. Voor je lokale computer gebruik je de desktop-app of start je Taltho rechtstreeks.", "You are using Taltho in Docker. Full rights only apply inside this container: the AI can use files and programs in the container, not your real computer. For your local computer use the desktop app or run Taltho directly.")
-                                } else {
-                                    t("AI-programma's draaien als jij op deze computer en kunnen je lokale bestanden en programma's bedienen. Kies dit alleen voor programma's die je vertrouwt.", "AI programs run as you on this computer and can use your local files and programs. Choose this only for programs you trust.")
-                                }}</small></span>
-                            </label>
-                        </fieldset>
+                            <p class="hint">{t("Kies een eigen naam en een nieuw wachtwoord van minstens 10 tekens.", "Choose your own name and a new password of at least 10 characters.")}</p>
+                        </Show>
                     })}
-                })}
-                <p class="hint bad" role="alert">{wrong}</p>
-                <button class="main" disabled=busy>{move || if setup { t("Begin", "Start") } else if pairing.get() { t("Koppel dit apparaat", "Pair this device") } else { t("Log in", "Sign in") }}</button>
-                {(!setup).then(|| view! {
-                    <button type="button" class="quiet" on:click=move |_| { pairing.update(|p| *p = !*p); wrong.set(String::new()); }>{move || if pairing.get() { t("Inloggen met wachtwoord", "Sign in with a password") } else { t("Koppelcode gebruiken", "Use a pairing code") }}</button>
-                })}
-            </form>
-        </main>
+                    <p class="hint bad" role="alert">{wrong}</p>
+                    <button class="main" disabled=busy>{move || if busy.get() {t("Even wachten...", "Please wait...")} else if first {t("Verder", "Continue")} else if setup || joining.get() { t("Account maken", "Create account") } else if pairing.get() { t("Koppel dit apparaat", "Pair this device") } else { t("Log in", "Sign in") }}</button>
+                    {(setup && !first).then(|| view! {
+                        <button type="button" class="quiet" disabled=busy on:click=move |_| {
+                            wrong.set(String::new());
+                            code_step.set(true);
+                            focus(".door .setup-code");
+                        }>{t("Startcode wijzigen", "Change setup code")}</button>
+                    })}
+                    {(!setup).then(|| view! {
+                        <button type="button" class="quiet" disabled=busy on:click=move |_| {
+                            form.update(|f| { f.code.clear(); f.password.clear(); });
+                            pairing.set(false);
+                            joining.update(|j| *j = !*j);
+                            wrong.set(String::new());
+                        }>{move || if joining.get() { t("Inloggen met wachtwoord", "Sign in with a password") } else { t("Uitnodiging gebruiken", "Use an invitation") }}</button>
+                        <button type="button" class="quiet" disabled=busy on:click=move |_| { joining.set(false); form.update(|f| { f.code.clear(); f.name.clear(); f.password.clear(); }); pairing.update(|p| *p = !*p); wrong.set(String::new()); }>{move || if pairing.get() { t("Inloggen met wachtwoord", "Sign in with a password") } else { t("Koppelcode gebruiken", "Use a pairing code") }}</button>
+                    })}
+                </form>
+            </main>
+        }
     }
 }
 

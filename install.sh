@@ -22,7 +22,7 @@ UNITS=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
 
 # ---- words ----------------------------------------------------------------
 
-case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in nl*) LANGUAGE="nl" ;; *) LANGUAGE="en" ;; esac
+LANGUAGE=en
 t() { if [ "$LANGUAGE" = nl ]; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
 bold='' plain='' red=''
 if [ -t 1 ]; then bold=$'\e[1m' plain=$'\e[0m' red=$'\e[31m'; fi
@@ -41,6 +41,7 @@ usage() {
         taltho-server uninstall --erase-data   ook alle gegevens wissen
 
 Keuzes, voor installeren zonder vragen:
+  --fresh                    stop als er oude gegevens zijn, neem niets over
   --yes                      geen vragen, wat je niet noemt krijgt de aanbevolen keuze
   --place pc|server          alleen op deze computer, of ook vanaf andere apparaten
   --rights shielded|full     elke AI een eigen afgeschermde computer, of volledige rechten
@@ -59,6 +60,7 @@ Keuzes, voor installeren zonder vragen:
        taltho-server uninstall --erase-data   erase all data too
 
 Choices, to install without questions:
+  --fresh                    stop if old data exists, skip migration
   --yes                      no questions, anything you leave out gets the recommended choice
   --place pc|server          only on this computer, or from other devices too
   --rights shielded|full     a shielded computer for each AI, or full rights
@@ -72,7 +74,7 @@ Choices, to install without questions:
 
 # ---- questions ------------------------------------------------------------
 
-YES=0
+YES=0 FRESH=0
 # With `curl | bash` the script itself is the input, so the keyboard is /dev/tty.
 if [ "$YES" = 0 ] && ! { : </dev/tty; } 2>/dev/null; then NO_KEYBOARD=1; else NO_KEYBOARD=0; fi
 
@@ -556,12 +558,24 @@ put_back() { # file
 # ---- commands -------------------------------------------------------------
 
 free_net() {
-  local used n
-  used=$({ ip -4 route 2>/dev/null; "${DOCKER[@]}" network ls -q | xargs -r "${DOCKER[@]}" network inspect -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}'; } || true)
-  for n in $(seq 80 119); do
-    # Also not inside a wider range, such as 10.0.0.0/8 or 10.213.0.0/16.
-    if ! grep -qE "(^|[^0-9.])10\.(0\.0\.0/([89]|1[0-5])|213\.($n\.|0\.0/1))" <<<"$used"; then printf '10.213.%s' "$n"; return; fi
-  done
+  local used
+  used=$({ ip -4 route 2>/dev/null || true
+    "${DOCKER[@]}" network ls -q | xargs -r "${DOCKER[@]}" network inspect -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}'
+  }) || die "Kan de Docker-netwerken niet controleren." "Could not check Docker networks."
+  # Compare network numbers at the shorter prefix, including host routes.
+  if awk '
+    { for(i=1;i<=NF;i++) {
+        if ($i !~ /^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+(\/[0-9]+)?$/) continue
+        parts=split($i,a,/[.\/]/)
+        bits=parts==5 ? a[5]+0 : 32
+        if(bits<1 || bits>32) continue
+        block=2^(32-(bits<24 ? bits : 24))
+        addr=((a[1]*256+a[2])*256+a[3])*256+a[4]
+        for(n=80;n<=119;n++)
+          if(int(addr/block)==int(((10*256+213)*256+n)*256/block)) busy[n]=1
+    }}
+    END {for(n=80;n<=119;n++) if(!busy[n]) {print "10.213." n; exit 0}; exit 1}
+  ' <<<"$used"; then return 0; fi
   die "Er is geen vrij intern netwerk te vinden." "No free internal network was found."
 }
 
@@ -613,7 +627,7 @@ move_in() (
     "${DOCKER[@]}" volume ls -q --filter "name=^$PROJECT-(data|tools|boxes|https|box-.*)$"; })" ]; then
     die "Er staat al iets met de naam $PROJECT in Docker. Kies een andere naam: TALTHO_PROJECT=taltho2 $0" "Something named $PROJECT is already in Docker. Choose another name: TALTHO_PROJECT=taltho2 $0"
   fi
-  [ -z "$old_net" ] || NET=$(free_net)
+  if [ "$RIGHTS" = shielded ] && [ -n "$old_net" ]; then NET=$(free_net); fi
   check_room
   fetch
   if [ "$RIGHTS" = shielded ]; then images; fi
@@ -650,17 +664,27 @@ install() {
   local p; for p in curl tar gzip sha256sum awk sed; do have "$p" || die "Het programma $p ontbreekt. Installeer het en start opnieuw." "The program $p is missing. Install it and start again."; done
   [ ! -f "$BASE/settings" ] || die "Taltho staat er al. Gebruik: taltho-server update, status of uninstall." "Taltho is already installed. Use: taltho-server update, status or uninstall."
 
-  if [ -f "$OLD_BASE/settings" ] && [ ! -e "$BASE/data" ] && [ ! -e "$BASE/settings.old" ]; then move_in; return; fi
+  if [ -z "${ASKED_LANGUAGE:-${TALTHO_LANG:-}}" ]; then
+    local chosen=""
+    pick chosen "Language / Taal" "en|English" "nl|Nederlands"
+    LANGUAGE=$chosen
+  fi
+  if [ "$FRESH" = 1 ] && { [ -e "$BASE/data" ] || [ -e "$BASE/settings.old" ]; }; then
+    die "Hier staan nog gegevens. Kies een lege installatiemap. Er is niets gewist." "Data already exists here. Choose an empty installation folder. Nothing was erased."
+  fi
+  if [ "$FRESH" = 0 ] && [ -f "$OLD_BASE/settings" ] && [ ! -e "$BASE/data" ] && [ ! -e "$BASE/settings.old" ]; then move_in; return; fi
 
   head_ "Taltho installeren" "Installing Taltho"
   [ "$YES" = 1 ] || say "Een paar vragen, daarna gaat het vanzelf. Enter kiest steeds nummer 1." "A few questions, then it runs by itself. Enter picks number 1 each time."
 
+  say "Je installeert als $(id -un). Na de installatie maak je in de browser je eigen Taltho-account. Houd de startlink privé." \
+    "You are installing as $(id -un). After installation, create your Taltho account in the browser. Keep the setup link private."
   pick PLACE "$(t "Waar gebruik je Taltho?" "Where will you use Taltho?")" \
     "pc|$(t "Alleen op deze computer" "Only on this computer")" \
     "server|$(t "Ook vanaf mijn telefoon en andere computers (deze computer is de server)" "From my phone and other computers too (this computer is the server)")"
   one_of "$PLACE" pc server || die "--place is pc of server." "--place is pc or server."
-  pick RIGHTS "$(t "Wat mogen de AI-programma's?" "What may the AI programs do?")" \
-    "shielded|$(t "Afgeschermd: elke agent krijgt een eigen computer in Docker en kan niet bij jouw bestanden" "Shielded: each agent gets its own computer in Docker and cannot reach your files")" \
+  pick RIGHTS "$(t "Welke bestanden mogen je AI-assistenten gebruiken? Kies bij twijfel 1." "Which files can your AI assistants use? If unsure, choose 1.")" \
+    "shielded|$(t "Afgeschermd: elke agent werkt apart in Docker met de bestanden die je deelt" "Shielded: each agent works separately in Docker with files you share")" \
     "full|$(t "Volledige rechten: agents werken als jouw gebruiker en kunnen bij al je bestanden en programma's" "Full rights: agents work as your user and can reach all your files and programs")"
   one_of "$RIGHTS" shielded full || die "--rights is shielded of full." "--rights is shielded or full."
   if [ "$RIGHTS" = full ] && [ "$(id -u)" = 0 ]; then
@@ -707,13 +731,39 @@ install() {
   ZONE=$(own_zone)
   PROJECT=${TALTHO_PROJECT:-taltho}
   check_project
+  if [ "$YES" = 0 ]; then
+    head_ "Controleer je keuzes" "Check your choices"
+    say "Gebruiker $(id -un), map $BASE, poort $PORT." "User $(id -un), folder $BASE, port $PORT."
+    case "$REACH" in
+      home) say "Iedereen op je netwerk kan het inlogscherm bereiken. De verbinding is niet versleuteld." "Anyone on your network can reach sign-in. Traffic is not encrypted." ;;
+      domain|proxy) say "Webadres https://$DOMAIN" "Web address https://$DOMAIN" ;;
+      *) say "Alleen op deze computer." "Only on this computer." ;;
+    esac
+    if [ "$RIGHTS" = full ]; then
+      say "Een agent kan bestanden van $(id -un) wijzigen of wissen." "An agent can change or delete files belonging to $(id -un)."
+    else
+      say "Afgeschermd met Docker." "Shielded with Docker."
+    fi
+    if [ -e "$BASE/settings.old" ] || [ -e "$BASE/data" ]; then
+      say "Je hervat een eerdere installatie met bestaande gegevens." "This resumes a previous installation with existing data."
+    fi
+    local proceed=""
+    pick proceed "$(t "Klopt dit?" "Does this look right?")" "stop|$(t "Stop en start opnieuw om iets te wijzigen" "Stop and rerun to change a choice")" "go|$(t "Installeer Taltho" "Install Taltho")"
+    [ "$proceed" = go ] || { say "Gestopt voor de installatie." "Stopped before installation."; return 0; }
+  fi
   NEW_TAG=0.3.1-$(date +%Y%m%d%H%M%S%N)
   if [ "$RIGHTS" = shielded ] || [ "$REACH" = domain ]; then need_docker; fi
-  if [ "$RIGHTS" = shielded ]; then
-    if [ -n "$("${DOCKER[@]}" ps -aq --filter "label=com.docker.compose.project=$PROJECT")" ]; then
+  if [ "$RIGHTS" = shielded ] || [ "$REACH" = domain ]; then
+    local existing volumes
+    existing=$("${DOCKER[@]}" ps -aq --filter "label=com.docker.compose.project=$PROJECT") || die "Docker-controle mislukt." "Docker check failed."
+    volumes=$("${DOCKER[@]}" volume ls -q --filter "name=^$PROJECT-(data|tools|boxes|https|box-.*)$") || die "Opslagcontrole mislukt." "Storage check failed."
+    if [ -n "$volumes" ] && { [ "$FRESH" = 1 ] || ! grep -Fqx "PROJECT=$PROJECT" "$BASE/settings.old" 2>/dev/null; }; then
+      die "Docker bevat nog gegevens van $PROJECT. Kies een andere projectnaam of controleer eerst je back-up. Er is niets gewist." "Docker still holds data for $PROJECT. Choose another project name or check your backup first. Nothing was erased."
+    fi
+    if [ -n "$existing" ]; then
       die "Er draait al iets met de naam $PROJECT in Docker. Kies een andere naam: TALTHO_PROJECT=taltho2 $0" "Something named $PROJECT already runs in Docker. Choose another name: TALTHO_PROJECT=taltho2 $0"
     fi
-    if [ "$REACH" = domain ] || [ "$PROXY" = here ]; then NET=$(free_net); fi
+    if [ "$RIGHTS" = shielded ] && { [ "$REACH" = domain ] || [ "$PROXY" = here ]; }; then NET=$(free_net); fi
   fi
   check_room
 
@@ -866,6 +916,7 @@ main() {
       install|update|status|link|start|stop|backup|uninstall|help) command=$1 ;;
       -h|--help) command=help ;;
       -y|--yes) YES=1 ;;
+      --fresh) FRESH=1 ;;
       --erase-data) ERASE=1 ;;
       --place|--rights|--reach|--domain|--bind|--proxy|--port|--programs|--lang)
         [ $# -ge 2 ] || die "Na $1 hoort nog iets." "Something is missing after $1."

@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use serde::ser::SerializeStruct;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -46,6 +47,38 @@ choice! {
     MessageState { Done, Working, Stopped, Failed }
     ToolState { Pending, Working, Done, Failed }
     Level { Info, Warning, Error }
+    RoleAccess { None, Chat, Manage }
+    AnswerStyle { Natural, Classic }
+    SkillLearning { Ask, Off, Auto }
+    SendKey { Enter, CtrlEnter }
+    ChatSort { UnreadFirst, Recent, Manual }
+    BubbleStyle { Full, Tint, Off }
+    ThemeChoice { System, Light, Dark }
+    SizeChoice { Normal, Small, Large }
+    SpacingChoice { Normal, Tight, Wide }
+    WidthChoice { Standard, Narrow, Wide }
+    ExternalDesktop { Nobody, Admins, All }
+    VaultKind { ApiKey, Login, Card, Contact, Crypto }
+}
+
+/// The chosen language of one device. New settings start in English.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LanguageChoice {
+    System,
+    Nl,
+    #[default]
+    En,
+}
+
+/// How an existing encrypted vault field is changed when an item is saved.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SecretChange {
+    #[default]
+    Keep,
+    Replace(String),
+    Remove,
 }
 
 data! {
@@ -83,6 +116,8 @@ data! {
         unread: u32,
         archived: bool,
         last: String,
+        /// Member accounts that may see this chat. Empty means the owner only.
+        people: Vec<String>,
     }
     Message {
         id: String,
@@ -307,29 +342,6 @@ data! {
         /// Empty, or a notice starting with # when the computer has a problem.
         problem: String,
     }
-    /// All the app needs to draw its first screen.
-    Start {
-        owner: String,
-        version: String,
-        zone: String,
-        rights: RightsMode,
-        /// True when Taltho runs inside Docker, so full rights do not reach the host computer.
-        container: bool,
-        /// Whether a sudo password for the real computer is stored in the vault.
-        sudo_set: bool,
-        /// The address for other devices in the home network, when Taltho lets them in.
-        near: String,
-        max_upload_mb: u64,
-        agents: Vec<Agent>,
-        chats: Vec<Chat>,
-        brains: Vec<Brain>,
-        routines: Vec<Routine>,
-        skills: Vec<SkillInfo>,
-        skill_proposals: Vec<SkillProposal>,
-        questions: Vec<Question>,
-        /// Who is at work: chat and agent.
-        working: Vec<(String, String)>,
-    }
     /// What the app hears before it is signed in.
     Hello {
         /// There is no owner yet.
@@ -359,6 +371,486 @@ data! {
     /// A code that signs in one more device, once and for a short time.
     Pairing { code: String, until: Time }
     Found { chat: String, message: String, author: Author, at: Time, text: String }
+    NotificationException { target: String, mute: bool }
+    Shortcut { action: String, keys: String }
+    Profile {
+        id: String, name: String, display_name: String, bio: String, avatar_file: String,
+        share_enabled: bool, share_id: String, updated: Time,
+    }
+    ProfileEdit { display_name: String, bio: String, avatar_file: String, share_enabled: bool }
+    ActivityDay { day: String, count: u32 }
+    UsageSlice { name: String, value: u64 }
+    TeammateUsage { agent: String, name: String, tokens: u64, messages: u64 }
+    ProfileStats {
+        tokens_total: u64, tokens_year: u64, tokens_today: u64, tokens_estimated: bool,
+        busiest_day: String, busiest_day_tokens: u64,
+        messages_total: u64, messages_year: u64,
+        current_streak: u32, longest_streak: u32, longest_from: String, longest_to: String,
+        active_days_year: u32, heatmap: Vec<ActivityDay>, providers: Vec<UsageSlice>,
+        models: Vec<UsageSlice>, teammates: Vec<TeammateUsage>,
+    }
+    ProfileView { profile: Profile, stats: ProfileStats }
+    ProactivitySettings {
+        enabled: bool, deadlines: bool, answers: bool, next_steps: bool, ideas: bool,
+        ongoing: bool, notifications: bool, sources: Vec<String>, servers: Vec<String>,
+        primary_agent: String, updated: Time,
+        #[serde(default = "default_proactivity_interval")] interval_minutes: u32,
+        last_run: Option<Time>,
+    }
+    ProviderInfo {
+        id: String, name: String, kind: String, connected: bool, accounts: u32,
+        detail: String, update_state: String, models: Vec<String>,
+    }
+    ProviderCheck {
+        id: String, name: String, version: String, status: String,
+        detail: String, checked_at: Time,
+    }
+    LocalModel { id: String, provider: String, name: String, endpoint: String }
+    AcpAgent {
+        id: String, name: String, command: String, args: Vec<String>, description: String,
+        at: Time, updated: Time,
+    }
+    AgentAccess { agent: String, access: RoleAccess }
+    AgentVoice { agent: String, speech: String, answer: String }
+    AgentPolicyOverride {
+        agent: String,
+        local_scripts: Option<bool>, start_new_chats: Option<bool>,
+        plan_before_long_tasks: Option<bool>, steer_while_working: Option<String>,
+    }
+    StorageSettings {
+        auto_cleanup: bool,
+        max_total_bytes: u64,
+        #[serde(default = "default_cleanup_hours")] cleanup_after_hours: u32,
+        updated: Time,
+    }
+    StorageCategory { id: String, name: String, bytes: u64 }
+    AgentStorage { agent: String, name: String, bytes: u64, files: u32, chats: u32 }
+    StorageView {
+        total_bytes: u64, disk_free_bytes: u64, measured_at: Time,
+        categories: Vec<StorageCategory>, agents: Vec<AgentStorage>, settings: StorageSettings,
+    }
+    StorageCandidate {
+        id: String, kind: String, name: String, bytes: u64, at: Time, reason: String,
+    }
+    StorageCleanupPreview {
+        id: String, generated_at: Time, total_bytes: u64, planned_bytes: u64,
+        keep_bytes: u64, candidates: Vec<StorageCandidate>, note: String,
+    }
+    StorageCleanupResult {
+        preview_id: String, freed_bytes: u64, removed: u32, skipped: u32, at: Time,
+    }
+    UpdateSettings { check_on_start: bool, updated: Time }
+    UpdateView {
+        current_version: String, host_managed: bool, detail: String,
+        checked_at: Option<Time>, settings: UpdateSettings,
+        latest_version: String, update_available: bool, check_error: String, release_url: String,
+    }
+    ExternalDesktopSettings { access: ExternalDesktop, updated: Time }
+    GoogleAppsSettings { enabled: bool, updated: Time }
+    BrowserProfile {
+        id: String, name: String, agent: String, proxy: String, user_agent: String,
+        enabled: bool, at: Time, updated: Time,
+    }
+    Site {
+        id: String, name: String, url: String, note: String, agents: Vec<String>,
+        at: Time, updated: Time,
+    }
+    McpRule { id: String, name: String, server: String, agents: Vec<String>, access: RoleAccess }
+    McpAccessSettings { enabled: bool, rules: Vec<McpRule>, updated: Time }
+    FeatureFlag { id: String, enabled: bool, description: String }
+    ExperimentalSettings { flags: Vec<FeatureFlag>, updated: Time }
+    Invite {
+        id: String, label: String, role: String, until: Time, max_uses: u32, uses: u32,
+        revoked: bool, at: Time,
+    }
+    InviteMade { invite: Invite, code: String }
+    BillingSettings { credits_enabled: bool, balance: u64, ask_above: u64, updated: Time }
+    BillingView { settings: BillingSettings, usage: ProfileStats }
+    Member {
+        id: String, name: String, role: String, owner: bool, at: Time,
+        active: bool, allowed_agents: Vec<String>, updated: Time,
+    }
+    MemberEdit {
+        id: String, name: String, role: String, active: bool, allowed_agents: Vec<String>,
+    }
+    MemoryReview { agent: String, turns: u32, memories: u32, due: bool, note: String }
+    ProactiveRun { ran: bool, agent: String, chat: String, reason: String, at: Time }
+    SpeechStatus {
+        live_codex: bool, live_gemini: bool, gemini_key_set: bool,
+        speech_to_text_model: String, voices: Vec<AgentVoice>, available: bool, note: String,
+    }
+    ConnectionsView {
+        accounts_connected: u32, accounts_total: u32, ssh_servers: u32,
+        browser_profiles: u32, sites: u32, mcp_rules: u32,
+        google_enabled: bool, email_enabled: bool, signal_server: String,
+        external_desktop: ExternalDesktop, update_checked_at: Option<Time>, note: String,
+    }
+    TotpCode {
+        item_id: String, item_name: String, code: String,
+        seconds_left: u32, period: u32, digits: u32, at: Time,
+    }
+    Role {
+        id: String, name: String, description: String, builtin: bool, agents: Vec<AgentAccess>,
+        at: Time, updated: Time,
+    }
+    AuditEntry {
+        id: String, at: Time, actor: String, action: String, target: String, before: String,
+        after: String,
+    }
+    AuditPage { entries: Vec<AuditEntry>, more: bool }
+    VaultItem {
+        id: String, name: String, kind: VaultKind, username: String, url: String,
+        env_name: String, agents: Vec<String>, secret_names: Vec<String>,
+        at: Time, updated: Time,
+    }
+    VaultField { name: String, change: SecretChange }
+    VaultItemInput {
+        id: String, name: String, kind: VaultKind, username: String, url: String,
+        env_name: String, agents: Vec<String>, fields: Vec<VaultField>,
+    }
+    VaultImport { imported: u32, skipped: u32 }
+}
+
+/// All the app needs to draw its first screen.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Start {
+    pub owner: String,
+    pub version: String,
+    pub zone: String,
+    pub rights: RightsMode,
+    /// True when Taltho runs inside Docker, so full rights do not reach the host computer.
+    pub container: bool,
+    /// Whether a sudo password for the real computer is stored in the vault.
+    pub sudo_set: bool,
+    /// The address for other devices in the home network, when Taltho lets them in.
+    pub near: String,
+    pub max_upload_mb: u64,
+    pub agents: Vec<Agent>,
+    pub chats: Vec<Chat>,
+    pub brains: Vec<Brain>,
+    pub routines: Vec<Routine>,
+    pub skills: Vec<SkillInfo>,
+    pub skill_proposals: Vec<SkillProposal>,
+    pub questions: Vec<Question>,
+    /// Who is at work: chat and agent.
+    pub working: Vec<(String, String)>,
+    /// The signed-in member when this is a member view; None for the owner.
+    pub member: Option<Member>,
+}
+
+/// The only agent fields a member may see. Instructions, brains, options, accounts
+/// and permission flags stay on the owner side.
+#[derive(Serialize)]
+struct PublicAgent<'a> {
+    id: &'a str,
+    name: &'a str,
+    color: &'a str,
+    role: &'a str,
+    at: Time,
+}
+
+impl Serialize for Start {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        let mut st = serializer.serialize_struct("Start", 17)?;
+        st.serialize_field("owner", &self.owner)?;
+        st.serialize_field("version", &self.version)?;
+        st.serialize_field("zone", &self.zone)?;
+        st.serialize_field("rights", &self.rights)?;
+        st.serialize_field("container", &self.container)?;
+        st.serialize_field("sudo_set", &self.sudo_set)?;
+        st.serialize_field("near", &self.near)?;
+        st.serialize_field("max_upload_mb", &self.max_upload_mb)?;
+        if self.member.is_some() {
+            let public: Vec<PublicAgent<'_>> = self
+                .agents
+                .iter()
+                .map(|a| PublicAgent {
+                    id: &a.id,
+                    name: &a.name,
+                    color: &a.color,
+                    role: &a.role,
+                    at: a.at,
+                })
+                .collect();
+            st.serialize_field("agents", &public)?;
+        } else {
+            st.serialize_field("agents", &self.agents)?;
+        }
+        st.serialize_field("chats", &self.chats)?;
+        st.serialize_field("brains", &self.brains)?;
+        st.serialize_field("routines", &self.routines)?;
+        st.serialize_field("skills", &self.skills)?;
+        st.serialize_field("skill_proposals", &self.skill_proposals)?;
+        st.serialize_field("questions", &self.questions)?;
+        st.serialize_field("working", &self.working)?;
+        st.serialize_field("member", &self.member)?;
+        st.end()
+    }
+}
+
+fn default_proactivity_interval() -> u32 {
+    60
+}
+fn default_cleanup_hours() -> u32 {
+    24
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NotificationPrefs {
+    pub questions: bool,
+    pub approvals: bool,
+    pub signin_requests: bool,
+    pub browser_handoffs: bool,
+    pub answers: bool,
+    pub failures: bool,
+    pub routine_results: bool,
+    pub thread_replies: bool,
+    pub only_my_agents: bool,
+    pub exceptions: Vec<NotificationException>,
+    pub share_usage_metadata: bool,
+    pub away_only: bool,
+    pub away_after_seconds: u32,
+    pub task_sound: String,
+    pub action_sound: String,
+    pub proactivity: bool,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PersonalSettings {
+    pub send_key: SendKey,
+    pub chat_sort: ChatSort,
+    pub show_steps: bool,
+    pub show_acp_notices: bool,
+    pub compact_messages: bool,
+    pub share_referrer: bool,
+    pub language: LanguageChoice,
+    pub theme: ThemeChoice,
+    pub bubble_style: BubbleStyle,
+    pub chat_background: String,
+    pub text_weight: SizeChoice,
+    pub letter_spacing: SpacingChoice,
+    pub chat_text_size: SizeChoice,
+    pub chat_line_height: SpacingChoice,
+    pub chat_width: WidthChoice,
+    pub wallpaper_file: String,
+    pub glass: bool,
+    pub moving_faces: bool,
+    pub pixel_animations: bool,
+    pub start_animation: bool,
+    pub push_to_talk: Vec<String>,
+    pub live_codex: bool,
+    pub live_codex_model: String,
+    pub live_codex_account: String,
+    pub live_gemini: bool,
+    pub notifications: NotificationPrefs,
+}
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProviderSettings {
+    pub default_provider: String,
+    pub default_model: String,
+    pub default_effort: String,
+    pub auto_discover_local: bool,
+    pub scan_hosts: Vec<String>,
+    pub providers: Vec<ProviderInfo>,
+    pub local_models: Vec<LocalModel>,
+    pub acp_agents: Vec<AcpAgent>,
+    pub refreshed_at: Option<Time>,
+    pub note: String,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PersonalitySettings {
+    pub answer_style: AnswerStyle,
+    pub own_behavior: bool,
+    pub about_me: String,
+    pub rules: String,
+    pub updated: Time,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentDefaults {
+    pub timezone: String,
+    pub threads_total: u32,
+    pub parallel_per_agent: u32,
+    pub max_agents: u32,
+    pub credits_enabled: bool,
+    pub ask_above_credits: u32,
+    pub local_scripts: bool,
+    pub start_new_chats: bool,
+    pub plan_before_long_tasks: bool,
+    pub steer_while_working: String,
+    pub include_in_commits: bool,
+    pub speech_to_text_model: String,
+    pub gemini_key_set: bool,
+    pub agents: Vec<AgentPolicyOverride>,
+    pub voices: Vec<AgentVoice>,
+    pub updated: Time,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ServerGeneral {
+    pub server_name: String,
+    pub server_logo: String,
+    pub signal_server: String,
+    pub external_content: bool,
+    pub email_enabled: bool,
+    pub updated: Time,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MemorySettings {
+    pub memories_per_agent: u32,
+    pub review_every_turns: u32,
+    pub skills_per_agent: u32,
+    pub skill_learning: SkillLearning,
+    pub learn_from_browser: bool,
+    pub updated: Time,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SettingsView {
+    pub profile: Profile,
+    pub stats: ProfileStats,
+    pub preferences: PersonalSettings,
+    pub shortcuts: Vec<Shortcut>,
+    pub proactivity: ProactivitySettings,
+    pub server: ServerGeneral,
+    pub providers: ProviderSettings,
+    pub personality: PersonalitySettings,
+    pub defaults: AgentDefaults,
+    pub memory: MemorySettings,
+    pub storage: StorageView,
+    pub updates: UpdateView,
+    pub external_desktop: ExternalDesktopSettings,
+    pub google_apps: GoogleAppsSettings,
+    pub browser_profiles: Vec<BrowserProfile>,
+    pub sites: Vec<Site>,
+    pub mcp_access: McpAccessSettings,
+    pub experimental: ExperimentalSettings,
+    pub invites: Vec<Invite>,
+    pub billing: BillingView,
+    pub roles: Vec<Role>,
+    pub members: Vec<Member>,
+    pub vault_count: u32,
+    pub audit_count: u32,
+}
+impl Default for PersonalitySettings {
+    fn default() -> Self {
+        PersonalitySettings {
+            answer_style: AnswerStyle::Natural,
+            own_behavior: true,
+            about_me: String::new(),
+            rules: String::new(),
+            updated: 0,
+        }
+    }
+}
+impl Default for NotificationPrefs {
+    fn default() -> Self {
+        NotificationPrefs {
+            questions: true,
+            approvals: true,
+            signin_requests: true,
+            browser_handoffs: true,
+            answers: true,
+            failures: true,
+            routine_results: true,
+            thread_replies: true,
+            only_my_agents: false,
+            exceptions: Vec::new(),
+            share_usage_metadata: false,
+            away_only: false,
+            away_after_seconds: 30,
+            task_sound: "none".into(),
+            action_sound: "none".into(),
+            proactivity: true,
+        }
+    }
+}
+impl Default for PersonalSettings {
+    fn default() -> Self {
+        PersonalSettings {
+            send_key: SendKey::Enter,
+            chat_sort: ChatSort::UnreadFirst,
+            show_steps: false,
+            show_acp_notices: false,
+            compact_messages: false,
+            share_referrer: false,
+            language: LanguageChoice::default(),
+            theme: ThemeChoice::System,
+            bubble_style: BubbleStyle::Full,
+            chat_background: "default".into(),
+            text_weight: SizeChoice::Normal,
+            letter_spacing: SpacingChoice::Normal,
+            chat_text_size: SizeChoice::Normal,
+            chat_line_height: SpacingChoice::Normal,
+            chat_width: WidthChoice::Standard,
+            wallpaper_file: String::new(),
+            glass: true,
+            moving_faces: true,
+            pixel_animations: true,
+            start_animation: true,
+            push_to_talk: Vec::new(),
+            live_codex: false,
+            live_codex_model: String::new(),
+            live_codex_account: String::new(),
+            live_gemini: false,
+            notifications: NotificationPrefs::default(),
+        }
+    }
+}
+impl Default for ServerGeneral {
+    fn default() -> Self {
+        ServerGeneral {
+            server_name: "Taltho".into(),
+            server_logo: String::new(),
+            signal_server: "auto".into(),
+            external_content: false,
+            email_enabled: false,
+            updated: 0,
+        }
+    }
+}
+impl Default for AgentDefaults {
+    fn default() -> Self {
+        AgentDefaults {
+            timezone: String::new(),
+            threads_total: 0,
+            parallel_per_agent: 4,
+            max_agents: 100,
+            credits_enabled: false,
+            ask_above_credits: 50,
+            local_scripts: false,
+            start_new_chats: true,
+            plan_before_long_tasks: true,
+            steer_while_working: "steer".into(),
+            include_in_commits: false,
+            speech_to_text_model: "parakeet-tdt-0.6b-v3".into(),
+            gemini_key_set: false,
+            agents: Vec::new(),
+            voices: Vec::new(),
+            updated: 0,
+        }
+    }
+}
+impl Default for MemorySettings {
+    fn default() -> Self {
+        MemorySettings {
+            memories_per_agent: 512,
+            review_every_turns: 10,
+            skills_per_agent: 128,
+            skill_learning: SkillLearning::Ask,
+            learn_from_browser: false,
+            updated: 0,
+        }
+    }
 }
 
 impl Service {
@@ -696,6 +1188,111 @@ pub enum Ask {
     Viewing {
         chat: Option<String>,
     },
+    Settings,
+    SaveProfile(ProfileEdit),
+    SavePreferences(PersonalSettings),
+    SaveShortcuts {
+        shortcuts: Vec<Shortcut>,
+    },
+    SaveNotificationPrefs(NotificationPrefs),
+    SaveProactivity(ProactivitySettings),
+    SaveServerGeneral(ServerGeneral),
+    SaveProviderSettings {
+        default_provider: String,
+        default_model: String,
+        default_effort: String,
+        auto_discover_local: bool,
+        scan_hosts: Vec<String>,
+    },
+    RefreshProviders,
+    SaveAcpAgent(AcpAgent),
+    DeleteAcpAgent {
+        id: String,
+        confirm: bool,
+    },
+    SavePersonality(PersonalitySettings),
+    SaveAgentDefaults(AgentDefaults),
+    SetGeminiLiveKey {
+        key: String,
+    },
+    ClearGeminiLiveKey,
+    SaveMemorySettings(MemorySettings),
+    SaveStorageSettings(StorageSettings),
+    RemeasureStorage,
+    SaveUpdateSettings(UpdateSettings),
+    CheckUpdates,
+    SaveExternalDesktop(ExternalDesktopSettings),
+    SaveGoogleApps(GoogleAppsSettings),
+    SaveBrowserProfile(BrowserProfile),
+    DeleteBrowserProfile {
+        id: String,
+        confirm: bool,
+    },
+    SaveSite(Site),
+    DeleteSite {
+        id: String,
+        confirm: bool,
+    },
+    SaveMcpAccess(McpAccessSettings),
+    SaveExperimental(ExperimentalSettings),
+    CreateInvite {
+        label: String,
+        role: String,
+        hours: u32,
+        max_uses: u32,
+    },
+    RevokeInvite {
+        id: String,
+    },
+    SaveBilling(BillingSettings),
+    VaultItems,
+    VaultItem {
+        id: String,
+    },
+    SaveVaultItem(VaultItemInput),
+    DeleteVaultItem {
+        id: String,
+        confirm: bool,
+    },
+    ImportVaultCsv {
+        csv: String,
+        confirm: bool,
+    },
+    VaultTotp {
+        id: String,
+    },
+    Roles,
+    SaveRole(Role),
+    DeleteRole {
+        id: String,
+        confirm: bool,
+    },
+    Members,
+    Audit {
+        query: String,
+        action: String,
+        before: Option<Time>,
+        limit: u32,
+    },
+    PreviewStorageCleanup,
+    ApplyStorageCleanup {
+        preview_id: String,
+        confirm: bool,
+    },
+    CheckProviderUpdates {
+        id: String,
+    },
+    SaveMember(MemberEdit),
+    DeleteMember {
+        id: String,
+        confirm: bool,
+    },
+    RunProactivity,
+    ReviewMemories {
+        agent: String,
+    },
+    SpeechStatus,
+    ConnectionStatus,
 }
 
 /// From the server to the app.
@@ -744,6 +1341,24 @@ pub enum Answer {
     SkillPreview(SkillPreview),
     PushState(PushState),
     PushResult(PushResult),
+    Settings(Box<SettingsView>),
+    VaultItems(Vec<VaultItem>),
+    VaultItem(VaultItem),
+    VaultImport(VaultImport),
+    Totp(TotpCode),
+    Roles(Vec<Role>),
+    Role(Role),
+    Members(Vec<Member>),
+    InviteMade(InviteMade),
+    Audit(AuditPage),
+    StoragePreview(StorageCleanupPreview),
+    StorageCleanup(StorageCleanupResult),
+    ProviderCheck(ProviderCheck),
+    Member(Member),
+    MemoryReview(MemoryReview),
+    Proactive(ProactiveRun),
+    SpeechStatus(SpeechStatus),
+    Connections(ConnectionsView),
 }
 
 /// Something changed. Every open app hears it.
@@ -965,6 +1580,42 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<Said>(&serde_json::to_string(&said).unwrap()).unwrap(),
             said
+        );
+    }
+    #[test]
+    fn settings_types_round_trip_and_keep_safe_defaults() {
+        let p = PersonalSettings::default();
+        assert_eq!(p.language, LanguageChoice::En);
+        assert_eq!(
+            LanguageChoice::System,
+            serde_json::from_str("\"system\"").unwrap()
+        );
+        assert!(
+            p.start_animation && p.notifications.answers && !p.notifications.share_usage_metadata
+        );
+        let n = serde_json::to_string(&p).unwrap();
+        assert_eq!(serde_json::from_str::<PersonalSettings>(&n).unwrap(), p);
+        let s = ServerGeneral::default();
+        assert_eq!(s.server_name, "Taltho");
+        assert!(!s.external_content && !s.email_enabled);
+        let v = VaultItemInput {
+            id: String::new(),
+            name: "x".into(),
+            kind: VaultKind::Login,
+            username: String::new(),
+            url: String::new(),
+            env_name: String::new(),
+            agents: vec![],
+            fields: vec![VaultField {
+                name: "password".into(),
+                change: SecretChange::Replace("secret".into()),
+            }],
+        };
+        let text = serde_json::to_string(&v).unwrap();
+        assert_eq!(serde_json::from_str::<VaultItemInput>(&text).unwrap(), v);
+        assert_eq!(
+            serde_json::from_str::<SecretChange>("\"keep\"").unwrap(),
+            SecretChange::Keep
         );
     }
 }

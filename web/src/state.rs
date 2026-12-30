@@ -8,6 +8,27 @@ use taltho_shared::*;
 use crate::line::ask;
 use crate::words;
 
+pub(crate) fn notify_web(name: &str) {
+    if let Ok(e) = web_sys::Event::new(name) {
+        let _ = window().dispatch_event(&e);
+    }
+}
+
+// Only send routing data, never message or approval text.
+fn alert_web(kind: &str, chat: &str, agent: &str) -> bool {
+    if let Ok(e) = web_sys::Event::new("taltho-alert") {
+        for (k, v) in [("category", kind), ("chat", chat), ("agent", agent)] {
+            let _ = js_sys::Reflect::set(&e, &k.into(), &v.into());
+        }
+        let _ = window().dispatch_event(&e);
+        return js_sys::Reflect::get(&e, &"allowDesktop".into())
+            .ok()
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+    }
+    false
+}
+
 /// Where in the app someone is. The address bar says the same.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Place {
@@ -21,6 +42,7 @@ pub enum Place {
     Memory,
     Search,
     Settings,
+    Devices,
     Accounts,
     /// Signing in another device.
     Pair,
@@ -46,6 +68,7 @@ impl Place {
             "routine" => Place::Routine(id),
             "memory" => Place::Memory,
             "search" => Place::Search,
+            "settings" if id == "device" => Place::Devices,
             "settings" => Place::Settings,
             "accounts" => Place::Accounts,
             "pair" => Place::Pair,
@@ -69,6 +92,7 @@ impl Place {
             Place::Routines => "/routines".into(),
             Place::Memory => "/memory".into(),
             Place::Search => "/search".into(),
+            Place::Devices => "/settings/device".into(),
             Place::Settings => "/settings".into(),
             Place::Accounts => "/accounts".into(),
             Place::Pair => "/pair".into(),
@@ -171,6 +195,8 @@ pub struct Taltho {
     pub agents: RwSignal<Vec<Agent>>,
     pub chats: RwSignal<Vec<Chat>>,
     pub brains: RwSignal<Vec<Brain>>,
+    pub agent_defaults: RwSignal<(String, String, String)>,
+    pub server_identity: RwSignal<(String, String)>,
     pub routines: RwSignal<Vec<Routine>>,
     pub skills: RwSignal<Vec<SkillInfo>>,
     pub proposals: RwSignal<Vec<SkillProposal>>,
@@ -228,6 +254,8 @@ impl Taltho {
             agents: RwSignal::default(),
             chats: RwSignal::default(),
             brains: RwSignal::default(),
+            agent_defaults: RwSignal::default(),
+            server_identity: RwSignal::default(),
             routines: RwSignal::default(),
             skills: RwSignal::default(),
             proposals: RwSignal::default(),
@@ -248,7 +276,24 @@ impl Taltho {
         }
     }
 
+    pub fn member(self) -> bool {
+        self.about.with_untracked(|s| s.member.is_some())
+    }
+
+    pub fn viewer(self) -> bool {
+        self.about
+            .with_untracked(|s| s.member.as_ref().is_some_and(|m| m.role == "viewer"))
+    }
+
+    pub fn allowed_page(self, place: Place) -> Place {
+        if self.member() && !matches!(&place, Place::Home | Place::Devices | Place::Chat(_)) {
+            return Place::Home;
+        }
+        place
+    }
+
     pub fn go(self, place: Place) {
+        let place = self.allowed_page(place);
         if self.place.get_untracked() != place {
             let _ = window().history().and_then(|h| {
                 h.push_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&place.path()))
@@ -318,6 +363,21 @@ impl Taltho {
             crate::reload_once("update");
         }
         let mut s = *s;
+        // Never reuse drafts, queues or visible history across identities or grant changes.
+        if self.ready.get_untracked()
+            && (self
+                .about
+                .with_untracked(|old| old.member != s.member || old.owner != s.owner)
+                || (s.member.is_some()
+                    && self.chats.with_untracked(|old| {
+                        old.iter()
+                            .any(|c| !s.chats.iter().any(|new| new.id == c.id))
+                    })))
+        {
+            crate::line::end_session();
+            let _ = window().location().reload();
+            return;
+        }
         self.agents.set(std::mem::take(&mut s.agents));
         self.chats.set(std::mem::take(&mut s.chats));
         self.brains.set(std::mem::take(&mut s.brains));
@@ -328,17 +388,23 @@ impl Taltho {
         self.working.set(std::mem::take(&mut s.working));
         self.rights.set(s.rights);
         self.about.set(s);
+        self.place
+            .set(self.allowed_page(self.place.get_untracked()));
         self.online.set(true);
         self.ready.set(true);
+        notify_web(if self.member() {
+            "taltho-member"
+        } else {
+            "taltho-ready"
+        });
         self.load().await;
-        if let Ok(Answer::Accounts(list)) = ask(Ask::Accounts).await {
-            self.accounts.set(list);
-        }
-        if let Ok(Answer::SshServers(list)) = ask(Ask::SshServers).await {
-            self.ssh_servers.set(list);
-        }
-        if let Ok(Answer::Secrets(list)) = ask(Ask::Secrets).await {
-            self.secrets.set(list);
+        if !self.member() {
+            if let Ok(Answer::Accounts(list)) = ask(Ask::Accounts).await {
+                self.accounts.set(list);
+            }
+            if let Ok(Answer::SshServers(list)) = ask(Ask::SshServers).await {
+                self.ssh_servers.set(list);
+            }
         }
         if let Ok(Answer::PushState(p)) = ask(Ask::PushState).await {
             self.push.set(p);
@@ -493,6 +559,47 @@ impl Taltho {
         }
     }
 
+    // Only the signed-in socket supplies notifications. Never read a different
+    // conversation from the UI or from a local server database.
+    fn desktop_notice(self, kind: &str, chat: &str, agent: &str, preview: Option<&str>) {
+        if !crate::pages::in_desktop()
+            || !self.ready.get_untracked()
+            || !self.online.get_untracked()
+        {
+            return;
+        }
+        let member = self.member();
+        if !self.chats.with_untracked(|chats| {
+            chats
+                .iter()
+                .any(|c| c.id == chat && (member || c.people.is_empty()))
+        }) {
+            return;
+        }
+        let name = self.agents.with_untracked(|agents| {
+            agents
+                .iter()
+                .find(|a| a.id == agent)
+                .map(|a| a.name.clone())
+                .unwrap_or_default()
+        });
+        let encode = |v: &str| String::from(js_sys::encode_uri_component(v));
+        let mut path = format!(
+            "{kind}?chat={}&name={}&lang={}",
+            encode(chat),
+            encode(&name),
+            words::language()
+        );
+        if !member
+            && crate::pages::desktop_notify_text()
+            && let Some(text) = preview
+        {
+            path.push_str("#text=");
+            path.push_str(&encode(&text.chars().take(300).collect::<String>()));
+        }
+        crate::pages::desktop_action(&path);
+    }
+
     pub fn hear(self, event: Event) {
         match event {
             Event::Agent(a) => {
@@ -512,6 +619,32 @@ impl Taltho {
                 }
             }
             Event::Message(m) => {
+                if let Author::Agent(agent) = &m.author {
+                    if m.state == MessageState::Failed {
+                        alert_web("failures", &m.chat, agent);
+                    } else if m.state == MessageState::Done {
+                        let thread = self.chats.with_untracked(|chats| {
+                            chats
+                                .iter()
+                                .any(|c| c.id == m.chat && c.kind == ChatKind::Thread)
+                        });
+                        if alert_web(
+                            if thread { "thread_replies" } else { "answers" },
+                            &m.chat,
+                            agent,
+                        ) {
+                            self.desktop_notice(
+                                "answer",
+                                &m.chat,
+                                agent,
+                                m.parts.iter().find_map(|part| match part {
+                                    Part::Text(text) => Some(text.as_str()),
+                                    _ => None,
+                                }),
+                            );
+                        }
+                    }
+                }
                 if !self.loaded.get_untracked() || self.open.with_untracked(|o| *o != m.chat) {
                     return;
                 }
@@ -577,6 +710,13 @@ impl Taltho {
                 }
             }),
             Event::Question(q) => {
+                let category = match q.kind {
+                    QuestionKind::Choice => "questions",
+                    QuestionKind::Confirm => "approvals",
+                };
+                if alert_web(category, &q.chat, &q.agent) {
+                    self.desktop_notice("question", &q.chat, &q.agent, None);
+                }
                 let id = q.id.clone();
                 put(self.questions, q, |o| o.id == id);
             }

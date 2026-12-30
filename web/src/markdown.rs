@@ -66,16 +66,27 @@ pub fn blocks(text: &str, copy: &str) -> Vec<String> {
             Event::Start(Tag::HtmlBlock) => now.push(Event::Start(Tag::Paragraph)),
             Event::End(TagEnd::HtmlBlock) => now.push(Event::End(TagEnd::Paragraph)),
             // A picture from elsewhere would tell that site that it was seen.
-            Event::Start(Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. }) => {
+            Event::Start(tag @ (Tag::Link { .. } | Tag::Image { .. })) => {
+                let (dest_url, image) = match tag {
+                    Tag::Link { dest_url, .. } => (dest_url, false),
+                    Tag::Image { dest_url, .. } => (dest_url, true),
+                    _ => unreachable!(),
+                };
                 let good = safe(&dest_url) && !links.iter().any(|&open| open);
                 links.push(good);
                 if good {
                     let mut to = String::new();
                     escape(&mut to, dest_url.trim());
-                    now.push(Event::InlineHtml(
+                    // External pictures and composing mail require an explicit choice.
+                    let link = if image || to.to_ascii_lowercase().starts_with("mailto:") {
+                        let kind = if image { "image" } else { "mail" };
+                        format!(
+                            "<a role=\"button\" tabindex=\"0\" data-out=\"{kind}\" data-address=\"{to}\">"
+                        )
+                    } else {
                         format!("<a href=\"{to}\" target=\"_blank\" rel=\"noopener noreferrer\">")
-                            .into(),
-                    ));
+                    };
+                    now.push(Event::InlineHtml(link.into()));
                 }
             }
             Event::End(TagEnd::Link | TagEnd::Image) => {
@@ -166,6 +177,15 @@ mod tests {
         // Code block copy buttons are explicit non-submit buttons with escaped labels.
         let code = blocks("```sh\necho hi\n```", "Copy<x>").concat();
         assert!(code.contains("<button type=\"button\" data-copy>Copy&lt;x&gt;</button>"));
+    }
+
+    #[test]
+    fn external_media_and_mail_wait_for_consent() {
+        for text in ["![test](https://b.test/x)", "[mail](mailto:a@b.test)"] {
+            let html = all(text);
+            assert!(html.contains("data-out=") && !html.contains("href="));
+        }
+        assert!(all("[site](https://b.test/)").contains("href="));
     }
 
     #[test]

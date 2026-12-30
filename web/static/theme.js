@@ -3,7 +3,16 @@
   var root = document.documentElement;
   var saved = function (name) { try { return localStorage.getItem(name) || ""; } catch (e) { return ""; } };
   root.dataset.theme = saved("theme");
-  var lang = saved("language") || window.__TALTHO_DESKTOP_LANG__ || navigator.language || "nl";
+  // The local wizard can pass an explicit choice on this navigation only.
+  var picked = window.__TALTHO_DESKTOP__ && /(?:^#|&)desktop_lang=(nl|en)(?:&|$)/.exec(location.hash);
+  if (picked) {
+    var rest = location.hash.slice(1).split("&").filter(function (x) { return !x.startsWith("desktop_lang="); });
+    history.replaceState(null, "", location.pathname + location.search + (rest.length ? "#" + rest.join("&") : ""));
+    window.__TALTHO_DESKTOP_LANG__ = picked[1];
+    try { localStorage.setItem("language", picked[1]); } catch (e) {}
+  }
+  var lang = saved("language") || window.__TALTHO_DESKTOP_LANG__ || "en";
+  if (lang === "system") lang = navigator.language || "en";
   root.lang = lang.toLowerCase().indexOf("nl") === 0 ? "nl" : "en";
 
   // Match browser chrome to the explicit theme, even if the OS uses the other one.
@@ -18,7 +27,7 @@
   new MutationObserver(tint).observe(root, { attributes: true, attributeFilter: ["data-theme"] });
 
   // The big show plays at most once every four hours, the short one in between, and none for who wants calm.
-  var calm = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var calm = saved("motion.boot") === "off" || window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
   var ago = Date.now() - Number(saved("taltho_boot_full"));
   root.dataset.boot = calm ? "still" : ago >= 0 && ago < 4 * 3600 * 1000 ? "short" : "full";
 })();

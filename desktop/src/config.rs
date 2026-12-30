@@ -1,6 +1,8 @@
 //! Settings and paths of the desktop app, kept in the user's own home folder.
 
 use std::path::PathBuf;
+use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -151,19 +153,20 @@ pub fn save(config: &DesktopConfig) -> Result<(), String> {
     std::fs::rename(&temp, &path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Picks Dutch when the system language starts with nl, English otherwise.
+/// Start in English unless the launcher explicitly requests Dutch.
+static DUTCH: LazyLock<AtomicBool> = LazyLock::new(|| {
+    AtomicBool::new(
+        std::env::var("TALTHO_DESKTOP_LANG")
+            .is_ok_and(|lang| lang.to_lowercase().starts_with("nl")),
+    )
+});
+
 pub fn dutch() -> bool {
-    if let Ok(given) = std::env::var("TALTHO_DESKTOP_LANG") {
-        return given.to_lowercase().starts_with("nl");
-    }
-    for name in ["LC_ALL", "LC_MESSAGES", "LANG"] {
-        if let Ok(value) = std::env::var(name)
-            && !value.is_empty()
-        {
-            return value.to_lowercase().starts_with("nl");
-        }
-    }
-    false
+    DUTCH.load(Ordering::Relaxed)
+}
+
+pub fn set_dutch(dutch: bool) {
+    DUTCH.store(dutch, Ordering::Relaxed);
 }
 
 pub fn t(nl: &'static str, en: &'static str) -> &'static str {

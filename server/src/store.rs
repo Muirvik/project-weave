@@ -8,8 +8,8 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use taltho_shared::{
-    Account, AccountStatus, Agent, Author, Chat, Found, Memory, Message, MessageState, Part,
-    Question, RightsMode, Routine, Secret, Skill, SkillProposal, SshServer, Time,
+    Account, AccountStatus, Agent, AuditEntry, Author, Chat, Found, Memory, Message, MessageState,
+    Part, Question, RightsMode, Routine, Secret, Skill, SkillProposal, SshServer, Time,
 };
 
 pub struct Store {
@@ -44,6 +44,7 @@ type FileRow = (String, u64, Time, String, String);
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS setting (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS device (hash TEXT PRIMARY KEY, id TEXT NOT NULL, name TEXT NOT NULL, at INTEGER NOT NULL, seen INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS device_member (device TEXT PRIMARY KEY, member TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS agent (id TEXT PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS chat (id TEXT PRIMARY KEY, data TEXT NOT NULL, read INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS memory (id TEXT PRIMARY KEY, data TEXT NOT NULL);
@@ -64,6 +65,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS message_order ON message (ready);
 CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5(text, tokenize = 'unicode61 remove_diacritics 2');
 CREATE TABLE IF NOT EXISTS session (chat TEXT NOT NULL, agent TEXT NOT NULL, brain TEXT NOT NULL, id TEXT NOT NULL, seen INTEGER NOT NULL, told TEXT NOT NULL, PRIMARY KEY (chat, agent)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS file (id TEXT PRIMARY KEY, size INTEGER NOT NULL, at INTEGER NOT NULL, name TEXT, mime TEXT) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS file_owner (file TEXT PRIMARY KEY, member TEXT NOT NULL, chat TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS secret (id TEXT PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS secret_data (id TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS account (id TEXT PRIMARY KEY, data TEXT NOT NULL);
@@ -75,9 +77,13 @@ CREATE TABLE IF NOT EXISTS skill (id TEXT PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS skill_proposal (id TEXT PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS push_sub (device TEXT PRIMARY KEY, data TEXT NOT NULL, sealed TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS push_mute (device TEXT NOT NULL, chat TEXT NOT NULL, PRIMARY KEY (device, chat)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS item (kind TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (kind, id)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS item_data (kind TEXT NOT NULL, id TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (kind, id)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS audit (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, at INTEGER NOT NULL, data TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS audit_at ON audit (at DESC);
 ";
 
-const VERSION: i64 = 6;
+const VERSION: i64 = 9;
 
 impl Store {
     pub fn open(path: &Path) -> Result<Store, String> {
@@ -179,7 +185,7 @@ impl Store {
     /// True when at least one secret or account is stored encrypted.
     pub fn has_encrypted_data(&self) -> R<bool> {
         self.db().query_row(
-            "SELECT EXISTS(SELECT 1 FROM secret_data) OR EXISTS(SELECT 1 FROM account_data)",
+            "SELECT EXISTS(SELECT 1 FROM secret_data) OR EXISTS(SELECT 1 FROM account_data) OR EXISTS(SELECT 1 FROM item_data) OR EXISTS(SELECT 1 FROM setting WHERE key IN ('sudo_password', 'gemini_live_key'))",
             [],
             |r| r.get(0),
         )
@@ -538,8 +544,48 @@ impl Store {
         let t = db.transaction()?;
         t.execute("DELETE FROM push_sub WHERE device = ?1", [id])?;
         t.execute("DELETE FROM push_mute WHERE device = ?1", [id])?;
+        t.execute("DELETE FROM device_member WHERE device = ?1", [id])?;
         t.execute("DELETE FROM device WHERE id = ?1", [id])?;
         t.commit()
+    }
+
+    pub fn set_device_member(&self, device: &str, member: &str) -> R<()> {
+        self.db().execute(
+            "INSERT INTO device_member (device, member) VALUES (?1, ?2)
+             ON CONFLICT (device) DO UPDATE SET member = ?2",
+            params![device, member],
+        )?;
+        Ok(())
+    }
+
+    pub fn device_member(&self, device: &str) -> R<Option<String>> {
+        self.db()
+            .query_row(
+                "SELECT member FROM device_member WHERE device = ?1",
+                [device],
+                |r| r.get(0),
+            )
+            .optional()
+    }
+
+    /// Removes every device that belongs to one member. The caller closes their sockets.
+    pub fn drop_member_devices(&self, member: &str) -> R<Vec<String>> {
+        self.drop_member_devices_except(member, "")
+    }
+
+    /// Removes all devices of one member except the device that made the change.
+    pub fn drop_member_devices_except(&self, member: &str, keep: &str) -> R<Vec<String>> {
+        let ids: Vec<String> = {
+            let db = self.db();
+            let mut q =
+                db.prepare("SELECT device FROM device_member WHERE member = ?1 AND device <> ?2")?;
+            let rows = q.query_map(params![member, keep], |r| r.get(0))?;
+            rows.collect::<R<_>>()?
+        };
+        for id in &ids {
+            self.drop_device(id)?;
+        }
+        Ok(ids)
     }
 
     pub fn drop_old_devices(&self, before: Time) -> R<()> {
@@ -564,6 +610,7 @@ impl Store {
         )?;
         t.execute("DELETE FROM push_sub WHERE device <> ?1", [id])?;
         t.execute("DELETE FROM push_mute WHERE device <> ?1", [id])?;
+        t.execute("DELETE FROM device_member WHERE device <> ?1", [id])?;
         t.execute("DELETE FROM device WHERE id <> ?1", [id])?;
         t.commit()
     }
@@ -656,16 +703,111 @@ impl Store {
         self.vault_get("secret_data", id)
     }
 
+    #[cfg(test)]
     pub fn put_secret_data(&self, id: &str, value: &str) -> R<()> {
         self.vault_put("secret_data", id, value)
     }
 
-    pub fn drop_secret(&self, id: &str) -> R<()> {
+    // Metadata includes grants. Never expose a previous value under a new grant.
+    pub fn write_vault_item(&self, id: &str, pair: Option<(&str, &str)>) -> R<()> {
         let mut db = self.db();
         let t = db.transaction()?;
+        if let Some((data, sealed)) = pair {
+            t.execute(
+                "INSERT INTO item(kind,id,data) VALUES ('vault_item',?1,?2)
+              ON CONFLICT(kind,id) DO UPDATE SET data=excluded.data",
+                params![id, data],
+            )?;
+            t.execute(
+                "INSERT INTO item_data(kind,id,value) VALUES ('vault_item',?1,?2)
+              ON CONFLICT(kind,id) DO UPDATE SET value=excluded.value",
+                params![id, sealed],
+            )?;
+        } else {
+            t.execute("DELETE FROM item WHERE kind='vault_item' AND id=?1", [id])?;
+            t.execute(
+                "DELETE FROM item_data WHERE kind='vault_item' AND id=?1",
+                [id],
+            )?;
+        }
         t.execute("DELETE FROM secret WHERE id = ?1", [id])?;
         t.execute("DELETE FROM secret_data WHERE id = ?1", [id])?;
         t.commit()
+    }
+
+    // Generic stored documents for settings: roles, vault items, sites, profiles, invites, audit.
+
+    pub fn item_put(&self, kind: &str, id: &str, data: &str) -> R<()> {
+        self.db()
+            .execute(
+                "INSERT INTO item (kind, id, data) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (kind, id) DO UPDATE SET data = ?3",
+                params![kind, id, data],
+            )
+            .map(drop)
+    }
+
+    pub fn item_get(&self, kind: &str, id: &str) -> R<Option<String>> {
+        self.db()
+            .query_row(
+                "SELECT data FROM item WHERE kind = ?1 AND id = ?2",
+                params![kind, id],
+                |r| r.get(0),
+            )
+            .optional()
+    }
+
+    pub fn item_all(&self, kind: &str) -> R<Vec<String>> {
+        let db = self.db();
+        let mut q = db.prepare("SELECT data FROM item WHERE kind = ?1 ORDER BY id")?;
+        q.query_map([kind], |r| r.get(0))?.collect()
+    }
+
+    pub fn item_drop(&self, kind: &str, id: &str) -> R<bool> {
+        Ok(self.db().execute(
+            "DELETE FROM item WHERE kind = ?1 AND id = ?2",
+            params![kind, id],
+        )? > 0)
+    }
+
+    pub fn item_data_put(&self, kind: &str, id: &str, value: &str) -> R<()> {
+        self.db()
+            .execute(
+                "INSERT INTO item_data (kind, id, value) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (kind, id) DO UPDATE SET value = ?3",
+                params![kind, id, value],
+            )
+            .map(drop)
+    }
+
+    pub fn item_data_get(&self, kind: &str, id: &str) -> R<Option<String>> {
+        self.db()
+            .query_row(
+                "SELECT value FROM item_data WHERE kind = ?1 AND id = ?2",
+                params![kind, id],
+                |r| r.get(0),
+            )
+            .optional()
+    }
+
+    pub fn audit_add(&self, entry: &AuditEntry) -> R<()> {
+        self.db().execute(
+            "INSERT INTO audit (id, at, data) VALUES (?1, ?2, ?3)",
+            params![entry.id, entry.at, text(entry)],
+        )?;
+        Ok(())
+    }
+
+    pub fn audit_all(&self) -> R<Vec<AuditEntry>> {
+        let db = self.db();
+        let mut q = db.prepare("SELECT data FROM audit ORDER BY seq DESC")?;
+        q.query_map([], |r| json(r, 0))?.collect()
+    }
+
+    pub fn audit_count(&self) -> R<u32> {
+        self.db()
+            .query_row("SELECT COUNT(*) FROM audit", [], |r| r.get::<_, i64>(0))
+            .map(|n| n as u32)
     }
 
     /// Stores encrypted account data only when the generation still matches, and raises it.
@@ -854,14 +996,81 @@ impl Store {
     }
 
     pub fn add_file_named(&self, id: &str, size: u64, now: Time, name: &str, mime: &str) -> R<()> {
-        self.db()
-            .execute(
-                "INSERT INTO file (id, size, at, name, mime) VALUES (?1, ?2, ?3, ?4, ?5)
-                 ON CONFLICT (id) DO UPDATE SET name = CASE WHEN file.name IS NULL OR file.name = '' THEN ?4 ELSE file.name END,
-                 mime = CASE WHEN file.mime IS NULL OR file.mime = '' THEN ?5 ELSE file.mime END",
-                params![id, size as i64, now, name, mime],
+        self.add_file_named_owned(id, size, now, name, mime, None)
+            .map(|_| ())
+    }
+
+    /// Returns false when the content already belongs to a different owner or chat.
+    pub fn add_file_named_owned(
+        &self,
+        id: &str,
+        size: u64,
+        now: Time,
+        name: &str,
+        mime: &str,
+        owner: Option<(&str, &str)>,
+    ) -> R<bool> {
+        let mut db = self.db();
+        let t = db.transaction()?;
+        let exists: bool = t.query_row(
+            "SELECT EXISTS(SELECT 1 FROM file WHERE id = ?1)",
+            [id],
+            |r| r.get(0),
+        )?;
+        let existing: Option<(String, String)> = t
+            .query_row(
+                "SELECT member, chat FROM file_owner WHERE file = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
-            .map(drop)
+            .optional()?;
+        let same = match (owner, existing.as_ref()) {
+            (None, None) => true,
+            (Some((m, c)), Some((em, ec))) => m == em && c == ec,
+            _ => false,
+        };
+        if exists && !same {
+            return Ok(false);
+        }
+        t.execute(
+            "INSERT INTO file (id, size, at, name, mime) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT (id) DO UPDATE SET name = CASE WHEN file.name IS NULL OR file.name = '' THEN ?4 ELSE file.name END,
+             mime = CASE WHEN file.mime IS NULL OR file.mime = '' THEN ?5 ELSE file.mime END",
+            params![id, size as i64, now, name, mime],
+        )?;
+        if let Some((member, chat)) = owner {
+            t.execute(
+                "INSERT INTO file_owner (file, member, chat) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (file) DO UPDATE SET member = ?2, chat = ?3",
+                params![id, member, chat],
+            )?;
+        }
+        t.commit()?;
+        Ok(true)
+    }
+
+    pub fn file_owner(&self, file: &str) -> R<Option<(String, String)>> {
+        self.db()
+            .query_row(
+                "SELECT member, chat FROM file_owner WHERE file = ?1",
+                [file],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+    }
+
+    pub fn member_files(&self, member: &str) -> R<Vec<String>> {
+        let db = self.db();
+        let mut q = db.prepare("SELECT file FROM file_owner WHERE member = ?1")?;
+        let rows = q.query_map([member], |r| r.get(0))?;
+        rows.collect()
+    }
+
+    pub fn member_files_for_chat(&self, chat: &str) -> R<Vec<String>> {
+        let db = self.db();
+        let mut q = db.prepare("SELECT file FROM file_owner WHERE chat = ?1")?;
+        let rows = q.query_map([chat], |r| r.get(0))?;
+        rows.collect()
     }
 
     pub fn file(&self, id: &str) -> R<Option<u64>> {
@@ -897,6 +1106,7 @@ impl Store {
         if t.execute("DELETE FROM file WHERE id = ?1", [id])? == 0 {
             return Ok(None);
         }
+        t.execute("DELETE FROM file_owner WHERE file = ?1", [id])?;
         let mut changed = Vec::new();
         {
             let mut q = t.prepare(
@@ -1246,6 +1456,78 @@ mod tests {
     }
 
     #[test]
+    fn a_version_6_database_keeps_data_and_gets_items_and_audit() {
+        let dir = std::env::temp_dir().join(format!("taltho-store6-{}", crate::reply::random(6)));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("taltho.db");
+        {
+            let db = Connection::open(&path).unwrap();
+            db.execute_batch(
+                r#"CREATE TABLE setting (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+                 CREATE TABLE agent (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+                 CREATE TABLE chat (id TEXT PRIMARY KEY, data TEXT NOT NULL, read INTEGER NOT NULL DEFAULT 0);
+                 CREATE TABLE memory (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+                 CREATE TABLE routine (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+                 CREATE TABLE message (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, chat TEXT NOT NULL, author TEXT NOT NULL, at INTEGER NOT NULL, state TEXT NOT NULL, parts TEXT NOT NULL, ready INTEGER);
+                 CREATE TABLE file (id TEXT PRIMARY KEY, size INTEGER NOT NULL, at INTEGER NOT NULL, name TEXT, mime TEXT) WITHOUT ROWID;
+                 CREATE TABLE secret (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+                 CREATE TABLE secret_data (id TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+                 INSERT INTO setting VALUES ('owner', 'Sam'), ('rights_mode', 'shielded');
+                 INSERT INTO agent VALUES ('a', '{"id":"a","name":"Bob"}');
+                 INSERT INTO memory VALUES ('m', '{"id":"m","text":"keep me"}');
+                 INSERT INTO secret VALUES ('s', '{"id":"s","name":"OLD","agents":[],"at":1,"updated":2}');
+                 INSERT INTO secret_data VALUES ('s', 'v1:sealed');
+                 PRAGMA user_version = 6;"#,
+            )
+            .unwrap();
+        }
+        let s = Store::open(&path).unwrap();
+        let v: i64 = s
+            .db()
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(v, 9);
+        assert_eq!(s.get::<Agent>("a").unwrap().unwrap().name, "Bob");
+        assert_eq!(s.get::<Memory>("m").unwrap().unwrap().text, "keep me");
+        assert_eq!(s.secret_data("s").unwrap().as_deref(), Some("v1:sealed"));
+        s.item_put("role", "r", "{}").unwrap();
+        assert_eq!(s.item_get("role", "r").unwrap().as_deref(), Some("{}"));
+        s.write_vault_item("atomic", Some(("private", "old")))
+            .unwrap();
+        s.db().execute_batch("CREATE TEMP TRIGGER fail_second BEFORE UPDATE ON item_data BEGIN SELECT RAISE(ABORT,'simulated failure'); END;").unwrap();
+        assert!(
+            s.write_vault_item("atomic", Some(("shared", "new")))
+                .is_err()
+        );
+        assert_eq!(
+            s.item_get("vault_item", "atomic").unwrap().as_deref(),
+            Some("private")
+        );
+        assert_eq!(
+            s.item_data_get("vault_item", "atomic").unwrap().as_deref(),
+            Some("old")
+        );
+        s.db().execute_batch("DROP TRIGGER fail_second").unwrap();
+        s.item_data_put("vault_item", "i", "sealed").unwrap();
+        assert_eq!(
+            s.item_data_get("vault_item", "i").unwrap().as_deref(),
+            Some("sealed")
+        );
+        let entry = AuditEntry {
+            id: "e".into(),
+            at: 5,
+            actor: "owner".into(),
+            action: "x".into(),
+            target: "t".into(),
+            before: "a".into(),
+            after: "b".into(),
+        };
+        s.audit_add(&entry).unwrap();
+        assert_eq!(s.audit_all().unwrap()[0].id, "e");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn a_version_5_database_keeps_data_and_gets_skills_and_push() {
         let dir = std::env::temp_dir().join(format!("taltho-store-{}", crate::reply::random(6)));
         std::fs::create_dir_all(&dir).unwrap();
@@ -1277,7 +1559,7 @@ mod tests {
             .db()
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(v, 6);
+        assert_eq!(v, 9);
         s.put(&Skill {
             id: "s".into(),
             name: "one".into(),

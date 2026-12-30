@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::body::{Body, Bytes};
-use axum::extract::ws::{Message as Frame, WebSocket, WebSocketUpgrade};
+use axum::extract::ws::{CloseFrame, Message as Frame, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Json, Path, Query, Request, State};
 use axum::http::header::{self, HeaderMap, HeaderValue};
 use axum::http::{Method, StatusCode};
@@ -72,6 +72,7 @@ pub fn routes(app: Arc<App>) -> Router {
         .route("/api/login", post(login).layer(small))
         .route("/api/setup", post(setup).layer(small))
         .route("/api/pair", post(pair).layer(small))
+        .route("/api/join", post(join).layer(small))
         .route("/api/logout", post(logout))
         .route("/hooks/{key}", post(hook).layer(small))
         .route("/health", get(|| async { word(StatusCode::OK, "ok\n") }))
@@ -136,7 +137,16 @@ async fn hello(State(app): Shared, headers: HeaderMap) -> Reply {
 }
 
 fn welcome(app: &App, with: &SignIn, who: Visitor) -> Result<Reply, Fault> {
-    let key = auth::sign_in(&app.hub, &with.device)?;
+    welcome_as(app, with, who, None)
+}
+
+fn welcome_as(
+    app: &App,
+    with: &SignIn,
+    who: Visitor,
+    member: Option<&str>,
+) -> Result<Reply, Fault> {
+    let key = auth::sign_in_as(&app.hub, &with.device, member)?;
     if with.key {
         return Ok(json(StatusCode::OK, &DeviceKey { key }));
     }
@@ -164,8 +174,40 @@ async fn login(
         Ok(true) => {
             welcome(&app, &with, who).unwrap_or_else(|f| no(StatusCode::INTERNAL_SERVER_ERROR, f))
         }
-        Ok(false) => no(StatusCode::UNAUTHORIZED, Fault::WrongPassword),
+        Ok(false) => {
+            match crate::members::check_password(&app.hub, &with.name, with.password.clone()).await
+            {
+                Ok(Some(m)) => welcome_as(&app, &with, who, Some(&m.id))
+                    .unwrap_or_else(|f| no(StatusCode::INTERNAL_SERVER_ERROR, f)),
+                Ok(None) => no(StatusCode::UNAUTHORIZED, Fault::WrongPassword),
+                Err(f) => no(StatusCode::INTERNAL_SERVER_ERROR, f),
+            }
+        }
         Err(f) => no(StatusCode::INTERNAL_SERVER_ERROR, f),
+    }
+}
+
+/// Creates a member account from an invitation and signs it in.
+async fn join(
+    State(app): Shared,
+    ConnectInfo(peer): Peer,
+    headers: HeaderMap,
+    Json(with): Json<SignIn>,
+) -> Reply {
+    let who = app.who(peer, &headers);
+    if !app.logins.allow(who.address) {
+        return no(StatusCode::TOO_MANY_REQUESTS, Fault::TooMany);
+    }
+    let _guard = app.hub.sessions.write().await;
+    let password = with.password.clone();
+    match crate::members::create_from_invite(&app.hub, &with.code, &with.name, password).await {
+        Ok(member) => welcome_as(&app, &with, who, Some(&member.id))
+            .unwrap_or_else(|f| no(StatusCode::INTERNAL_SERVER_ERROR, f)),
+        Err(Fault::WrongPassword | Fault::BadCode | Fault::Gone) => {
+            no(StatusCode::UNAUTHORIZED, Fault::BadCode)
+        }
+        Err(Fault::WeakPassword) => no(StatusCode::BAD_REQUEST, Fault::WeakPassword),
+        Err(f) => no(StatusCode::BAD_REQUEST, f),
     }
 }
 
@@ -272,6 +314,8 @@ async fn hook(
 #[derive(serde::Deserialize)]
 struct Named {
     name: String,
+    #[serde(default)]
+    chat: String,
 }
 
 #[derive(serde::Deserialize)]
@@ -279,8 +323,25 @@ struct ImportAsk {
     kind: String,
 }
 
+fn owner_only(app: &App, device: &str) -> Result<(), Reply> {
+    match crate::members::for_device(&app.hub, device) {
+        Ok(None) => Ok(()),
+        Ok(Some(_)) => Err(word(StatusCode::FORBIDDEN, "Not allowed.\n")),
+        Err(Fault::Gone) => Err(word(StatusCode::UNAUTHORIZED, "Sign in first.\n")),
+        Err(_) => Err(word(StatusCode::INTERNAL_SERVER_ERROR, "Failed.\n")),
+    }
+}
+
 /// Reads a SKILL.md or a zip and shows what is in it. Nothing is added or run here.
-async fn skill_import(State(_app): Shared, Query(with): Query<ImportAsk>, body: Bytes) -> Reply {
+async fn skill_import(
+    State(app): Shared,
+    axum::Extension(Device(device)): axum::Extension<Device>,
+    Query(with): Query<ImportAsk>,
+    body: Bytes,
+) -> Reply {
+    if let Err(r) = owner_only(&app, &device) {
+        return r;
+    }
     match skills::preview_import(&with.kind, &body) {
         Ok(preview) => json(StatusCode::OK, &preview),
         Err(why) => no(StatusCode::BAD_REQUEST, Fault::Other(why)),
@@ -289,11 +350,39 @@ async fn skill_import(State(_app): Shared, Query(with): Query<ImportAsk>, body: 
 
 /// Saves a file under the hash of what is in it. As long as bytes keep coming it may
 /// take all the time it needs.
-async fn upload(State(app): Shared, Query(with): Query<Named>, body: Body) -> Reply {
+async fn upload(
+    State(app): Shared,
+    axum::Extension(Device(device)): axum::Extension<Device>,
+    Query(with): Query<Named>,
+    body: Body,
+) -> Reply {
+    let member = match crate::members::for_device(&app.hub, &device) {
+        Ok(m) => m,
+        Err(Fault::Gone) => return word(StatusCode::UNAUTHORIZED, "Sign in first.\n"),
+        Err(_) => return word(StatusCode::INTERNAL_SERVER_ERROR, "Failed.\n"),
+    };
+    let owner = if let Some(m) = &member {
+        if m.role != "member" {
+            return word(StatusCode::FORBIDDEN, "Not allowed.\n");
+        }
+        let Some(chat) = db(app.hub.store.chat(&with.chat)).ok().flatten() else {
+            return no(
+                StatusCode::BAD_REQUEST,
+                Fault::Other("member uploads need an own chat".into()),
+            );
+        };
+        if !app.hub.member_can_chat(m, &chat) {
+            return word(StatusCode::FORBIDDEN, "Not allowed.\n");
+        }
+        Some((m.id.clone(), chat.id.clone()))
+    } else {
+        None
+    };
     let pieces = body
         .into_data_stream()
         .map(|p| p.map_err(|e| e.to_string()));
-    match files::save(&app.hub, &with.name, pieces).await {
+    let owner_ref = owner.as_ref().map(|(m, c)| (m.as_str(), c.as_str()));
+    match files::save_owned(&app.hub, &with.name, pieces, owner_ref).await {
         Ok(file) => json(StatusCode::OK, &file),
         Err(why) => {
             let status = match why {
@@ -324,10 +413,35 @@ fn shown(mime: &str) -> bool {
 
 async fn download(
     State(app): Shared,
+    axum::Extension(Device(device)): axum::Extension<Device>,
     Path((id, name)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Reply {
     let gone = || word(StatusCode::NOT_FOUND, "Not found.\n");
+    let member = match crate::members::for_device(&app.hub, &device) {
+        Ok(m) => m,
+        Err(Fault::Gone) => return word(StatusCode::UNAUTHORIZED, "Sign in first.\n"),
+        Err(_) => return word(StatusCode::INTERNAL_SERVER_ERROR, "Failed.\n"),
+    };
+    let Ok(file_owner) = db(app.hub.store.file_owner(&id)) else {
+        return gone();
+    };
+    if let Some(m) = &member {
+        let Some((owner_member, chat_id)) = file_owner else {
+            return gone();
+        };
+        if owner_member != m.id {
+            return gone();
+        }
+        let Ok(Some(chat)) = db(app.hub.store.chat(&chat_id)) else {
+            return gone();
+        };
+        if !app.hub.member_can_chat(m, &chat) {
+            return gone();
+        }
+    } else if file_owner.is_some() {
+        return gone();
+    }
     let Ok(Some(size)) = app.hub.store.file(&id) else {
         return gone();
     };
@@ -408,7 +522,7 @@ const PING: Duration = Duration::from_secs(25);
 
 async fn talk(app: Arc<App>, device: String, ws: WebSocket) {
     let (mut out, mut inn) = ws.split();
-    let (id, mut lines) = {
+    let (id, mut lines, mut stopped) = {
         // Revocation may have completed between the HTTP check and the upgrade.
         let _guard = app.hub.sessions.read().await;
         if !app
@@ -419,7 +533,11 @@ async fn talk(app: Arc<App>, device: String, ws: WebSocket) {
         {
             return;
         }
-        app.hub.join(device.clone())
+        let member = match app.hub.member_for_device(&device) {
+            Ok(m) => m,
+            Err(_) => return,
+        };
+        app.hub.join(device.clone(), member)
     };
     let mut closing = app.closing.clone();
     let heard = Arc::new(std::sync::Mutex::new(Instant::now()));
@@ -427,28 +545,53 @@ async fn talk(app: Arc<App>, device: String, ws: WebSocket) {
         let heard = heard.clone();
         async move {
             let mut ping = tokio::time::interval(PING);
+            let mut access_changed = false;
             loop {
                 let frame = tokio::select! {
-                    line = lines.recv() => match line {
-                        Some(l) => Frame::Text(l.as_ref().into()),
-                        None => break,
-                    },
+                    biased;
+                    _ = async { let _ = stopped.wait_for(|c| *c).await; } => {
+                        access_changed = true;
+                        None
+                    }
+                    line = lines.recv() => line.map(|l| Frame::Text(l.as_ref().into())),
                     _ = ping.tick() => {
                         if heard.lock().is_ok_and(|h| h.elapsed() > PING * 3) {
-                            break;
+                            None
+                        } else {
+                            Some(Frame::Ping(Bytes::new()))
                         }
-                        Frame::Ping(Bytes::new())
                     }
-                    _ = closing.wait_for(|c| *c) => break,
+                    _ = closing.wait_for(|c| *c) => None,
                 };
+                let Some(frame) = frame else { break };
                 // One that takes nothing any more must not hold its place for ever.
-                match tokio::time::timeout(PING, out.send(frame)).await {
-                    Ok(Ok(())) => {}
-                    _ => return,
+                let sending = tokio::time::timeout(PING, out.send(frame));
+                tokio::select! {
+                    biased;
+                    _ = async { let _ = stopped.wait_for(|c| *c).await; } => {
+                        access_changed = true;
+                        break;
+                    }
+                    result = sending => match result {
+                        Ok(Ok(())) => {}
+                        _ => return,
+                    },
                 }
             }
-            let _ =
-                tokio::time::timeout(Duration::from_secs(1), out.send(Frame::Close(None))).await;
+            if access_changed || *stopped.borrow() {
+                let close = CloseFrame {
+                    code: 1008,
+                    reason: "access changed".into(),
+                };
+                let _ = tokio::time::timeout(
+                    Duration::from_secs(1),
+                    out.send(Frame::Close(Some(close))),
+                )
+                .await;
+            } else {
+                let _ = tokio::time::timeout(Duration::from_secs(1), out.send(Frame::Close(None)))
+                    .await;
+            }
         }
     };
     let reading = async {

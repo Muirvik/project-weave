@@ -3,7 +3,7 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out=${TALTHO_WIN_OUT:-"$root/.test/windows-build"}
-container=${TALTHO_WIN_CONTAINER:-we-d-win-build}
+container=${TALTHO_WIN_CONTAINER:-taltho-qa-win-build}
 if [ ! -f "$root/web/dist/index.html" ]; then
   echo "web/dist/index.html ontbreekt; draai eerst web/build.sh (wasm32, wasm-bindgen 0.2.131, binaryen)." >&2
   exit 1
