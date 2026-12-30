@@ -76,12 +76,70 @@ export function speechInfo(){
   });
   return div('set-list',check,output);
 }
+let desktopUpdateState=typeof window!=='undefined'?(window.__TALTHO_UPDATE_STATE__||null):null;
+const desktopUpdateListeners=new Set();
+if(typeof window!=='undefined'&&!window.__talthoUpdateListening){
+  window.__talthoUpdateListening=true;
+  window.addEventListener('taltho-desktop-update',e=>{
+    desktopUpdateState=e.detail||window.__TALTHO_UPDATE_STATE__||null;
+    for(const paint of [...desktopUpdateListeners])paint(desktopUpdateState);
+  });
+}
+const updateBusy=st=>!!st&&['checking','downloading','verifying','installing','restarting'].includes(st.phase);
+export function desktopUpdateText(st){
+  if(!st||!st.phase)return '';
+  const pct=st.percent!=null?' '+st.percent+'%':'';
+  switch(st.phase){
+    case 'checking':return t('Controleren op updates...','Checking for updates...');
+    case 'downloading':return t('Downloaden...','Downloading...')+pct;
+    case 'verifying':return t('Checksum controleren...','Verifying checksum...');
+    case 'installing':return t('Bezig met installeren. Bevestig eventueel je wachtwoord in het systeemvenster.','Installing. Confirm your password in the system prompt if asked.');
+    case 'restarting':return t('Taltho wordt afgesloten en opnieuw gestart.','Taltho is closing and will start again.');
+    case 'uptodate':return t('Taltho is up to date.','Taltho is up to date.')+(st.version?' ('+st.version+')':'');
+    case 'error':return t('Bijwerken mislukt: ','Update failed: ')+(st.detail||t('Onbekende fout.','Unknown error.'));
+    default:return st.detail||'';
+  }
+}
 export function updates(c){
   const u=c.s.updates;
+  const desktop=typeof window!=='undefined'&&!!window.__TALTHO_DESKTOP__;
+  const selfUpdate=desktop?(window.__TALTHO_DESKTOP_SELF_UPDATE__||''):'';
   const latest=u.latest_version?(u.update_available?t('Nieuwe versie','New version'):t('Geen nieuwere versie','No newer version'))+' · '+u.latest_version:'';
+  const check=button(t('Versie controleren','Check version'),()=>c.write('check_updates',true));
+  let trigger=null,status=null,paint=()=>{};
+  if(selfUpdate){
+    const available=u.update_available&&u.latest_version;
+    trigger=el('button',{type:'button',class:available?'main':''},available?t('Nu updaten','Update now')+' · '+u.latest_version:t('Controleren en bijwerken','Check and update'));
+    status=el('p',{class:'hint',role:'status','aria-live':'polite'});
+    paint=st=>{
+      desktopUpdateState=st||desktopUpdateState;
+      status.textContent=desktopUpdateText(desktopUpdateState);
+      status.className=desktopUpdateState?.phase==='error'?'bad':'hint';
+      status.setAttribute('role',desktopUpdateState?.phase==='error'?'alert':'status');
+      trigger.disabled=updateBusy(desktopUpdateState);
+    };
+    trigger.onclick=()=>{
+      desktopUpdateState={phase:'checking'};
+      paint(desktopUpdateState);
+      location.href='https://taltho-notify.invalid/update';
+    };
+    const listener=st=>{
+      if(!status.isConnected){desktopUpdateListeners.delete(listener);return}
+      paint(st);
+    };
+    desktopUpdateListeners.add(listener);
+    paint(desktopUpdateState);
+  }
+  const help=desktop
+    ?(selfUpdate
+      ?t('De desktop-app controleert de nieuwste versie op GitHub, downloadt het pakket, controleert de SHA-256-checksum en installeert de update. Je gegevens en gesprekken blijven staan.','The desktop app checks the latest version on GitHub, downloads the package, verifies the SHA-256 checksum and installs the update. Your data and chats stay.')
+      :t('Automatisch bijwerken kan alleen in de officiele Arch/CachyOS-pakketinstallatie. Werk deze kopie anders bij via de releasepagina.','Automatic updates are only available in the official Arch/CachyOS package installation. Update this copy manually through the release page instead.'))
+    :t('De server vraagt versiegegevens op bij de ingestelde bron, standaard GitHub. Alleen de host kan installeren.','The server contacts its configured release source, GitHub by default. Installation is managed on the host.');
+  const control=trigger?actions(check,trigger):check;
   return [section(c.s.server.server_name,
-    note(t('De server vraagt versiegegevens op bij de ingestelde bron, standaard GitHub. Alleen de host kan installeren.','The server contacts its configured release source, GitHub by default. Installation is managed on the host.')),
-    row('Taltho '+u.current_version,button(t('Versie controleren','Check version'),()=>c.write('check_updates',true)),date(u.checked_at)),
+    note(help),
+    row('Taltho '+u.current_version,control,date(u.checked_at)),
+    status,
     u.check_error?el('p',{class:'bad',role:'alert'},u.check_error):latest?el('strong',{},latest):null,
-    note(u.detail),!u.check_error&&safeUrl(u.release_url)?visit(u.release_url,t('Versie-informatie','Release notes')):null)];
+    desktop?null:note(u.detail),!u.check_error&&safeUrl(u.release_url)?visit(u.release_url,t('Versie-informatie','Release notes')):null)];
 }

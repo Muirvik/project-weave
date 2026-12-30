@@ -15,7 +15,7 @@ mode = "shielded"
 
 [boxes]
 # Alleen `taltho boxes` gebruikt dit. De web-server krijgt nooit de Docker-verbinding.
-image = "taltho-box:0.3.1"
+image = "taltho-box:0.3.2"
 name_prefix = "taltho-box"
 memory_mb = 1024
 cpus = 2.0

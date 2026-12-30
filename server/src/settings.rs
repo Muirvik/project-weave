@@ -2308,7 +2308,7 @@ mod tests {
         );
         let u = crate::updates::view(&hub).unwrap();
         assert!(u.host_managed);
-        assert!(u.detail.contains("does not download"));
+        assert!(u.detail.contains("desktop app updates itself"));
         let ed = save_external_desktop(
             &hub,
             "d",

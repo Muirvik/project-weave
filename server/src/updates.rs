@@ -44,23 +44,36 @@ fn safe_url(raw: &str) -> Result<String, String> {
     Ok(url.to_string())
 }
 
+/// Four numbers plus a release revision: `0.3.1-r2` and `0.3.1-linux.2` come after `0.3.1`.
 fn version_parts(text: &str) -> Vec<u64> {
     let raw = text.trim().trim_start_matches('v');
-    raw.split(['-', '+'])
-        .next()
-        .unwrap_or("")
+    let raw = raw.split('+').next().unwrap_or("");
+    let (main, extra) = raw.split_once('-').unwrap_or((raw, ""));
+    let mut parts: Vec<u64> = main
         .split('.')
         .take(4)
         .map(|p| p.parse::<u64>().unwrap_or(0))
-        .collect()
+        .collect();
+    parts.resize(4, 0);
+    parts.push(revision(extra));
+    parts
+}
+
+/// The number at the end of a release suffix such as `r2` or `linux.2`; 0 when there is none.
+fn revision(extra: &str) -> u64 {
+    let digits: String = extra
+        .chars()
+        .rev()
+        .take_while(char::is_ascii_digit)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    digits.parse().unwrap_or(0)
 }
 
 fn newer(latest: &str, current: &str) -> bool {
-    let mut a = version_parts(latest);
-    let mut b = version_parts(current);
-    a.resize(4, 0);
-    b.resize(4, 0);
-    a > b
+    version_parts(latest) > version_parts(current)
 }
 
 pub fn compare(latest: &str, current: &str) -> bool {
@@ -217,7 +230,7 @@ pub fn view(hub: &Hub) -> Result<UpdateView, Fault> {
     } else if !latest.is_empty() {
         if available {
             format!(
-                "Update {latest} is available. This installation is managed by its host or package manager; Taltho does not download or install updates by itself."
+                "Update {latest} is available. Update the server on its host with `taltho update`; the desktop app updates itself with its own button."
             )
         } else {
             format!(
@@ -225,7 +238,7 @@ pub fn view(hub: &Hub) -> Result<UpdateView, Fault> {
             )
         }
     } else {
-        "This installation is managed by its host or package manager. Taltho does not download or install updates by itself.".into()
+        "The server is updated on its host with `taltho update`. The desktop app updates itself with its own button.".into()
     };
     Ok(UpdateView {
         current_version: env!("CARGO_PKG_VERSION").into(),
@@ -252,6 +265,16 @@ mod tests {
         assert!(!compare("0.3.0", "0.3.1"));
         assert!(!compare("", "0.3.1"));
         assert!(!compare("nonsense", "0.3.1"));
+    }
+
+    #[test]
+    fn release_revisions_count() {
+        assert!(compare("v0.3.1-r2", "0.3.1"));
+        assert!(compare("0.3.1-linux.2", "0.3.1-linux.1"));
+        assert!(compare("0.3.2", "0.3.1-r9"));
+        assert!(!compare("0.3.1-r2", "0.3.1-r2"));
+        assert!(!compare("0.3.1", "0.3.1-r2"));
+        assert!(!compare("0.3.1-beta", "0.3.1"));
     }
 
     #[test]

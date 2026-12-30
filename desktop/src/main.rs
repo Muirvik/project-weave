@@ -8,6 +8,7 @@ mod buildbox;
 mod config;
 mod local;
 mod programs;
+mod updater;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -58,6 +59,8 @@ struct Inner {
     progress: String,
     quitting: bool,
     keep_tray: bool,
+    update_running: bool,
+    update_status: Option<updater::UpdateSnapshot>,
 }
 
 struct AppState {
@@ -306,7 +309,7 @@ fn stop_local(app: &AppHandle) {
     }
 }
 
-fn quit_app(app: &AppHandle) {
+pub(crate) fn quit_app(app: &AppHandle) {
     {
         let state = app.state::<AppState>();
         let mut inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -314,6 +317,81 @@ fn quit_app(app: &AppHandle) {
     }
     stop_local(app);
     std::process::exit(0);
+}
+
+fn update_script(snapshot: &updater::UpdateSnapshot) -> Option<String> {
+    let json = serde_json::to_string(snapshot).ok()?;
+    Some(format!(
+        "window.__TALTHO_UPDATE_STATE__={json};window.dispatchEvent(new CustomEvent('taltho-desktop-update',{{detail:window.__TALTHO_UPDATE_STATE__}}));"
+    ))
+}
+
+fn emit_update(app: &AppHandle, snapshot: updater::UpdateSnapshot) {
+    if let Some(state) = app.try_state::<AppState>() {
+        let mut inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.update_status = Some(snapshot.clone());
+    }
+    let Some(script) = update_script(&snapshot) else { return };
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(window) = handle.get_webview_window("main") {
+            let _ = window.eval(&script);
+        }
+    });
+}
+
+fn start_desktop_update(app: AppHandle) {
+    let kind = updater::self_update_kind();
+    {
+        let state = app.state::<AppState>();
+        let mut inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if inner.update_running {
+            return;
+        }
+        inner.update_running = true;
+    }
+    if kind.is_empty() {
+        emit_update(
+            &app,
+            updater::snapshot(
+                "error",
+                "",
+                None,
+                "automatic updates are not available for this installation",
+            ),
+        );
+        let state = app.state::<AppState>();
+        state
+            .inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .update_running = false;
+        return;
+    }
+    let handle = app.clone();
+    let result = updater::run(&handle, kind, |snap| emit_update(&handle, snap));
+    if let Err(err) = result {
+        let version = handle
+            .try_state::<AppState>()
+            .and_then(|state| {
+                state
+                    .inner
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .update_status
+                    .as_ref()
+                    .map(|s| s.version.clone())
+            })
+            .unwrap_or_default();
+        emit_update(&handle, updater::snapshot("error", version, None, err));
+    }
+    if let Some(state) = handle.try_state::<AppState>() {
+        state
+            .inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .update_running = false;
+    }
 }
 
 fn menu_action(app: &AppHandle, id: &str) {
@@ -1001,8 +1079,14 @@ fn startup(app: &tauri::App) {
 
 fn desktop_init_script(notify_text: bool) -> String {
     let lang = if config::dutch() { "nl" } else { "en" };
+    let kind = updater::self_update_kind();
+    let version = env!("CARGO_PKG_VERSION");
+    let q = |text: &str| serde_json::to_string(text).unwrap_or_else(|_| "\"\"".into());
     format!(
-        "(function(){{window.__TALTHO_DESKTOP__=true;window.__TALTHO_DESKTOP_LANG__='{lang}';window.__TALTHO_DESKTOP_NOTIFY_TEXT__={notify_text};}})();"
+        "(function(){{window.__TALTHO_DESKTOP__=true;window.__TALTHO_DESKTOP_LANG__={};window.__TALTHO_DESKTOP_NOTIFY_TEXT__={notify_text};window.__TALTHO_DESKTOP_SELF_UPDATE__={};window.__TALTHO_DESKTOP_VERSION__={};}})();",
+        q(lang),
+        q(kind),
+        q(version),
     )
 }
 
@@ -1036,6 +1120,19 @@ fn create_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             if here && payload.event() == tauri::webview::PageLoadEvent::Finished {
                 let enabled = notification_allowed_text(&load_handle);
                 let _ = webview.eval(format!("window.__TALTHO_DESKTOP_NOTIFY_TEXT__={enabled}"));
+                let status = load_handle.try_state::<AppState>().and_then(|state| {
+                    state
+                        .inner
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .update_status
+                        .clone()
+                });
+                if let Some(status) = status
+                    && let Some(script) = update_script(&status)
+                {
+                    let _ = webview.eval(&script);
+                }
             }
             if payload.event() == tauri::webview::PageLoadEvent::Finished
                 && !first_load.swap(true, Ordering::SeqCst)
@@ -1103,6 +1200,11 @@ fn create_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                             let _ = config::save(cfg);
                         }
                     }
+                    return false;
+                }
+                if path == "update" {
+                    let app = handle.clone();
+                    std::thread::spawn(move || start_desktop_update(app));
                     return false;
                 }
                 let away = handle.get_webview_window("main").is_none_or(|w| {
@@ -1231,6 +1333,8 @@ fn main() {
             progress: String::new(),
             quitting: false,
             keep_tray,
+            update_running: false,
+            update_status: None,
         }),
     };
     let app = tauri::Builder::default()

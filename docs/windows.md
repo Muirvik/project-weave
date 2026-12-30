@@ -4,7 +4,7 @@
 
 ## Nederlands
 
-1. Download `TalthoSetup-0.3.1.exe` bij [Releases](https://github.com/Muirvik/taltho/releases). Staat daar nog niets, bouw hem dan zelf (zie onderaan).
+1. Download `TalthoSetup-0.3.2.exe` bij [Releases](https://github.com/Muirvik/taltho/releases). Staat daar nog niets, bouw hem dan zelf (zie onderaan).
 2. Open het bestand. Windows kan waarschuwen dat de maker onbekend is, want het programma is niet ondertekend. Controleer eerst of het SHA-256-getal klopt met `SHA256SUMS` van dezelfde release en kies dan **Meer informatie > Toch uitvoeren**. Je hebt geen beheerdersrechten nodig.
 3. Kies in het startscherm:
    - **Draai Taltho op deze computer**: alles draait op je pc, met volledige rechten. Vink *Ook voor andere apparaten in mijn thuisnetwerk* aan als je ook je telefoon of laptop wilt koppelen. Vraagt Windows Firewall om toestemming, kies dan alleen privénetwerken.
@@ -20,7 +20,7 @@ Zet *In het systeemvak blijven* en *Starten bij aanmelden* aan als Taltho altijd
 
 ## English
 
-1. Download `TalthoSetup-0.3.1.exe` from [Releases](https://github.com/Muirvik/taltho/releases). If nothing is there yet, build it yourself (see below).
+1. Download `TalthoSetup-0.3.2.exe` from [Releases](https://github.com/Muirvik/taltho/releases). If nothing is there yet, build it yourself (see below).
 2. Open the file. Windows may warn about an unknown publisher, because the program is not signed. First check that its SHA-256 matches `SHA256SUMS` of the same release, then choose **More info > Run anyway**. You need no administrator rights.
 3. On the start screen choose:
    - **Run Taltho on this computer**: everything runs on your PC, with full rights. Tick *Also for other devices in my home network* to pair your phone or laptop too. If Windows Firewall asks for permission, choose private networks only.
