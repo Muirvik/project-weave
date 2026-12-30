@@ -52,7 +52,7 @@ taltho-server uninstall   # weghalen; je gegevens blijven staan
 
 De back-up bevat de servergegevens, inclusief de kluissleutel. Bewaar de kopie privé. Werkmappen van afgeschermde agents staan in afzonderlijke Docker-volumes en vallen buiten deze kopie.
 
-**Had je deze app al onder de naam Kobot (tot versie 0.3.0)?** Voer het installatiecommando hierboven nog eens uit. Het vindt je installatie, vraagt of je wilt overzetten en neemt je agents, gesprekken, logins en adres mee. De oude gegevens blijven als kopie staan. De desktop-app zet je over door de nieuwe versie te installeren.
+**Had je deze app al onder de naam Kobot (tot versie 0.3.0)?** Gebruik dan het installatiecommando zonder `--fresh`: `curl -fsSL https://raw.githubusercontent.com/Muirvik/taltho/main/install.sh | bash`. Het vindt je installatie, vraagt of je wilt overzetten en neemt je agents, gesprekken, logins en adres mee. De oude gegevens blijven als kopie staan. De desktop-app zet je over door de nieuwe versie te installeren.
 
 ### Windows 11
 
@@ -120,7 +120,7 @@ taltho-server uninstall   # remove it; your data stays
 
 The backup includes server data and the vault key. Keep it private. Shielded agents have separate Docker volumes for their work folders. Back those up separately.
 
-**Did you already have this app under the name Kobot (until version 0.3.0)?** Run the install command above again. It finds your installation, asks if you want to move over and takes your agents, chats, logins and address along. The old data stays as a copy. For the desktop app, install the new version.
+**Did you already have this app under the name Kobot (until version 0.3.0)?** Run the install command without `--fresh`: `curl -fsSL https://raw.githubusercontent.com/Muirvik/taltho/main/install.sh | bash`. It finds your installation, asks if you want to move over and takes your agents, chats, logins and address along. The old data stays as a copy. For the desktop app, install the new version.
 
 ### Windows 11
 

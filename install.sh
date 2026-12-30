@@ -147,6 +147,7 @@ check_project() {
   [[ $PROJECT =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die "Ongeldige Docker-projectnaam." "Invalid Docker project name."
 }
 is_proxy() { [ "$1" = here ] || is_ip "$1"; }
+is_free_port() { [[ $1 =~ ^[0-9]+$ ]] && [ "$1" -ge 1024 ] && [ "$1" -le 65535 ] && ! port_used "$1"; }
 is_domain() { [[ $1 =~ ^([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+[a-zA-Z0-9-]{2,}$ ]] && ! is_ip "$1"; }
 one_of() { local v=$1; shift; local x; for x in "$@"; do [ "$v" != "$x" ] || return 0; done; return 1; }
 
@@ -725,7 +726,13 @@ install() {
     [[ $PORT =~ ^[0-9]+$ ]] && [ "$PORT" -ge 1024 ] && [ "$PORT" -le 65535 ] || die "--port is een getal van 1024 tot 65535." "--port is a number from 1024 to 65535."
     ! port_used "$PORT" || die "Poort $PORT is al in gebruik." "Port $PORT is in use."
   else
-    PORT=8790; while port_used "$PORT"; do PORT=$((PORT + 1)); done
+    local default_port=8790
+    while port_used "$default_port"; do default_port=$((default_port + 1)); done
+    if [ "$REACH" = proxy ] && [ "$YES" = 0 ]; then
+      fill PORT "$(t "Op welke poort moet Taltho luisteren? (1024 tot 65535):" "On which port should Taltho listen? (1024 to 65535):")" "$default_port" is_free_port
+    else
+      PORT=$default_port
+    fi
   fi
 
   ZONE=$(own_zone)
@@ -736,7 +743,8 @@ install() {
     say "Gebruiker $(id -un), map $BASE, poort $PORT." "User $(id -un), folder $BASE, port $PORT."
     case "$REACH" in
       home) say "Iedereen op je netwerk kan het inlogscherm bereiken. De verbinding is niet versleuteld." "Anyone on your network can reach sign-in. Traffic is not encrypted." ;;
-      domain|proxy) say "Webadres https://$DOMAIN" "Web address https://$DOMAIN" ;;
+      domain) say "Webadres https://$DOMAIN" "Web address https://$DOMAIN" ;;
+      proxy) say "Webadres https://$DOMAIN via proxy $PROXY (luistert op $(inside))." "Web address https://$DOMAIN via proxy $PROXY (listening on $(inside))." ;;
       *) say "Alleen op deze computer." "Only on this computer." ;;
     esac
     if [ "$RIGHTS" = full ]; then
