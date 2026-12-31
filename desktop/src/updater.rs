@@ -998,9 +998,9 @@ mod tests {
         );
         assert!(parse_release(br#"{"tag_name":"x/y","assets":[]}"#).is_err());
         let wrong = parse_release(
-            br#"{"tag_name":"v0.3.3","assets":[
-                {"name":"TalthoSetup-0.3.2.exe","browser_download_url":"https://github.com/Muirvik/taltho/releases/download/v0.3.3/TalthoSetup-0.3.2.exe","size":10},
-                {"name":"SHA256SUMS","browser_download_url":"https://github.com/Muirvik/taltho/releases/download/v0.3.3/SHA256SUMS","size":2}
+            br#"{"tag_name":"v0.3.4","assets":[
+                {"name":"TalthoSetup-0.3.2.exe","browser_download_url":"https://github.com/Muirvik/taltho/releases/download/v0.3.4/TalthoSetup-0.3.2.exe","size":10},
+                {"name":"SHA256SUMS","browser_download_url":"https://github.com/Muirvik/taltho/releases/download/v0.3.4/SHA256SUMS","size":2}
             ]}"#,
         )
         .unwrap();

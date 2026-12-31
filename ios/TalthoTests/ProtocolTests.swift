@@ -98,7 +98,7 @@ final class ProtocolTests: XCTestCase {
         {"event":{"account":{"id":"a1","service":"qwen_token_plan","name":"Qwen","kind":"key","status":"connected"}}}
         """.utf8))
         guard case .event(.account(let acc)) = accEv else { return XCTFail("Expected account event") }
-        XCTAssertEqual(acc.service, .qwenTokenPlan)
+        XCTAssertEqual(acc.service, .qwen)
         XCTAssertEqual(acc.kind, .key)
         XCTAssertEqual(acc.status, .connected)
 
@@ -186,6 +186,14 @@ final class ProtocolTests: XCTestCase {
         XCTAssertEqual(choices.first?.label, "Claude (Work)")
         XCTAssertFalse(choices[0].unlinked)
         XCTAssertTrue(choices[1].unlinked)
+
+        let fullChoices = TalthoHelpers.aiChoices(brains: brains, accounts: accounts, fullRights: true, current: "claude|a1", l: l)
+        XCTAssertEqual(fullChoices.map(\.value), ["claude|a1", "codex|local"])
+        let emptyFull = TalthoHelpers.aiChoices(brains: brains, accounts: [], fullRights: true, current: "", l: l)
+        XCTAssertEqual(emptyFull.map(\.value), ["claude|local", "codex|local"])
+        let legacyBrains = [Brain(id: "qwen", name: "Qwen"), Brain(id: "qwen_token_plan", name: "Qwen Token Plan")]
+        let legacyChoices = TalthoHelpers.aiChoices(brains: legacyBrains, accounts: [], fullRights: false, current: "", l: l)
+        XCTAssertEqual(legacyChoices.map(\.value), ["qwen|"])
 
         XCTAssertEqual(TalthoHelpers.fileKind(of: TalthoFile(id: "1", name: "doc.pdf", mime: "application/octet-stream", size: 10)), .pdf)
         XCTAssertEqual(TalthoHelpers.fileKind(of: TalthoFile(id: "2", name: "notes.md", mime: "text/markdown", size: 10)), .text)
@@ -398,7 +406,8 @@ extension ProtocolTests {
 
     func testFailoverNotice() {
         let nl = L10n(lang: .nl)
-        XCTAssertEqual(TalthoHelpers.routingNotice("#failover test", l: nl), "Reservemodel geprobeerd · test")
+        XCTAssertEqual(TalthoHelpers.routingNotice("#failover test", l: nl), "Reservemodel nam over · test")
+        XCTAssertEqual(TalthoHelpers.routingNotice("#failover test\tsmall\tWerk\t2", l: nl), "Reservemodel nam over · test · small · Werk")
         XCTAssertEqual(TalthoHelpers.routingNotice("#failoverX", l: nl), "#failoverX")
         XCTAssertEqual(TalthoHelpers.routingNotice("note", l: nl), "note")
     }
@@ -426,5 +435,34 @@ extension ProtocolTests {
         XCTAssertFalse(a.validRouting(in: []))
         a.fallbacks = [a.fallbacks[0], a.fallbacks[0]]
         XCTAssertFalse(a.validRouting(in: []))
+    }
+
+    func testQwenAccountModelsAndLegacyServiceNameDecodeToSingleQwen() throws {
+        let raw = #"{"id":"q1","service":"qwen_token_plan","name":"Qwen","kind":"key","status":"connected","base_url":"https://coding-intl.dashscope.aliyuncs.com/v1","model":"qwen3-coder-plus","models":["qwen3-coder-plus","qwen3.5-plus"]}"#
+        let acc = try JSONDecoder().decode(Account.self, from: Data(raw.utf8))
+        XCTAssertEqual(acc.service, .qwen)
+        XCTAssertEqual(AIService.allCases.map(\.title), ["Claude", "Codex", "Antigravity", "OpenCode", "Qwen"])
+        XCTAssertEqual(acc.base_url, "https://coding-intl.dashscope.aliyuncs.com/v1")
+        XCTAssertEqual(acc.model, "qwen3-coder-plus")
+        XCTAssertEqual(acc.models, ["qwen3-coder-plus", "qwen3.5-plus"])
+
+        let ans = try JSONDecoder().decode(AnswerPayload.self, from: Data(#"{"account_models":["qwen3-coder-plus","qwen3.5-plus"]}"#.utf8))
+        XCTAssertEqual(ans, .accountModels(["qwen3-coder-plus", "qwen3.5-plus"]))
+
+        let upd = try JSONEncoder().encode(AskPayload.updateAccountKey(
+            id: "q1",
+            key: "",
+            base_url: "https://coding-intl.dashscope.aliyuncs.com/v1",
+            model: "qwen3.5-plus",
+            models: ["qwen3.5-plus", "qwen3-max"],
+            provider: ""
+        ))
+        let updObj = try XCTUnwrap(JSONSerialization.jsonObject(with: upd) as? [String: [String: Any]])
+        XCTAssertEqual(updObj["update_account_key"]?["base_url"] as? String, "https://coding-intl.dashscope.aliyuncs.com/v1")
+        XCTAssertEqual(updObj["update_account_key"]?["models"] as? [String], ["qwen3.5-plus", "qwen3-max"])
+
+        let brainAsk = try JSONEncoder().encode(AskPayload.brain(id: "qwen", options: [:], account: "q1"))
+        let brainObj = try XCTUnwrap(JSONSerialization.jsonObject(with: brainAsk) as? [String: [String: Any]])
+        XCTAssertEqual(brainObj["brain"]?["account"] as? String, "q1")
     }
 }

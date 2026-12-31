@@ -11,7 +11,7 @@ mode = "shielded"
 container = true
 
 [boxes]
-image = "taltho-box:0.3.3"
+image = "taltho-box:0.3.4"
 name_prefix = "taltho-box"
 memory_mb = 1024
 cpus = 2.0
@@ -55,11 +55,5 @@ args = ["acp"]
 [[brain]]
 id = "qwen"
 name = "Qwen"
-command = "qwen"
-args = ["--acp"]
-
-[[brain]]
-id = "qwen_token_plan"
-name = "Qwen Token Plan"
 command = "qwen"
 args = ["--acp"]

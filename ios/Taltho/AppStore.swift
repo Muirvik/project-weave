@@ -609,12 +609,22 @@ final class AppStore: ObservableObject {
         return false
     }
 
-    func probeBrain(id: String, options: BrainOptions) async -> Brain? {
-        if case .brain(let b) = try? await askRaw(.brain(id: id, options: options)) {
-            upsertBrain(b)
+    func probeBrain(id: String, options: BrainOptions, account: String? = nil) async -> Brain? {
+        if case .brain(let b) = try? await askRaw(.brain(id: id, options: options, account: account)) {
+            if options.isEmpty && account == nil {
+                upsertBrain(b)
+            }
             return b
         }
         return nil
+    }
+
+    func fetchAccountModels(service: AIService, baseUrl: String, key: String, accountId: String?) async throws -> [String] {
+        let answer = try await askRaw(.accountModels(service: service, base_url: baseUrl, key: key, account_id: accountId))
+        if case .accountModels(let list) = answer {
+            return list
+        }
+        return []
     }
 
     func loadComputer(agentId: String) async -> ComputerStatus? {

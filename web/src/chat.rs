@@ -807,6 +807,7 @@ fn Model(chat: Memo<Chat>) -> impl IntoView {
             .unwrap_or_default()
     });
     let brain = Memo::new(move |_| agent.with(|a| a.brain.clone()));
+    let account = Memo::new(move |_| agent.with(|a| a.account.clone()));
     let has_brain = Memo::new(move |_| {
         w.brains
             .with(|l| brain.with(|id| crate::pages::known_brain(l, id)))
@@ -823,18 +824,25 @@ fn Model(chat: Memo<Chat>) -> impl IntoView {
             .with(|l| l.iter().find(|b| b.id == id).cloned())
             .unwrap_or_default();
         let picked = |category: &str| {
-            let s = b.settings.iter().find(|s| s.category == category)?;
-            let v = options
-                .with(|o| o.get(&s.id).cloned())
-                .unwrap_or(s.value.clone());
-            let v = v.as_str()?;
-            Some(
-                s.choices
-                    .iter()
-                    .find(|c| c.value == v)
-                    .map(|c| c.name.clone())
-                    .unwrap_or(v.to_string()),
-            )
+            if let Some(s) = b.settings.iter().find(|s| s.category == category) {
+                let v = options
+                    .with(|o| o.get(&s.id).cloned())
+                    .unwrap_or(s.value.clone());
+                let v = v.as_str()?;
+                return Some(
+                    s.choices
+                        .iter()
+                        .find(|c| c.value == v)
+                        .map(|c| c.name.clone())
+                        .unwrap_or(v.to_string()),
+                );
+            }
+            if category == "model" {
+                return options
+                    .with(|o| o.get("model").and_then(|v| v.as_str()).map(str::to_string))
+                    .filter(|m| !m.is_empty());
+            }
+            None
         };
         let parts: Vec<String> = [picked("model"), picked("thought_level")]
             .into_iter()
@@ -881,7 +889,7 @@ fn Model(chat: Memo<Chat>) -> impl IntoView {
                             }
                         }
                     >
-                        <Settings brain options change=save />
+                        <Settings brain account options change=save />
                         <button type="button" class="quiet" disabled=move || !own() on:click=move |_| save(Options::new())>{t("Zelfde als de agent", "Same as the agent")}</button>
                     </Show>
                 </div>

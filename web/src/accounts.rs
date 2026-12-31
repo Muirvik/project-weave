@@ -9,7 +9,8 @@ use crate::parts::{Go, Page, Sure};
 use crate::state::{Place, taltho};
 use crate::words::t;
 
-const PROVIDERS: [(&str, &str); 12] = [
+const PROVIDERS: [(&str, &str); 13] = [
+    ("opencode", "OpenCode Zen"),
     ("openai", "OpenAI"),
     ("anthropic", "Anthropic"),
     ("google", "Google"),
@@ -31,7 +32,7 @@ pub(crate) fn service_title(service: Service) -> &'static str {
         Service::Antigravity => "Antigravity",
         Service::Opencode => "OpenCode",
         Service::Qwen => "Qwen",
-        Service::QwenTokenPlan => "Qwen Token Plan",
+        Service::QwenTokenPlan => "Qwen",
     }
 }
 
@@ -76,9 +77,9 @@ impl Choice {
     }
 }
 
-/// "Claude (Werk)", but not "Claude (Claude 2)".
+/// "Claude (Werk)", but not "Claude (Claude 2)" or "Antigravity (Google Antigravity)".
 fn choice_label(brain: &str, account: &str) -> String {
-    if account.to_lowercase().starts_with(&brain.to_lowercase()) {
+    if account.to_lowercase().contains(&brain.to_lowercase()) {
         account.to_string()
     } else {
         format!("{brain} ({account})")
@@ -86,9 +87,16 @@ fn choice_label(brain: &str, account: &str) -> String {
 }
 
 /// Every AI that an agent can use. What the agent has now is always in the list.
+/// Connected accounts are the primary choices. A local login is only shown when it is
+/// already in use or when there is no connected account yet, so the list stays short.
 pub fn ai_choices(brains: &[Brain], accounts: &[Account], full: bool, now: &str) -> Vec<Choice> {
     let mut list = Vec::new();
+    let has_qwen = brains.iter().any(|b| b.id == "qwen");
     for b in brains {
+        // Older configurations kept Qwen Token Plan next to Qwen. They are one service now.
+        if b.id == "qwen_token_plan" && has_qwen {
+            continue;
+        }
         let service = Service::of_brain(&b.id);
         let fits: Vec<&Account> = accounts
             .iter()
@@ -114,7 +122,8 @@ pub fn ai_choices(brains: &[Brain], accounts: &[Account], full: bool, now: &str)
             }
         }
         let local = Choice::value(&b.id, LOCAL);
-        if service.is_some() && (full || local == now) {
+        let show_local = service.is_some() && (local == now || (full && !linked));
+        if show_local {
             list.push(Choice {
                 value: local,
                 label: format!(
@@ -132,7 +141,7 @@ pub fn ai_choices(brains: &[Brain], accounts: &[Account], full: bool, now: &str)
                 label: b.name.clone(),
                 unlinked: false,
             });
-        } else if !linked || none == now {
+        } else if (!linked && !show_local) || none == now {
             list.push(Choice {
                 value: none,
                 label: format!(
@@ -220,6 +229,12 @@ fn plain_note(note: &str) -> String {
             "The key is kept. The first message shows whether it works.",
         )
         .into()
+    } else if note.starts_with("Settings saved.") {
+        t(
+            "Instellingen opgeslagen. Klik op Controleren om het endpoint en de modellen te testen.",
+            "Settings saved. Press Check to verify the endpoint and models.",
+        )
+        .into()
     } else if note.starts_with("Only the stored credential files") {
         t(
             "De login is bewaard. Of hij werkt, blijkt bij het eerste bericht.",
@@ -234,7 +249,310 @@ fn plain_note(note: &str) -> String {
 }
 
 fn can_login(service: Service) -> bool {
-    !matches!(service, Service::Qwen | Service::QwenTokenPlan)
+    service.canonical() != Service::Qwen
+}
+
+fn has_endpoint_config(service: Service) -> bool {
+    service.canonical() == Service::Qwen
+}
+
+fn default_endpoint_placeholder(service: Service) -> &'static str {
+    match service.canonical() {
+        Service::Qwen => "https://coding-intl.dashscope.aliyuncs.com/v1",
+        _ => "https://...",
+    }
+}
+
+fn merge_model_list(list: &mut Vec<String>, items: &[String]) {
+    for raw in items {
+        let item = raw.trim();
+        if !item.is_empty() && !list.iter().any(|m| m == item) {
+            list.push(item.to_string());
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn endpoint_model_fields(
+    w: crate::state::Taltho,
+    service: Service,
+    account_id: Option<String>,
+    key: RwSignal<String>,
+    base_url: RwSignal<String>,
+    model: RwSignal<String>,
+    selected_models: RwSignal<Vec<String>>,
+    available_models: RwSignal<Vec<String>>,
+    busy: RwSignal<bool>,
+) -> impl IntoView {
+    let fetching = RwSignal::new(false);
+    let fetch_status = RwSignal::new(String::new());
+    let fetch_bad = RwSignal::new(false);
+    let custom_model = RwSignal::new(String::new());
+    let filter = RwSignal::new(String::new());
+    let acc_id = StoredValue::new(account_id);
+
+    let do_fetch = move || {
+        let url = base_url.get_untracked().trim().to_string();
+        let entered_key = key.get_untracked().trim().to_string();
+        let existing_id = acc_id.get_value();
+        if url.is_empty() {
+            fetch_bad.set(true);
+            fetch_status.set(
+                t(
+                    "Vul eerst de endpoint-URL in.",
+                    "Enter the endpoint URL first.",
+                )
+                .into(),
+            );
+            return;
+        }
+        if entered_key.is_empty() && existing_id.is_none() {
+            fetch_bad.set(true);
+            fetch_status.set(t("Vul eerst de API-sleutel in.", "Enter the API key first.").into());
+            return;
+        }
+        w.once(fetching, async move {
+            fetch_bad.set(false);
+            fetch_status.set(t("Modellen ophalen...", "Fetching models...").into());
+            match crate::line::ask(Ask::AccountModels {
+                service,
+                base_url: url,
+                key: entered_key,
+                account_id: existing_id,
+            })
+            .await
+            {
+                Ok(Answer::AccountModels(found)) => {
+                    if found.is_empty() {
+                        fetch_bad.set(false);
+                        fetch_status.set(
+                            t(
+                                "Endpoint bereikbaar, maar er kwamen geen modellen terug. Voeg modellen hieronder handmatig toe.",
+                                "Endpoint reached, but no models were returned. Add models manually below.",
+                            )
+                            .into(),
+                        );
+                    } else {
+                        let count = found.len();
+                        available_models.update(|list| merge_model_list(list, &found));
+                        if selected_models.with_untracked(Vec::is_empty) {
+                            let initial: Vec<String> = found.iter().take(12).cloned().collect();
+                            if model.get_untracked().trim().is_empty()
+                                && let Some(first) = initial.first()
+                            {
+                                model.try_set(first.clone());
+                            }
+                            selected_models.try_set(initial);
+                        } else if model.get_untracked().trim().is_empty()
+                            && let Some(first) = selected_models.with_untracked(|l| l.first().cloned())
+                        {
+                            model.try_set(first);
+                        }
+                        fetch_bad.set(false);
+                        fetch_status.set(
+                            t(
+                                "{} modellen opgehaald. Vink hieronder aan welke je wilt gebruiken.",
+                                "Fetched {} models. Check the ones you want to use below.",
+                            )
+                            .replace("{}", &count.to_string()),
+                        );
+                    }
+                }
+                Ok(_) => {
+                    fetch_bad.set(true);
+                    fetch_status.set(t("Onverwacht antwoord van de server.", "Unexpected server reply.").into());
+                }
+                Err(why) => {
+                    fetch_bad.set(true);
+                    fetch_status.set(crate::words::fault(&why));
+                }
+            }
+        });
+    };
+
+    let add_custom = move || {
+        let raw = custom_model.get_untracked();
+        let added: Vec<String> = raw
+            .split([',', '\n'])
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect();
+        if added.is_empty() {
+            return;
+        }
+        available_models.update(|l| merge_model_list(l, &added));
+        selected_models.update(|l| merge_model_list(l, &added));
+        if model.get_untracked().trim().is_empty()
+            && let Some(first) = added.first()
+        {
+            model.try_set(first.clone());
+        }
+        custom_model.try_set(String::new());
+    };
+
+    let toggle_model = move |name: String, checked: bool| {
+        selected_models.update(|list| {
+            if checked {
+                if !list.iter().any(|m| m == &name) {
+                    list.push(name.clone());
+                }
+            } else {
+                list.retain(|m| m != &name);
+            }
+        });
+        let cur = model.get_untracked();
+        let still_selected = selected_models.with_untracked(|l| l.iter().any(|m| m == &cur));
+        if !still_selected {
+            let next = selected_models
+                .with_untracked(|l| l.first().cloned())
+                .unwrap_or_default();
+            model.try_set(next);
+        }
+    };
+
+    let all_pool = Memo::new(move |_| {
+        let mut pool = available_models.get();
+        let sel = selected_models.get();
+        merge_model_list(&mut pool, &sel);
+        let cur = model.get();
+        if !cur.trim().is_empty() {
+            merge_model_list(&mut pool, &[cur]);
+        }
+        pool
+    });
+    let many_models = Memo::new(move |_| all_pool.with(|l| l.len() > 8));
+
+    view! {
+        <label class="field">
+            <span>{t("Endpoint-URL", "Endpoint URL")}</span>
+            <div class="row">
+                <input
+                    type="url"
+                    placeholder=default_endpoint_placeholder(service)
+                    autocomplete="off"
+                    bind:value=base_url
+                />
+                <button
+                    type="button"
+                    disabled=move || busy.get() || fetching.get()
+                    on:click=move |_| do_fetch()
+                >{move || if fetching.get() { t("Ophalen...", "Fetching...") } else { t("Modellen ophalen", "Fetch models") }}</button>
+            </div>
+            <small class="hint">{t(
+                "OpenAI-compatible basisadres (bijv. https://coding-intl.dashscope.aliyuncs.com/v1 of je eigen endpoint).",
+                "OpenAI-compatible base URL (e.g. https://coding-intl.dashscope.aliyuncs.com/v1 or your own endpoint)."
+            )}</small>
+        </label>
+        <Show when=move || !fetch_status.with(String::is_empty)>
+            <small class:bad=move || fetch_bad.get() class="hint">{move || fetch_status.get()}</small>
+        </Show>
+        <div class="field">
+            <span>{move || {
+                let count = selected_models.with(Vec::len);
+                if count == 0 {
+                    t("Modellen", "Models").to_string()
+                } else {
+                    format!("{} ({count})", t("Geselecteerde modellen", "Selected models"))
+                }
+            }}</span>
+            <Show when=move || !all_pool.with(Vec::is_empty)>
+                <div class="model-picker">
+                    <Show when=move || many_models.get()>
+                        <input
+                            type="search"
+                            placeholder=t("Filter modellen...", "Filter models...")
+                            autocomplete="off"
+                            bind:value=filter
+                        />
+                    </Show>
+                    <div class="row">
+                        <button type="button" class="quiet" on:click=move |_| {
+                            let visible: Vec<String> = all_pool.get_untracked();
+                            let capped: Vec<String> = visible.into_iter().take(100).collect();
+                            if model.get_untracked().trim().is_empty()
+                                && let Some(first) = capped.first()
+                            {
+                                model.try_set(first.clone());
+                            }
+                            selected_models.set(capped);
+                        }>{t("Alles selecteren", "Select all")}</button>
+                        <button type="button" class="quiet" on:click=move |_| {
+                            selected_models.set(Vec::new());
+                            model.set(String::new());
+                        }>{t("Niets", "Clear")}</button>
+                    </div>
+                    <div class="model-check-list">
+                        {move || {
+                            let q = filter.get().trim().to_lowercase();
+                            let picked = selected_models.get();
+                            all_pool
+                                .get()
+                                .into_iter()
+                                .filter(|m| q.is_empty() || m.to_lowercase().contains(&q))
+                                .map(|m| {
+                                    let is_checked = picked.iter().any(|p| p == &m);
+                                    let name_for_cb = m.clone();
+                                    view! {
+                                        <label class="model-check">
+                                            <input
+                                                type="checkbox"
+                                                prop:checked=is_checked
+                                                on:change=move |e| toggle_model(name_for_cb.clone(), event_target_checked(&e))
+                                            />
+                                            <span>{m}</span>
+                                        </label>
+                                    }
+                                })
+                                .collect_view()
+                        }}
+                    </div>
+                </div>
+            </Show>
+            <div class="row">
+                <input
+                    type="text"
+                    placeholder=t("Model handmatig toevoegen (bijv. qwen3-coder-plus)", "Add model manually (e.g. qwen3-coder-plus)")
+                    autocomplete="off"
+                    bind:value=custom_model
+                    on:keydown=move |e| {
+                        if e.key() == "Enter" {
+                            e.prevent_default();
+                            add_custom();
+                        }
+                    }
+                />
+                <button type="button" on:click=move |_| add_custom()>{t("Toevoegen", "Add")}</button>
+            </div>
+        </div>
+        <Show
+            when=move || !selected_models.with(Vec::is_empty)
+            fallback=move || view! {
+                <label class="field">
+                    <span>{t("Standaardmodel", "Default model")}</span>
+                    <input type="text" placeholder="qwen3-coder-plus" autocomplete="off" bind:value=model />
+                </label>
+            }
+        >
+            <label class="field">
+                <span>{t("Standaardmodel", "Default model")}</span>
+                <select on:change=move |e| model.set(event_target_value(&e))>
+                    {move || {
+                        let cur = model.get();
+                        selected_models
+                            .get()
+                            .into_iter()
+                            .map(|m| {
+                                let selected = m == cur;
+                                let val = m.clone();
+                                view! { <option value=val prop:selected=selected>{m}</option> }
+                            })
+                            .collect_view()
+                    }}
+                </select>
+            </label>
+        </Show>
+    }
 }
 
 fn wants_code(service: Service) -> bool {
@@ -413,16 +731,88 @@ fn account_row(w: crate::state::Taltho, a: Account) -> impl IntoView {
             }
         });
     };
+    let is_key_account = a.kind == AccountKind::Key;
+    let service = a.service.canonical();
+    let edit_open = RwSignal::new(false);
+    let edit_key = RwSignal::new(String::new());
+    let edit_base_url = RwSignal::new(a.base_url.clone());
+    let edit_model = RwSignal::new(a.model.clone());
+    let edit_selected_models = RwSignal::new(a.models.clone());
+    let edit_available_models = RwSignal::new(a.models.clone());
+    let edit_provider = RwSignal::new(if a.provider.is_empty() {
+        "openai".to_string()
+    } else {
+        a.provider.clone()
+    });
+    let init_url = StoredValue::new(a.base_url.clone());
+    let init_model = StoredValue::new(a.model.clone());
+    let init_models = StoredValue::new(a.models.clone());
+    let init_provider = StoredValue::new(if a.provider.is_empty() {
+        "openai".to_string()
+    } else {
+        a.provider.clone()
+    });
+    let save_edit = move || {
+        w.once(busy, async move {
+            let url = edit_base_url.get_untracked().trim().to_string();
+            let chosen_model = edit_model.get_untracked().trim().to_string();
+            let models = edit_selected_models.get_untracked();
+            if service == Service::Qwen
+                && (url.is_empty() || (chosen_model.is_empty() && models.is_empty()))
+            {
+                w.say(t(
+                    "Vul voor Qwen een endpoint-URL en minstens een model in.",
+                    "Enter an endpoint URL and at least one model for Qwen.",
+                ));
+                return;
+            }
+            if let Some(Answer::Account(updated)) = w
+                .ask(Ask::UpdateAccountKey {
+                    id: id.get_value(),
+                    key: edit_key.get_untracked().trim().to_string(),
+                    base_url: url,
+                    model: chosen_model,
+                    models,
+                    provider: edit_provider.get_untracked(),
+                })
+                .await
+            {
+                w.hear(Event::Account(updated));
+                edit_key.try_set(String::new());
+                edit_open.try_set(false);
+                w.say(t("Account bijgewerkt", "Account updated"));
+            }
+        });
+    };
     let extra: Vec<String> = if a.kind == AccountKind::Key {
         let mut parts = Vec::new();
         if !a.provider.is_empty() {
             parts.push(format!("{}: {}", t("Aanbieder", "Provider"), a.provider));
         }
         if !a.base_url.is_empty() {
-            parts.push(format!("{}: {}", t("Adres", "Address"), a.base_url));
+            parts.push(format!("{}: {}", t("Endpoint", "Endpoint"), a.base_url));
         }
         if !a.model.is_empty() {
-            parts.push(format!("{}: {}", t("Model", "Model"), a.model));
+            parts.push(format!(
+                "{}: {}",
+                t("Standaardmodel", "Default model"),
+                a.model
+            ));
+        }
+        if !a.models.is_empty() {
+            let preview: Vec<&str> = a.models.iter().take(4).map(String::as_str).collect();
+            let suffix = if a.models.len() > 4 {
+                format!(" +{}", a.models.len() - 4)
+            } else {
+                String::new()
+            };
+            parts.push(format!(
+                "{} ({}): {}{}",
+                t("Modellen", "Models"),
+                a.models.len(),
+                preview.join(", "),
+                suffix
+            ));
         }
         parts
     } else {
@@ -473,6 +863,36 @@ fn account_row(w: crate::state::Taltho, a: Account) -> impl IntoView {
                         <pre class="output">{raw.clone()}</pre>
                     </details>
                 })}
+                <Show when=move || is_key_account && edit_open.get()>
+                    <div class="form account-edit">
+                        <label class="field">
+                            <span>{t("Nieuwe sleutel (leeg laten om huidige te bewaren)", "New key (leave blank to keep current)")}</span>
+                            <input type="password" autocomplete="off" bind:value=edit_key />
+                        </label>
+                        {(service == Service::Opencode).then(|| view! {
+                            <label class="field"><span>{t("Aanbieder", "Provider")}</span>
+                                <select bind:value=edit_provider>
+                                    {PROVIDERS.iter().map(|(value, name)| view! { <option value=*value>{*name}</option> }).collect_view()}
+                                </select>
+                            </label>
+                        })}
+                        {has_endpoint_config(service).then(|| endpoint_model_fields(
+                            w,
+                            service,
+                            Some(id.get_value()),
+                            edit_key,
+                            edit_base_url,
+                            edit_model,
+                            edit_selected_models,
+                            edit_available_models,
+                            busy,
+                        ))}
+                        <div class="row end">
+                            <button type="button" class="main" disabled=move || busy.get() on:click=move |_| save_edit()>{t("Bewaar", "Save")}</button>
+                            <button type="button" class="quiet" on:click=move |_| edit_open.set(false)>{t("Annuleren", "Cancel")}</button>
+                        </div>
+                    </div>
+                </Show>
             </div>
             <div class="actions">
                 {(pending || login_problem).then(|| view! {
@@ -488,6 +908,20 @@ fn account_row(w: crate::state::Taltho, a: Account) -> impl IntoView {
                             w.go(Place::Agent(String::new()));
                         }>{t("Maak een agent hiermee", "Make an agent with it")}</button>
                     </Show>
+                })}
+                {(!pending && is_key_account).then(|| view! {
+                    <button type="button" aria-expanded=move || edit_open.get().to_string() on:click=move |_| {
+                        let opening = !edit_open.get_untracked();
+                        if opening {
+                            edit_key.set(String::new());
+                            edit_base_url.set(init_url.get_value());
+                            edit_model.set(init_model.get_value());
+                            edit_selected_models.set(init_models.get_value());
+                            edit_available_models.set(init_models.get_value());
+                            edit_provider.set(init_provider.get_value());
+                        }
+                        edit_open.set(opening);
+                    }>{t("Bewerken", "Edit")}</button>
                 })}
                 {(!pending).then(|| view! {
                     <button type="button" aria-expanded=move || editing.get().to_string() on:click=move |_| { new_name.set(first_name.get_value()); editing.update(|e| *e = !*e) }>{t("Naam aanpassen", "Change name")}</button>
@@ -572,6 +1006,8 @@ pub fn AccountsPage() -> impl IntoView {
     let key = RwSignal::new(String::new());
     let base_url = RwSignal::new(String::new());
     let model = RwSignal::new(String::new());
+    let selected_models = RwSignal::new(Vec::<String>::new());
+    let available_models = RwSignal::new(Vec::<String>::new());
     let provider = RwSignal::new("openai".to_string());
     let busy = RwSignal::new(false);
     let pick = move |service: Service| {
@@ -580,6 +1016,8 @@ pub fn AccountsPage() -> impl IntoView {
         key.try_set(String::new());
         base_url.try_set(String::new());
         model.try_set(String::new());
+        selected_models.try_set(Vec::new());
+        available_models.try_set(Vec::new());
         provider.try_set("openai".to_string());
     };
     let close = move || {
@@ -619,10 +1057,13 @@ pub fn AccountsPage() -> impl IntoView {
             }
             let address = base_url.get_untracked().trim().to_string();
             let which_model = model.get_untracked().trim().to_string();
-            if service == Service::Qwen && (address.is_empty() || which_model.is_empty()) {
+            let chosen_models = selected_models.get_untracked();
+            if service == Service::Qwen
+                && (address.is_empty() || (which_model.is_empty() && chosen_models.is_empty()))
+            {
                 w.say(t(
-                    "Vul voor Qwen een adres en een model in.",
-                    "Enter an address and a model for Qwen.",
+                    "Vul voor Qwen een endpoint-URL en minstens een model in.",
+                    "Enter an endpoint URL and at least one model for Qwen.",
                 ));
                 return;
             }
@@ -634,6 +1075,7 @@ pub fn AccountsPage() -> impl IntoView {
                     key: value,
                     base_url: address,
                     model: which_model,
+                    models: chosen_models,
                     provider: provider.get_untracked(),
                 })
                 .await
@@ -645,6 +1087,8 @@ pub fn AccountsPage() -> impl IntoView {
                 key.try_set(String::new());
                 base_url.try_set(String::new());
                 model.try_set(String::new());
+                selected_models.try_set(Vec::new());
+                available_models.try_set(Vec::new());
                 if !connected {
                     w.say(t("Sleutel bewaard in de kluis", "Key kept in the vault"));
                 }
@@ -685,14 +1129,17 @@ pub fn AccountsPage() -> impl IntoView {
                                     </select>
                                 </label>
                             })}
-                            {(service == Service::Qwen).then(|| view! {
-                                <label class="field"><span>{t("Adres van de dienst", "Service address")}</span>
-                                    <input type="url" placeholder="https://..." autocomplete="off" bind:value=base_url />
-                                </label>
-                                <label class="field"><span>{t("Model", "Model")}</span>
-                                    <input type="text" placeholder="qwen..." autocomplete="off" bind:value=model />
-                                </label>
-                            })}
+                            {has_endpoint_config(service).then(|| endpoint_model_fields(
+                                w,
+                                service,
+                                None,
+                                key,
+                                base_url,
+                                model,
+                                selected_models,
+                                available_models,
+                                busy,
+                            ))}
                             <div class="row end"><button type="button" disabled=move || busy.get() on:click=move |_| save_key()>{t("Sleutel bewaren", "Save key")}</button></div>
                         </div>
                     </details>
@@ -727,7 +1174,7 @@ pub fn AccountsPage() -> impl IntoView {
                     <div class="add-account">
                         <h2>{t("Welke AI wil je koppelen?", "Which AI do you want to connect?")}</h2>
                         <div class="row end service-pick">
-                            {[Service::Claude, Service::Codex, Service::Antigravity, Service::Opencode, Service::Qwen, Service::QwenTokenPlan]
+                            {[Service::Claude, Service::Codex, Service::Antigravity, Service::Opencode, Service::Qwen]
                                 .into_iter()
                                 .map(|s| view! {
                                     <button type="button" on:click=move |_| pick(s)>{service_title(s)}</button>
@@ -739,7 +1186,7 @@ pub fn AccountsPage() -> impl IntoView {
                     </div>
                 </Show>
                 {form}
-                <div class="list"><For each=move || w.accounts.get() key=|a| (a.id.clone(), a.name.clone(), a.status, a.detail.clone(), a.problem.clone(), a.note.clone(), a.generation, a.base_url.clone(), a.model.clone(), a.provider.clone()) let:a>
+                <div class="list"><For each=move || w.accounts.get() key=|a| (a.id.clone(), a.name.clone(), a.status, a.detail.clone(), a.problem.clone(), a.note.clone(), a.generation, a.base_url.clone(), a.model.clone(), a.models.clone(), a.provider.clone()) let:a>
                     {account_row(w, a)}
                 </For></div>
             </div>
@@ -805,13 +1252,40 @@ mod tests {
         assert_eq!(list[0].label, "Claude (Werk)");
         assert_eq!(list[1].label, "Claude 2");
         assert!(list[2].unlinked && !list[0].unlinked);
-        // The login of the computer itself only exists with full rights.
+        // Connected accounts stay clean: no extra local login for the same AI.
         let full = ai_choices(&brains, &accounts, true, "claude|a1");
-        assert!(values(&full).contains(&"claude|local"));
+        assert!(!values(&full).contains(&"claude|local"));
+        // Without any connected account there is one usable choice, not two.
+        let empty = ai_choices(&brains, &[], true, "");
+        assert_eq!(values(&empty), ["claude|local", "codex|local"]);
+        let shielded = ai_choices(&brains, &[], false, "");
+        assert_eq!(values(&shielded), ["claude|", "codex|"]);
+        // A local login is visible while it is selected.
+        assert!(
+            values(&ai_choices(&brains, &accounts, true, "claude|local")).contains(&"claude|local")
+        );
         // What an agent has now never disappears from the list.
         for now in ["claude|", "claude|a3", "claude|gone", "claude|local"] {
             assert!(values(&ai_choices(&brains, &accounts, false, now)).contains(&now));
         }
+    }
+
+    #[test]
+    fn legacy_qwen_brain_and_repeated_names_are_cleaned_up() {
+        let brains = [
+            brain("qwen", "Qwen"),
+            brain("qwen_token_plan", "Qwen Token Plan"),
+            brain("antigravity", "Antigravity"),
+        ];
+        let accounts = [account(
+            "g1",
+            "Google Antigravity",
+            Service::Antigravity,
+            AccountStatus::Connected,
+        )];
+        let list = ai_choices(&brains, &accounts, true, "antigravity|g1");
+        assert_eq!(values(&list), ["qwen|local", "antigravity|g1"]);
+        assert_eq!(list[1].label, "Google Antigravity");
     }
 
     #[test]

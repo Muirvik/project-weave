@@ -115,6 +115,7 @@ enum AnswerPayload: Decodable, Equatable, Sendable {
     case computer(ComputerStatus)
     case accounts([Account])
     case account(Account)
+    case accountModels([String])
     case files([FileEntry])
     case sshServers([SshServer])
     case sshServer(SshServer)
@@ -151,6 +152,7 @@ enum AnswerPayload: Decodable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case start, messages, agent, chat, brain, memories, routine, found, devices, pairing
         case computer, accounts, account, files
+        case accountModels = "account_models"
         case sshServers = "ssh_servers"
         case sshServer = "ssh_server"
         case sshHostKey = "ssh_host_key"
@@ -198,6 +200,7 @@ enum AnswerPayload: Decodable, Equatable, Sendable {
         else if let v = try c.decodeIfPresent(ComputerStatus.self, forKey: .computer) { self = .computer(v) }
         else if let v = try c.decodeIfPresent([Account].self, forKey: .accounts) { self = .accounts(v) }
         else if let v = try c.decodeIfPresent(Account.self, forKey: .account) { self = .account(v) }
+        else if let v = try c.decodeIfPresent([String].self, forKey: .accountModels) { self = .accountModels(v) }
         else if let v = try c.decodeIfPresent([FileEntry].self, forKey: .files) { self = .files(v) }
         else if let v = try c.decodeIfPresent([SshServer].self, forKey: .sshServers) { self = .sshServers(v) }
         else if let v = try c.decodeIfPresent(SshServer.self, forKey: .sshServer) { self = .sshServer(v) }
@@ -366,7 +369,7 @@ enum AskPayload: Encodable, Sendable {
     case deleteAgent(id: String)
     case saveChat(Chat)
     case deleteChat(id: String)
-    case brain(id: String, options: BrainOptions)
+    case brain(id: String, options: BrainOptions, account: String? = nil)
     case memories
     case saveMemory(MemoryItem)
     case deleteMemory(id: String)
@@ -385,7 +388,9 @@ enum AskPayload: Encodable, Sendable {
     case boxClear(agent: String)
     case accounts
     case startAccountLogin(service: AIService, name: String)
-    case accountKey(service: AIService, name: String, key: String, base_url: String, model: String, provider: String)
+    case accountKey(service: AIService, name: String, key: String, base_url: String, model: String, models: [String], provider: String)
+    case updateAccountKey(id: String, key: String, base_url: String, model: String, models: [String], provider: String)
+    case accountModels(service: AIService, base_url: String, key: String, account_id: String?)
     case retryAccount(id: String)
     case accountCode(id: String, code: String)
     case cancelAccount(id: String)
@@ -487,6 +492,8 @@ enum AskPayload: Encodable, Sendable {
         case boxClear = "box_clear"
         case startAccountLogin = "start_account_login"
         case accountKey = "account_key"
+        case updateAccountKey = "update_account_key"
+        case accountModels = "account_models"
         case retryAccount = "retry_account"
         case accountCode = "account_code"
         case cancelAccount = "cancel_account"
@@ -573,13 +580,15 @@ enum AskPayload: Encodable, Sendable {
     }
     private struct IdBody: Encodable { let id: String }
     private struct IdConfirmBody: Encodable { let id: String; let confirm: Bool }
-    private struct BrainBody: Encodable { let id: String; let options: BrainOptions }
+    private struct BrainBody: Encodable { let id: String; let options: BrainOptions; let account: String? }
     private struct TextBody: Encodable { let text: String }
     private struct PasswordBody: Encodable { let old: String; let new: String }
     private struct RightsBody: Encodable { let mode: RightsMode }
     private struct AgentBody: Encodable { let agent: String }
     private struct StartLoginBody: Encodable { let service: AIService; let name: String }
-    private struct AccountKeyBody: Encodable { let service: AIService; let name: String; let key: String; let base_url: String; let model: String; let provider: String }
+    private struct AccountKeyBody: Encodable { let service: AIService; let name: String; let key: String; let base_url: String; let model: String; let models: [String]; let provider: String }
+    private struct UpdateAccountKeyBody: Encodable { let id: String; let key: String; let base_url: String; let model: String; let models: [String]; let provider: String }
+    private struct AccountModelsBody: Encodable { let service: AIService; let base_url: String; let key: String; let account_id: String? }
     private struct AccountCodeBody: Encodable { let id: String; let code: String }
     private struct RenameBody: Encodable { let id: String; let name: String }
     private struct SudoBody: Encodable { let password: String }
@@ -673,8 +682,8 @@ enum AskPayload: Encodable, Sendable {
             var c = encoder.container(keyedBy: CodingKeys.self); try c.encode(v, forKey: .saveChat)
         case .deleteChat(let id):
             var c = encoder.container(keyedBy: CodingKeys.self); try c.encode(IdBody(id: id), forKey: .deleteChat)
-        case .brain(let id, let options):
-            var c = encoder.container(keyedBy: CodingKeys.self); try c.encode(BrainBody(id: id, options: options), forKey: .brain)
+        case .brain(let id, let options, let account):
+            var c = encoder.container(keyedBy: CodingKeys.self); try c.encode(BrainBody(id: id, options: options, account: account), forKey: .brain)
         case .saveMemory(let v):
             var c = encoder.container(keyedBy: CodingKeys.self); try c.encode(v, forKey: .saveMemory)
         case .deleteMemory(let id):
@@ -703,8 +712,12 @@ enum AskPayload: Encodable, Sendable {
             var c = encoder.container(keyedBy: CodingKeys.self); try c.encode(AgentBody(agent: agent), forKey: .boxClear)
         case .startAccountLogin(let service, let name):
             var c = encoder.container(keyedBy: CodingKeys.self); try c.encode(StartLoginBody(service: service, name: name), forKey: .startAccountLogin)
-        case .accountKey(let service, let name, let key, let base_url, let model, let provider):
-            var c = encoder.container(keyedBy: CodingKeys.self); try c.encode(AccountKeyBody(service: service, name: name, key: key, base_url: base_url, model: model, provider: provider), forKey: .accountKey)
+        case .accountKey(let service, let name, let key, let base_url, let model, let models, let provider):
+            var c = encoder.container(keyedBy: CodingKeys.self); try c.encode(AccountKeyBody(service: service, name: name, key: key, base_url: base_url, model: model, models: models, provider: provider), forKey: .accountKey)
+        case .updateAccountKey(let id, let key, let base_url, let model, let models, let provider):
+            var c = encoder.container(keyedBy: CodingKeys.self); try c.encode(UpdateAccountKeyBody(id: id, key: key, base_url: base_url, model: model, models: models, provider: provider), forKey: .updateAccountKey)
+        case .accountModels(let service, let base_url, let key, let account_id):
+            var c = encoder.container(keyedBy: CodingKeys.self); try c.encode(AccountModelsBody(service: service, base_url: base_url, key: key, account_id: account_id), forKey: .accountModels)
         case .retryAccount(let id):
             var c = encoder.container(keyedBy: CodingKeys.self); try c.encode(IdBody(id: id), forKey: .retryAccount)
         case .accountCode(let id, let code):
@@ -941,11 +954,21 @@ enum TalthoHelpers {
     static func routingNotice(_ text: String, l: L10n) -> String {
         let fields = text.split(separator: " ", maxSplits: 1)
         guard fields.first == "#failover" else { return text }
-        let title = l.t("Reservemodel geprobeerd", "Backup model attempted")
-        return fields.count > 1 ? title + " · " + fields[1] : title
+        let title = l.t("Reservemodel nam over", "Backup model took over")
+        guard fields.count > 1 else { return title }
+        let parts = fields[1].split(separator: "\t", omittingEmptySubsequences: false).map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+        var who = parts.first ?? ""
+        if parts.count > 1, !parts[1].isEmpty, parts[1] != "-", parts[1] != "default" {
+            who = who.isEmpty ? parts[1] : who + " · " + parts[1]
+        }
+        if parts.count > 2, !parts[2].isEmpty, parts[2] != "-" {
+            who = who.isEmpty ? parts[2] : who + " · " + parts[2]
+        }
+        return who.isEmpty ? title : title + " · " + who
     }
 
     static let openCodeProviders: [(id: String, name: String)] = [
+        ("opencode", "OpenCode Zen"),
         ("openai", "OpenAI"), ("anthropic", "Anthropic"), ("google", "Google"),
         ("openrouter", "OpenRouter"), ("deepseek", "DeepSeek"), ("xai", "xAI"),
         ("groq", "Groq"), ("mistral", "Mistral"), ("together", "Together"),
@@ -1017,13 +1040,16 @@ enum TalthoHelpers {
 
     static func aiChoices(brains: [Brain], accounts: [Account], fullRights: Bool, current: String, l: L10n) -> [AIChoice] {
         var list: [AIChoice] = []
+        let hasQwen = brains.contains { $0.id == "qwen" }
         for b in brains {
+            // Older configurations kept Qwen Token Plan next to Qwen. They are one service now.
+            if b.id == "qwen_token_plan" && hasQwen { continue }
             let service = AIService.ofBrain(b.id)
             let fits = accounts.filter { service != nil && $0.service == service }
             var linked = false
             for a in fits {
                 let value = AIChoice.encode(brain: b.id, account: a.id)
-                let label = a.name.lowercased().hasPrefix(b.name.lowercased()) ? a.name : "\(b.name) (\(a.name))"
+                let label = a.name.lowercased().contains(b.name.lowercased()) ? a.name : "\(b.name) (\(a.name))"
                 if a.status == .connected {
                     linked = true
                     list.append(AIChoice(value: value, label: label, unlinked: false))
@@ -1032,13 +1058,14 @@ enum TalthoHelpers {
                 }
             }
             let local = AIChoice.encode(brain: b.id, account: AIChoice.localToken)
-            if service != nil && (fullRights || local == current) {
+            let showLocal = service != nil && (local == current || (fullRights && !linked))
+            if showLocal {
                 list.append(AIChoice(value: local, label: "\(b.name) (\(l.t("login op deze computer", "login on this computer")))", unlinked: false))
             }
             let none = AIChoice.encode(brain: b.id, account: "")
             if service == nil {
                 list.append(AIChoice(value: none, label: b.name, unlinked: false))
-            } else if !linked || none == current {
+            } else if (!linked && !showLocal) || none == current {
                 list.append(AIChoice(value: none, label: "\(b.name) (\(l.t("nog niet gekoppeld", "not connected yet")))", unlinked: true))
             }
             if AIChoice.decode(current).brain == b.id && !list.contains(where: { $0.value == current }) {

@@ -303,23 +303,16 @@ mod tests {
     #[test]
     fn the_file_in_the_repo_works() {
         let c = Config::parse(include_str!("../../taltho.toml")).unwrap();
-        assert_eq!((c.work.most, c.brain.len()), (12, 6));
+        assert_eq!((c.work.most, c.brain.len()), (12, 5));
         assert_eq!(c.rights.mode, Some(RightsMode::Shielded));
         assert!(!c.rights.container);
         assert_eq!(
             c.brain.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(),
-            [
-                "claude",
-                "codex",
-                "antigravity",
-                "opencode",
-                "qwen",
-                "qwen_token_plan"
-            ]
+            ["claude", "codex", "antigravity", "opencode", "qwen"]
         );
         let boxed = Config::parse(include_str!("../../deploy/taltho-full.toml")).unwrap();
         assert!(boxed.rights.container);
-        assert_eq!(boxed.brain.len(), 6);
+        assert_eq!(boxed.brain.len(), 5);
     }
 
     #[test]

@@ -40,6 +40,8 @@ All questions, answers and events are in [`shared/src/lib.rs`](../shared/src/lib
 
 Each `Agent` also carries optional `parent` (the main agent ID when it is a sub-agent; one level deep) and `fallbacks` (an ordered list of up to 8 `AgentModel` entries `{brain, options, account, local_login}` tried in order when the primary model fails before output). Clients that edit an existing agent must preserve both fields.
 
+The Qwen key account supports a custom OpenAI-compatible `base_url`, a list of selectable `models` and a default `model`. Use `Ask::AccountModels` to fetch available models from `<base_url>/models` (with a pasted key or a stored `account_id`), `Ask::UpdateAccountKey` to edit an existing key account without re-entering the key, and pass optional `account` in `Ask::Brain` so model choices reflect that specific account.
+
 ## 3. Files
 
 `POST /files?name=photo.jpg` with the file as the body gives a file that you can put in `files` of `send`. Download it from `/files/ID/NAME`. Both need the `Authorization` header.

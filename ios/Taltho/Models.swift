@@ -15,9 +15,23 @@ enum AIService: String, Codable, CaseIterable, Identifiable, Equatable, Sendable
     case antigravity
     case opencode
     case qwen
-    case qwenTokenPlan = "qwen_token_plan"
 
     var id: String { rawValue }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        // Older servers and backups stored Qwen Token Plan as its own service.
+        // It is now the single Qwen service; accept the legacy name transparently.
+        if raw == "qwen_token_plan" || raw == "qwen-token-plan" {
+            self = .qwen
+            return
+        }
+        guard let value = AIService(rawValue: raw) else {
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Unknown AI service: \(raw)")
+        }
+        self = value
+    }
 
     var title: String {
         switch self {
@@ -26,12 +40,22 @@ enum AIService: String, Codable, CaseIterable, Identifiable, Equatable, Sendable
         case .antigravity: return "Antigravity"
         case .opencode: return "OpenCode"
         case .qwen: return "Qwen"
-        case .qwenTokenPlan: return "Qwen Token Plan"
         }
     }
 
     var canLogin: Bool {
-        self != .qwen && self != .qwenTokenPlan
+        self != .qwen
+    }
+
+    var hasEndpointConfig: Bool {
+        self == .qwen
+    }
+
+    var endpointPlaceholder: String {
+        switch self {
+        case .qwen: return "https://coding-intl.dashscope.aliyuncs.com/v1"
+        default: return "https://..."
+        }
     }
 
     var wantsCode: Bool {
@@ -40,7 +64,6 @@ enum AIService: String, Codable, CaseIterable, Identifiable, Equatable, Sendable
 
     static func ofBrain(_ id: String) -> AIService? {
         let lower = id.lowercased()
-        if lower.contains("token") && lower.contains("qwen") { return .qwenTokenPlan }
         if lower.contains("claude") { return .claude }
         if lower.contains("codex") { return .codex }
         if lower.contains("antigravity") { return .antigravity }
@@ -1078,6 +1101,7 @@ struct Account: Codable, Identifiable, Equatable, Sendable {
     let note: String
     let base_url: String
     let model: String
+    let models: [String]
     let provider: String
 
     init(
@@ -1094,6 +1118,7 @@ struct Account: Codable, Identifiable, Equatable, Sendable {
         note: String = "",
         base_url: String = "",
         model: String = "",
+        models: [String] = [],
         provider: String = ""
     ) {
         self.id = id
@@ -1109,6 +1134,7 @@ struct Account: Codable, Identifiable, Equatable, Sendable {
         self.note = note
         self.base_url = base_url
         self.model = model
+        self.models = models
         self.provider = provider
     }
 
@@ -1127,6 +1153,7 @@ struct Account: Codable, Identifiable, Equatable, Sendable {
         note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
         base_url = try c.decodeIfPresent(String.self, forKey: .base_url) ?? ""
         model = try c.decodeIfPresent(String.self, forKey: .model) ?? ""
+        models = try c.decodeIfPresent([String].self, forKey: .models) ?? []
         provider = try c.decodeIfPresent(String.self, forKey: .provider) ?? ""
     }
 }

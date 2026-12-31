@@ -899,3 +899,8 @@ summary::-webkit-details-marker { display: none; }
   color: var(--soft); font-size: .75rem; font-weight: 500;
 }
 .sub-meta { display: flex; flex-wrap: wrap; gap: .375rem; margin-top: .25rem; }
+.account-edit { margin-top: .75rem; padding-top: .75rem; border-top: 1px solid var(--line); }
+.model-picker { display: flex; flex-direction: column; gap: .5rem; }
+.model-check-list { display: flex; flex-direction: column; gap: .3rem; max-height: 14rem; overflow-y: auto; padding: .5rem .65rem; border: 1px solid var(--line); border-radius: .65rem; background: var(--bg); }
+.model-check { display: flex; align-items: center; gap: .5rem; cursor: pointer; font-size: .92rem; }
+.model-check input { width: auto; margin: 0; }

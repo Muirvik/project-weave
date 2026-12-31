@@ -75,7 +75,7 @@ Je kunt ook gewoon inloggen met je naam en wachtwoord. Gekoppelde apparaten zie 
 - **Sub-agents:** maak onder een hoofdagent een of meer sub-agents aan (elk met een eigen, eventueel goedkoper of sneller AI-model). De hoofdagent ziet zijn sub-agents automatisch en kan ze via `start_thread` aansturen voor deeltaken; het resultaat komt terug in het gesprek.
 - **Reservemodellen:** stel per agent (en per sub-agent) een volgorde van maximaal 8 reservemodellen in (AI, account en model/denkniveau). Valt het hoofdmodel uit door een fout, limiet of storing voordat er uitvoer is, dan schakelt Taltho automatisch over naar het volgende reservemodel.
 
-Een eigen iPhone- en iPad-app staat in `ios/`, zie [Taltho op iPhone en iPad](docs/ios.md). Wil je zelf een andere app verbinden, kijk dan bij [een eigen app verbinden](docs/app.md).
+Een eigen iPhone- en iPad-app staat in `ios/`, zie [Taltho op iPhone en iPad](docs/ios.md). Wil je zelf een andere app verbinden, kijk dan bij [een eigen app verbinden](docs/app.md). Agents zijn ook bereikbaar via het [AG-UI-protocol](docs/ag-ui.md) (`POST /ag-ui`, HTTP en SSE, versie 1.0).
 
 ### Veiligheid
 
@@ -150,7 +150,7 @@ You can also sign in with your name and password. Settings lists the paired devi
 - **Sub-agents:** create one or more sub-agents under a main agent, each with its own (optionally cheaper or faster) AI model. The main agent sees its sub-agents automatically and can steer them on subtasks via `start_thread`, receiving the result back in the chat.
 - **Backup models:** configure an ordered list of up to 8 backup models (AI, account, model and effort) per agent or sub-agent. If the primary model fails before producing output due to an error, rate limit or outage, Taltho automatically fails over to the next backup model.
 
-A native iPhone and iPad app lives in `ios/`, see [Taltho on iPhone and iPad](docs/ios.md). To connect an app of your own instead, see [connecting your own app](docs/app.md).
+A native iPhone and iPad app lives in `ios/`, see [Taltho on iPhone and iPad](docs/ios.md). To connect an app of your own instead, see [connecting your own app](docs/app.md). Agents are also available over the [AG-UI protocol](docs/ag-ui.md) (`POST /ag-ui`, HTTP and SSE, version 1.0).
 
 ### Safety
 

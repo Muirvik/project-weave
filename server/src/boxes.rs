@@ -2083,8 +2083,9 @@ pub async fn boxput(name: &str) -> Result<(), String> {
 fn login_target(service: &str, key: &str) -> Result<PathBuf, String> {
     let ok = match service {
         "claude" => key == ".credentials.json",
-        "codex" | "opencode" => key == "auth.json",
-        "qwen_token_plan" => key == ".qwen/settings.json",
+        "codex" => key == "auth.json",
+        "opencode" => key == "auth.json" || key == "auth-export.json",
+        "qwen" | "qwen_token_plan" => key == ".qwen/settings.json",
         "antigravity" => {
             (key.starts_with(".gemini/")
                 || key.starts_with(".config/antigravity/")
@@ -2123,8 +2124,12 @@ fn clear_login_files(service: &str) -> Result<(), String> {
     };
     match service {
         "claude" => remove(".credentials.json")?,
-        "codex" | "opencode" => remove("auth.json")?,
-        "qwen_token_plan" => remove(".qwen/settings.json")?,
+        "codex" => remove("auth.json")?,
+        "opencode" => {
+            remove("auth.json")?;
+            remove("auth-export.json")?;
+        }
+        "qwen" | "qwen_token_plan" => remove(".qwen/settings.json")?,
         "antigravity" => {
             for root in [
                 PathBuf::from(BOX_HOME).join(".gemini"),
@@ -2316,8 +2321,12 @@ pub async fn boxlogin(args: &[String]) -> Result<(), String> {
     };
     match service {
         "claude" => read(".credentials.json")?,
-        "codex" | "opencode" => read("auth.json")?,
-        "qwen_token_plan" => read(".qwen/settings.json")?,
+        "codex" => read("auth.json")?,
+        "opencode" => {
+            read("auth.json")?;
+            read("auth-export.json")?;
+        }
+        "qwen" | "qwen_token_plan" => read(".qwen/settings.json")?,
         "antigravity" => {
             for root in [
                 PathBuf::from(BOX_HOME).join(".gemini"),

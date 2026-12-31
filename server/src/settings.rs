@@ -501,15 +501,25 @@ pub fn stats(hub: &Hub) -> Result<ProfileStats, Fault> {
         }
         match &m.author {
             Author::Agent(id) => {
-                let failover_brain = m.parts.iter().find_map(|p| match p {
-                    Part::Notice { text, .. } => text
-                        .strip_prefix("#failover ")
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty()),
+                let failover = m.parts.iter().find_map(|p| match p {
+                    Part::Notice { text, .. } => text.strip_prefix("#failover ").and_then(|rest| {
+                        let mut fields = rest.split('\t');
+                        let brain = fields.next().unwrap_or("").trim().to_string();
+                        if brain.is_empty() {
+                            return None;
+                        }
+                        let model = fields
+                            .next()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty() && *s != "-" && *s != "default")
+                            .map(str::to_string);
+                        Some((brain, model))
+                    }),
                     _ => None,
                 });
+                let failover_brain = failover.as_ref().map(|(brain, _)| brain.clone());
                 let brain = failover_brain
-                    .map(str::to_string)
+                    .clone()
                     .or_else(|| agent_map.get(id).map(|a| a.brain.clone()))
                     .unwrap_or_default();
                 let provider = if brain.is_empty() {
@@ -519,14 +529,16 @@ pub fn stats(hub: &Hub) -> Result<ProfileStats, Fault> {
                 };
                 *providers.entry(provider).or_default() += tk;
                 let chat = chat_map.get(&m.chat);
-                let model = if let Some(fb_brain) = failover_brain {
-                    agent_map
-                        .get(id)
-                        .and_then(|a| a.fallbacks.iter().find(|f| f.brain == fb_brain))
-                        .and_then(|f| f.options.get("model"))
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("default")
-                        .to_string()
+                let model = if let Some((fb_brain, recorded_model)) = failover {
+                    recorded_model.unwrap_or_else(|| {
+                        agent_map
+                            .get(id)
+                            .and_then(|a| a.fallbacks.iter().find(|f| f.brain == fb_brain))
+                            .and_then(|f| f.options.get("model"))
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("default")
+                            .to_string()
+                    })
                 } else {
                     chat.and_then(|c| c.options.get("model"))
                         .and_then(|v| v.as_str())
@@ -1003,9 +1015,11 @@ pub fn provider_settings(hub: &Hub) -> Result<ProviderSettings, Fault> {
         Service::Antigravity,
         Service::Opencode,
         Service::Qwen,
-        Service::QwenTokenPlan,
     ] {
-        let n = accounts.iter().filter(|a| a.service == svc).count() as u32;
+        let n = accounts
+            .iter()
+            .filter(|a| a.service.canonical() == svc)
+            .count() as u32;
         if n > 0
             && !providers
                 .iter()
@@ -2541,6 +2555,78 @@ mod tests {
         ));
         assert!(notice_allowed(&hub, "phone", "answer", "chat1", Some("a2")));
         hub.test_close_app(app);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn usage_uses_recorded_fallback_model_for_same_brain() {
+        let dir = std::env::temp_dir().join(format!("taltho-settings-fb2-{}", random(6)));
+        std::fs::create_dir_all(dir.join("files")).unwrap();
+        let text = format!(
+            "listen='127.0.0.1:1'\ndata='{}'\nweb='/w'\nzone='Europe/Amsterdam'\ntrusted_proxy='127.0.0.1'\n[[brain]]\nid='plain'\nname='Plain'\ncommand='true'\n",
+            dir.display()
+        );
+        let config = Config::parse(&text).unwrap();
+        let store = Store::open(&dir.join("taltho.db")).unwrap();
+        store.claim("Sam", "$argon2id$x").unwrap();
+        store.set("rights_mode", Some("full")).unwrap();
+        let hub = Arc::new(Hub::new(config, store).unwrap());
+        let mut opts = Options::new();
+        opts.insert("model".into(), serde_json::json!("large"));
+        let mut large = Options::new();
+        large.insert("model".into(), serde_json::json!("large"));
+        let mut small = Options::new();
+        small.insert("model".into(), serde_json::json!("small"));
+        let a = hub
+            .save_agent(Agent {
+                name: "Lead".into(),
+                brain: "plain".into(),
+                options: opts,
+                fallbacks: vec![
+                    AgentModel {
+                        brain: "plain".into(),
+                        options: large,
+                        account: None,
+                        local_login: false,
+                    },
+                    AgentModel {
+                        brain: "plain".into(),
+                        options: small,
+                        account: None,
+                        local_login: false,
+                    },
+                ],
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let chat = hub
+            .store
+            .all::<Chat>()
+            .unwrap()
+            .into_iter()
+            .find(|c| c.kind == ChatKind::Direct && c.members.first() == Some(&a.id))
+            .unwrap();
+        hub.store
+            .add(&Message {
+                id: "fb2".into(),
+                chat: chat.id.clone(),
+                author: Author::Agent(a.id.clone()),
+                at: clock::now(),
+                parts: vec![
+                    Part::Text("Fallback answer content".into()),
+                    Part::Notice {
+                        level: Level::Info,
+                        text: "#failover plain\tsmall\t-\t2".into(),
+                    },
+                ],
+                state: MessageState::Done,
+                ..Default::default()
+            })
+            .unwrap();
+        let view = stats(&hub).unwrap();
+        assert!(view.models.iter().any(|m| m.name == "small" && m.value > 0));
+        assert!(!view.models.iter().any(|m| m.name == "large" && m.value > 0));
         let _ = std::fs::remove_dir_all(dir);
     }
 

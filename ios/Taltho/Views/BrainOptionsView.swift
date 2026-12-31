@@ -6,6 +6,7 @@ struct BrainOptionsSection: View {
     @EnvironmentObject private var store: AppStore
 
     let brainId: String
+    var accountId: String? = nil
     @Binding var options: BrainOptions
     var isNewAgent: Bool = false
 
@@ -49,6 +50,9 @@ struct BrainOptionsSection: View {
             seedFromCachedBrain()
             triggerProbe()
         }
+        .onChange(of: accountId) { _, _ in
+            triggerProbe()
+        }
         .onChange(of: options) { _, _ in
             triggerProbe()
         }
@@ -68,11 +72,12 @@ struct BrainOptionsSection: View {
         probeTask?.cancel()
         guard !brainId.isEmpty else { return }
         let currentBrain = brainId
+        let currentAccount = accountId
         let currentOptions = options
         probeTask = Task {
             loading = true
             defer { loading = false }
-            if let probed = await store.probeBrain(id: currentBrain, options: currentOptions) {
+            if let probed = await store.probeBrain(id: currentBrain, options: currentOptions, account: currentAccount) {
                 guard !Task.isCancelled else { return }
                 settings = probed.settings
                 problem = probed.problem
@@ -175,7 +180,7 @@ struct ChatModelSheet: View {
                                  "This agent has no AI chosen yet. Open Edit agent to choose an AI."))
                             .foregroundStyle(TalthoPalette.bad)
                     } else {
-                        BrainOptionsSection(brainId: agent.brain, options: $options)
+                        BrainOptionsSection(brainId: agent.brain, accountId: agent.account, options: $options)
                     }
                 }
                 .listRowBackground(TalthoPalette.raised)

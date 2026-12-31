@@ -2,10 +2,10 @@ Unicode True
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 !define APPNAME "Taltho"
-!define VERSION "0.3.3"
+!define VERSION "0.3.4"
 
 Name "Taltho"
-OutFile "TalthoSetup-0.3.3.exe"
+OutFile "TalthoSetup-0.3.4.exe"
 InstallDir "$LOCALAPPDATA\Programs\Taltho"
 InstallDirRegKey HKCU "Software\Taltho" "InstallDir"
 BrandingText "Taltho"

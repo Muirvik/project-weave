@@ -1,4 +1,4 @@
-// Complete AI Accounts management: Claude, Codex, Antigravity, OpenCode, Qwen & Qwen Token Plan (OAuth login & API key).
+// Complete AI Accounts management: Claude, Codex, Antigravity, OpenCode and Qwen (OAuth login & API key).
 
 import SwiftUI
 import UIKit
@@ -8,6 +8,7 @@ struct AccountsView: View {
     let onOpenNewAgent: () -> Void
 
     @State private var addingService: AIService?
+    @State private var editingAccount: Account?
     @State private var showServiceChooser: Bool = false
     @State private var confirmDelete: Account?
 
@@ -57,6 +58,9 @@ struct AccountsView: View {
                                 store.preferredAccountForNewAgent = account.id
                                 onOpenNewAgent()
                             },
+                            onEdit: {
+                                editingAccount = account
+                            },
                             onDisconnect: {
                                 confirmDelete = account
                             }
@@ -86,6 +90,11 @@ struct AccountsView: View {
                 addingService = nil
             }
         }
+        .sheet(item: $editingAccount) { acc in
+            EditAccountSheet(account: acc) {
+                editingAccount = nil
+            }
+        }
         .confirmationDialog(
             l.t("Account loskoppelen?", "Disconnect this account?"),
             isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
@@ -109,6 +118,7 @@ private struct AccountRowView: View {
 
     let account: Account
     let onMakeAgent: () -> Void
+    let onEdit: () -> Void
     let onDisconnect: () -> Void
 
     @State private var codeInput: String = ""
@@ -176,8 +186,14 @@ private struct AccountRowView: View {
                 Text(l.t("Sleutel bewaard in de kluis", "Key kept in the vault"))
                     .font(.caption).foregroundStyle(TalthoPalette.faint)
                 if !account.provider.isEmpty { Text("\(l.t("Aanbieder", "Provider")): \(account.provider)").font(.caption2).foregroundStyle(TalthoPalette.faint) }
-                if !account.base_url.isEmpty { Text("\(l.t("Adres", "Address")): \(account.base_url)").font(.caption2).foregroundStyle(TalthoPalette.faint) }
-                if !account.model.isEmpty { Text("Model: \(account.model)").font(.caption2).foregroundStyle(TalthoPalette.faint) }
+                if !account.base_url.isEmpty { Text("Endpoint: \(account.base_url)").font(.caption2).foregroundStyle(TalthoPalette.faint) }
+                if !account.model.isEmpty { Text("\(l.t("Standaardmodel", "Default model")): \(account.model)").font(.caption2).foregroundStyle(TalthoPalette.faint) }
+                if !account.models.isEmpty {
+                    let preview = account.models.prefix(4).joined(separator: ", ")
+                    let extra = account.models.count > 4 ? " +\(account.models.count - 4)" : ""
+                    Text("\(l.t("Modellen", "Models")) (\(account.models.count)): \(preview)\(extra)")
+                        .font(.caption2).foregroundStyle(TalthoPalette.faint)
+                }
             }
             if !account.problem.isEmpty {
                 Text(account.problem).font(.caption).foregroundStyle(TalthoPalette.bad)
@@ -285,6 +301,9 @@ private struct AccountRowView: View {
                         Button(l.t("Maak agent", "Make agent")) { onMakeAgent() }
                             .foregroundStyle(TalthoPalette.copper)
                     }
+                    if account.kind == .key {
+                        Button(l.t("Bewerken", "Edit")) { onEdit() }
+                    }
                     Button(l.t("Naam", "Rename")) {
                         newName = account.name
                         renaming = true
@@ -309,6 +328,184 @@ private struct AccountRowView: View {
     }
 }
 
+private struct EndpointModelsSection: View {
+    @EnvironmentObject private var store: AppStore
+
+    let service: AIService
+    let accountId: String?
+    @Binding var apiKey: String
+    @Binding var baseUrl: String
+    @Binding var model: String
+    @Binding var selectedModels: [String]
+    @Binding var availableModels: [String]
+
+    @State private var fetching: Bool = false
+    @State private var fetchMessage: String = ""
+    @State private var fetchError: Bool = false
+    @State private var customModel: String = ""
+
+    private var l: L10n { store.l10n }
+
+    private var allModels: [String] {
+        var pool: [String] = []
+        for item in availableModels + selectedModels + (model.isEmpty ? [] : [model]) {
+            let trimmed = item.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty && !pool.contains(trimmed) {
+                pool.append(trimmed)
+            }
+        }
+        return pool
+    }
+
+    var body: some View {
+        Section(l.t("Endpoint en modellen", "Endpoint and models")) {
+            TextField(service.endpointPlaceholder, text: $baseUrl)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+
+            Button {
+                fetchModels()
+            } label: {
+                HStack {
+                    if fetching { ProgressView().controlSize(.small) }
+                    Text(fetching ? l.t("Modellen ophalen...", "Fetching models...") : l.t("Modellen ophalen", "Fetch models"))
+                }
+            }
+            .foregroundStyle(TalthoPalette.copper)
+            .disabled(fetching || baseUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+            if !fetchMessage.isEmpty {
+                Text(fetchMessage)
+                    .font(.caption)
+                    .foregroundStyle(fetchError ? TalthoPalette.bad : TalthoPalette.soft)
+            }
+
+            if !allModels.isEmpty {
+                HStack {
+                    Button(l.t("Alles selecteren", "Select all")) {
+                        selectedModels = Array(allModels.prefix(100))
+                        if model.isEmpty, let first = selectedModels.first {
+                            model = first
+                        }
+                    }
+                    .font(.caption)
+                    Spacer()
+                    Button(l.t("Niets", "Clear")) {
+                        selectedModels = []
+                        model = ""
+                    }
+                    .font(.caption)
+                    .foregroundStyle(TalthoPalette.faint)
+                }
+
+                ForEach(allModels, id: \.self) { name in
+                    let isSelected = selectedModels.contains(name)
+                    Button {
+                        toggleModel(name)
+                    } label: {
+                        HStack {
+                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(isSelected ? TalthoPalette.copper : TalthoPalette.faint)
+                            Text(name).foregroundStyle(TalthoPalette.ink)
+                            Spacer()
+                        }
+                    }
+                }
+            }
+
+            HStack {
+                TextField(l.t("Model handmatig toevoegen", "Add model manually"), text: $customModel)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button(l.t("Toevoegen", "Add")) {
+                    addCustomModels()
+                }
+                .foregroundStyle(TalthoPalette.copper)
+                .disabled(customModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+
+            if !selectedModels.isEmpty {
+                Picker(l.t("Standaardmodel", "Default model"), selection: $model) {
+                    ForEach(selectedModels, id: \.self) { name in
+                        Text(name).tag(name)
+                    }
+                }
+            } else {
+                TextField(l.t("Standaardmodel (bijv. qwen3-coder-plus)", "Default model (e.g. qwen3-coder-plus)"), text: $model)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
+        }
+        .listRowBackground(TalthoPalette.raised)
+    }
+
+    private func toggleModel(_ name: String) {
+        if let idx = selectedModels.firstIndex(of: name) {
+            selectedModels.remove(at: idx)
+        } else {
+            selectedModels.append(name)
+        }
+        if !selectedModels.contains(model) {
+            model = selectedModels.first ?? ""
+        }
+    }
+
+    private func addCustomModels() {
+        let parts = customModel
+            .split(whereSeparator: { $0 == "," || $0 == "\n" })
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        for p in parts {
+            if !availableModels.contains(p) { availableModels.append(p) }
+            if !selectedModels.contains(p) { selectedModels.append(p) }
+        }
+        if model.isEmpty, let first = parts.first {
+            model = first
+        }
+        customModel = ""
+    }
+
+    private func fetchModels() {
+        let trimmedUrl = baseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedKey.isEmpty && accountId == nil {
+            fetchError = true
+            fetchMessage = l.t("Vul eerst de API-sleutel in.", "Enter the API key first.")
+            return
+        }
+        fetching = true
+        fetchError = false
+        fetchMessage = l.t("Modellen ophalen...", "Fetching models...")
+        Task {
+            defer { fetching = false }
+            do {
+                let found = try await store.fetchAccountModels(service: service, baseUrl: trimmedUrl, key: trimmedKey, accountId: accountId)
+                if found.isEmpty {
+                    fetchError = false
+                    fetchMessage = l.t("Endpoint bereikbaar, maar er kwamen geen modellen terug. Voeg modellen handmatig toe.",
+                                       "Endpoint reached, but no models were returned. Add models manually.")
+                } else {
+                    for m in found where !availableModels.contains(m) {
+                        availableModels.append(m)
+                    }
+                    if selectedModels.isEmpty {
+                        selectedModels = Array(found.prefix(12))
+                    }
+                    if model.isEmpty, let first = selectedModels.first {
+                        model = first
+                    }
+                    fetchError = false
+                    fetchMessage = l.t("\(found.count) modellen opgehaald.", "Fetched \(found.count) models.")
+                }
+            } catch {
+                fetchError = true
+                fetchMessage = error.localizedDescription
+            }
+        }
+    }
+}
+
 private struct AddAccountSheet: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
@@ -319,6 +516,8 @@ private struct AddAccountSheet: View {
     @State private var apiKey: String = ""
     @State private var baseUrl: String = ""
     @State private var model: String = ""
+    @State private var selectedModels: [String] = []
+    @State private var availableModels: [String] = []
     @State private var provider: String = "openai"
     @State private var busy: Bool = false
 
@@ -359,15 +558,22 @@ private struct AddAccountSheet: View {
                             }
                         }
                     }
-                    if service == .qwen {
-                        TextField(l.t("Adres van de dienst (https://...)", "Service address (https://...)"), text: $baseUrl)
-                            .keyboardType(.URL)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        TextField("Model (qwen...)", text: $model)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                    }
+                }
+                .listRowBackground(TalthoPalette.raised)
+
+                if service.hasEndpointConfig {
+                    EndpointModelsSection(
+                        service: service,
+                        accountId: nil,
+                        apiKey: $apiKey,
+                        baseUrl: $baseUrl,
+                        model: $model,
+                        selectedModels: $selectedModels,
+                        availableModels: $availableModels
+                    )
+                }
+
+                Section {
                     Button(l.t("Sleutel bewaren", "Save key")) {
                         saveKey()
                     }
@@ -404,15 +610,109 @@ private struct AddAccountSheet: View {
         let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedUrl = baseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        if service == .qwen && (trimmedUrl.isEmpty || trimmedModel.isEmpty) {
-            store.showToast(l.t("Vul voor Qwen een adres en een model in.", "Enter an address and a model for Qwen."), isError: true)
+        if service == .qwen && (trimmedUrl.isEmpty || (trimmedModel.isEmpty && selectedModels.isEmpty)) {
+            store.showToast(l.t("Vul voor Qwen een endpoint-URL en minstens een model in.", "Enter an endpoint URL and at least one model for Qwen."), isError: true)
             return
         }
         busy = true
         let name = TalthoHelpers.freeAccountName(existing: store.accounts, service: service)
         Task {
             defer { busy = false }
-            if await store.runAction(.accountKey(service: service, name: name, key: trimmedKey, base_url: trimmedUrl, model: trimmedModel, provider: provider), successToast: l.t("Sleutel bewaard in de kluis", "Key kept in the vault")) != nil {
+            if await store.runAction(.accountKey(service: service, name: name, key: trimmedKey, base_url: trimmedUrl, model: trimmedModel, models: selectedModels, provider: provider), successToast: l.t("Sleutel bewaard in de kluis", "Key kept in the vault")) != nil {
+                await store.loadAccounts()
+                onDone()
+            }
+        }
+    }
+}
+
+private struct EditAccountSheet: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+
+    let account: Account
+    let onDone: () -> Void
+
+    @State private var apiKey: String = ""
+    @State private var baseUrl: String = ""
+    @State private var model: String = ""
+    @State private var selectedModels: [String] = []
+    @State private var availableModels: [String] = []
+    @State private var provider: String = "openai"
+    @State private var busy: Bool = false
+
+    private var l: L10n { store.l10n }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section(l.t("API-sleutel", "API key")) {
+                    SecureField(l.t("Nieuwe sleutel (leeg laten om huidige te bewaren)", "New key (leave blank to keep current)"), text: $apiKey)
+                    if account.service == .opencode {
+                        Picker(l.t("Aanbieder", "Provider"), selection: $provider) {
+                            ForEach(TalthoHelpers.openCodeProviders, id: \.id) { item in
+                                Text(item.name).tag(item.id)
+                            }
+                        }
+                    }
+                }
+                .listRowBackground(TalthoPalette.raised)
+
+                if account.service.hasEndpointConfig {
+                    EndpointModelsSection(
+                        service: account.service,
+                        accountId: account.id,
+                        apiKey: $apiKey,
+                        baseUrl: $baseUrl,
+                        model: $model,
+                        selectedModels: $selectedModels,
+                        availableModels: $availableModels
+                    )
+                }
+
+                Section {
+                    Button(l.t("Bewaar wijzigingen", "Save changes")) {
+                        saveChanges()
+                    }
+                    .foregroundStyle(TalthoPalette.copper)
+                    .disabled(busy)
+                }
+                .listRowBackground(TalthoPalette.raised)
+            }
+            .scrollContentBackground(.hidden)
+            .background(TalthoPalette.bg.ignoresSafeArea())
+            .navigationTitle(account.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(l.t("Annuleer", "Cancel")) { dismiss() }
+                }
+            }
+            .onAppear {
+                baseUrl = account.base_url
+                model = account.model
+                selectedModels = account.models
+                availableModels = account.models
+                provider = account.provider.isEmpty ? "openai" : account.provider
+            }
+        }
+    }
+
+    private func saveChanges() {
+        let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedUrl = baseUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        if account.service == .qwen && (trimmedUrl.isEmpty || (trimmedModel.isEmpty && selectedModels.isEmpty)) {
+            store.showToast(l.t("Vul voor Qwen een endpoint-URL en minstens een model in.", "Enter an endpoint URL and at least one model for Qwen."), isError: true)
+            return
+        }
+        busy = true
+        Task {
+            defer { busy = false }
+            if await store.runAction(
+                .updateAccountKey(id: account.id, key: trimmedKey, base_url: trimmedUrl, model: trimmedModel, models: selectedModels, provider: provider),
+                successToast: l.t("Account bijgewerkt", "Account updated")
+            ) != nil {
                 await store.loadAccounts()
                 onDone()
             }

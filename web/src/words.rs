@@ -176,6 +176,16 @@ fn detail(text: &str) -> String {
         "Qwen needs both a service address and a model" => {
             "Vul voor Qwen een adres van de dienst en een model in."
         }
+        "Enter an endpoint URL starting with https:// or http://" => {
+            "Vul een endpoint-URL in die begint met https:// of http://."
+        }
+        "only a key account can be edited" => {
+            "Alleen een account met API-sleutel kan worden aangepast."
+        }
+        "choose at most 100 models" => "Kies hooguit 100 modellen.",
+        "this account does not match the selected service" => {
+            "Dit account hoort niet bij de gekozen dienst."
+        }
         "choose one of the known providers" => "Kies een van de bekende aanbieders.",
         "the service address must start with https:// or http://" => {
             "Het adres van de dienst moet beginnen met https:// of http://."
@@ -434,10 +444,33 @@ pub fn notice(text: &str) -> (String, String) {
             "De kluis of het AI-account kon niet worden gebruikt.",
             "The vault or AI account could not be used.",
         ),
-        "#failover" => t(
-            "Hoofdmodel viel uit; reservemodel nam over.",
-            "Primary model failed; backup model took over.",
-        ),
+        "#failover" => {
+            let mut fields = detail.split('\t');
+            let brain = fields.next().unwrap_or("").trim();
+            let model = fields.next().unwrap_or("").trim();
+            let account = fields.next().unwrap_or("").trim();
+            let mut who = brain.to_string();
+            if !model.is_empty() && model != "-" && model != "default" {
+                if !who.is_empty() {
+                    who.push_str(" · ");
+                }
+                who.push_str(model);
+            }
+            if !account.is_empty() && account != "-" {
+                if !who.is_empty() {
+                    who.push_str(" · ");
+                }
+                who.push_str(account);
+            }
+            let title = t(
+                "Hoofdmodel viel uit; reservemodel nam over.",
+                "Primary model failed; backup model took over.",
+            );
+            if who.is_empty() {
+                return (title.into(), String::new());
+            }
+            return (format!("{title} ({who})"), String::new());
+        }
         _ => return (text.into(), String::new()),
     };
     (means.into(), self::detail(detail))
@@ -595,6 +628,18 @@ mod tests {
         );
         let panic = plain_error("taltho: something strange at run (/app/x.js:1:1)");
         assert!(!panic.contains("at run"), "{panic}");
+    }
+
+    #[test]
+    fn failover_notice_shows_brain_model_and_account() {
+        let (means, detail) = notice("#failover plain\tsmall\tWerk\t2");
+        assert!(
+            means.contains("plain") && means.contains("small") && means.contains("Werk"),
+            "{means}"
+        );
+        assert!(detail.is_empty(), "{detail}");
+        let (old, _) = notice("#failover backup");
+        assert!(old.contains("backup"), "{old}");
     }
 
     #[test]

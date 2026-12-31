@@ -270,7 +270,7 @@ struct AgentEditorView: View {
                         .foregroundStyle(TalthoPalette.warn)
                 }
 
-                BrainOptionsSection(brainId: agent.brain, options: $agent.options, isNewAgent: isNew)
+                BrainOptionsSection(brainId: agent.brain, accountId: agent.account, options: $agent.options, isNewAgent: isNew)
             }
             .listRowBackground(TalthoPalette.raised)
 
@@ -676,7 +676,7 @@ private struct BackupModelEditor: View {
                     }
                 }
                 if available {
-                    BrainOptionsSection(brainId: model.brain, options: $model.options)
+                    BrainOptionsSection(brainId: model.brain, accountId: model.account, options: $model.options)
                 } else {
                     Text(l.t("Koppel zo nodig een account via Werkplek > AI-accounts.",
                              "Connect an account under Workspace > AI accounts if needed."))

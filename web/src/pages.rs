@@ -356,7 +356,13 @@ pub fn AgentPage(id: String) -> impl IntoView {
                         )}</p>
                     }
                 >
-                    <Settings new_agent=new brain=Memo::new(move |_| a.with(|a| a.brain.clone())) options=Memo::new(move |_| a.with(|a| a.options.clone())) change=move |o| a.update(|a| a.options = o) />
+                    <Settings
+                        new_agent=new
+                        brain=Memo::new(move |_| a.with(|a| a.brain.clone()))
+                        account=Memo::new(move |_| a.with(|a| a.account.clone()))
+                        options=Memo::new(move |_| a.with(|a| a.options.clone()))
+                        change=move |o| a.update(|a| a.options = o)
+                    />
                 </Show>
                 <div class="field">
                     <span>{t("Reservemodellen (failover)", "Backup models (failover)")}</span>
@@ -468,6 +474,7 @@ pub fn AgentPage(id: String) -> impl IntoView {
                                         <Show when=move || fb_has_brain.get()>
                                             <Settings
                                                 brain=fb_brain
+                                                account=Memo::new(move |_| a.with(|x| x.fallbacks.get(idx).and_then(|f| f.account.clone())))
                                                 options=fb_options
                                                 change=move |o| a.update(|x| {
                                                     if let Some(f) = x.fallbacks.get_mut(idx) {
@@ -1242,6 +1249,7 @@ pub fn SettingsPage() -> impl IntoView {
                 .ask(Ask::Brain {
                     id: id.clone(),
                     options: Options::new(),
+                    account: None,
                 })
                 .await;
             if let Some(Answer::Brain(b)) = answer {
@@ -1817,7 +1825,7 @@ mod tests {
             },
             Brain {
                 id: "qwen_token_plan".into(),
-                name: "Qwen Token Plan".into(),
+                name: "Qwen".into(),
                 ..Default::default()
             },
         ];

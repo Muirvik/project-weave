@@ -1064,8 +1064,14 @@ impl Hub {
                 }
                 self.delete_chat(&id)?;
             }
-            Ask::Brain { id, options } => {
-                return Ok(Answer::Brain(run::probe(self, &id, &options).await?));
+            Ask::Brain {
+                id,
+                options,
+                account,
+            } => {
+                return Ok(Answer::Brain(
+                    run::probe(self, &id, &options, account.as_deref()).await?,
+                ));
             }
             Ask::Memories => return Ok(Answer::Memories(db(self.store.all())?)),
             Ask::SaveMemory(mut m) => {
@@ -1178,11 +1184,13 @@ impl Hub {
                 key,
                 base_url,
                 model,
+                models,
                 provider,
             } => {
-                let account =
-                    accounts::add_key(self, service, &name, &key, &base_url, &model, &provider)
-                        .await?;
+                let account = accounts::add_key(
+                    self, service, &name, &key, &base_url, &model, &models, &provider,
+                )
+                .await?;
                 crate::settings::audit(
                     self,
                     "account.key_add",
@@ -1191,6 +1199,37 @@ impl Hub {
                     &format!("{:?}", account.service),
                 )?;
                 return Ok(Answer::Account(account));
+            }
+            Ask::UpdateAccountKey {
+                id,
+                key,
+                base_url,
+                model,
+                models,
+                provider,
+            } => {
+                let account =
+                    accounts::update_key(self, &id, &key, &base_url, &model, &models, &provider)
+                        .await?;
+                crate::settings::audit(
+                    self,
+                    "account.key_update",
+                    &account.name,
+                    "updated key account",
+                    &format!("{:?}", account.service),
+                )?;
+                return Ok(Answer::Account(account));
+            }
+            Ask::AccountModels {
+                service,
+                base_url,
+                key,
+                account_id,
+            } => {
+                let list =
+                    accounts::fetch_models(self, service, &base_url, &key, account_id.as_deref())
+                        .await?;
+                return Ok(Answer::AccountModels(list));
             }
             Ask::RetryAccount { id } => {
                 let account = accounts::retry(self, &id).await?;
@@ -2058,7 +2097,7 @@ impl Hub {
                     return Err(Fault::Other("this AI account is not connected".into()));
                 }
                 if let Some(svc) = Service::of_brain(&fallback.brain)
-                    && svc != acc.service
+                    && svc.canonical() != acc.service.canonical()
                 {
                     return Err(Fault::Other(
                         "this AI account does not fit this brain".into(),
@@ -2099,7 +2138,7 @@ impl Hub {
                 return Err(Fault::Other("this AI account is not connected".into()));
             }
             if let Some(svc) = Service::of_brain(&a.brain)
-                && svc != acc.service
+                && svc.canonical() != acc.service.canonical()
             {
                 return Err(Fault::Other(
                     "this AI account does not fit this brain".into(),

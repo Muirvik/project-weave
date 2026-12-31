@@ -38,6 +38,8 @@ enum Payload {
         #[serde(default)]
         model: String,
         #[serde(default)]
+        models: Vec<String>,
+        #[serde(default)]
         provider: String,
     },
 }
@@ -265,13 +267,20 @@ fn windows_login_program(service: Service) -> bool {
 }
 
 fn login_command(service: Service) -> Result<(&'static str, Vec<&'static str>), String> {
-    match service {
+    match service.canonical() {
         Service::Claude => Ok(("claude", vec!["auth", "login"])),
         Service::Codex => Ok(("codex", vec!["login", "--device-auth"])),
         Service::Antigravity => Ok(("antigravity", vec!["login", "--no-browser"])),
         Service::Opencode => Ok((
             "opencode",
-            vec!["auth", "login", "openai", "--method", "chatgpt-headless"],
+            vec![
+                "auth",
+                "login",
+                "opencode",
+                "--method",
+                "device",
+                "--standalone",
+            ],
         )),
         Service::Qwen | Service::QwenTokenPlan => Err(
             "this service uses an API key in Taltho; add a key instead of a browser login".into(),
@@ -335,9 +344,15 @@ fn unb64(text: &str) -> Result<Vec<u8>, String> {
 /// How long one interactive login may take.
 const LOGIN_LIMIT: Duration = Duration::from_secs(15 * 60);
 
-/// Marks logins that a restart cut off as failed and removes their temporary folders.
+/// Marks logins that a restart cut off as failed, removes their temporary folders,
+/// and merges legacy `qwen_token_plan` accounts/agents into the unified `qwen` service.
 pub fn recover_startup(hub: &Hub) -> Result<(), Fault> {
     for mut a in db(hub.store.all::<Account>())? {
+        if a.service == Service::QwenTokenPlan {
+            a.service = Service::Qwen;
+            db(hub.store.put(&a))?;
+            hub.live().publish(taltho_shared::Event::Account(a.clone()));
+        }
         if a.kind != AccountKind::Login {
             continue;
         }
@@ -350,6 +365,25 @@ pub fn recover_startup(hub: &Hub) -> Result<(), Fault> {
         }
         if a.status == AccountStatus::Problem {
             let _ = std::fs::remove_dir_all(workspace(hub, &a.id));
+        }
+    }
+    if hub.find_brain("qwen").is_some() {
+        for mut ag in db(hub.store.all::<Agent>())? {
+            let mut changed = false;
+            if ag.brain == "qwen_token_plan" {
+                ag.brain = "qwen".into();
+                changed = true;
+            }
+            for fb in &mut ag.fallbacks {
+                if fb.brain == "qwen_token_plan" {
+                    fb.brain = "qwen".into();
+                    changed = true;
+                }
+            }
+            if changed {
+                db(hub.store.put(&ag))?;
+                hub.live().publish(taltho_shared::Event::Agent(ag));
+            }
         }
     }
     let _ = std::fs::remove_dir_all(hub.config.data.join("checks"));
@@ -635,7 +669,7 @@ async fn run_login(
             .unwrap_or("the login program stopped");
         return Some(Err(last_chars(why, 400)));
     }
-    Some(capture(service, home))
+    Some(capture(service, home).await)
 }
 
 #[cfg(unix)]
@@ -648,7 +682,63 @@ fn read_auth_file(path: &Path) -> Option<String> {
     (bytes.len() <= (256 << 10)).then(|| b64(&bytes))
 }
 
-fn capture(service: Service, home: &Path) -> Result<BTreeMap<String, String>, String> {
+async fn export_opencode_auth(home: &Path) -> Option<Vec<u8>> {
+    let mut cmd = program_command("opencode", &["auth", "export", "--standalone"]);
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    command_env(&mut cmd, home, Service::Opencode);
+    #[cfg(unix)]
+    cmd.process_group(0);
+    let child = cmd.spawn().ok()?;
+    let output = tokio::time::timeout(Duration::from_secs(15), child.wait_with_output())
+        .await
+        .ok()?
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let parsed: serde_json::Value = serde_json::from_slice(&output.stdout).ok()?;
+    if parsed.as_array().is_some_and(|list| !list.is_empty()) && output.stdout.len() <= (256 << 10)
+    {
+        Some(output.stdout)
+    } else {
+        None
+    }
+}
+
+async fn import_opencode_auth(home: &Path, export_file: &Path) -> Result<(), String> {
+    let arg = export_file.display().to_string();
+    let mut cmd = program_command("opencode", &["auth", "import", "--standalone", &arg]);
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    command_env(&mut cmd, home, Service::Opencode);
+    #[cfg(unix)]
+    cmd.process_group(0);
+    let child = cmd
+        .spawn()
+        .map_err(|e| format!("opencode is not available: {e}"))?;
+    let output = match tokio::time::timeout(Duration::from_secs(15), child.wait_with_output()).await
+    {
+        Ok(Ok(output)) => output,
+        Ok(Err(e)) => return Err(format!("opencode: {e}")),
+        Err(_) => return Err("opencode auth import did not answer in time".into()),
+    };
+    if output.status.success() {
+        Ok(())
+    } else {
+        let why = clean_command_output(&output.stdout, &output.stderr);
+        Err(format!(
+            "opencode could not import its login: {}",
+            last_chars(why.trim(), 200)
+        ))
+    }
+}
+
+async fn capture(service: Service, home: &Path) -> Result<BTreeMap<String, String>, String> {
     let mut files = BTreeMap::new();
     match service {
         Service::Claude => {
@@ -665,9 +755,13 @@ fn capture(service: Service, home: &Path) -> Result<BTreeMap<String, String>, St
         }
         Service::Opencode => {
             let path = home.join(".local/share/opencode/auth.json");
-            let data = read_auth_file(&path)
-                .ok_or("the login finished but OpenCode wrote no auth.json")?;
-            files.insert("auth.json".into(), data);
+            if let Some(data) = read_auth_file(&path) {
+                files.insert("auth.json".into(), data);
+            } else if let Some(exported) = export_opencode_auth(home).await {
+                files.insert("auth-export.json".into(), b64(&exported));
+            } else {
+                return Err("the login finished but OpenCode wrote no credentials".into());
+            }
         }
         Service::Antigravity => {
             let mut stack = vec![(home.to_path_buf(), 0usize)];
@@ -720,6 +814,7 @@ fn capture(service: Service, home: &Path) -> Result<BTreeMap<String, String>, St
 /// The providers for which a key account can be added for OpenCode.
 pub fn provider_env(provider: &str) -> Option<&'static str> {
     match provider.trim().to_ascii_lowercase().as_str() {
+        "opencode" => Some("OPENCODE_API_KEY"),
         "openai" => Some("OPENAI_API_KEY"),
         "anthropic" => Some("ANTHROPIC_API_KEY"),
         "google" => Some("GEMINI_API_KEY"),
@@ -753,6 +848,39 @@ fn clean_base_url(text: &str) -> Result<String, Fault> {
     Ok(url)
 }
 
+fn normalize_models(model: &str, models: &[String]) -> Result<(String, Vec<String>), Fault> {
+    let mut default_model = model.trim().to_string();
+    if default_model.len() > 200 || default_model.chars().any(char::is_control) {
+        return Err(Fault::Other("the model name is not valid".into()));
+    }
+    let mut list = Vec::new();
+    for raw in models {
+        let item = raw.trim();
+        if item.is_empty() {
+            continue;
+        }
+        if item.len() > 200 || item.chars().any(char::is_control) {
+            return Err(Fault::Other("the model name is not valid".into()));
+        }
+        if !list.iter().any(|existing: &String| existing == item) {
+            list.push(item.to_string());
+        }
+        if list.len() > 100 {
+            return Err(Fault::Other("choose at most 100 models".into()));
+        }
+    }
+    if !default_model.is_empty() && !list.iter().any(|m| m == &default_model) {
+        list.insert(0, default_model.clone());
+    }
+    if default_model.is_empty()
+        && let Some(first) = list.first()
+    {
+        default_model = first.clone();
+    }
+    Ok((default_model, list))
+}
+
+#[allow(clippy::too_many_arguments)]
 pub async fn add_key(
     hub: &Arc<Hub>,
     service: Service,
@@ -760,8 +888,11 @@ pub async fn add_key(
     key: &str,
     base_url: &str,
     model: &str,
+    models: &[String],
     provider: &str,
 ) -> Result<Account, Fault> {
+    let raw_service = service;
+    let service = service.canonical();
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 60 {
         return Err(Fault::Empty);
@@ -771,13 +902,10 @@ pub async fn add_key(
         return Err(Fault::Empty);
     }
     let base_url = clean_base_url(base_url)?;
-    let model = model.trim().to_string();
-    if model.len() > 200 || model.chars().any(char::is_control) {
-        return Err(Fault::Other("the model name is not valid".into()));
-    }
+    let (model, models) = normalize_models(model, models)?;
     let provider = if service == Service::Opencode {
         let p = if provider.trim().is_empty() {
-            "openai".to_string()
+            "opencode".to_string()
         } else {
             provider.trim().to_ascii_lowercase()
         };
@@ -788,7 +916,7 @@ pub async fn add_key(
     } else {
         String::new()
     };
-    if service == Service::Qwen && (base_url.is_empty() || model.is_empty()) {
+    if raw_service == Service::Qwen && (base_url.is_empty() || model.is_empty()) {
         return Err(Fault::Other(
             "Qwen needs both a service address and a model".into(),
         ));
@@ -798,6 +926,7 @@ pub async fn add_key(
         key: key.into(),
         base_url: base_url.clone(),
         model: model.clone(),
+        models: models.clone(),
         provider: provider.clone(),
     })
     .map_err(|e| Fault::Other(e.to_string()))?;
@@ -814,6 +943,7 @@ pub async fn add_key(
         generation: 1,
         base_url,
         model,
+        models,
         provider,
         note:
             "Only the stored key was checked; the service was not asked yet. Press Check to ask it."
@@ -826,6 +956,134 @@ pub async fn add_key(
     hub.live()
         .publish(taltho_shared::Event::Account(account.clone()));
     Ok(account)
+}
+
+pub async fn update_key(
+    hub: &Arc<Hub>,
+    id: &str,
+    key: &str,
+    base_url: &str,
+    model: &str,
+    models: &[String],
+    provider: &str,
+) -> Result<Account, Fault> {
+    let mut account: Account = db(hub.store.get(id))?.ok_or(Fault::Gone)?;
+    if account.kind != AccountKind::Key {
+        return Err(Fault::Other("only a key account can be edited".into()));
+    }
+    let existing_key = match load_payload(hub, id)? {
+        Payload::Key { key, .. } => key,
+        Payload::Files { .. } => {
+            return Err(Fault::Other("only a key account can be edited".into()));
+        }
+    };
+    let trimmed_key = key.trim();
+    let final_key = if trimmed_key.is_empty() {
+        existing_key
+    } else {
+        if trimmed_key.len() > 16_384 || trimmed_key.chars().any(char::is_control) {
+            return Err(Fault::Empty);
+        }
+        trimmed_key.to_string()
+    };
+    let base_url = clean_base_url(base_url)?;
+    let (model, models) = normalize_models(model, models)?;
+    let service = account.service.canonical();
+    let provider = if service == Service::Opencode {
+        let p = if provider.trim().is_empty() {
+            if account.provider.is_empty() {
+                "opencode".to_string()
+            } else {
+                account.provider.clone()
+            }
+        } else {
+            provider.trim().to_ascii_lowercase()
+        };
+        if provider_env(&p).is_none() {
+            return Err(Fault::Other("choose one of the known providers".into()));
+        }
+        p
+    } else {
+        String::new()
+    };
+    if service == Service::Qwen && (base_url.is_empty() || model.is_empty()) {
+        return Err(Fault::Other(
+            "Qwen needs both a service address and a model".into(),
+        ));
+    }
+    let data = serde_json::to_vec(&Payload::Key {
+        key: final_key,
+        base_url: base_url.clone(),
+        model: model.clone(),
+        models: models.clone(),
+        provider: provider.clone(),
+    })
+    .map_err(|e| Fault::Other(e.to_string()))?;
+    let sealed = hub.vault.seal("account", &data)?;
+    account.service = service;
+    account.base_url = base_url;
+    account.model = model;
+    account.models = models;
+    account.provider = provider;
+    account.generation = account.generation.saturating_add(1);
+    account.status = AccountStatus::Connected;
+    account.problem.clear();
+    account.checked = Some(clock::now());
+    account.note = "Settings saved. Press Check to verify the endpoint and models.".into();
+    db(hub.store.put_account_data(id, &sealed))?;
+    db(hub.store.put(&account))?;
+    for agent in db(hub.store.all::<Agent>())? {
+        if agent.account.as_deref() == Some(id)
+            || agent
+                .fallbacks
+                .iter()
+                .any(|f| f.account.as_deref() == Some(id))
+        {
+            crate::run::reset_agent(hub, &agent.id);
+        }
+    }
+    hub.refresh_redactions();
+    hub.live()
+        .publish(taltho_shared::Event::Account(account.clone()));
+    Ok(account)
+}
+
+pub async fn fetch_models(
+    hub: &Arc<Hub>,
+    service: Service,
+    base_url: &str,
+    key: &str,
+    account_id: Option<&str>,
+) -> Result<Vec<String>, Fault> {
+    let base_url = clean_base_url(base_url)?;
+    if base_url.is_empty() {
+        return Err(Fault::Other(
+            "Enter an endpoint URL starting with https:// or http://".into(),
+        ));
+    }
+    let trimmed_key = key.trim();
+    let api_key = if !trimmed_key.is_empty() {
+        if trimmed_key.len() > 16_384 || trimmed_key.chars().any(char::is_control) {
+            return Err(Fault::Empty);
+        }
+        trimmed_key.to_string()
+    } else if let Some(id) = account_id.filter(|s| !s.is_empty()) {
+        let account: Account = db(hub.store.get(id))?.ok_or(Fault::Gone)?;
+        if account.service.canonical() != service.canonical() || account.kind != AccountKind::Key {
+            return Err(Fault::Other(
+                "this account does not match the selected service".into(),
+            ));
+        }
+        match load_payload(hub, id)? {
+            Payload::Key { key, .. } => key,
+            Payload::Files { .. } => return Err(Fault::Empty),
+        }
+    } else {
+        return Err(Fault::Empty);
+    };
+    fetch_models_http(&base_url, &api_key)
+        .await
+        .map_err(|why| Fault::Other(hub.redact(&why)))
 }
 
 pub async fn send_code(hub: &Arc<Hub>, id: &str, code: &str) -> Result<(), Fault> {
@@ -999,52 +1257,108 @@ fn clean_command_output(stdout: &[u8], stderr: &[u8]) -> String {
     ))
 }
 
-async fn check_models(base_url: &str, key: &str) -> Result<String, String> {
-    let url = format!("{}/models", base_url.trim_end_matches('/'));
-    let escaped = key.replace('\\', "\\\\").replace('"', "\\\"");
-    let config = format!("header = \"Authorization: Bearer {escaped}\"\n");
-    let mut cmd = Command::new("curl");
-    cmd.args([
-        "--silent",
-        "--show-error",
-        "--fail",
-        "--max-time",
-        "15",
-        "--config",
-        "-",
-        &url,
-    ])
-    .stdin(Stdio::piped())
-    .stdout(Stdio::piped())
-    .stderr(Stdio::piped())
-    .kill_on_drop(true);
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("the service could not be asked: {e}"))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(config.as_bytes()).await;
-        let _ = stdin.shutdown().await;
-    }
-    let output = match tokio::time::timeout(Duration::from_secs(20), child.wait_with_output()).await
-    {
-        Ok(Ok(output)) => output,
-        Ok(Err(e)) => return Err(format!("the service could not be asked: {e}")),
-        Err(_) => return Err("the service did not answer in time".into()),
+fn parse_models_json(body: &str) -> Vec<String> {
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(body) else {
+        return Vec::new();
     };
-    if output.status.success() {
-        Ok(format!(
-            "The service answered the model list request at {url}."
-        ))
-    } else {
-        let why = String::from_utf8_lossy(&output.stderr)
-            .lines()
-            .rev()
-            .find(|l| !l.trim().is_empty())
-            .unwrap_or("no answer")
-            .trim()
-            .to_string();
-        Err(format!("The service did not accept the key: {why}"))
+    let mut out = Vec::new();
+    let mut push = |raw: &str| {
+        let item = raw.trim();
+        if !item.is_empty()
+            && item.len() <= 200
+            && !item.chars().any(char::is_control)
+            && !out.iter().any(|existing: &String| existing == item)
+            && out.len() < 500
+        {
+            out.push(item.to_string());
+        }
+    };
+    let extract_arr = |arr: &[serde_json::Value], push: &mut dyn FnMut(&str)| {
+        for item in arr {
+            if let Some(s) = item.as_str() {
+                push(s);
+            } else if let Some(s) = item.get("id").and_then(|v| v.as_str()) {
+                push(s);
+            } else if let Some(s) = item.get("name").and_then(|v| v.as_str()) {
+                push(s);
+            }
+        }
+    };
+    if let Some(arr) = val.get("data").and_then(|v| v.as_array()) {
+        extract_arr(arr, &mut push);
+    } else if let Some(arr) = val.get("models").and_then(|v| v.as_array()) {
+        extract_arr(arr, &mut push);
+    } else if let Some(arr) = val.as_array() {
+        extract_arr(arr, &mut push);
     }
+    out
+}
+
+async fn fetch_models_http(base_url: &str, key: &str) -> Result<Vec<String>, String> {
+    let trimmed = base_url.trim().trim_end_matches('/');
+    if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
+        return Err("the service address must start with https:// or http://".into());
+    }
+    let url = if trimmed.ends_with("/models") {
+        trimmed.to_string()
+    } else {
+        format!("{trimmed}/models")
+    };
+    let auth = format!("Bearer {}", key.trim());
+    tokio::task::spawn_blocking(move || {
+        let agent = ureq::AgentBuilder::new()
+            .timeout(Duration::from_secs(15))
+            .redirects(3)
+            .build();
+        let response = agent
+            .get(&url)
+            .set("Authorization", &auth)
+            .set("Accept", "application/json")
+            .call();
+        match response {
+            Ok(resp) => {
+                use std::io::Read;
+                let mut body = String::new();
+                resp.into_reader()
+                    .take(2 * 1024 * 1024)
+                    .read_to_string(&mut body)
+                    .map_err(|e| format!("could not read model list: {e}"))?;
+                Ok(parse_models_json(&body))
+            }
+            Err(ureq::Error::Status(code, resp)) => {
+                let snippet = resp.into_string().unwrap_or_default();
+                let detail = snippet
+                    .lines()
+                    .find(|l| !l.trim().is_empty())
+                    .map(|l| last_chars(l.trim(), 180))
+                    .unwrap_or_default();
+                if detail.is_empty() {
+                    Err(format!("The service returned HTTP {code} for {url}."))
+                } else {
+                    Err(format!("The service returned HTTP {code}: {detail}"))
+                }
+            }
+            Err(ureq::Error::Transport(err)) => {
+                Err(format!("The service could not be reached: {err}"))
+            }
+        }
+    })
+    .await
+    .map_err(|e| format!("the service could not be asked: {e}"))?
+}
+
+async fn check_models(base_url: &str, key: &str) -> Result<(String, Vec<String>), String> {
+    let url = format!("{}/models", base_url.trim_end_matches('/'));
+    let models = fetch_models_http(base_url, key).await?;
+    let note = if models.is_empty() {
+        format!("The service answered the model list request at {url} (no models listed).")
+    } else {
+        format!(
+            "The service answered the model list request at {url} ({} models available).",
+            models.len()
+        )
+    };
+    Ok((note, models))
 }
 
 async fn check_payload(hub: &Hub, a: &mut Account, payload: Payload) -> Result<String, String> {
@@ -1053,13 +1367,15 @@ async fn check_payload(hub: &Hub, a: &mut Account, payload: Payload) -> Result<S
             key,
             base_url,
             model: _,
+            models: _,
             provider: _,
         } => {
             if key.trim().is_empty() {
                 return Err("the key is empty".into());
             }
             if !base_url.trim().is_empty() {
-                return check_models(&base_url, &key).await;
+                let (note, _found) = check_models(&base_url, &key).await?;
+                return Ok(note);
             }
             Ok("Only the stored key was checked. No service address was set, so the service itself was not asked; this does not prove the key works.".into())
         }
@@ -1083,6 +1399,13 @@ async fn check_payload(hub: &Hub, a: &mut Account, payload: Payload) -> Result<S
             for (name, bytes) in &bytes_map {
                 let path = full_file_path(&temp, a.service, name)?;
                 write_private(&path, bytes)?;
+            }
+            if a.service == Service::Opencode && bytes_map.contains_key("auth-export.json") {
+                let export_path = full_file_path(&temp, Service::Opencode, "auth-export.json")?;
+                if let Err(e) = import_opencode_auth(&temp, &export_path).await {
+                    let _ = std::fs::remove_dir_all(&temp);
+                    return Err(e);
+                }
             }
             let result = run_check_command(a.service, &temp).await;
             let _ = std::fs::remove_dir_all(&temp);
@@ -1115,10 +1438,40 @@ async fn check_payload(hub: &Hub, a: &mut Account, payload: Payload) -> Result<S
                 Service::Opencode => {
                     let value: serde_json::Value = serde_json::from_str(trimmed)
                         .map_err(|_| "OpenCode gave no clear status".to_string())?;
-                    let has = value.as_array().is_some_and(|list| !list.is_empty())
-                        && trimmed.contains("openai");
-                    if !has {
-                        return Err("OpenCode has no stored OpenAI login".into());
+                    let Some(list) = value.as_array().filter(|l| !l.is_empty()) else {
+                        return Err("OpenCode has no stored login".into());
+                    };
+                    let mut saw_connections = false;
+                    let mut has_ok = false;
+                    let mut first_msg = String::new();
+                    for item in list {
+                        if let Some(conns) = item.get("connections").and_then(|v| v.as_array()) {
+                            saw_connections = true;
+                            for conn in conns {
+                                let st = conn
+                                    .get("status")
+                                    .and_then(|s| s.get("status"))
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("ok");
+                                if st == "needs_auth" || st == "error" || st == "expired" {
+                                    if first_msg.is_empty() {
+                                        first_msg = conn
+                                            .get("status")
+                                            .and_then(|s| s.get("message"))
+                                            .and_then(|v| v.as_str())
+                                            .unwrap_or("reconnect required")
+                                            .to_string();
+                                    }
+                                } else {
+                                    has_ok = true;
+                                }
+                            }
+                        }
+                    }
+                    if saw_connections && !has_ok {
+                        return Err(format!(
+                            "OpenCode reports that the login needs attention: {first_msg}"
+                        ));
                     }
                     Ok("OpenCode confirmed the login with `opencode auth list`.".into())
                 }
@@ -1205,8 +1558,9 @@ fn service_env_dirs(root: &Path, service: Service) -> Vec<(String, String)> {
 fn full_file_path(root: &Path, service: Service, key: &str) -> Result<PathBuf, String> {
     let ok = match service {
         Service::Claude => key == ".credentials.json",
-        Service::Codex | Service::Opencode => key == "auth.json",
-        Service::QwenTokenPlan => key == ".qwen/settings.json",
+        Service::Codex => key == "auth.json",
+        Service::Opencode => key == "auth.json" || key == "auth-export.json",
+        Service::QwenTokenPlan | Service::Qwen => key == ".qwen/settings.json",
         Service::Antigravity => {
             (key.starts_with(".gemini/")
                 || key.starts_with(".config/antigravity/")
@@ -1218,7 +1572,6 @@ fn full_file_path(root: &Path, service: Service, key: &str) -> Result<PathBuf, S
                     .chars()
                     .all(|c| c.is_ascii_alphanumeric() || "._-/".contains(c))
         }
-        Service::Qwen => false,
     };
     if !ok {
         return Err("a login file with a name that is not allowed".into());
@@ -1285,18 +1638,22 @@ pub async fn clear_agent_login(hub: &Hub, agent_id: &str, service: Service) {
             eprintln!("taltho: account login cleanup: {e:?}");
         }
     }
+    if matches!(service, Service::Qwen | Service::QwenTokenPlan) {
+        let _ = std::fs::remove_file(hub.folder(agent_id).join(".qwen/settings.json"));
+    }
     let _ = boxes::clear_login(&hub.config, agent_id, service.as_str()).await;
     for member in crate::members::all(hub)
         .unwrap_or_default()
         .into_iter()
         .filter(|m| !m.owner)
     {
-        let path = hub
-            .member_folder(&member.id, agent_id)
-            .join("ai")
-            .join(service.as_str());
+        let folder = hub.member_folder(&member.id, agent_id);
+        let path = folder.join("ai").join(service.as_str());
         if let Err(e) = remove_dir_tree(&path) {
             eprintln!("taltho: member login cleanup: {e:?}");
+        }
+        if matches!(service, Service::Qwen | Service::QwenTokenPlan) {
+            let _ = std::fs::remove_file(folder.join(".qwen/settings.json"));
         }
         let key = hub.member_box_key(&member.id, agent_id);
         let _ = boxes::clear_login(&hub.config, &key, service.as_str()).await;
@@ -1347,10 +1704,133 @@ pub async fn remove_member_boxes(config: &crate::config::Config, keys: &[String]
     }
 }
 
-fn qwen_token_plan_file() -> Option<String> {
+const QWEN_TOKEN_PLAN_DEFAULT_URL: &str =
+    "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1";
+const QWEN_TOKEN_PLAN_DEFAULT_JSON: &str = include_str!("../../deploy/qwen-token-plan.json");
+
+fn qwen_token_plan_template() -> String {
     let path = Path::new("/etc/taltho/qwen-token-plan.json");
-    let bytes = std::fs::read(path).ok()?;
-    Some(b64(&bytes))
+    std::fs::read_to_string(path).unwrap_or_else(|_| QWEN_TOKEN_PLAN_DEFAULT_JSON.to_string())
+}
+
+fn build_qwen_settings_json(
+    service: Service,
+    base_url: &str,
+    active_model: &str,
+    models: &[String],
+) -> Option<String> {
+    let env_key = env_name(service);
+    let url = base_url.trim().trim_end_matches('/');
+    if !url.is_empty() {
+        let mut all = Vec::new();
+        for m in models {
+            let trimmed = m.trim();
+            if !trimmed.is_empty() && !all.iter().any(|x: &String| x == trimmed) {
+                all.push(trimmed.to_string());
+            }
+        }
+        let active = active_model.trim();
+        if !active.is_empty() && !all.iter().any(|x| x == active) {
+            all.insert(0, active.to_string());
+        }
+        if all.is_empty() {
+            return None;
+        }
+        let chosen = if !active.is_empty() {
+            active.to_string()
+        } else {
+            all[0].clone()
+        };
+        let providers: Vec<serde_json::Value> = all
+            .iter()
+            .map(|id| {
+                serde_json::json!({
+                    "id": id,
+                    "name": id,
+                    "baseUrl": url,
+                    "envKey": env_key,
+                })
+            })
+            .collect();
+        let doc = serde_json::json!({
+            "modelProviders": {
+                "openai": providers,
+            },
+            "security": {
+                "auth": {
+                    "selectedType": "openai",
+                }
+            },
+            "model": {
+                "name": chosen,
+            }
+        });
+        return serde_json::to_string_pretty(&doc).ok();
+    }
+    if service.canonical() == Service::Qwen {
+        let raw = qwen_token_plan_template();
+        if let Ok(mut doc) = serde_json::from_str::<serde_json::Value>(&raw) {
+            let active = active_model.trim();
+            if !active.is_empty() {
+                doc["model"]["name"] = serde_json::Value::String(active.to_string());
+                if let Some(arr) = doc["modelProviders"]["openai"].as_array_mut()
+                    && !arr.iter().any(|m| m["id"].as_str() == Some(active))
+                {
+                    let fallback_url = arr
+                        .first()
+                        .and_then(|m| m["baseUrl"].as_str())
+                        .unwrap_or(QWEN_TOKEN_PLAN_DEFAULT_URL)
+                        .to_string();
+                    arr.insert(
+                        0,
+                        serde_json::json!({
+                            "id": active,
+                            "name": active,
+                            "baseUrl": fallback_url,
+                            "envKey": env_key,
+                        }),
+                    );
+                }
+            }
+            return serde_json::to_string_pretty(&doc).ok();
+        }
+        return Some(raw);
+    }
+    None
+}
+
+/// Returns the default model and selectable models configured on a Qwen account.
+pub fn configured_models(
+    hub: &Hub,
+    brain: &str,
+    account_id: Option<&str>,
+) -> Option<(String, Vec<String>)> {
+    let service = Service::of_brain(brain)?;
+    if service.canonical() != Service::Qwen {
+        return None;
+    }
+    let account: Account = if let Some(id) = account_id.filter(|s| !s.is_empty()) {
+        hub.store.get::<Account>(id).ok().flatten().filter(|a| {
+            a.service.canonical() == Service::Qwen && a.status == AccountStatus::Connected
+        })?
+    } else {
+        hub.store.all::<Account>().ok()?.into_iter().find(|a| {
+            a.service.canonical() == Service::Qwen && a.status == AccountStatus::Connected
+        })?
+    };
+    let mut list = account.models.clone();
+    if !account.model.is_empty() && !list.iter().any(|m| m == &account.model) {
+        list.insert(0, account.model.clone());
+    }
+    if list.is_empty() {
+        return None;
+    }
+    let default = if !account.model.is_empty() {
+        account.model
+    } else {
+        list[0].clone()
+    };
+    Some((default, list))
 }
 
 /// Everything an agent needs from the vault and its AI account, and the env lines to
@@ -1358,6 +1838,7 @@ fn qwen_token_plan_file() -> Option<String> {
 pub async fn prepare(
     hub: &Hub,
     agent: &Agent,
+    wanted_model: Option<&str>,
     boxed: bool,
     member_chat: bool,
     run_key: &str,
@@ -1374,38 +1855,62 @@ pub async fn prepare(
             return Err(Fault::Other("this AI account is not connected".into()));
         }
         if let Some(svc) = service
-            && svc != account.service
+            && svc.canonical() != account.service.canonical()
         {
             return Err(Fault::Other(
                 "this AI account does not fit this brain".into(),
             ));
         }
         let payload = load_payload(hub, id)?;
-        let (key, mut files, base_url, model) = match payload {
+        let (key, mut files, base_url, model, models) = match payload {
             Payload::Key {
                 key,
                 base_url,
                 model,
+                models,
                 provider,
-            } => (Some((key, provider)), BTreeMap::new(), base_url, model),
-            Payload::Files { files } => (None, files, String::new(), String::new()),
+            } => (
+                Some((key, provider)),
+                BTreeMap::new(),
+                base_url,
+                model,
+                models,
+            ),
+            Payload::Files { files } => (None, files, String::new(), String::new(), Vec::new()),
         };
+        let active_model = wanted_model
+            .map(str::trim)
+            .filter(|m| !m.is_empty())
+            .map(str::to_string)
+            .or_else(|| (!model.is_empty()).then_some(model.clone()))
+            .or_else(|| models.first().cloned())
+            .unwrap_or_default();
+        let is_qwen_svc = account.service.canonical() == Service::Qwen;
         if let Some((key, provider)) = key {
-            env.push((key_env(account.service, &provider).into(), key));
-            if account.service == Service::Qwen {
+            env.push((key_env(account.service, &provider).into(), key.clone()));
+            if is_qwen_svc {
+                // Supply both OPENAI_API_KEY and QWEN_TOKEN_PLAN_API_KEY so both standard Qwen
+                // and Qwen Token Plan / Coding Plan configs work under the single Qwen service.
+                let other_key = if account.service == Service::QwenTokenPlan {
+                    "OPENAI_API_KEY"
+                } else {
+                    "QWEN_TOKEN_PLAN_API_KEY"
+                };
+                env.push((other_key.into(), key));
                 if !base_url.is_empty() {
-                    env.push(("OPENAI_BASE_URL".into(), base_url));
+                    env.push(("OPENAI_BASE_URL".into(), base_url.clone()));
                 }
-                if !model.is_empty() {
-                    env.push(("OPENAI_MODEL".into(), model));
+                if !active_model.is_empty() {
+                    env.push(("OPENAI_MODEL".into(), active_model.clone()));
                 }
             }
         }
-        if account.service == Service::QwenTokenPlan
+        if is_qwen_svc
             && !files.contains_key(".qwen/settings.json")
-            && let Some(template) = qwen_token_plan_file()
+            && let Some(json) =
+                build_qwen_settings_json(account.service, &base_url, &active_model, &models)
         {
-            files.insert(".qwen/settings.json".into(), template);
+            files.insert(".qwen/settings.json".into(), b64(json.as_bytes()));
         }
         if !files.is_empty() {
             if boxed {
@@ -1413,13 +1918,75 @@ pub async fn prepare(
                     .await
                     .map_err(|e| Fault::Other(format!("#box {e}")))?;
                 let root = Path::new(boxes::BOX_HOME);
-                for (name, value) in service_env_dirs(root, account.service) {
-                    env.push((name, value));
+                let svc_dirs = service_env_dirs(root, account.service);
+                for (name, value) in &svc_dirs {
+                    env.push((name.clone(), value.clone()));
+                }
+                if account.service == Service::Opencode && files.contains_key("auth-export.json") {
+                    let mut import_env = vec![
+                        (
+                            "PATH".into(),
+                            "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin".into(),
+                        ),
+                        ("HOME".into(), boxes::BOX_HOME.into()),
+                        ("TERM".into(), "dumb".into()),
+                    ];
+                    import_env.extend(svc_dirs);
+                    let import_path = root
+                        .join(".local/share/opencode/auth-export.json")
+                        .display()
+                        .to_string();
+                    let args = vec![
+                        "auth".to_string(),
+                        "import".to_string(),
+                        "--standalone".to_string(),
+                        import_path,
+                    ];
+                    if let Ok((mut ch, _guard)) =
+                        boxes::exec(&hub.config, run_key, "opencode", &args, &import_env).await
+                    {
+                        let _ = tokio::time::timeout(Duration::from_secs(15), async {
+                            let mut out_sink = tokio::io::sink();
+                            let mut err_sink = tokio::io::sink();
+                            let _ = tokio::join!(
+                                tokio::io::copy(&mut ch.out, &mut out_sink),
+                                tokio::io::copy(&mut ch.err, &mut err_sink),
+                            );
+                        })
+                        .await;
+                    }
+                }
+                if is_qwen_svc && files.contains_key(".qwen/settings.json") {
+                    env.push((
+                        "QWEN_CODE_SYSTEM_DEFAULTS_PATH".into(),
+                        root.join(".qwen/settings.json").display().to_string(),
+                    ));
                 }
             } else {
                 let ai = folder.join("ai").join(account.service.as_str());
                 let dirs = write_full_at(&ai, account.service, &files)?;
                 env.extend(dirs);
+                if account.service == Service::Opencode && files.contains_key("auth-export.json") {
+                    let export_path = full_file_path(&ai, Service::Opencode, "auth-export.json")
+                        .map_err(Fault::Other)?;
+                    import_opencode_auth(&ai, &export_path)
+                        .await
+                        .map_err(Fault::Other)?;
+                }
+                if is_qwen_svc
+                    && let Some(data) = files.get(".qwen/settings.json")
+                    && let Ok(bytes) = unb64(data)
+                {
+                    let ai_settings = ai.join(".qwen/settings.json");
+                    env.push((
+                        "QWEN_CODE_SYSTEM_DEFAULTS_PATH".into(),
+                        ai_settings.display().to_string(),
+                    ));
+                    // Project-local settings in cwd so `qwen --acp` always picks up the configured
+                    // endpoint and model list in full mode (Linux, macOS and Windows) without altering HOME.
+                    let local_settings = folder.join(".qwen/settings.json");
+                    write_private(&local_settings, &bytes).map_err(Fault::Other)?;
+                }
             }
         }
     } else if !boxed
@@ -1446,7 +2013,9 @@ pub fn connected(hub: &Hub, brain: &str) -> Result<Option<String>, Fault> {
     };
     Ok(db(hub.store.all::<Account>())?
         .into_iter()
-        .find(|a| a.service == service && a.status == AccountStatus::Connected)
+        .find(|a| {
+            a.service.canonical() == service.canonical() && a.status == AccountStatus::Connected
+        })
         .map(|a| a.id))
 }
 
@@ -1766,6 +2335,192 @@ mod tests {
         .await;
         let why = outcome.and_then(|r| r.err()).unwrap_or_default();
         assert!(why.contains("too long"), "{why}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn opencode_uses_opencode_device_login_and_json_status_check() {
+        let (program, args) = login_command(Service::Opencode).unwrap();
+        assert_eq!(program, "opencode");
+        assert_eq!(
+            args,
+            vec![
+                "auth",
+                "login",
+                "opencode",
+                "--method",
+                "device",
+                "--standalone"
+            ]
+        );
+        let (program, args) = check_command(Service::Opencode).unwrap();
+        assert_eq!(program, "opencode");
+        assert_eq!(
+            args,
+            vec!["auth", "list", "--format", "json", "--standalone"]
+        );
+    }
+
+    #[test]
+    fn qwen_token_plan_is_the_single_qwen_service() {
+        assert_eq!(Service::QwenTokenPlan.canonical(), Service::Qwen);
+        assert_eq!(Service::parse("qwen_token_plan"), Some(Service::Qwen));
+        assert_eq!(Service::parse("qwen-token-plan"), Some(Service::Qwen));
+        assert_eq!(Service::of_brain("qwen_token_plan"), Some(Service::Qwen));
+    }
+
+    #[test]
+    fn qwen_without_endpoint_uses_default_template_config() {
+        let raw = build_qwen_settings_json(Service::Qwen, "", "", &[]).expect("settings json");
+        let doc: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(doc["security"]["auth"]["selectedType"], "openai");
+        assert!(!doc["model"]["name"].as_str().unwrap_or("").is_empty());
+        assert!(
+            !doc["modelProviders"]["openai"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn parse_models_json_supports_openai_and_models_shapes() {
+        assert_eq!(
+            parse_models_json(
+                r#"{"object":"list","data":[{"id":"qwen3-coder-plus"},{"id":"qwen3.5-plus"},{"id":"qwen3-coder-plus"}]}"#
+            ),
+            vec!["qwen3-coder-plus", "qwen3.5-plus"]
+        );
+        assert_eq!(
+            parse_models_json(r#"{"models":[{"name":"glm-5"},{"id":"deepseek-v4"}]}"#),
+            vec!["glm-5", "deepseek-v4"]
+        );
+        assert_eq!(
+            parse_models_json(r#"["qwen-max","qwen-turbo"]"#),
+            vec!["qwen-max", "qwen-turbo"]
+        );
+    }
+
+    #[test]
+    fn build_qwen_settings_uses_custom_endpoint_and_models() {
+        let raw = build_qwen_settings_json(
+            Service::QwenTokenPlan,
+            "https://coding-intl.dashscope.aliyuncs.com/v1/",
+            "qwen3.5-plus",
+            &["qwen3-coder-plus".into(), "qwen3.5-plus".into()],
+        )
+        .expect("settings json");
+        let doc: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(doc["security"]["auth"]["selectedType"], "openai");
+        assert_eq!(doc["model"]["name"], "qwen3.5-plus");
+        let list = doc["modelProviders"]["openai"].as_array().unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!(
+            list[0]["baseUrl"],
+            "https://coding-intl.dashscope.aliyuncs.com/v1"
+        );
+        assert_eq!(list[0]["envKey"], "QWEN_TOKEN_PLAN_API_KEY");
+    }
+
+    #[tokio::test]
+    async fn qwen_token_plan_add_update_and_full_prepare_writes_local_config() {
+        let dir = std::env::temp_dir().join(format!("taltho-qwen-plan-{}", random(6)));
+        std::fs::create_dir_all(&dir).unwrap();
+        let text = format!(
+            "listen='127.0.0.1:1'\ndata='{}'\nweb='/w'\nzone='Europe/Amsterdam'\ntrusted_proxy='127.0.0.1'\n",
+            dir.display()
+        );
+        let hub = Arc::new(
+            Hub::new(crate::config::Config::parse(&text).unwrap(), Store::empty()).unwrap(),
+        );
+        let acc = add_key(
+            &hub,
+            Service::QwenTokenPlan,
+            "Qwen Token Plan",
+            "sk-qwen-test-secret-1",
+            "https://coding-intl.dashscope.aliyuncs.com/v1",
+            "qwen3-coder-plus",
+            &["qwen3-coder-plus".into(), "qwen3.5-plus".into()],
+            "",
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            acc.base_url,
+            "https://coding-intl.dashscope.aliyuncs.com/v1"
+        );
+        assert_eq!(acc.model, "qwen3-coder-plus");
+        assert_eq!(acc.models, vec!["qwen3-coder-plus", "qwen3.5-plus"]);
+
+        // Updating with empty key preserves the stored secret and bumps generation.
+        let updated = update_key(
+            &hub,
+            &acc.id,
+            "",
+            "https://custom.example.test/v1/",
+            "qwen3.5-plus",
+            &["qwen3.5-plus".into(), "qwen3-max".into()],
+            "",
+        )
+        .await
+        .unwrap();
+        assert_eq!(updated.generation, 2);
+        assert_eq!(updated.base_url, "https://custom.example.test/v1");
+        assert_eq!(updated.model, "qwen3.5-plus");
+        assert_eq!(updated.models, vec!["qwen3.5-plus", "qwen3-max"]);
+
+        let (def, list) = configured_models(&hub, "qwen_token_plan", Some(&updated.id)).unwrap();
+        assert_eq!(def, "qwen3.5-plus");
+        assert_eq!(list, vec!["qwen3.5-plus", "qwen3-max"]);
+
+        let agent = Agent {
+            id: "ag1".into(),
+            brain: "qwen_token_plan".into(),
+            account: Some(updated.id.clone()),
+            ..Default::default()
+        };
+        let folder = hub.folder(&agent.id);
+        std::fs::create_dir_all(&folder).unwrap();
+        let env = prepare(
+            &hub,
+            &agent,
+            Some("qwen3-max"),
+            false,
+            false,
+            &agent.id,
+            &folder,
+        )
+        .await
+        .unwrap();
+        assert!(
+            env.iter()
+                .any(|(k, v)| k == "QWEN_TOKEN_PLAN_API_KEY" && v == "sk-qwen-test-secret-1")
+        );
+        assert!(
+            env.iter()
+                .any(|(k, v)| k == "OPENAI_API_KEY" && v == "sk-qwen-test-secret-1")
+        );
+        assert!(
+            env.iter()
+                .any(|(k, v)| k == "OPENAI_BASE_URL" && v == "https://custom.example.test/v1")
+        );
+        assert!(
+            env.iter()
+                .any(|(k, v)| k == "OPENAI_MODEL" && v == "qwen3-max")
+        );
+        assert!(
+            env.iter()
+                .any(|(k, _)| k == "QWEN_CODE_SYSTEM_DEFAULTS_PATH")
+        );
+
+        let local_cfg = folder.join(".qwen/settings.json");
+        let parsed: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&local_cfg).unwrap()).unwrap();
+        assert_eq!(parsed["model"]["name"], "qwen3-max");
+        assert_eq!(
+            parsed["modelProviders"]["openai"][0]["baseUrl"],
+            "https://custom.example.test/v1"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 }

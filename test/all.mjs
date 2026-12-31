@@ -69,7 +69,21 @@ fake('antigravity', `echo "Open https://example.invalid/antigravity"
 IFS= read -r code
 mkdir -p "$HOME/.gemini/antigravity-cli"
 printf '{"token":"antigravity-%s","scope":"google"}\n' "$code" > "$HOME/.gemini/antigravity-cli/auth.json"`);
-fake('opencode', `if [ "$1" = "auth" ] && [ "$2" = "list" ]; then
+fake('opencode', `if [ "$1" = "auth" ] && [ "$2" = "login" ]; then
+  case " $* " in
+    *" opencode "*) ;;
+    *) echo "wrong login target: $*" >&2; exit 1 ;;
+  esac
+  case " $* " in
+    *" --method device "*) ;;
+    *) echo "missing device method: $*" >&2; exit 1 ;;
+  esac
+  case " $* " in
+    *" --standalone "*) ;;
+    *) echo "missing standalone flag: $*" >&2; exit 1 ;;
+  esac
+fi
+if [ "$1" = "auth" ] && [ "$2" = "list" ]; then
   touch "ROOT/opencode-status-called"
   if [ -f "$XDG_DATA_HOME/opencode/auth.json" ]; then echo '[{"provider":"openai"}]'; else echo '[]'; fi
   exit 0
@@ -223,19 +237,20 @@ try {
       pushjs.includes('requestPermission') && pushjs.includes("register('/sw.js'"),
     ], [true, true, true, true, true]);
   }
-  // 4b 2: shipped settings know all six AI programs and how to start them.
-  const hasSixBrains = (text) => ['claude', 'codex', 'antigravity', 'opencode', 'qwen', 'qwen_token_plan'].every((id) => new RegExp(`id\\s*=\\s*"${id}"`).test(text))
+  // 4b 2: shipped settings know all five AI programs and how to start them.
+  const hasFiveBrains = (text) => ['claude', 'codex', 'antigravity', 'opencode', 'qwen'].every((id) => new RegExp(`id\\s*=\\s*"${id}"`).test(text))
+    && !/id\s*=\s*"qwen_token_plan"/.test(text)
     && /command\s*=\s*"claude-agent-acp"/.test(text)
     && /command\s*=\s*"codex-acp"/.test(text)
     && /command\s*=\s*"antigravity"/.test(text)
     && /command\s*=\s*"opencode"/.test(text)
-    && (text.match(/command\s*=\s*"qwen"/g) || []).length >= 2;
-  is('shipped settings know six AI programs', [
-    hasSixBrains(readFileSync('taltho.toml', 'utf8')),
-    hasSixBrains(readFileSync('deploy/taltho-shielded.toml', 'utf8')),
-    hasSixBrains(readFileSync('deploy/taltho-full.toml', 'utf8')),
-    hasSixBrains(composeShieldedNow),
-    hasSixBrains(composeFullNow),
+    && (text.match(/command\s*=\s*"qwen"/g) || []).length >= 1;
+  is('shipped settings know five AI programs with one Qwen service', [
+    hasFiveBrains(readFileSync('taltho.toml', 'utf8')),
+    hasFiveBrains(readFileSync('deploy/taltho-shielded.toml', 'utf8')),
+    hasFiveBrains(readFileSync('deploy/taltho-full.toml', 'utf8')),
+    hasFiveBrains(composeShieldedNow),
+    hasFiveBrains(composeFullNow),
   ], [true, true, true, true, true]);
   is('docker full rights config says it stays inside the container', [
     composeFullNow.includes('container = true'),
@@ -244,7 +259,7 @@ try {
   ], [true, true, true]);
 
   // Making it yours, and signing in
-  is('a new Taltho', await (await fetch(`${base}/api/hello`)).json(), { setup: true, signed_in: false, version: '0.3.3', rights: 'shielded', container: false });
+  is('a new Taltho', await (await fetch(`${base}/api/hello`)).json(), { setup: true, signed_in: false, version: '0.3.4', rights: 'shielded', container: false });
   is('no socket without a device', (await fetch(`${base}/ws`)).status, 401);
   is('no upload without a device', (await post('/files?name=a', 'x')).status, 401);
   const code = readFileSync(`${root}/data/setup-code`, 'utf8');
@@ -385,7 +400,10 @@ try {
   is('no program', [m.state, notice(m).startsWith('#brain')], ['failed', true]);
   const backup = await agent('Backup', 'broken', { fallbacks: [{ brain: 'plain', options: { model: 'small' }, account: null, local_login: false }] });
   m = await app.talk(backup.chat, 'fallback works');
-  is('failed primary uses backup model', [m.state, text(m), notice(m)], ['done', 'You said: fallback works', '#failover plain']);
+  is('failed primary uses backup model', [m.state, text(m), notice(m).startsWith('#failover plain\tsmall\t'), notice(m).endsWith('\t1')], ['done', 'You said: fallback works', true, true]);
+  const allFail = await agent('All fail', 'broken', { fallbacks: [{ brain: 'trace', options: {}, account: null, local_login: false }] });
+  m = await app.talk(allFail.chat, 'everything fails');
+  is('failed fallbacks do not claim a failover', [m.state, notice(m).includes('#failover')], ['failed', false]);
   is('backup model stays on the agent', (await app.ask('start')).start.agents.find((a) => a.id === backup.id).fallbacks[0].brain, 'plain');
   await app.ask({ save_chat: { id: backup.chat, options: { model: 'large' } } });
   m = await app.talk(backup.chat, 'context');
@@ -789,6 +807,85 @@ try {
   is('check asks OpenCode itself', [openCheck.status, existsSync(`${root}/opencode-status-called`), openCheck.note.includes('OpenCode confirmed')], ['connected', true, true]);
   const qwenCheck = (await app2.ask({ check_account: { id: qwenKey.id } })).account;
   is('check key account', [qwenCheck.status, qwenCheck.note.includes('service itself was not asked')], ['connected', true]);
+
+  // Custom Qwen Token Plan endpoint: live /models fetch, account save, edit without re-entering key, Check and Brain model choices.
+  const http = await import('node:http');
+  const mockModelsServer = http.createServer((req, res) => {
+    const auth = req.headers.authorization || '';
+    if (req.url === '/v1/models' && auth === 'Bearer sk-mock-qwen-plan-999') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ object: 'list', data: [{ id: 'qwen3-coder-plus' }, { id: 'qwen3.5-plus' }, { id: 'qwen3-max' }] }));
+    } else if (req.url === '/v2/models' && auth === 'Bearer sk-mock-qwen-plan-999') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ models: [{ id: 'qwen3.5-plus' }, { id: 'glm-5' }] }));
+    } else {
+      res.writeHead(401, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: 'invalid api key' } }));
+    }
+  });
+  await new Promise((resolve) => mockModelsServer.listen(0, '127.0.0.1', resolve));
+  const mockPort = mockModelsServer.address().port;
+  try {
+    const fetched = await app2.ask({
+      account_models: {
+        service: 'qwen_token_plan',
+        base_url: `http://127.0.0.1:${mockPort}/v1`,
+        key: 'sk-mock-qwen-plan-999',
+      },
+    });
+    is('fetch models from custom Qwen Token Plan endpoint', fetched.account_models, ['qwen3-coder-plus', 'qwen3.5-plus', 'qwen3-max']);
+    const badFetch = await app2.ask({
+      account_models: {
+        service: 'qwen_token_plan',
+        base_url: `http://127.0.0.1:${mockPort}/v1`,
+        key: 'wrong-key',
+      },
+    });
+    is('fetch models rejects wrong key without leaking it', [!!badFetch.refused, JSON.stringify(badFetch).includes('wrong-key')], [true, false]);
+
+    const customQwen = (await app2.ask({
+      account_key: {
+        service: 'qwen_token_plan',
+        name: 'Qwen Custom Endpoint',
+        key: 'sk-mock-qwen-plan-999',
+        base_url: `http://127.0.0.1:${mockPort}/v1`,
+        model: 'qwen3.5-plus',
+        models: ['qwen3-coder-plus', 'qwen3.5-plus'],
+      },
+    })).account;
+    is('custom Qwen Token Plan stores url and selected models', [customQwen.base_url, customQwen.model, customQwen.models], [`http://127.0.0.1:${mockPort}/v1`, 'qwen3.5-plus', ['qwen3-coder-plus', 'qwen3.5-plus']]);
+
+    const customCheck = (await app2.ask({ check_account: { id: customQwen.id } })).account;
+    is('check verifies custom Qwen Token Plan endpoint live', [customCheck.status, customCheck.note.includes('3 models available')], ['connected', true]);
+
+    const fetchedFromVault = await app2.ask({
+      account_models: {
+        service: 'qwen_token_plan',
+        base_url: `http://127.0.0.1:${mockPort}/v2`,
+        key: '',
+        account_id: customQwen.id,
+      },
+    });
+    is('fetch models reuses stored vault key for existing account', fetchedFromVault.account_models, ['qwen3.5-plus', 'glm-5']);
+
+    const editedQwen = (await app2.ask({
+      update_account_key: {
+        id: customQwen.id,
+        key: '',
+        base_url: `http://127.0.0.1:${mockPort}/v2`,
+        model: 'glm-5',
+        models: ['qwen3.5-plus', 'glm-5'],
+      },
+    })).account;
+    is('update key account updates endpoint/models and bumps generation', [editedQwen.generation > customQwen.generation, editedQwen.base_url, editedQwen.model, editedQwen.models], [true, `http://127.0.0.1:${mockPort}/v2`, 'glm-5', ['qwen3.5-plus', 'glm-5']]);
+
+    const { brain: customBrain } = await app2.ask({ brain: { id: 'qwen_token_plan', options: {}, account: editedQwen.id } });
+    const modelSetting = customBrain.settings.find((s) => s.category === 'model');
+    is('brain probe exposes configured Qwen Token Plan models for that account', [customBrain.problem, modelSetting?.value, modelSetting?.choices.map((c) => c.value)], ['', 'glm-5', ['qwen3.5-plus', 'glm-5']]);
+    await app2.ask({ delete_account: { id: customQwen.id } });
+  } finally {
+    await new Promise((resolve) => mockModelsServer.close(resolve));
+  }
   writeFileSync(`${root}/delay-codex-status`, '');
   const peer = await App.open();
   const renamed = (await app2.ask({ rename_account: { id: claude1.id, name: '  Privé 👀 ' } })).account;
@@ -1043,6 +1140,41 @@ try {
   await Promise.all([app2.send(bob.chat, 'parallel Bob'), app2.send(kim.chat, 'parallel Kim')]);
   const parallelAnswers = await Promise.all([bob, kim].map((a) => app2.answer(a.chat, concurrentFrom)));
   is('concurrent replies reach their own conversation', parallelAnswers.map((m) => [m.author.agent, text(m).split(' ').at(-1)]), [[bob.id, 'Bob'], [kim.id, 'Kim']]);
+
+  // AG-UI protocol bridge: POST RunAgentInput, stream SSE events, capability discovery and interrupt resume.
+  const aguiPost = async (body) => {
+    const r = await fetch(`${base}/ag-ui`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'text/event-stream', cookie }, body: JSON.stringify(body) });
+    const raw = await r.text();
+    const events = raw.split('\n\n').map((block) => block.split('\n').filter((l) => l.startsWith('data: ')).map((l) => l.slice(6)).join('\n')).filter(Boolean).map((line) => JSON.parse(line));
+    return { status: r.status, type: r.headers.get('content-type') || '', events };
+  };
+  {
+    const aguiAgent = (await app2.ask({ save_agent: { name: 'Agui', brain: 'plain', trust: 'ask' } })).agent;
+    const basic = await aguiPost({
+      threadId: 'agui-basic-1', runId: 'agui-run-1', protocolVersion: '1.0',
+      messages: [{ id: 'u1', role: 'user', content: 'Hello from AG-UI' }],
+      forwardedProps: { agentId: aguiAgent.id },
+    });
+    const out = basic.events.filter((e) => e.type === 'TEXT_MESSAGE_CONTENT').map((e) => e.delta).join('');
+    is('AG-UI streams text over SSE', [basic.status, basic.type.startsWith('text/event-stream'), basic.events[0]?.type, basic.events.at(-1)?.type, basic.events.at(-1)?.outcome?.type, out], [200, true, 'RUN_STARTED', 'RUN_FINISHED', 'success', 'You said: Hello from AG-UI']);
+    is('AG-UI streams reasoning and announces its version', [basic.events.some((e) => e.type === 'REASONING_MESSAGE_CONTENT'), basic.events[0]?.protocolVersion], [true, '1.0']);
+    const caps = await fetch(`${base}/ag-ui/capabilities`, { headers: { cookie } }).then((r) => r.json());
+    is('AG-UI capabilities describe Taltho', [caps.identity?.type, caps.transport?.streaming, caps.humanInTheLoop?.interrupts, caps.reasoning?.streaming], ['taltho', true, true, true]);
+    const withQuestion = await aguiPost({
+      threadId: 'agui-question-1', runId: 'agui-run-q1', protocolVersion: '1.0',
+      messages: [{ id: 'u2', role: 'user', content: 'permission' }],
+      forwardedProps: { agentId: aguiAgent.id },
+    });
+    const interrupt = withQuestion.events.at(-1)?.outcome?.interrupts?.[0];
+    is('AG-UI pauses with an interrupt', [withQuestion.events.at(-1)?.type, withQuestion.events.at(-1)?.outcome?.type, !!interrupt?.id, interrupt?.reason], ['RUN_FINISHED', 'interrupt', true, 'approval']);
+    const resumed = await aguiPost({
+      threadId: 'agui-question-1', runId: 'agui-run-q2', protocolVersion: '1.0',
+      messages: [{ id: 'u2', role: 'user', content: 'permission' }],
+      resume: [{ interruptId: interrupt.id, status: 'resolved', payload: { choice: 'yes' } }],
+    });
+    const resumedText = resumed.events.filter((e) => e.type === 'TEXT_MESSAGE_CONTENT').map((e) => e.delta).join('');
+    is('AG-UI resume continues the same agent turn', [resumed.status, resumed.events.at(-1)?.type, resumed.events.at(-1)?.outcome?.type, resumedText.includes('chosen: yes')], [200, 'RUN_FINISHED', 'success', true]);
+  }
 
   // Deleting
   is('delete', await app2.ask({ delete_agent: { id: bob.id } }), 'done');

@@ -138,8 +138,7 @@ impl Import<'_> {
             let program = word(&old, "acp_agent");
             let short = program.trim_end_matches("-acp");
             let alias = match program.as_str() {
-                "qwen-token-plan" | "qwen_token_plan" => "qwen_token_plan",
-                "qwen-code" => "qwen",
+                "qwen-token-plan" | "qwen_token_plan" | "qwen-code" => "qwen",
                 _ => short,
             };
             let brain = self
@@ -797,7 +796,7 @@ mod tests {
                 .unwrap();
         }
         let text = format!(
-            "listen='0.0.0.0:1'\ndata='{}'\nweb='/w'\nzone='Europe/Amsterdam'\ntrusted_proxy='127.0.0.1'\n[[brain]]\nid='claude'\nname='C'\ncommand='c'\n[[brain]]\nid='qwen_token_plan'\nname='Q'\ncommand='q'",
+            "listen='0.0.0.0:1'\ndata='{}'\nweb='/w'\nzone='Europe/Amsterdam'\ntrusted_proxy='127.0.0.1'\n[[brain]]\nid='claude'\nname='C'\ncommand='c'\n[[brain]]\nid='qwen'\nname='Q'\ncommand='q'",
             dir.join("new").display()
         );
         let config = Config::parse(&text).unwrap();
@@ -832,7 +831,7 @@ mod tests {
         );
         assert_eq!(s.chat("c2").unwrap().unwrap().parent.as_deref(), Some("c1"));
         let qwen: Agent = s.get("q").unwrap().unwrap();
-        assert_eq!(qwen.brain, "qwen_token_plan");
+        assert_eq!(qwen.brain, "qwen");
         let room = s.chat("c3").unwrap().unwrap();
         assert_eq!(
             (room.kind, room.members, room.unread),

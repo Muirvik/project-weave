@@ -331,6 +331,9 @@ data! {
         base_url: String,
         /// Optional model name for a key account.
         model: String,
+        /// Configured or fetched models selectable for this key account.
+        #[serde(default)]
+        models: Vec<String>,
         /// Optional provider name for an OpenCode key.
         provider: String,
     }
@@ -865,6 +868,14 @@ impl Default for MemorySettings {
 }
 
 impl Service {
+    /// Maps legacy `QwenTokenPlan` onto the unified `Qwen` service.
+    pub fn canonical(self) -> Service {
+        match self {
+            Service::QwenTokenPlan => Service::Qwen,
+            other => other,
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Service::Claude => "claude",
@@ -882,8 +893,7 @@ impl Service {
             "codex" => Some(Service::Codex),
             "antigravity" => Some(Service::Antigravity),
             "opencode" => Some(Service::Opencode),
-            "qwen" => Some(Service::Qwen),
-            "qwen_token_plan" | "qwen-token-plan" => Some(Service::QwenTokenPlan),
+            "qwen" | "qwen_token_plan" | "qwen-token-plan" => Some(Service::Qwen),
             _ => None,
         }
     }
@@ -891,9 +901,6 @@ impl Service {
     /// The service that belongs to a brain id in taltho.toml.
     pub fn of_brain(id: &str) -> Option<Service> {
         let lower = id.to_lowercase();
-        if lower.contains("token") && lower.contains("qwen") {
-            return Some(Service::QwenTokenPlan);
-        }
         if lower.contains("claude") {
             return Some(Service::Claude);
         }
@@ -1033,6 +1040,8 @@ pub enum Ask {
     Brain {
         id: String,
         options: Options,
+        #[serde(default)]
+        account: Option<String>,
     },
     Memories,
     SaveMemory(Memory),
@@ -1094,7 +1103,32 @@ pub enum Ask {
         #[serde(default)]
         model: String,
         #[serde(default)]
+        models: Vec<String>,
+        #[serde(default)]
         provider: String,
+    },
+    /// Updates an existing key account (endpoint URL, models, provider and optionally a new key).
+    UpdateAccountKey {
+        id: String,
+        #[serde(default)]
+        key: String,
+        #[serde(default)]
+        base_url: String,
+        #[serde(default)]
+        model: String,
+        #[serde(default)]
+        models: Vec<String>,
+        #[serde(default)]
+        provider: String,
+    },
+    /// Fetches available models from an OpenAI-compatible endpoint URL using a supplied or stored key.
+    AccountModels {
+        service: Service,
+        base_url: String,
+        #[serde(default)]
+        key: String,
+        #[serde(default)]
+        account_id: Option<String>,
     },
     RetryAccount {
         id: String,
@@ -1339,6 +1373,7 @@ pub enum Answer {
     Computer(Computer),
     Accounts(Vec<Account>),
     Account(Account),
+    AccountModels(Vec<String>),
     Files(Vec<FileEntry>),
     SshServers(Vec<SshServer>),
     SshServer(SshServer),

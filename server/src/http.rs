@@ -65,6 +65,11 @@ pub fn routes(app: Arc<App>) -> Router {
             "/skills/import",
             post(skill_import).layer(DefaultBodyLimit::max(3 << 20)),
         )
+        .route(
+            "/ag-ui",
+            post(agui_run).layer(DefaultBodyLimit::max(2 << 20)),
+        )
+        .route("/ag-ui/capabilities", get(agui_capabilities))
         .layer(from_fn_with_state(app.clone(), signed_in));
     let small = DefaultBodyLimit::max(64 << 10);
     Router::new()
@@ -330,6 +335,24 @@ fn owner_only(app: &App, device: &str) -> Result<(), Reply> {
         Err(Fault::Gone) => Err(word(StatusCode::UNAUTHORIZED, "Sign in first.\n")),
         Err(_) => Err(word(StatusCode::INTERNAL_SERVER_ERROR, "Failed.\n")),
     }
+}
+
+/// AG-UI protocol endpoint: one POST with RunAgentInput, one HTTP + SSE stream.
+async fn agui_run(
+    State(app): Shared,
+    axum::Extension(Device(device)): axum::Extension<Device>,
+    body: Bytes,
+) -> Reply {
+    let input: serde_json::Value = match serde_json::from_slice(&body) {
+        Ok(value) => value,
+        Err(_) => return word(StatusCode::BAD_REQUEST, "Invalid JSON.\n"),
+    };
+    crate::agui::run(app.hub.clone(), device, input).await
+}
+
+/// AG-UI capability discovery. The standard leaves retrieval to the implementation.
+async fn agui_capabilities(State(app): Shared) -> Reply {
+    crate::agui::capabilities(&app.hub)
 }
 
 /// Reads a SKILL.md or a zip and shows what is in it. Nothing is added or run here.
@@ -604,7 +627,10 @@ async fn talk(app: Arc<App>, device: String, ws: WebSocket) {
             let Ok(call) = serde_json::from_str::<Call>(&text) else {
                 break;
             };
-            if matches!(call.ask, Ask::Brain { .. }) {
+            if matches!(
+                call.ask,
+                Ask::Brain { .. } | Ask::AccountModels { .. } | Ask::CheckAccount { .. }
+            ) {
                 let (hub, device) = (app.hub.clone(), device.clone());
                 tokio::spawn(async move { hub.handle(id, &device, call, &text).await });
             } else {

@@ -3,6 +3,7 @@
 mod accounts;
 mod acp;
 mod activity;
+mod agui;
 mod auth;
 mod before;
 #[cfg(unix)]

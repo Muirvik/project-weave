@@ -78,18 +78,8 @@ const SPECS: &[Spec] = &[
         id: "qwen",
         name: "Qwen",
         command: "qwen",
-        hint_nl: "Qwen Code 0.33.1 via npm.",
-        hint_en: "Qwen Code 0.33.1 through npm.",
-        command_nl: "Installeer met npm:",
-        command_en: "Install with npm:",
-        copy_command: "npm install -g @qwen-code/qwen-code@0.33.1",
-    },
-    Spec {
-        id: "qwen_token_plan",
-        name: "Qwen Token Plan",
-        command: "qwen",
-        hint_nl: "Gebruikt Qwen Code 0.33.1 via npm.",
-        hint_en: "Uses Qwen Code 0.33.1 through npm.",
+        hint_nl: "Qwen Code 0.33.1 via npm (voor Qwen).",
+        hint_en: "Qwen Code 0.33.1 through npm (for Qwen).",
         command_nl: "Installeer met npm:",
         command_en: "Install with npm:",
         copy_command: "npm install -g @qwen-code/qwen-code@0.33.1",
@@ -142,18 +132,8 @@ const WINDOWS_SPECS: &[Spec] = &[
         id: "qwen",
         name: "Qwen",
         command: "qwen",
-        hint_nl: "Qwen Code 0.33.1 via npm. Eerst Node.js 22 LTS (officiele zip), daarna npm.",
-        hint_en: "Qwen Code 0.33.1 through npm. First Node.js 22 LTS (official zip), then npm.",
-        command_nl: "Open PowerShell en installeer eerst Node in je eigen map en daarna de npm-package:",
-        command_en: "Open PowerShell, install Node in your own folder first and then the npm package:",
-        copy_command: "$n=\"$env:LOCALAPPDATA\\Programs\\node\"; New-Item -ItemType Directory -Force $n|Out-Null; Invoke-WebRequest https://nodejs.org/dist/v22.12.0/node-v22.12.0-win-x64.zip -OutFile \"$env:TEMP\\node.zip\"; Expand-Archive \"$env:TEMP\\node.zip\" \"$env:TEMP\\node\" -Force; Copy-Item \"$env:TEMP\\node\\node-v22.12.0-win-x64\\*\" $n -Recurse -Force; [Environment]::SetEnvironmentVariable('Path',\"$n;$env:APPDATA\\npm;\"+[Environment]::GetEnvironmentVariable('Path','User'),'User'); $env:Path=\"$n;$env:APPDATA\\npm;$env:Path\"; npm install -g @qwen-code/qwen-code@0.33.1",
-    },
-    Spec {
-        id: "qwen_token_plan",
-        name: "Qwen Token Plan",
-        command: "qwen",
-        hint_nl: "Gebruikt Qwen Code 0.33.1 via npm. Eerst Node.js 22 LTS (officiele zip), daarna npm.",
-        hint_en: "Uses Qwen Code 0.33.1 through npm. First Node.js 22 LTS (official zip), then npm.",
+        hint_nl: "Qwen Code 0.33.1 via npm (voor Qwen). Eerst Node.js 22 LTS (officiele zip), daarna npm.",
+        hint_en: "Qwen Code 0.33.1 through npm (for Qwen). First Node.js 22 LTS (official zip), then npm.",
         command_nl: "Open PowerShell en installeer eerst Node in je eigen map en daarna de npm-package:",
         command_en: "Open PowerShell, install Node in your own folder first and then the npm package:",
         copy_command: "$n=\"$env:LOCALAPPDATA\\Programs\\node\"; New-Item -ItemType Directory -Force $n|Out-Null; Invoke-WebRequest https://nodejs.org/dist/v22.12.0/node-v22.12.0-win-x64.zip -OutFile \"$env:TEMP\\node.zip\"; Expand-Archive \"$env:TEMP\\node.zip\" \"$env:TEMP\\node\" -Force; Copy-Item \"$env:TEMP\\node\\node-v22.12.0-win-x64\\*\" $n -Recurse -Force; [Environment]::SetEnvironmentVariable('Path',\"$n;$env:APPDATA\\npm;\"+[Environment]::GetEnvironmentVariable('Path','User'),'User'); $env:Path=\"$n;$env:APPDATA\\npm;$env:Path\"; npm install -g @qwen-code/qwen-code@0.33.1",
@@ -206,18 +186,8 @@ const MACOS_SPECS: &[Spec] = &[
         id: "qwen",
         name: "Qwen",
         command: "qwen",
-        hint_nl: "Qwen Code 0.33.1 via npm.",
-        hint_en: "Qwen Code 0.33.1 through npm.",
-        command_nl: "Installeer met npm:",
-        command_en: "Install with npm:",
-        copy_command: "npm install -g @qwen-code/qwen-code@0.33.1",
-    },
-    Spec {
-        id: "qwen_token_plan",
-        name: "Qwen Token Plan",
-        command: "qwen",
-        hint_nl: "Gebruikt Qwen Code 0.33.1 via npm.",
-        hint_en: "Uses Qwen Code 0.33.1 through npm.",
+        hint_nl: "Qwen Code 0.33.1 via npm (voor Qwen).",
+        hint_en: "Qwen Code 0.33.1 through npm (for Qwen).",
         command_nl: "Installeer met npm:",
         command_en: "Install with npm:",
         copy_command: "npm install -g @qwen-code/qwen-code@0.33.1",
@@ -478,14 +448,6 @@ pub fn brains_toml(programs: &[ProgramInfo]) -> String {
             path_for(programs, "qwen", "qwen"),
             &["--acp"],
         );
-        if has("qwen_token_plan") {
-            add(
-                "qwen_token_plan",
-                "Qwen Token Plan",
-                path_for(programs, "qwen_token_plan", "qwen"),
-                &["--acp"],
-            );
-        }
     }
     out
 }
@@ -597,7 +559,7 @@ mod tests {
             assert!(!c.contains("/tmp"));
             assert!(!c.contains("tar -xzf"));
         }
-        for id in ["codex", "qwen", "qwen_token_plan"] {
+        for id in ["codex", "qwen"] {
             let spec = find(id);
             assert!(spec.copy_command.contains("node-v22.12.0-win-x64.zip"));
             assert!(spec.copy_command.contains("npm install -g"));

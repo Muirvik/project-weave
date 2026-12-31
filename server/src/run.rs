@@ -357,6 +357,7 @@ async fn turn(
         }
     }
     let mut used = primary.clone();
+    let mut used_choice = 0usize;
     let mut account_started = accounts::account_stamp(hub, &primary);
     let mut end = Err(End::Failed("#no_brain".into()));
     // This is a local copy. Keep the saved per-chat options for the next primary turn.
@@ -393,6 +394,7 @@ async fn turn(
         pen.flush();
         m = pen.m;
         used = attempt.clone();
+        used_choice = index;
         account_started = started;
         end = result;
         break;
@@ -411,19 +413,49 @@ async fn turn(
             ToolState::Failed
         },
     );
-    if failover_used {
-        if end.is_ok() {
-            let _ = crate::settings::audit(
-                hub,
-                "agent.failover",
-                &used.name,
-                &primary.brain,
-                &used.brain,
-            );
-        }
+    if failover_used && end.is_ok() {
+        let _ = crate::settings::audit(
+            hub,
+            "agent.failover",
+            &used.name,
+            &primary.brain,
+            &used.brain,
+        );
+        let model = used
+            .options
+            .get("model")
+            .and_then(|v| v.as_str())
+            .filter(|m| !m.is_empty())
+            .unwrap_or("default");
+        let account_name = used
+            .account
+            .as_deref()
+            .and_then(|id| hub.store.get::<Account>(id).ok().flatten())
+            .map(|a| a.name)
+            .unwrap_or_else(|| {
+                if used.local_login {
+                    "local".into()
+                } else {
+                    "-".into()
+                }
+            });
+        let field = |value: &str| {
+            hub.redact(value)
+                .replace(['\t', '\n', '\r'], " ")
+                .trim()
+                .to_string()
+        };
+        // Keep the chosen fallback identity on the message so history, statistics and
+        // the interface agree even when two backups use the same brain differently.
         m.parts.push(Part::Notice {
             level: Level::Info,
-            text: format!("#failover {}", used.brain),
+            text: format!(
+                "#failover {}\t{}\t{}\t{}",
+                field(&used.brain),
+                field(model),
+                field(&account_name),
+                used_choice
+            ),
         });
     }
     let note = match &end {
@@ -799,19 +831,29 @@ async fn start(
         };
         (agent.id.clone(), home, folder)
     };
-    let mut extra_env = accounts::prepare(hub, agent, boxed, member_chat, &run_key, &folder)
-        .await
-        .map_err(|f| {
-            let what = match f {
-                Fault::Other(t) => t,
-                f => format!("{f:?}"),
-            };
-            if what.starts_with("#box ") {
-                End::Failed(what)
-            } else {
-                End::Failed(format!("#vault {what}"))
-            }
-        })?;
+    let wanted = wanted(chat, agent);
+    let wanted_model = wanted.get("model").and_then(|v| v.as_str());
+    let mut extra_env = accounts::prepare(
+        hub,
+        agent,
+        wanted_model,
+        boxed,
+        member_chat,
+        &run_key,
+        &folder,
+    )
+    .await
+    .map_err(|f| {
+        let what = match f {
+            Fault::Other(t) => t,
+            f => format!("{f:?}"),
+        };
+        if what.starts_with("#box ") {
+            End::Failed(what)
+        } else {
+            End::Failed(format!("#vault {what}"))
+        }
+    })?;
     if !member_chat {
         extra_env.extend(ssh::prepare(hub, agent, boxed).await.map_err(|f| {
             let what = match f {
@@ -913,7 +955,6 @@ async fn start(
     if session.id.is_empty() {
         return Err(End::Failed("#brain it gave no session".into()));
     }
-    let wanted = wanted(chat, agent);
     choose(
         &mut client,
         &session.id,
@@ -1069,21 +1110,39 @@ async fn open(
 }
 
 /// Starts a brain for a moment to ask which models and settings it has.
-pub async fn probe(hub: &Arc<Hub>, id: &str, options: &Options) -> Result<Brain, Fault> {
+pub async fn probe(
+    hub: &Arc<Hub>,
+    id: &str,
+    options: &Options,
+    account_id: Option<&str>,
+) -> Result<Brain, Fault> {
     let made = hub.find_brain(id).ok_or(Fault::NoBrain)?;
     let _one = hub.probing.lock().await;
     let boxed = hub.rights().map_err(|_| Fault::Other(RIGHTS_BAD.into()))? == RightsMode::Shielded;
     let probe_agent = format!("probe-{}", &sha(id.as_bytes())[..12]);
-    // Some programs only tell their models after signing in.
-    let with_account = accounts::connected(hub, id)?.map(|account| Agent {
+    let service = taltho_shared::Service::of_brain(id);
+    // Prefer the explicitly chosen account when provided and matching this brain.
+    let chosen_account = if let Some(acc_id) = account_id.filter(|s| !s.is_empty()) {
+        db(hub.store.get::<taltho_shared::Account>(acc_id))?
+            .filter(|a| {
+                a.status == taltho_shared::AccountStatus::Connected
+                    && service.is_none_or(|svc| svc.canonical() == a.service.canonical())
+            })
+            .map(|a| a.id)
+    } else {
+        accounts::connected(hub, id)?
+    };
+    let with_account = chosen_account.map(|account| Agent {
         id: probe_agent.clone(),
         brain: id.into(),
         account: Some(account),
         ..Default::default()
     });
+    let configured = accounts::configured_models(hub, id, account_id);
     let started = with_account
         .as_ref()
         .and_then(|a| accounts::account_stamp(hub, a));
+    let wanted_model = options.get("model").and_then(|v| v.as_str());
     let asked = async {
         let _place = place(hub, &probe_agent).await;
         let (home, folder) = if boxed {
@@ -1105,27 +1164,73 @@ pub async fn probe(hub: &Arc<Hub>, id: &str, options: &Options) -> Result<Brain,
             })?;
             (home, folder)
         };
-        // Without a login first, so a login is not used more often than needed.
-        let (mut client, opened) =
+        // For Qwen with a connected account, prepare the account config right away
+        // so the probe sees the user's endpoint and model list instead of failing before login.
+        let use_account_first = with_account.is_some()
+            && matches!(
+                service,
+                Some(taltho_shared::Service::Qwen | taltho_shared::Service::QwenTokenPlan)
+            );
+        let (mut client, opened) = if use_account_first {
+            let agent = with_account.as_ref().expect("checked");
+            let ai_folder = if boxed {
+                folder.clone()
+            } else {
+                let dir = hub.folder(&probe_agent);
+                std::fs::create_dir_all(&dir).map_err(|e| Problem {
+                    code: 0,
+                    text: e.to_string(),
+                })?;
+                dir
+            };
+            let env = accounts::prepare(
+                hub,
+                agent,
+                wanted_model,
+                boxed,
+                false,
+                &probe_agent,
+                &ai_folder,
+            )
+            .await
+            .map_err(|f| {
+                let text = match f {
+                    Fault::Other(t) => t,
+                    f => format!("{f:?}"),
+                };
+                Problem { code: 0, text }
+            })?;
+            open(hub, &made, &probe_agent, boxed, &home, &ai_folder, &env).await?
+        } else {
+            // Without a login first, so a login is not used more often than needed.
             match open(hub, &made, &probe_agent, boxed, &home, &folder, &[]).await {
                 Err(p) if p.code == -32000 => {
                     let Some(agent) = &with_account else {
                         return Err(p);
                     };
                     let ai_folder = hub.folder(&probe_agent);
-                    let env = accounts::prepare(hub, agent, boxed, false, &probe_agent, &ai_folder)
-                        .await
-                        .map_err(|f| {
-                            let text = match f {
-                                Fault::Other(t) => t,
-                                f => format!("{f:?}"),
-                            };
-                            Problem { code: 0, text }
-                        })?;
+                    let env = accounts::prepare(
+                        hub,
+                        agent,
+                        wanted_model,
+                        boxed,
+                        false,
+                        &probe_agent,
+                        &ai_folder,
+                    )
+                    .await
+                    .map_err(|f| {
+                        let text = match f {
+                            Fault::Other(t) => t,
+                            f => format!("{f:?}"),
+                        };
+                        Problem { code: 0, text }
+                    })?;
                     open(hub, &made, &probe_agent, boxed, &home, &folder, &env).await?
                 }
                 other => other?,
-            };
+            }
+        };
         let session = opened["sessionId"].as_str().unwrap_or("").to_string();
         let list = choose(
             &mut client,
@@ -1174,7 +1279,39 @@ pub async fn probe(hub: &Arc<Hub>, id: &str, options: &Options) -> Result<Brain,
             };
         }
     }
-    if options.is_empty() {
+    if let Some((default_model, models)) = configured {
+        let current = wanted_model
+            .filter(|m| models.iter().any(|x| x == m))
+            .unwrap_or(&default_model)
+            .to_string();
+        let choices: Vec<SettingChoice> = models
+            .into_iter()
+            .map(|m| SettingChoice {
+                value: m.clone(),
+                name: m,
+                description: String::new(),
+                group: String::new(),
+            })
+            .collect();
+        if let Some(existing) = brain.settings.iter_mut().find(|s| s.category == "model") {
+            existing.choices = choices;
+            existing.value = Value::String(current);
+        } else {
+            brain.settings.insert(
+                0,
+                Setting {
+                    id: "model".into(),
+                    name: "Model".into(),
+                    description: String::new(),
+                    category: "model".into(),
+                    value: Value::String(current),
+                    choices,
+                },
+            );
+        }
+        brain.problem.clear();
+    }
+    if options.is_empty() && account_id.is_none() {
         db(hub.store.set(
             &format!("brain:{id}"),
             Some(&serde_json::to_string(&brain).expect("a shared type")),

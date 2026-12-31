@@ -46,9 +46,3 @@ id = "qwen"
 name = "Qwen"
 command = "qwen"
 args = ["--acp"]
-
-[[brain]]
-id = "qwen_token_plan"
-name = "Qwen Token Plan"
-command = "qwen"
-args = ["--acp"]

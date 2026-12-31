@@ -138,6 +138,7 @@ pub fn Page(
 pub fn Settings(
     #[prop(optional)] new_agent: bool,
     #[prop(into)] brain: Signal<String>,
+    #[prop(optional, into)] account: Option<Signal<Option<String>>>,
     #[prop(into)] options: Signal<Options>,
     #[prop(into)] change: Callback<Options>,
 ) -> impl IntoView {
@@ -146,28 +147,34 @@ pub fn Settings(
     let busy = RwSignal::new(false);
     let problem = RwSignal::new(String::new());
     let turns = StoredValue::new(0u32);
-    let shown = StoredValue::new(String::new());
+    let shown = StoredValue::new((String::new(), None::<String>));
     // A chosen model decides which other choices there are, so the brain is asked again.
     Effect::new(move || {
         let (id, options) = (brain.get(), options.get());
+        let acc = account.and_then(|s| s.get());
         if id.is_empty() {
             return;
         }
         // Until the brain answers, what it said before is there to choose from.
-        if shown.get_value() != id {
+        if shown.get_value() != (id.clone(), acc.clone()) {
             list.set(
                 w.brains
                     .with_untracked(|l| l.iter().find(|b| b.id == id).map(|b| b.settings.clone()))
                     .unwrap_or_default(),
             );
             problem.set(String::new());
-            shown.set_value(id.clone());
+            shown.set_value((id.clone(), acc.clone()));
         }
         busy.set(true);
         let turn = turns.with_value(|t| t + 1);
         turns.set_value(turn);
         leptos::task::spawn_local(async move {
-            let answer = crate::line::ask(Ask::Brain { id, options }).await;
+            let answer = crate::line::ask(Ask::Brain {
+                id,
+                options,
+                account: acc,
+            })
+            .await;
             // Closed meanwhile, or asked again.
             if turns.try_get_value() != Some(turn) {
                 return;

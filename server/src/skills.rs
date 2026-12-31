@@ -1006,6 +1006,15 @@ mod tests {
         assert!(preview.body.contains("Monid is a unified tool router"));
         // Every skill that lives on GitHub must have a usable address, also without a root.
         let lib = library(&hub).unwrap();
+        let humanizer = lib
+            .skills
+            .iter()
+            .position(|s| s.name == "humanizer-copy-anti-ai-writing")
+            .unwrap();
+        let humanizer_preview = library_preview(&hub, humanizer).unwrap();
+        assert!(humanizer_preview.body.contains("Hermes Humanizer 2.5.1"));
+        assert!(humanizer_preview.body.contains("Voice Calibration"));
+        assert!(humanizer_preview.body.contains("Patterns 30-34"));
         for skill in &lib.skills {
             let source = &lib.sources[skill.source];
             if source.local.is_empty() {
