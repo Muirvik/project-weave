@@ -59,7 +59,7 @@ struct MemoryView: View {
                 Section(l.t("Herinneringen (\(filtered.count))", "Memories (\(filtered.count))")) {
                     ForEach(filtered) { item in
                         let ownerText = item.agent.flatMap { store.agent(for: $0)?.name } ?? l.t("Alle agents", "All agents")
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 8) {
                             Text(item.text)
                                 .font(.subheadline)
                                 .foregroundStyle(TalthoPalette.ink)

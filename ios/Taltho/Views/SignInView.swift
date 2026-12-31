@@ -37,7 +37,7 @@ struct SignInView: View {
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 24)
-                .padding(.bottom, 36)
+                .padding(.bottom, 32)
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
@@ -92,7 +92,7 @@ struct SignInView: View {
     }
 
     private var card: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 16) {
             if mode == .pair || mode == .password {
                 Picker("", selection: $mode) {
                     Text(l.t("Koppelcode", "Pairing code")).tag(AuthMode.pair)
@@ -114,7 +114,7 @@ struct SignInView: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 Text(l.t("Serveradres of koppellink", "Server address or pairing link"))
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(TalthoPalette.soft)
@@ -125,10 +125,10 @@ struct SignInView: View {
                     .padding(12)
                     .background(TalthoPalette.surface2)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .stroke(TalthoPalette.edge.opacity(0.6), lineWidth: 1)
                     )
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .foregroundStyle(TalthoPalette.ink)
                     .onChange(of: address) { _, val in
                         if val.contains("#pair=") {
@@ -186,7 +186,7 @@ struct SignInView: View {
                 Text(err)
                     .font(.footnote)
                     .foregroundStyle(TalthoPalette.bad)
-                    .padding(10)
+                    .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(TalthoPalette.bad.opacity(0.12))
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -203,16 +203,16 @@ struct SignInView: View {
                         .font(.body.weight(.semibold))
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 13)
+                .padding(.vertical, 12)
                 .background(TalthoPalette.copper)
                 .foregroundStyle(TalthoPalette.onAccent)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             .disabled(busy || address.trimmingCharacters(in: .whitespaces).isEmpty)
             .opacity(busy || address.trimmingCharacters(in: .whitespaces).isEmpty ? 0.55 : 1)
 
             if mode == .pair || mode == .password {
-                HStack(spacing: 14) {
+                HStack(spacing: 16) {
                     Button(l.t("Uitnodiging gebruiken", "Use invitation")) {
                         mode = .invite
                         code = ""
@@ -231,7 +231,7 @@ struct SignInView: View {
                 .padding(.top, 2)
             }
         }
-        .padding(18)
+        .padding(16)
         .background(TalthoPalette.raised)
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -262,10 +262,10 @@ struct SignInView: View {
                 .padding(12)
                 .background(TalthoPalette.surface2)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .stroke(TalthoPalette.edge.opacity(0.6), lineWidth: 1)
                 )
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .foregroundStyle(TalthoPalette.ink)
             Text(l.t(
                 "Open Taltho op je computer en ga naar Instellingen > Apparaten en beveiliging > Apparaat koppelen.",
@@ -277,8 +277,8 @@ struct SignInView: View {
     }
 
     private func credentialFields(isNewPassword: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 8) {
                 Text(l.t("Naam", "Name"))
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(TalthoPalette.soft)
@@ -288,13 +288,13 @@ struct SignInView: View {
                     .padding(12)
                     .background(TalthoPalette.surface2)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .stroke(TalthoPalette.edge.opacity(0.6), lineWidth: 1)
                     )
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .foregroundStyle(TalthoPalette.ink)
             }
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 Text(isNewPassword ? l.t("Nieuw wachtwoord (min. 10 tekens)", "New password (min. 10 chars)") : l.t("Wachtwoord", "Password"))
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(TalthoPalette.soft)
@@ -302,17 +302,17 @@ struct SignInView: View {
                     .padding(12)
                     .background(TalthoPalette.surface2)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .stroke(TalthoPalette.edge.opacity(0.6), lineWidth: 1)
                     )
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .foregroundStyle(TalthoPalette.ink)
             }
         }
     }
 
     private func codeField(title: String, placeholder: String, isSecure: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(.footnote.weight(.medium))
                 .foregroundStyle(TalthoPalette.soft)
@@ -328,10 +328,10 @@ struct SignInView: View {
             .padding(12)
             .background(TalthoPalette.surface2)
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .stroke(TalthoPalette.edge.opacity(0.6), lineWidth: 1)
             )
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .foregroundStyle(TalthoPalette.ink)
         }
     }

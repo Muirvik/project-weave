@@ -8,7 +8,7 @@ const system=t('Systeem','System');
 const sizes=[['small',t('Klein','Small')],['normal',t('Normaal','Normal')],['large',t('Groot','Large')]];
 const spacing=[['tight',t('Krap','Tight')],sizes[1],['wide',t('Ruim','Wide')]];
 const sounds=[['none',off],['classic',t('Klassiek','Classic')],['soft',t('Zacht','Soft')]];
-const days=n=>number(n)+t(' dagen',' days');
+const days=n=>number(n)+(Number(n)===1?t(' dag',' day'):t(' dagen',' days'));
 const chatName=(c,x)=>x.title||x.members.map(id=>byId(c.start.agents,id)).join(', ')||x.kind;
 
 function profile(c){
@@ -41,7 +41,7 @@ function profile(c){
       row('Tokens',number(s.tokens_year)),row(t('Drukste dag','Busiest day'),s.messages_year&&s.busiest_day?number(s.busiest_day_tokens)+' tokens':t('Geen activiteit','No activity'),s.messages_year?s.busiest_day:''),
       row(t('Berichten','Messages'),number(s.messages_year)),row(t('Huidige reeks','Current streak'),days(s.current_streak)),
       row(t('Langste reeks','Longest streak'),days(s.longest_streak),[s.longest_from,s.longest_to].filter(Boolean).join(' / '))),
-    section(t('Activiteit op ','Activity on ')+server.server_name,note(number(s.active_days_year)+t(' actieve dagen',' active days')),heat,
+    section(t('Activiteit op ','Activity on ')+server.server_name,note(number(s.active_days_year)+(Number(s.active_days_year)===1?t(' actieve dag',' active day'):t(' actieve dagen',' active days'))),heat,
       group(t('Berichten per actieve dag','Messages per active day'),s.heatmap.filter(x=>x.count).map(x=>row(x.day,number(x.count))))),
     breakdown(t('Aanbieders','Providers'),s.providers),breakdown(t('Modellen','Models'),s.models),
     breakdown(t('Actieve teamgenoten','Active teammates'),s.teammates)

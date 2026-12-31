@@ -95,6 +95,19 @@ enum SudoMode: String, Codable, CaseIterable, Equatable, Sendable {
     case always
 }
 
+/// What the face of an agent wears. An unknown one from a newer server shows as none.
+enum Accessory: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
+    case none, glasses, shades, headphones, cap, beanie
+    case topHat = "top_hat"
+    case crown, wizard
+    case bowTie = "bow_tie"
+    case flower
+
+    init(from decoder: Decoder) throws {
+        self = Accessory(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? Accessory.none
+    }
+}
+
 enum TrustMode: String, Codable, Equatable, Sendable {
     case ask
     case allow
@@ -331,13 +344,15 @@ struct AgentModel: Codable, Equatable, Sendable {
 
 struct Agent: Codable, Identifiable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
-        case id, name, color, role, instructions, brain, options, trust, network
+        case id, name, color, glow, accessory, role, instructions, brain, options, trust, network
         case account, local_login, sudo_mode, parent, fallbacks, at
     }
 
     var id: String
     var name: String
     var color: String
+    var glow: Bool
+    var accessory: Accessory
     var role: String
     var instructions: String
     var brain: String
@@ -355,6 +370,8 @@ struct Agent: Codable, Identifiable, Equatable, Sendable {
         id: String = "",
         name: String = "",
         color: String = "",
+        glow: Bool = false,
+        accessory: Accessory = .none,
         role: String = "",
         instructions: String = "",
         brain: String = "",
@@ -371,6 +388,8 @@ struct Agent: Codable, Identifiable, Equatable, Sendable {
         self.id = id
         self.name = name
         self.color = color
+        self.glow = glow
+        self.accessory = accessory
         self.role = role
         self.instructions = instructions
         self.brain = brain
@@ -390,6 +409,8 @@ struct Agent: Codable, Identifiable, Equatable, Sendable {
         id = try c.decodeIfPresent(String.self, forKey: .id) ?? ""
         name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
         color = try c.decodeIfPresent(String.self, forKey: .color) ?? ""
+        glow = try c.decodeIfPresent(Bool.self, forKey: .glow) ?? false
+        accessory = try c.decodeIfPresent(Accessory.self, forKey: .accessory) ?? Accessory.none
         role = try c.decodeIfPresent(String.self, forKey: .role) ?? ""
         instructions = try c.decodeIfPresent(String.self, forKey: .instructions) ?? ""
         brain = try c.decodeIfPresent(String.self, forKey: .brain) ?? ""
@@ -410,6 +431,8 @@ struct Agent: Codable, Identifiable, Equatable, Sendable {
         try c.encode(id, forKey: .id)
         try c.encode(name, forKey: .name)
         try c.encode(color, forKey: .color)
+        try c.encode(glow, forKey: .glow)
+        try c.encode(accessory, forKey: .accessory)
         try c.encode(role, forKey: .role)
         try c.encode(instructions, forKey: .instructions)
         try c.encode(brain, forKey: .brain)
@@ -1088,6 +1111,15 @@ struct SkillPreview: Codable, Equatable, Sendable {
 }
 
 struct Account: Codable, Identifiable, Equatable, Sendable {
+    static func modelSelection(_ pool: [String], preferred: String, limit: Int) -> [String] {
+        let name = preferred.trimmingCharacters(in: .whitespacesAndNewlines)
+        var picked = Array(pool.prefix(limit))
+        if !name.isEmpty && !picked.contains(name) {
+            picked.insert(name, at: 0)
+        }
+        return Array(picked.prefix(limit))
+    }
+
     let id: String
     let service: AIService
     let name: String

@@ -17,7 +17,7 @@ struct AgentsView: View {
             ZStack {
                 TalthoPalette.bg.ignoresSafeArea()
                 if store.agents.isEmpty {
-                    VStack(spacing: 14) {
+                    VStack(spacing: 16) {
                         Image(systemName: "sparkles")
                             .font(.system(size: 38))
                             .foregroundStyle(TalthoPalette.faint)
@@ -34,14 +34,14 @@ struct AgentsView: View {
                         } label: {
                             Text(l.t("Nieuwe agent", "New agent"))
                                 .font(.subheadline.weight(.semibold))
-                                .padding(.horizontal, 18)
-                                .padding(.vertical, 10)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 12)
                                 .background(TalthoPalette.copper)
                                 .foregroundStyle(TalthoPalette.onAccent)
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
                     }
-                    .padding(28)
+                    .padding(24)
                 } else {
                     List {
                         ForEach(store.agents) { agent in
@@ -55,7 +55,7 @@ struct AgentsView: View {
                                 } label: {
                                     HStack(spacing: 12) {
                                         AgentFaceView(agent: agent, size: 40, busy: store.isAgentWorking(agent.id))
-                                        VStack(alignment: .leading, spacing: 3) {
+                                        VStack(alignment: .leading, spacing: 4) {
                                             Text(agent.name)
                                                 .font(.body.weight(.semibold))
                                                 .foregroundStyle(TalthoPalette.ink)
@@ -76,11 +76,11 @@ struct AgentsView: View {
                                                     .foregroundStyle(TalthoPalette.soft)
                                                     .lineLimit(2)
                                             }
-                                            HStack(spacing: 6) {
+                                            HStack(spacing: 8) {
                                                 if !agent.brain.isEmpty {
                                                     Text(store.brain(for: agent.brain)?.name ?? agent.brain)
                                                         .font(.caption2.weight(.medium))
-                                                        .padding(.horizontal, 7)
+                                                        .padding(.horizontal, 8)
                                                         .padding(.vertical, 2)
                                                         .background(TalthoPalette.surface2)
                                                         .foregroundStyle(TalthoPalette.faint)
@@ -192,6 +192,13 @@ struct AgentEditorView: View {
         aiChoices.first(where: { $0.value == selectedAIChoice })?.unlinked ?? false
     }
 
+    private func sample(_ accessory: Accessory) -> Agent {
+        var copy = agent
+        copy.accessory = accessory
+        copy.glow = false
+        return copy
+    }
+
     private var agentSkills: [SkillInfo] {
         guard let existing else { return [] }
         return store.skills.filter { $0.on && ($0.all_agents || $0.agents.contains(existing.id)) }
@@ -199,40 +206,85 @@ struct AgentEditorView: View {
 
     var body: some View {
         Form {
-            Section {
-                VStack(spacing: 14) {
-                    AgentFaceView(agent: agent, size: 60)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) {
-                            ForEach(TalthoPalette.agentColors) { choice in
-                                let active = (agent.color.isEmpty ? TalthoPalette.defaultAgentHex(for: agent.id) : agent.color) == choice.hex
-                                Button {
-                                    agent.color = choice.hex
-                                } label: {
-                                    Circle()
-                                        .fill(TalthoPalette.fromHex(choice.hex))
-                                        .frame(width: 28, height: 28)
-                                        .overlay(
-                                            Circle()
-                                                .stroke(TalthoPalette.ink, lineWidth: active ? 2.5 : 0)
-                                                .padding(-3)
-                                        )
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(l.t(choice.nl, choice.en))
+            Section(l.t("Uiterlijk", "Appearance")) {
+                AgentFaceView(agent: agent, size: 96)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 24)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(l.t("Kleur", "Colour"))
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 8) {
+                        ForEach(TalthoPalette.agentColors) { choice in
+                            let active = (agent.color.isEmpty ? TalthoPalette.defaultAgentHex(for: agent.id) : agent.color) == choice.hex
+                            Button {
+                                agent.color = choice.hex
+                            } label: {
+                                Circle()
+                                    .fill(TalthoPalette.fromHex(choice.hex))
+                                    .frame(width: 32, height: 32)
+                                    .overlay(
+                                        Circle()
+                                            .stroke(TalthoPalette.copper, lineWidth: active ? 2 : 0)
+                                            .padding(-4)
+                                    )
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .contentShape(Rectangle())
                             }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(l.t(choice.nl, choice.en))
+                            .accessibilityAddTraits(active ? .isSelected : [])
                         }
-                        .padding(.vertical, 4)
                     }
                 }
-                .frame(maxWidth: .infinity)
+                .padding(.vertical, 4)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        Text(l.t("Accessoire", "Accessory"))
+                        Text(l.t(agent.accessory.names.0, agent.accessory.names.1))
+                            .font(.subheadline)
+                            .foregroundStyle(TalthoPalette.faint)
+                    }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 8)], spacing: 8) {
+                        ForEach(Accessory.allCases, id: \.self) { choice in
+                            let active = agent.accessory == choice
+                            Button {
+                                agent.accessory = choice
+                            } label: {
+                                AgentFaceView(agent: sample(choice), size: 32, still: true)
+                                    .frame(maxWidth: .infinity, minHeight: 52)
+                                    .background(TalthoPalette.bg)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .stroke(active ? TalthoPalette.copper : TalthoPalette.line, lineWidth: active ? 2 : 1)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(l.t(choice.names.0, choice.names.1))
+                            .accessibilityAddTraits(active ? .isSelected : [])
+                        }
+                    }
+                }
+                .padding(.vertical, 4)
+
+                Toggle(isOn: $agent.glow) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(l.t("Gloed", "Glow"))
+                        Text(l.t("Een zacht licht in de eigen kleur. Feller als de agent werkt.",
+                                 "A soft light in its own colour. Brighter while the agent works."))
+                            .font(.caption)
+                            .foregroundStyle(TalthoPalette.faint)
+                    }
+                }
+                .tint(TalthoPalette.copper)
             }
             .listRowBackground(TalthoPalette.raised)
 
             Section(l.t("Identiteit", "Identity")) {
                 TextField(l.t("Naam", "Name"), text: $agent.name)
                 TextField(l.t("Waarvoor (bijv. helpt met boekhouding)", "What for (e.g. helps with the books)"), text: $agent.role)
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 8) {
                     Text(l.t("Instructies", "Instructions"))
                         .font(.caption)
                         .foregroundStyle(TalthoPalette.faint)
@@ -585,7 +637,7 @@ private struct BackupModelsSection: View {
                     Button {
                         draft = BackupDraft(index: i, model: model)
                     } label: {
-                        VStack(alignment: .leading, spacing: 3) {
+                        VStack(alignment: .leading, spacing: 4) {
                             Text("\(i + 1). " + title(model))
                             if let id = model.account {
                                 Text(store.accounts.first { $0.id == id }?.name ?? l.t("Onbekend account", "Unknown account"))

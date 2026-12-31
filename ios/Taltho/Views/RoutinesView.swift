@@ -34,11 +34,11 @@ struct RoutinesView: View {
             } else {
                 Section {
                     ForEach(sorted) { routine in
-                        HStack(spacing: 10) {
+                        HStack(spacing: 12) {
                             Button {
                                 editingRoutine = routine
                             } label: {
-                                VStack(alignment: .leading, spacing: 3) {
+                                VStack(alignment: .leading, spacing: 4) {
                                     Text(routine.name)
                                         .font(.body.weight(.semibold))
                                         .foregroundStyle(TalthoPalette.ink)
@@ -63,7 +63,7 @@ struct RoutinesView: View {
                             .labelsHidden()
                             .tint(TalthoPalette.copper)
                         }
-                        .padding(.vertical, 3)
+                        .padding(.vertical, 4)
                         .listRowBackground(TalthoPalette.raised)
                     }
                 }
@@ -136,7 +136,7 @@ struct RoutineEditorView: View {
                     }
                     Toggle(l.t("Aan", "On"), isOn: $routine.on)
                         .tint(TalthoPalette.copper)
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 8) {
                         Text(l.t("Opdracht", "Task"))
                             .font(.caption)
                             .foregroundStyle(TalthoPalette.faint)
@@ -161,7 +161,7 @@ struct RoutineEditorView: View {
                             Text(l.t("Dagen (leeg = elke dag)", "Days (empty = every day)"))
                                 .font(.caption)
                                 .foregroundStyle(TalthoPalette.faint)
-                            HStack(spacing: 6) {
+                            HStack(spacing: 8) {
                                 ForEach(dayLabels, id: \.0) { day, title in
                                     let active = dailyDays.isEmpty || dailyDays.contains(day)
                                     Button {
@@ -173,10 +173,10 @@ struct RoutineEditorView: View {
                                         Text(title)
                                             .font(.caption.weight(.semibold))
                                             .frame(maxWidth: .infinity)
-                                            .padding(.vertical, 7)
+                                            .padding(.vertical, 8)
                                             .background(active ? TalthoPalette.copper : TalthoPalette.surface2)
                                             .foregroundStyle(active ? TalthoPalette.onAccent : TalthoPalette.soft)
-                                            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                                     }
                                     .buttonStyle(.plain)
                                 }
@@ -198,7 +198,7 @@ struct RoutineEditorView: View {
                     case .called:
                         if let hook = routine.hook, !hook.isEmpty {
                             let url = "\(store.baseURL)/hooks/\(hook)"
-                            VStack(alignment: .leading, spacing: 6) {
+                            VStack(alignment: .leading, spacing: 8) {
                                 Text(l.t("Webhook-adres (POST). Wie het kent, kan deze routine starten.",
                                          "Webhook address (POST). Whoever knows it can start this routine."))
                                     .font(.caption)

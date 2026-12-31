@@ -292,8 +292,8 @@ pub fn Home() -> impl IntoView {
                             view! {
                                 <Go to=Signal::derive(move || chat_of(&id.get_value())) class="person">
                                     <Face agent busy />
-                                    <b>{move || agent.with(|a| a.name.clone())}</b>
-                                    <small>{move || agent.with(|a| a.role.clone())}</small>
+                                    <b title=move || agent.with(|a| a.name.clone())>{move || agent.with(|a| a.name.clone())}</b>
+                                    <small title=move || agent.with(|a| a.role.clone())>{move || agent.with(|a| a.role.clone())}</small>
                                     {move || {
                                         let n = subs_count();
                                         (n > 0).then(|| view! {

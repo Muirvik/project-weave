@@ -803,7 +803,9 @@ impl Hub {
             let fields = &body["ask"]["save_agent"];
             let keep_parent = fields.get("parent").is_none();
             let keep_backups = fields.get("fallbacks").is_none();
-            if keep_parent || keep_backups {
+            let keep_glow = fields.get("glow").is_none();
+            let keep_accessory = fields.get("accessory").is_none();
+            if keep_parent || keep_backups || keep_glow || keep_accessory {
                 let previous =
                     db(self.store.get::<Agent>(&agent.id)).and_then(|v| v.ok_or(Fault::Gone));
                 match previous {
@@ -813,6 +815,12 @@ impl Hub {
                         }
                         if keep_backups {
                             agent.fallbacks = old.fallbacks;
+                        }
+                        if keep_glow {
+                            agent.glow = old.glow;
+                        }
+                        if keep_accessory {
+                            agent.accessory = old.accessory;
                         }
                     }
                     Err(why) => {
@@ -1819,6 +1827,8 @@ impl Hub {
                         id: a.id,
                         name: a.name,
                         color: a.color,
+                        glow: a.glow,
+                        accessory: a.accessory,
                         role: a.role,
                         at: a.at,
                         ..Default::default()

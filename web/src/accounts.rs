@@ -272,6 +272,17 @@ fn merge_model_list(list: &mut Vec<String>, items: &[String]) {
     }
 }
 
+// Keep a manually entered default even when it falls outside the first page.
+fn model_selection(pool: &[String], default: &str, limit: usize) -> Vec<String> {
+    let mut list: Vec<_> = pool.iter().take(limit).cloned().collect();
+    let default = default.trim();
+    if !default.is_empty() && !list.iter().any(|m| m == default) {
+        list.insert(0, default.to_owned());
+        list.truncate(limit);
+    }
+    list
+}
+
 #[allow(clippy::too_many_arguments)]
 fn endpoint_model_fields(
     w: crate::state::Taltho,
@@ -336,7 +347,7 @@ fn endpoint_model_fields(
                         let count = found.len();
                         available_models.update(|list| merge_model_list(list, &found));
                         if selected_models.with_untracked(Vec::is_empty) {
-                            let initial: Vec<String> = found.iter().take(12).cloned().collect();
+                            let initial = model_selection(&found, &model.get_untracked(), 12);
                             if model.get_untracked().trim().is_empty()
                                 && let Some(first) = initial.first()
                             {
@@ -381,8 +392,18 @@ fn endpoint_model_fields(
         if added.is_empty() {
             return;
         }
+        let mut next = selected_models.get_untracked();
+        merge_model_list(&mut next, &[model.get_untracked()]);
+        merge_model_list(&mut next, &added);
+        if next.len() > 100 {
+            w.say(t(
+                "Kies maximaal 100 modellen.",
+                "Choose at most 100 models.",
+            ));
+            return;
+        }
         available_models.update(|l| merge_model_list(l, &added));
-        selected_models.update(|l| merge_model_list(l, &added));
+        selected_models.set(next);
         if model.get_untracked().trim().is_empty()
             && let Some(first) = added.first()
         {
@@ -469,7 +490,7 @@ fn endpoint_model_fields(
                     <div class="row">
                         <button type="button" class="quiet" on:click=move |_| {
                             let visible: Vec<String> = all_pool.get_untracked();
-                            let capped: Vec<String> = visible.into_iter().take(100).collect();
+                            let capped = model_selection(&visible, &model.get_untracked(), 100);
                             if model.get_untracked().trim().is_empty()
                                 && let Some(first) = capped.first()
                             {
@@ -492,11 +513,13 @@ fn endpoint_model_fields(
                                 .filter(|m| q.is_empty() || m.to_lowercase().contains(&q))
                                 .map(|m| {
                                     let is_checked = picked.iter().any(|p| p == &m);
+                                    let at_limit = !is_checked && picked.len() >= 100;
                                     let name_for_cb = m.clone();
                                     view! {
                                         <label class="model-check">
                                             <input
                                                 type="checkbox"
+                                                disabled=at_limit
                                                 prop:checked=is_checked
                                                 on:change=move |e| toggle_model(name_for_cb.clone(), event_target_checked(&e))
                                             />
@@ -1197,6 +1220,16 @@ pub fn AccountsPage() -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn model_selection_keeps_default_within_limit() {
+        let pool: Vec<_> = (0..110).map(|i| format!("m{i}")).collect();
+        let capped = model_selection(&pool, "m109", 100);
+        assert_eq!(capped.len(), 100);
+        assert_eq!(capped[0], "m109");
+        assert_eq!(model_selection(&pool, "m4", 12), pool[..12]);
+        assert_eq!(model_selection(&pool, "custom", 12)[0], "custom");
+    }
 
     #[test]
     fn only_https_links_and_real_codes_are_found() {

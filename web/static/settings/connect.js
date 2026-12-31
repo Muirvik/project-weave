@@ -1,5 +1,12 @@
 import {t,el,ask,div,note,section,actions,row,date,button,group,link,download,byId,read,save,select,empty} from './ui.js';
 
+// The server gives English text; the same facts in the language of this screen.
+function updateNote(u){
+  if(u.check_error)return t('Laatste controle mislukt: ','Last check failed: ')+u.check_error+t('. Er is niets gedownload of geïnstalleerd.','. Nothing was downloaded or installed.');
+  if(u.latest_version&&u.update_available)return t(`Versie ${u.latest_version} is beschikbaar. Werk de server bij op de host met "taltho update". De desktop-app werkt zichzelf bij met de eigen knop.`,`Version ${u.latest_version} is available. Update the server on its host with "taltho update". The desktop app updates itself with its own button.`);
+  if(u.latest_version)return t(`Taltho ${u.latest_version} is de nieuwste bekende versie. Er is niets gedownload of geïnstalleerd.`,`Taltho ${u.latest_version} is the latest known version. Nothing was downloaded or installed.`);
+  return t('Werk de server bij op de host met "taltho update". De desktop-app werkt zichzelf bij met de eigen knop.','Update the server on its host with "taltho update". The desktop app updates itself with its own button.');
+}
 // Only direct user navigation. No background fetches, credentials or referrer.
 export function safeUrl(raw){
   try{
@@ -141,5 +148,5 @@ export function updates(c){
     row('Taltho '+u.current_version,control,date(u.checked_at)),
     status,
     u.check_error?el('p',{class:'bad',role:'alert'},u.check_error):latest?el('strong',{},latest):null,
-    desktop?null:note(u.detail),!u.check_error&&safeUrl(u.release_url)?visit(u.release_url,t('Versie-informatie','Release notes')):null)];
+    desktop?null:note(updateNote(u)),!u.check_error&&safeUrl(u.release_url)?visit(u.release_url,t('Versie-informatie','Release notes')):null)];
 }

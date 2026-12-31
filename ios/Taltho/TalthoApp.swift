@@ -16,6 +16,7 @@ struct TalthoApp: App {
                 }
             }
             .environmentObject(store)
+            .environment(\.movingFaces, store.settings.preferences.moving_faces)
             .preferredColorScheme(store.theme.colorScheme)
             .onOpenURL { url in
                 if url.absoluteString.contains("#pair=") {

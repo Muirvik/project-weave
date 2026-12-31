@@ -43,7 +43,7 @@ struct FilePreviewSheet: View {
                     if loading {
                         ProgressView(l.t("Laden...", "Loading..."))
                     } else if let loadError {
-                        VStack(spacing: 10) {
+                        VStack(spacing: 12) {
                             Image(systemName: "exclamationmark.triangle")
                                 .font(.largeTitle)
                                 .foregroundStyle(TalthoPalette.warn)
@@ -179,7 +179,7 @@ struct FilePreviewSheet: View {
                             .foregroundStyle(TalthoPalette.faint)
                     }
                 }
-                .padding(14)
+                .padding(16)
             }
         default:
             unsupportedView

@@ -870,6 +870,11 @@ fn normalize_models(model: &str, models: &[String]) -> Result<(String, Vec<Strin
         }
     }
     if !default_model.is_empty() && !list.iter().any(|m| m == &default_model) {
+        if list.len() == 100 {
+            return Err(Fault::Other(
+                "choose at most 100 models including the default".into(),
+            ));
+        }
         list.insert(0, default_model.clone());
     }
     if default_model.is_empty()
@@ -1141,6 +1146,21 @@ pub async fn retry(hub: &Arc<Hub>, id: &str) -> Result<Account, Fault> {
 }
 
 pub async fn check(hub: &Arc<Hub>, id: &str) -> Result<Account, Fault> {
+    // A running agent can refresh the login (generation +1) or the account can be
+    // renamed while the check runs. Then the check result belongs to an old row, so
+    // read the account again and check once more instead of failing the button.
+    for _ in 0..4 {
+        if let Some(account) = check_once(hub, id).await? {
+            return Ok(account);
+        }
+    }
+    Err(Fault::Other(
+        "the account kept changing while it was being checked; check it again".into(),
+    ))
+}
+
+/// One check round. `Ok(None)` means the row changed meanwhile and nothing was written.
+async fn check_once(hub: &Arc<Hub>, id: &str) -> Result<Option<Account>, Fault> {
     let mut a: Account = db(hub.store.get(id))?.ok_or(Fault::Gone)?;
     let before = a.clone();
     if a.status == AccountStatus::Pending {
@@ -1170,13 +1190,11 @@ pub async fn check(hub: &Arc<Hub>, id: &str) -> Result<Account, Fault> {
         return if db(hub.store.get::<Account>(id))?.is_none() {
             Err(Fault::Gone)
         } else {
-            Err(Fault::Other(
-                "the account changed while it was being checked; check it again".into(),
-            ))
+            Ok(None)
         };
     }
     hub.live().publish(taltho_shared::Event::Account(a.clone()));
-    Ok(a)
+    Ok(Some(a))
 }
 
 /// Only the name changes: the generation stays, so no agent starts again or signs in again.
@@ -2381,6 +2399,16 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn model_limit_includes_a_separate_default() {
+        let models: Vec<_> = (0..100).map(|i| format!("m{i}")).collect();
+        assert!(normalize_models("additional", &models).is_err());
+        assert_eq!(normalize_models("m99", &models).unwrap().1.len(), 100);
+        let (default, list) = normalize_models("additional", &models[..99]).unwrap();
+        assert_eq!(list.len(), 100);
+        assert_eq!(list[0], default);
     }
 
     #[test]

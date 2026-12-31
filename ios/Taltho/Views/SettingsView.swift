@@ -149,7 +149,7 @@ struct SettingsView: View {
                         Text(store.serverRights == .full ? l.t("Volledig", "Full") : l.t("Afgeschermd", "Shielded"))
                             .font(.caption2.weight(.semibold))
                             .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
+                            .padding(.vertical, 4)
                             .background(TalthoPalette.surface2)
                             .foregroundStyle(TalthoPalette.copper)
                             .clipShape(Capsule())

@@ -875,13 +875,30 @@ impl Store {
         if before.id != after.id {
             return Ok(false);
         }
-        let id = before.id.clone();
-        let before = text(before);
-        let after = text(after);
-        Ok(self.db().execute(
-            "UPDATE account SET data = ?3 WHERE id = ?1 AND data = ?2",
-            params![id, before, after],
-        )? > 0)
+        let mut db = self.db();
+        let t = db.transaction()?;
+        let kept: Option<String> = t
+            .query_row(
+                "SELECT data FROM account WHERE id = ?1",
+                [&before.id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(kept) = kept else { return Ok(false) };
+        // Compare the parsed row, not the stored text: a row written by an older
+        // version can differ in field order or defaults and still be the same account.
+        let Ok(current) = serde_json::from_str::<Account>(&kept) else {
+            return Ok(false);
+        };
+        if text(&current) != text(before) {
+            return Ok(false);
+        }
+        t.execute(
+            "UPDATE account SET data = ?2 WHERE id = ?1",
+            params![after.id, text(after)],
+        )?;
+        t.commit()?;
+        Ok(true)
     }
 
     /// Updates the public progress of a login only while its pending generation exists.
@@ -1652,5 +1669,38 @@ mod tests {
             ),
             "Kop Met 12% door de shop. x, [open een a b"
         );
+    }
+
+    #[test]
+    fn a_check_result_is_kept_for_an_old_row_but_not_after_a_refresh() {
+        let s = Store::empty();
+        let account = Account {
+            id: "a".into(),
+            name: "Claude".into(),
+            generation: 3,
+            ..Default::default()
+        };
+        // An older version wrote the same account with other spacing.
+        let pretty = serde_json::to_string_pretty(&account).unwrap();
+        s.db()
+            .execute("INSERT INTO account(id, data) VALUES ('a', ?1)", [&pretty])
+            .unwrap();
+        let mut checked = account.clone();
+        checked.note = "ok".into();
+        assert!(s.put_account_if_unchanged(&account, &checked).unwrap());
+        assert_eq!(s.get::<Account>("a").unwrap().unwrap().note, "ok");
+        // A running agent refreshed the login meanwhile: the old result is dropped.
+        let mut refreshed = checked.clone();
+        refreshed.generation = 4;
+        s.db()
+            .execute(
+                "UPDATE account SET data = ?1 WHERE id = 'a'",
+                [&serde_json::to_string(&refreshed).unwrap()],
+            )
+            .unwrap();
+        let mut late = checked.clone();
+        late.note = "late".into();
+        assert!(!s.put_account_if_unchanged(&checked, &late).unwrap());
+        assert_eq!(s.get::<Account>("a").unwrap().unwrap().generation, 4);
     }
 }

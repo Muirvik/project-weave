@@ -194,71 +194,13 @@ enum TalthoFormat {
     }
 }
 
-/// Deterministic stylized face avatar matching web/src/face.rs.
-struct AgentFaceView: View {
-    let agent: Agent
-    var size: CGFloat = 38
-    var busy: Bool = false
-
-    private var fillColor: Color {
-        let hex = agent.color.isEmpty ? TalthoPalette.defaultAgentHex(for: agent.id) : agent.color
-        return TalthoPalette.fromHex(hex)
-    }
-
-    private var shapeIndex: Int {
-        var h: UInt32 = 0x811c_9dc5
-        for b in agent.id.utf8 { h = (h ^ UInt32(b)) &* 0x0100_0193 }
-        return Int(h % 3)
-    }
-
-    var body: some View {
-        ZStack {
-            Group {
-                switch shapeIndex {
-                case 0:
-                    Circle().fill(fillColor)
-                case 1:
-                    RoundedRectangle(cornerRadius: size * 0.30, style: .continuous).fill(fillColor)
-                default:
-                    RoundedRectangle(cornerRadius: size * 0.42, style: .continuous).fill(fillColor)
-                }
-            }
-            .frame(width: size, height: size)
-
-            VStack(spacing: size * 0.08) {
-                HStack(spacing: size * 0.18) {
-                    Capsule()
-                        .fill(Color.black.opacity(0.75))
-                        .frame(width: size * 0.11, height: size * (busy ? 0.16 : 0.13))
-                    Capsule()
-                        .fill(Color.black.opacity(0.75))
-                        .frame(width: size * 0.11, height: size * (busy ? 0.16 : 0.13))
-                }
-                Capsule()
-                    .fill(Color.black.opacity(0.65))
-                    .frame(width: size * 0.24, height: size * 0.065)
-            }
-        }
-        .overlay(
-            Group {
-                if busy {
-                    Circle()
-                        .stroke(TalthoPalette.ink.opacity(0.55), lineWidth: 2)
-                        .frame(width: size + 4, height: size + 4)
-                }
-            }
-        )
-        .accessibilityHidden(true)
-    }
-}
-
 struct ToastBanner: View {
     let message: String
     let isError: Bool
     let onDismiss: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
             Image(systemName: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                 .foregroundStyle(isError ? TalthoPalette.bad : TalthoPalette.ok)
             Text(message)
@@ -274,8 +216,8 @@ struct ToastBanner: View {
                     .foregroundStyle(TalthoPalette.faint)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
         .background(TalthoPalette.raised)
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)

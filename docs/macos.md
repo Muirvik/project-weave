@@ -23,4 +23,6 @@ From a macOS machine with Xcode Command Line Tools and Rust (`rustup`) installed
 bash packaging/macos/build.sh
 ```
 
+The script checks the web bundle for stale sources, verifies the app signature and runs `hdiutil verify` on the disk image. Use a new `TALTHO_MAC_OUT` directory to keep earlier builds intact.
+
 The app bundle (`Taltho.app`) and disk image (`Taltho-<version>-arm64.dmg`) are written to `.test/macos-build/` (or `TALTHO_MAC_OUT`).

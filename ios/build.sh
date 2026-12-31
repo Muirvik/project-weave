@@ -4,7 +4,11 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 ios="$root/ios"
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+case "${1:-}" in
+  ""|--verify) ;;
+  *) echo "Usage: bash ios/build.sh [--verify]" >&2; exit 2 ;;
+esac
 
 # Generate Assets.xcassets (AppIcon + LaunchBackground) from desktop/icons/icon.png
 assets="$ios/Taltho/Assets.xcassets"
@@ -54,22 +58,44 @@ JSON
 cd "$ios"
 xcodegen generate
 
-sim_id=$(xcrun simctl list devices available -j | python3 -c '
-import json, sys
-data = json.load(sys.stdin)
-for runtime, devs in data.get("devices", {}).items():
-    if "iOS" not in runtime: continue
+# Pick a device by type, even if its display name was changed in Simulator.
+# Xcode can list old runtimes first. Prefer the most recent usable runtime.
+devices=$(xcrun simctl list devices available -j)
+test_family() {
+  local family=$1 sim_id
+  sim_id=$(python3 -c '
+import json, re, sys
+family = sys.argv[1]
+candidates = []
+for runtime, devs in json.load(sys.stdin)["devices"].items():
+    match = re.search(r"(?:^|\.)iOS-([0-9-]+)$", runtime)
+    if not match:
+        continue
+    version = tuple(map(int, match[1].split("-")))
+    if version < (17,):
+        continue
     for d in devs:
-        if d.get("isAvailable") and "iPhone" in d.get("name", ""):
-            print(d["udid"])
-            sys.exit(0)
-sys.exit(1)
-')
-echo "Using Simulator: $sim_id"
+        kind = d.get("deviceTypeIdentifier", "").split(".")[-1] or d.get("name", "")
+        if d.get("isAvailable") and kind.startswith(family) and d.get("udid"):
+            candidates.append((version, d["udid"]))
+if not candidates:
+    sys.exit(f"No available {family} simulator with iOS 17 or newer")
+print(max(candidates, key=lambda e: e[0])[1])
+' "$family" <<< "$devices") || return 1
+  echo "Testing on $family"
+  xcodebuild test -project Taltho.xcodeproj -scheme Taltho \
+    -destination "platform=iOS Simulator,id=$sim_id" \
+    -derivedDataPath "$ios/.build" CODE_SIGNING_ALLOWED=NO
+}
 
-xcodebuild test \
-  -project Taltho.xcodeproj \
-  -scheme Taltho \
-  -destination "platform=iOS Simulator,id=$sim_id" \
-  -derivedDataPath "$ios/.build" \
-  CODE_SIGNING_ALLOWED=NO
+test_family iPhone
+if [[ ${1:-} == --verify ]]; then
+  test_family iPad
+  xcodebuild build -project Taltho.xcodeproj -scheme Taltho \
+    -configuration Release -destination "generic/platform=iOS" -sdk iphoneos \
+    -derivedDataPath "$ios/.build-device" CODE_SIGNING_ALLOWED=NO
+  app="$ios/.build-device/Build/Products/Release-iphoneos/Taltho.app"
+  test -s "$app/Taltho"
+  xcrun lipo -verify_arch arm64 "$app/Taltho"
+  echo "Verified unsigned iOS build: $app"
+fi

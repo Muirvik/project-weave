@@ -56,12 +56,12 @@ struct GettingStartedGuideView: View {
                 .background(TalthoPalette.copper)
                 .foregroundStyle(TalthoPalette.onAccent)
                 .clipShape(Circle())
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.subheadline.weight(.semibold))
                 Text(text).font(.caption).foregroundStyle(TalthoPalette.soft)
             }
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, 4)
     }
 
     private func guideCard(_ title: String, _ text: String) -> some View {
@@ -92,7 +92,7 @@ struct ProfileSettingsView: View {
     var body: some View {
         Form {
             Section(l.t("Persoonlijke gegevens", "Personal details")) {
-                HStack(spacing: 14) {
+                HStack(spacing: 16) {
                     if let avatarData, let uiImage = UIImage(data: avatarData) {
                         Image(uiImage: uiImage)
                             .resizable()
@@ -109,7 +109,7 @@ struct ProfileSettingsView: View {
                                     .foregroundStyle(TalthoPalette.copper)
                             )
                     }
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 8) {
                         PhotosPicker(selection: $photoItem, matching: .images) {
                             Text(l.t("Profielfoto kiezen", "Choose profile photo"))
                                 .font(.subheadline.weight(.medium))
@@ -183,15 +183,15 @@ struct ProfileSettingsView: View {
                 LabeledContent(l.t("Drukste dag", "Busiest day"), value: stats.busiest_day.isEmpty
                                ? l.t("Geen activiteit", "No activity")
                                : "\(stats.busiest_day) (\(TalthoFormat.number(stats.busiest_day_tokens, locale: l.locale)) tokens)")
-                LabeledContent(l.t("Huidige reeks", "Current streak"), value: "\(stats.current_streak) \(l.t("dagen", "days"))")
-                LabeledContent(l.t("Langste reeks", "Longest streak"), value: "\(stats.longest_streak) \(l.t("dagen", "days"))")
+                LabeledContent(l.t("Huidige reeks", "Current streak"), value: "\(stats.current_streak) \(stats.current_streak == 1 ? l.t("dag", "day") : l.t("dagen", "days"))")
+                LabeledContent(l.t("Langste reeks", "Longest streak"), value: "\(stats.longest_streak) \(stats.longest_streak == 1 ? l.t("dag", "day") : l.t("dagen", "days"))")
             }
             .listRowBackground(TalthoPalette.raised)
 
             if !stats.heatmap.isEmpty {
                 Section(l.t("Activiteitskaart", "Activity heatmap")) {
                     ActivityHeatmapView(days: stats.heatmap)
-                        .padding(.vertical, 6)
+                        .padding(.vertical, 8)
                 }
                 .listRowBackground(TalthoPalette.raised)
             }
@@ -257,9 +257,9 @@ private struct ActivityHeatmapView: View {
     var body: some View {
         let peak = max(1, days.map(\.count).max() ?? 1)
         let recent = Array(days.suffix(140))
-        let rows = Array(repeating: GridItem(.fixed(11), spacing: 3), count: 7)
+        let rows = Array(repeating: GridItem(.fixed(11), spacing: 4), count: 7)
         ScrollView(.horizontal, showsIndicators: false) {
-            LazyHGrid(rows: rows, spacing: 3) {
+            LazyHGrid(rows: rows, spacing: 4) {
                 ForEach(recent) { day in
                     let intensity = day.count == 0 ? 0.0 : (0.25 + 0.75 * sqrt(Double(day.count) / Double(peak)))
                     RoundedRectangle(cornerRadius: 2, style: .continuous)
@@ -747,7 +747,7 @@ struct InvitationsSettingsView: View {
                             ? l.t("Ingetrokken", "Revoked")
                             : (inv.uses >= inv.max_uses ? l.t("Opgebruikt", "Used up") : (inv.until <= nowMs ? l.t("Verlopen", "Expired") : nil))
                         HStack {
-                            VStack(alignment: .leading, spacing: 3) {
+                            VStack(alignment: .leading, spacing: 4) {
                                 Text(inv.label).font(.body.weight(.medium))
                                 Text("\(inv.role == "member" ? l.t("Chatten", "Chat") : l.t("Alleen lezen", "Read only")) · \(inv.uses)/\(inv.max_uses) · \(TalthoFormat.moment(inv.until, locale: l.locale))")
                                     .font(.caption)
@@ -786,10 +786,10 @@ struct InvitationsSettingsView: View {
                         .multilineTextAlignment(.center)
                     Text(revealCode ? box.made.code : String(repeating: "•", count: max(8, box.made.code.count)))
                         .font(.system(.title3, design: .monospaced).weight(.bold))
-                        .padding(14)
+                        .padding(16)
                         .frame(maxWidth: .infinity)
                         .background(TalthoPalette.surface2)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     HStack(spacing: 12) {
                         Button(revealCode ? l.t("Verbergen", "Hide") : l.t("Tonen", "Show")) {
                             revealCode.toggle()
@@ -927,7 +927,7 @@ struct DevicesSecuritySettingsView: View {
                     .font(.caption)
                     .foregroundStyle(TalthoPalette.soft)
 
-                HStack(spacing: 10) {
+                HStack(spacing: 12) {
                     Button(l.t("Afgeschermd", "Shielded")) {
                         Task { _ = await store.runAction(.setRights(mode: .shielded), successToast: l.t("Rechten veranderd.", "Rights changed.")) }
                     }
@@ -1151,7 +1151,7 @@ private struct PairDeviceSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 18) {
+                VStack(spacing: 16) {
                     Text(l.t("Log in op een telefoon of computer zonder je wachtwoord te typen.",
                              "Sign in on a phone or computer without typing your password."))
                         .font(.subheadline)
@@ -1168,7 +1168,7 @@ private struct PairDeviceSheet: View {
                         let link = "\(origin)/#pair=\(p.code)"
                         QRCodeImageView(text: link, size: 220)
 
-                        VStack(spacing: 6) {
+                        VStack(spacing: 8) {
                             Text(origin)
                                 .font(.caption)
                                 .foregroundStyle(TalthoPalette.soft)
@@ -1208,7 +1208,7 @@ private struct PairDeviceSheet: View {
                         .padding(.vertical, 12)
                         .background(pairing == nil ? TalthoPalette.copper : TalthoPalette.surface2)
                         .foregroundStyle(pairing == nil ? TalthoPalette.onAccent : TalthoPalette.ink)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                     .disabled(busy)
                 }

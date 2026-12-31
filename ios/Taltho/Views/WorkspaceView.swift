@@ -119,7 +119,7 @@ struct WorkspaceView: View {
     private func workspaceRow(title: String, subtitle: String, icon: String, badge: String?, highlightBadge: Bool = false) -> some View {
         HStack(spacing: 12) {
             ZStack {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(TalthoPalette.copper.opacity(0.16))
                     .frame(width: 36, height: 36)
                 Image(systemName: icon)
@@ -140,7 +140,7 @@ struct WorkspaceView: View {
                 Text(badge)
                     .font(.caption2.weight(.bold))
                     .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
+                    .padding(.vertical, 4)
                     .background(highlightBadge ? TalthoPalette.copper : TalthoPalette.surface2)
                     .foregroundStyle(highlightBadge ? TalthoPalette.onAccent : TalthoPalette.soft)
                     .clipShape(Capsule())

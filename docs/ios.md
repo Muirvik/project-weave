@@ -6,7 +6,7 @@ Native SwiftUI client for Taltho (`ios/`), built against the complete Taltho HTT
 
 - **Authentication:** pair via `#pair=...` link or QR scan, sign in with password, join with an invitation code (`/api/join`), or run first-time owner setup (`/api/setup`), with full member/viewer role support.
 - **Conversations:** grouped Agents, Channels (rooms), Threads and collapsible Archive, global message search with jump-to-message, `@mention` autocomplete, per-chat model/effort selector, Markdown code blocks with copy, collapsible thinking/tool steps, plan cards, approval cards, voice dictation, read-aloud, Vault references and image/PDF/text previews.
-- **Agents:** create, edit and delete agents, 10 colors with stylized faces, AI + account selection, dynamic brain options, sudo/trust/network controls and shielded own-computer status, restart and clear.
+- **Agents:** create, edit and delete agents, 10 colors with moving faces (the same shapes as the web app), an optional glow and accessory, AI + account selection, dynamic brain options, sudo/trust/network controls and shielded own-computer status, restart and clear.
 - **Workspace:** Routines (Daily, Every, Once, Webhook with RenewHook, Run Now), Memory (CRUD + agent review), Skills (proposals, CRUD, SKILL.md/.zip import, bundled library), AI Accounts (5 services: Claude, Codex, Antigravity, OpenCode and Qwen; OAuth login and API keys, including custom endpoint URL, live `/models` fetching, model selection and editing for Qwen), Vault (all 5 kinds, Keep/Replace/Remove secret fields, live TOTP viewer with auto-clear, CSV import), Files (filters + PDF/image/text preview + Share) and SSH (agent keys, pinned host keys, connection test).
 - **Settings:** all 27 personal and server settings sections, including Profile stats and activity heatmap, Preferences, Proactivity, Keyboard, Invitations, Billing, Devices and Security (with native QR generator to pair other devices), Providers and Local ACP, Personality, Agent Defaults and local iOS voices, Browser Profiles, Sites, Members, Roles, MCP Access, Audit Log, Storage cleanup, Google Apps, Updates, Remote Desktop, Import/Transfer and Experimental flags.
 
@@ -29,9 +29,11 @@ bash ios/build.sh
 
 This generates `ios/Taltho.xcodeproj` and `ios/Taltho/Assets.xcassets`, then runs the unit tests on the iOS Simulator. The generated Xcode project and assets are not committed; run the script before opening the project in Xcode.
 
-## Installing on your own iPhone
+For release checks, run `bash ios/build.sh --verify`. This requires both an iPhone and an iPad simulator running iOS 17 or newer. It runs the tests separately on each, builds the unsigned Release app for generic iOS devices and verifies the arm64 executable. The app is in `ios/.build-device/Build/Products/Release-iphoneos/Taltho.app`. Signing and physical device testing are separate steps.
+
+## Installing on your own iPhone or iPad
 
 1. Run `bash ios/build.sh` once on your Mac to generate `ios/Taltho.xcodeproj` and the app icon assets.
 2. Open `ios/Taltho.xcodeproj` in Xcode, select the **Taltho** target > **Signing & Capabilities**, and choose your Apple ID (Personal Team or Apple Developer Team).
-3. Connect your iPhone over USB (or Wi-Fi debugging), select your iPhone as the run destination and press **Run** (`Cmd+R`).
+3. Connect your iPhone or iPad over USB (or Wi-Fi debugging), select your iPhone as the run destination and press **Run** (`Cmd+R`).
 4. Note for remote access: if your public domain sits behind a login proxy (such as Authelia), connect over VPN/WireGuard to your local network address or allow `/api/hello`, `/api/pair`, `/api/login`, `/api/join`, `/api/setup`, `/api/logout`, `/ws`, `/files` and `/skills/import` through your proxy.

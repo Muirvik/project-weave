@@ -44,7 +44,7 @@ struct ChatListView: View {
                     }
 
                     if store.isMember && direct.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 12) {
                             Text(l.t("De eigenaar moet je eerst een agent toewijzen.",
                                      "The owner needs to grant you access to an agent."))
                                 .font(.subheadline)
@@ -54,7 +54,7 @@ struct ChatListView: View {
                             }
                             .foregroundStyle(TalthoPalette.copper)
                         }
-                        .padding(.vertical, 6)
+                        .padding(.vertical, 8)
                         .listRowBackground(TalthoPalette.raised)
                     }
 
@@ -266,7 +266,7 @@ private struct ChatRow: View {
             if pendingQuestions > 0 { return l.t("Wacht op jou", "Waits for you") }
             if working { return l.t("Is bezig", "Is working") }
             if !chat.last.isEmpty { return chat.last }
-            if chat.kind == .direct, let role = firstAgent?.role, !role.isEmpty { return role }
+            if chat.kind == .direct { return firstAgent?.role ?? "" }
             let names = chat.members.compactMap { store.agent(for: $0)?.name }.joined(separator: ", ")
             return names.isEmpty ? l.t("Nog geen berichten", "No messages yet") : names
         }()
@@ -294,7 +294,7 @@ private struct ChatRow: View {
             }
 
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     Text(store.chatTitle(chat))
                         .font(.body.weight(.semibold))
                         .foregroundStyle(TalthoPalette.ink)
@@ -310,7 +310,7 @@ private struct ChatRow: View {
                     }
                 }
 
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     Text(subtitle)
                         .font(.subheadline)
                         .foregroundStyle(pendingQuestions > 0 ? TalthoPalette.warn : TalthoPalette.soft)
@@ -319,7 +319,7 @@ private struct ChatRow: View {
                     if pendingQuestions > 0 {
                         Text("\(pendingQuestions)")
                             .font(.caption2.weight(.bold))
-                            .padding(.horizontal, 6)
+                            .padding(.horizontal, 8)
                             .padding(.vertical, 2)
                             .background(TalthoPalette.warn)
                             .foregroundStyle(TalthoPalette.onAccent)
@@ -328,7 +328,7 @@ private struct ChatRow: View {
                     if chat.unread > 0 {
                         Text("\(min(chat.unread, 99))")
                             .font(.caption2.weight(.bold))
-                            .padding(.horizontal, 7)
+                            .padding(.horizontal, 8)
                             .padding(.vertical, 2)
                             .background(TalthoPalette.copper)
                             .foregroundStyle(TalthoPalette.onAccent)
@@ -337,7 +337,7 @@ private struct ChatRow: View {
                 }
             }
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, 4)
     }
 }
 
@@ -368,10 +368,10 @@ private struct FirstStepsCard: View {
                 Text(l.t("Nieuwe agent maken", "Create new agent"))
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
+                    .padding(.vertical, 12)
                     .background(TalthoPalette.copper)
                     .foregroundStyle(TalthoPalette.onAccent)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
         }
         .padding(.vertical, 8)

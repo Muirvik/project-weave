@@ -172,7 +172,7 @@ struct ProvidersSettingsView: View {
 
             Section(l.t("Beschikbaar op deze server", "Available on this server")) {
                 ForEach(p.providers) { pr in
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(pr.name).font(.body.weight(.semibold))
@@ -664,7 +664,7 @@ struct BrowserProfilesView: View {
                             let matchingSites = store.settings.sites.filter { $0.agents.isEmpty || $0.agents.contains(profile.agent) }
                             if profile.enabled && !matchingSites.isEmpty {
                                 ScrollView(.horizontal, showsIndicators: false) {
-                                    HStack(spacing: 6) {
+                                    HStack(spacing: 8) {
                                         ForEach(matchingSites) { s in
                                             if let url = TalthoHelpers.isSafeHTTPS(s.url) {
                                                 Button(s.name) { openURL(url) }
@@ -685,7 +685,7 @@ struct BrowserProfilesView: View {
                             }
                             .buttonStyle(.plain)
                         }
-                        .padding(.vertical, 3)
+                        .padding(.vertical, 4)
                     }
                 }
             }
@@ -796,7 +796,7 @@ struct SitesSettingsView: View {
                     Text(l.t("Nog geen sites.", "No sites yet.")).foregroundStyle(TalthoPalette.faint)
                 } else {
                     ForEach(store.settings.sites) { site in
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 8) {
                             Text(site.name).font(.body.weight(.semibold))
                             Text(site.url).font(.caption).foregroundStyle(TalthoPalette.copper)
                             if !site.note.isEmpty {
@@ -939,7 +939,7 @@ struct MembersSettingsView: View {
             Section(l.t("Leden", "Members")) {
                 ForEach(store.settings.members) { member in
                     HStack {
-                        VStack(alignment: .leading, spacing: 3) {
+                        VStack(alignment: .leading, spacing: 4) {
                             Text(member.name).font(.body.weight(.semibold))
                             if member.owner {
                                 Text(l.t("Eigenaar", "Owner")).font(.caption).foregroundStyle(TalthoPalette.copper)
@@ -1080,7 +1080,7 @@ struct RolesSettingsView: View {
                 ForEach(store.settings.roles) { role in
                     HStack {
                         Button { editing = role } label: {
-                            VStack(alignment: .leading, spacing: 3) {
+                            VStack(alignment: .leading, spacing: 4) {
                                 Text(role.name).font(.body.weight(.semibold)).foregroundStyle(TalthoPalette.ink)
                                 if !role.description.isEmpty {
                                     Text(role.description).font(.caption).foregroundStyle(TalthoPalette.soft)
@@ -1220,7 +1220,7 @@ struct McpAccessView: View {
                     ForEach(rules) { rule in
                         HStack {
                             Button { editing = rule } label: {
-                                VStack(alignment: .leading, spacing: 3) {
+                                VStack(alignment: .leading, spacing: 4) {
                                     Text(rule.name).font(.body.weight(.semibold)).foregroundStyle(TalthoPalette.ink)
                                     Text("\(rule.server) · \(rule.access.rawValue)").font(.caption).foregroundStyle(TalthoPalette.soft)
                                 }
@@ -1437,7 +1437,7 @@ struct StorageSettingsView: View {
         Form {
             Section(store.serverDisplayName) {
                 HStack {
-                    VStack(alignment: .leading, spacing: 3) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text(TalthoFormat.bytes(view.total_bytes)).font(.title3.weight(.bold))
                         let freeText = view.disk_free_bytes > 0
                             ? "\(TalthoFormat.bytes(view.disk_free_bytes)) \(l.t("vrij", "free"))"
@@ -1487,7 +1487,7 @@ struct StorageSettingsView: View {
                 .disabled(busy)
 
                 if let p = preview {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 8) {
                         Text("\(l.t("Mogelijk vrij:", "Potential savings:")) \(TalthoFormat.bytes(p.planned_bytes))")
                             .font(.subheadline.weight(.semibold))
                         if !p.note.isEmpty { Text(p.note).font(.caption).foregroundStyle(TalthoPalette.soft) }
@@ -1600,6 +1600,24 @@ struct UpdatesSettingsView: View {
     private var l: L10n { store.l10n }
     private var u: UpdateView { store.settings.updates }
 
+    /// The server gives English text; the same facts in the language of the app.
+    private func updateNote(_ u: UpdateView) -> String {
+        if !u.check_error.isEmpty {
+            return l.t("Laatste controle mislukt: \(u.check_error). Er is niets gedownload of geïnstalleerd.",
+                       "Last check failed: \(u.check_error). Nothing was downloaded or installed.")
+        }
+        if !u.latest_version.isEmpty && u.update_available {
+            return l.t("Versie \(u.latest_version) is beschikbaar. Werk de server bij op de host met \"taltho update\".",
+                       "Version \(u.latest_version) is available. Update the server on its host with \"taltho update\".")
+        }
+        if !u.latest_version.isEmpty {
+            return l.t("Taltho \(u.latest_version) is de nieuwste bekende versie. Er is niets gedownload of geïnstalleerd.",
+                       "Taltho \(u.latest_version) is the latest known version. Nothing was downloaded or installed.")
+        }
+        return l.t("Werk de server bij op de host met \"taltho update\".",
+                   "Update the server on its host with \"taltho update\".")
+    }
+
     var body: some View {
         Form {
             Section(store.serverDisplayName) {
@@ -1614,7 +1632,7 @@ struct UpdatesSettingsView: View {
                     Text(u.check_error).font(.caption).foregroundStyle(TalthoPalette.bad)
                 }
                 if !u.detail.isEmpty {
-                    Text(u.detail).font(.caption).foregroundStyle(TalthoPalette.faint)
+                    Text(updateNote(u)).font(.caption).foregroundStyle(TalthoPalette.faint)
                 }
                 Button {
                     checking = true

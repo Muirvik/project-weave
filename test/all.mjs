@@ -259,7 +259,7 @@ try {
   ], [true, true, true]);
 
   // Making it yours, and signing in
-  is('a new Taltho', await (await fetch(`${base}/api/hello`)).json(), { setup: true, signed_in: false, version: '0.3.4', rights: 'shielded', container: false });
+  is('a new Taltho', await (await fetch(`${base}/api/hello`)).json(), { setup: true, signed_in: false, version: '0.3.5', rights: 'shielded', container: false });
   is('no socket without a device', (await fetch(`${base}/ws`)).status, 401);
   is('no upload without a device', (await post('/files?name=a', 'x')).status, 401);
   const code = readFileSync(`${root}/data/setup-code`, 'utf8');
@@ -323,6 +323,13 @@ try {
   const bob = await agent('Bob', 'plain', { role: 'Tests things', instructions: 'Always be kind.' });
   is('unknown brain', await app.ask({ save_agent: { name: 'X', brain: 'nope' } }), { refused: 'no_brain' });
   is('same name', (await agent('bob')).name, 'bob 2');
+  const { glow: _, accessory: __, ...plainBob } = bob;
+  is('a face starts plain', [_, __], [false, 'none']);
+  const dressed = (await app.ask({ save_agent: { ...plainBob, glow: true, accessory: 'top_hat' } })).agent;
+  is('glow and accessory are kept', [dressed.glow, dressed.accessory], [true, 'top_hat']);
+  // An older app does not send the new fields.
+  const older = (await app.ask({ save_agent: plainBob })).agent;
+  is('an older app keeps them', [older.glow, older.accessory], [true, 'top_hat']);
   let m = await app.talk(bob.chat, 'Hello Zoë');
   is('an answer', [m.state, m.parts], ['done', [{ thought: 'Thinking' }, { text: 'You said: Hello Zoë' }]]);
   // An app that only follows the pieces ends with the same text.

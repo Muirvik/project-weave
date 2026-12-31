@@ -95,8 +95,8 @@ struct ChatDetailView: View {
                             .id("working-indicator")
                         }
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 14)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 16)
                 }
                 .background(chatBgColor)
                 .onChange(of: messages.count) { _, _ in
@@ -299,7 +299,7 @@ struct ChatDetailView: View {
     }
 
     private func emptyChatHint(for chat: Chat) -> some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 12) {
             if let agent = primaryAgent {
                 AgentFaceView(agent: agent, size: 52)
             }
@@ -399,8 +399,8 @@ struct ChatDetailView: View {
                         } label: {
                             Text(l.lang == .nl ? "@iedereen" : "@everyone")
                                 .font(.caption.weight(.semibold))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
                                 .background(TalthoPalette.copper.opacity(0.2))
                                 .foregroundStyle(TalthoPalette.copper)
                                 .clipShape(Capsule())
@@ -409,14 +409,14 @@ struct ChatDetailView: View {
                             Button {
                                 applyMention(agent.handle)
                             } label: {
-                                HStack(spacing: 6) {
+                                HStack(spacing: 8) {
                                     AgentFaceView(agent: agent, size: 18)
                                     Text("@\(agent.handle)")
                                         .font(.caption.weight(.medium))
                                         .foregroundStyle(TalthoPalette.ink)
                                 }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 4)
                                 .background(TalthoPalette.surface2)
                                 .clipShape(Capsule())
                             }
@@ -429,7 +429,7 @@ struct ChatDetailView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(pendingFiles) { file in
-                            HStack(spacing: 6) {
+                            HStack(spacing: 8) {
                                 Image(systemName: file.isImage ? "photo" : "doc")
                                     .font(.caption)
                                 Text(file.name)
@@ -443,8 +443,8 @@ struct ChatDetailView: View {
                                         .foregroundStyle(TalthoPalette.faint)
                                 }
                             }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
                             .background(TalthoPalette.surface2)
                             .clipShape(Capsule())
                         }
@@ -467,8 +467,8 @@ struct ChatDetailView: View {
                                 .font(.system(size: 9, weight: .semibold))
                         }
                         .foregroundStyle(TalthoPalette.soft)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 4)
                         .background(TalthoPalette.surface2)
                         .clipShape(Capsule())
                     }
@@ -510,13 +510,13 @@ struct ChatDetailView: View {
                 TextField(l.t("Typ een bericht...", "Write a message..."), text: $draft, axis: .vertical)
                     .lineLimit(1...6)
                     .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
+                    .padding(.vertical, 8)
                     .background(TalthoPalette.surface2)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
                             .stroke(TalthoPalette.line, lineWidth: 1)
                     )
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .foregroundStyle(TalthoPalette.ink)
 
                 if isWorking && draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pendingFiles.isEmpty {
@@ -542,7 +542,7 @@ struct ChatDetailView: View {
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .padding(.vertical, 12)
         .background(TalthoPalette.side)
     }
 
@@ -775,7 +775,7 @@ private struct MessageBubble: View {
     private var talthoTaskRow: some View {
         let text = message.plainText
         return VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 Image(systemName: "play.fill")
                     .font(.caption2)
                     .foregroundStyle(TalthoPalette.copper)
@@ -794,7 +794,7 @@ private struct MessageBubble: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(TalthoPalette.surface2.opacity(0.75))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private var standardBubble: some View {
@@ -803,9 +803,9 @@ private struct MessageBubble: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 if !isOwner {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 8) {
                         if case .agent(let id) = message.author, let agent = store.agent(for: id) {
-                            AgentFaceView(agent: agent, size: 20, busy: message.state == .working)
+                            AgentFaceView(agent: agent, size: 28, busy: message.state == .working, still: message.state != .working)
                         }
                         Text(authorLabel)
                             .font(.caption.weight(.semibold))
@@ -857,10 +857,10 @@ private struct MessageBubble: View {
             .padding(12)
             .background(bubbleBackground)
             .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .stroke(bubbleBorder, lineWidth: highlighted ? 2 : 1)
             )
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .contextMenu {
                 if !message.plainText.isEmpty {
                     Button {
@@ -967,7 +967,7 @@ private struct StepsClusterView: View {
                         }
                     case .tool(let tool):
                         VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: 6) {
+                            HStack(spacing: 8) {
                                 Image(systemName: toolIcon(tool.state))
                                     .font(.caption)
                                     .foregroundStyle(toolColor(tool.state))
@@ -996,9 +996,9 @@ private struct StepsClusterView: View {
                     }
                 }
             }
-            .padding(.top, 6)
+            .padding(.top, 8)
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 if working {
                     ProgressView().controlSize(.mini)
                 } else {
@@ -1043,9 +1043,9 @@ private struct SinglePartView: View {
         case .file(let file):
             AttachmentView(file: file, onTap: { onTapFile(file) })
         case .plan(let steps):
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
-                    HStack(spacing: 6) {
+                    HStack(spacing: 8) {
                         Image(systemName: toolIcon(step.state))
                             .font(.caption)
                             .foregroundStyle(toolColor(step.state))
@@ -1180,7 +1180,7 @@ private struct MarkdownContentView: View {
                                 .textSelection(.enabled)
                         }
                     }
-                    .padding(10)
+                    .padding(12)
                     .background(TalthoPalette.surface2)
                     .overlay(
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -1201,13 +1201,13 @@ private struct AttachmentView: View {
 
     var body: some View {
         Button(action: onTap) {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 if file.isImage, let imageData, let uiImage = UIImage(data: imageData) {
                     Image(uiImage: uiImage)
                         .resizable()
                         .scaledToFit()
                         .frame(maxHeight: 240)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 HStack(spacing: 8) {
                     Image(systemName: file.isImage ? "photo" : (file.isPdf ? "doc.richtext" : "doc.fill"))
@@ -1257,8 +1257,8 @@ private struct QuestionCard: View {
             ? l.t("Deze opdracht met sudo uitvoeren?", "Run this command with sudo?")
             : question.title
 
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
                 Image(systemName: question.kind == .confirm ? "shield.lefthalf.filled" : "questionmark.circle.fill")
                     .foregroundStyle(TalthoPalette.copper)
                 Text("\(who) \(question.kind == .confirm ? l.t("vraagt toestemming:", "asks permission:") : l.t("vraagt:", "asks:")) \(titleText)")
@@ -1318,14 +1318,14 @@ private struct QuestionCard: View {
                 }
             }
         }
-        .padding(14)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(TalthoPalette.raised)
         .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(TalthoPalette.copper.opacity(0.6), lineWidth: 1)
         )
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 

@@ -147,6 +147,9 @@ fn detail(text: &str) -> String {
         "the account changed while it was being checked; check it again" => {
             "Het account veranderde tijdens de controle. Controleer het nog een keer."
         }
+        "the account kept changing while it was being checked; check it again" => {
+            "Het account bleef veranderen tijdens de controle. Controleer het nog een keer."
+        }
         "this AI account does not fit this brain" => "Dit account past niet bij dit AI-programma.",
         "this AI account does not fit this brain." => "Dit account past niet bij dit AI-programma.",
         "this service uses an API key in Taltho; add a key instead of a browser login" => {

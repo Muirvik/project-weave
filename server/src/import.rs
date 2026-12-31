@@ -162,6 +162,8 @@ impl Import<'_> {
                 id,
                 name,
                 color: color(&word(&old, "color")).into(),
+                glow: false,
+                accessory: Default::default(),
                 role: word(&old, "for"),
                 instructions: word(&old, "instructions"),
                 brain,

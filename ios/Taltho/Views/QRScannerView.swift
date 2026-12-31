@@ -19,9 +19,9 @@ struct QRCodeImageView: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: size, height: size)
-                .padding(14)
+                .padding(16)
                 .background(Color.white)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
     }
 
@@ -48,7 +48,7 @@ struct QRScannerSheet: View {
             ZStack {
                 TalthoPalette.bg.ignoresSafeArea()
                 if cameraUnavailable {
-                    VStack(spacing: 14) {
+                    VStack(spacing: 16) {
                         Image(systemName: "camera.fill")
                             .font(.largeTitle)
                             .foregroundStyle(TalthoPalette.faint)
@@ -75,7 +75,7 @@ struct QRScannerSheet: View {
                                  "Point at the QR code in Taltho > Settings > Pair device"))
                             .font(.footnote.weight(.medium))
                             .foregroundStyle(.white)
-                            .padding(.horizontal, 14)
+                            .padding(.horizontal, 16)
                             .padding(.vertical, 8)
                             .background(.black.opacity(0.65))
                             .clipShape(Capsule())

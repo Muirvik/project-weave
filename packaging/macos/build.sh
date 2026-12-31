@@ -16,12 +16,17 @@ if [ ! -f "$root/web/dist/index.html" ]; then
   exit 1
 fi
 
+if find "$root/web/src" "$root/web/static" "$root/shared/src" -type f -newer "$root/web/dist/index.html" -print -quit | grep -q .; then
+  echo "Stale web bundle. Run web/build.sh first." >&2
+  exit 1
+fi
+
 export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 export RUSTFLAGS="--remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$HOME=/home --remap-path-prefix=$root=/src"
 
 echo "Building Taltho server and desktop app ($version, $arch_label)..."
 (cd "$root" && cargo build --release --locked -p taltho)
-(cd "$root/desktop" && cargo build --release)
+(cd "$root/desktop" && cargo build --release --locked)
 
 rm -rf "$out/stage" "$out/Taltho.app" "$out/Taltho-$version-$arch_label.dmg" "$out/Taltho.iconset"
 mkdir -p "$out/Taltho.app/Contents/MacOS" "$out/Taltho.app/Contents/Resources" "$out/Taltho.iconset" "$out/stage"
@@ -86,6 +91,7 @@ codesign --verify --deep --strict "$out/Taltho.app"
 cp -R "$out/Taltho.app" "$out/stage/Taltho.app"
 ln -s /Applications "$out/stage/Applications"
 hdiutil create -volname "Taltho" -srcfolder "$out/stage" -ov -format UDZO "$out/Taltho-$version-$arch_label.dmg" >/dev/null
+hdiutil verify "$out/Taltho-$version-$arch_label.dmg"
 rm -rf "$out/stage"
 
 shasum -a 256 "$out/Taltho-$version-$arch_label.dmg" > "$out/Taltho-$version-$arch_label.dmg.sha256"

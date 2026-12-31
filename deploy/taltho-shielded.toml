@@ -11,7 +11,7 @@ mode = "shielded"
 container = true
 
 [boxes]
-image = "taltho-box:0.3.4"
+image = "taltho-box:0.3.5"
 name_prefix = "taltho-box"
 memory_mb = 1024
 cpus = 2.0

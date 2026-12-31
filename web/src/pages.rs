@@ -7,7 +7,7 @@ use taltho_shared::*;
 
 use crate::accounts::{Choice, ai_choices, first_choice};
 use crate::chat::new_id;
-use crate::face::{COLORS, Face, color};
+use crate::face::{ACCESSORIES, COLORS, Face, color};
 use crate::line;
 use crate::parts::{Go, Icon, Page, Settings, Sure};
 use crate::push_ui::{PushSettings, push_unsubscribe_browser};
@@ -16,6 +16,26 @@ use crate::words::{self, t};
 
 pub fn known_brain(brains: &[Brain], id: &str) -> bool {
     !id.is_empty() && brains.iter().any(|b| b.id == id)
+}
+
+/// The arrow keys walk through a group of choices. Gives the next one and moves the focus there.
+fn walk(e: &leptos::ev::KeyboardEvent, at: usize, many: usize) -> Option<usize> {
+    let step = match e.key().as_str() {
+        "ArrowRight" | "ArrowDown" => 1,
+        "ArrowLeft" | "ArrowUp" => many - 1,
+        _ => return None,
+    };
+    e.prevent_default();
+    let next = (at + step) % many;
+    if let Some(b) = e
+        .current_target()
+        .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+        .and_then(|g| g.children().item(next as u32))
+        .and_then(|b| b.dyn_into::<web_sys::HtmlElement>().ok())
+    {
+        let _ = b.focus();
+    }
+    Some(next)
 }
 
 #[component]
@@ -135,27 +155,18 @@ pub fn AgentPage(id: String) -> impl IntoView {
             }
         });
     };
-    // The arrow keys walk through the colours, as in any group of choices.
     let turn = move |e: leptos::ev::KeyboardEvent| {
-        let step = match e.key().as_str() {
-            "ArrowRight" | "ArrowDown" => 1,
-            "ArrowLeft" | "ArrowUp" => COLORS.len() - 1,
-            _ => return,
-        };
-        e.prevent_default();
         let now = shown.with_untracked(color);
         let at = COLORS.iter().position(|c| c.0 == now).unwrap_or(0);
-        let next = (at + step) % COLORS.len();
-        a.update(|a| a.color = COLORS[next].0.into());
-        let group = e
-            .target()
-            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-            .and_then(|t| t.parent_element());
-        if let Some(b) = group
-            .and_then(|g| g.children().item(next as u32))
-            .and_then(|b| b.dyn_into::<web_sys::HtmlElement>().ok())
-        {
-            let _ = b.focus();
+        if let Some(next) = walk(&e, at, COLORS.len()) {
+            a.update(|a| a.color = COLORS[next].0.into());
+        }
+    };
+    let dress = move |e: leptos::ev::KeyboardEvent| {
+        let now = a.with_untracked(|a| a.accessory);
+        let at = ACCESSORIES.iter().position(|c| c.0 == now).unwrap_or(0);
+        if let Some(next) = walk(&e, at, ACCESSORIES.len()) {
+            a.update(|a| a.accessory = ACCESSORIES[next].0);
         }
     };
     let has_brain = Memo::new(move |_| w.brains.with(|l| a.with(|a| known_brain(l, &a.brain))));
@@ -276,15 +287,44 @@ pub fn AgentPage(id: String) -> impl IntoView {
     view! {
         <Page title=page_title back>
             <form class="form" on:submit=move |e| { e.prevent_default(); save() }>
-                <div class="portrait">
-                    <Face agent=shown />
-                    <div class="colors" role="radiogroup" aria-label=t("Kleur", "Colour") on:keydown=turn>
-                        {COLORS.iter().map(|(c, nl, en)| view! {
-                            <button type="button" role="radio" tabindex=move || if shown.with(color) == *c { "0" } else { "-1" } style:background=*c aria-checked=move || (shown.with(color) == *c).to_string() aria-label=t(nl, en) title=t(nl, en)
-                                on:click=move |_| a.update(|a| a.color = c.to_string())></button>
-                        }).collect_view()}
+                <section class="portrait" aria-label=t("Uiterlijk", "Appearance")>
+                    <div class="stage"><Face agent=shown /></div>
+                    <div class="looks">
+                        <div class="field">
+                            <span id="look-color">{t("Kleur", "Colour")}</span>
+                            <div class="colors" role="radiogroup" aria-labelledby="look-color" on:keydown=turn>
+                                {COLORS.iter().map(|(c, nl, en)| view! {
+                                    <button type="button" role="radio" tabindex=move || if shown.with(color) == *c { "0" } else { "-1" } style:background=*c aria-checked=move || (shown.with(color) == *c).to_string() aria-label=t(nl, en) title=t(nl, en)
+                                        on:click=move |_| a.update(|a| a.color = c.to_string())></button>
+                                }).collect_view()}
+                            </div>
+                        </div>
+                        <div class="field">
+                            <span id="look-worn">{t("Accessoire", "Accessory")}<small>{move || {
+                                let now = a.with(|a| a.accessory);
+                                ACCESSORIES.iter().find(|x| x.0 == now).map(|x| t(x.1, x.2))
+                            }}</small></span>
+                            <div class="wardrobe" role="radiogroup" aria-labelledby="look-worn" on:keydown=dress>
+                                {ACCESSORIES.into_iter().map(|(what, nl, en)| {
+                                    let on = Memo::new(move |_| a.with(|a| a.accessory == what));
+                                    let sample = Signal::derive(move || Agent {
+                                        accessory: what,
+                                        glow: false,
+                                        ..shown.get()
+                                    });
+                                    view! {
+                                        <button type="button" role="radio" tabindex=move || if on.get() { "0" } else { "-1" } aria-checked=move || on.get().to_string() aria-label=t(nl, en) title=t(nl, en)
+                                            on:click=move |_| a.update(|a| a.accessory = what)><Face agent=sample /></button>
+                                    }
+                                }).collect_view()}
+                            </div>
+                        </div>
+                        <label class="switch">
+                            <span>{t("Gloed", "Glow")}<small>{t("Een zacht licht in de eigen kleur. Feller als de agent werkt.", "A soft light in its own colour. Brighter while the agent works.")}</small></span>
+                            <input type="checkbox" role="switch" prop:checked=move || a.with(|a| a.glow) on:change=move |e| a.update(|a| a.glow = event_target_checked(&e)) />
+                        </label>
                     </div>
-                </div>
+                </section>
                 <label class="field"><span>{t("Naam", "Name")}</span>
                     <input node_ref=name_input type="text" required maxlength="40" autocomplete="off" prop:value=move || a.with(|a| a.name.clone()) on:input=move |e| a.update(|a| a.name = event_target_value(&e)) />
                 </label>

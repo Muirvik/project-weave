@@ -102,7 +102,7 @@ struct FilesView: View {
                                     .font(.title3)
                                     .foregroundStyle(TalthoPalette.copper)
                                     .frame(width: 28)
-                                VStack(alignment: .leading, spacing: 3) {
+                                VStack(alignment: .leading, spacing: 4) {
                                     Text(entry.file.name.isEmpty ? l.t("Bestand zonder naam", "Unnamed file") : entry.file.name)
                                         .font(.body.weight(.medium))
                                         .foregroundStyle(TalthoPalette.ink)
@@ -117,7 +117,7 @@ struct FilesView: View {
                                     .font(.caption)
                                     .foregroundStyle(TalthoPalette.faint)
                             }
-                            .padding(.vertical, 3)
+                            .padding(.vertical, 4)
                         }
                         .listRowBackground(TalthoPalette.raised)
                     }

@@ -67,13 +67,13 @@ struct VaultView: View {
             } else {
                 Section(l.t("Opgeslagen items (\(filtered.count))", "Saved items (\(filtered.count))")) {
                     ForEach(filtered) { item in
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 8) {
                             HStack {
                                 Text(item.name).font(.body.weight(.semibold)).foregroundStyle(TalthoPalette.ink)
                                 Spacer()
                                 Text(item.kind.title(l))
                                     .font(.caption2.weight(.medium))
-                                    .padding(.horizontal, 7)
+                                    .padding(.horizontal, 8)
                                     .padding(.vertical, 2)
                                     .background(TalthoPalette.surface2)
                                     .foregroundStyle(TalthoPalette.soft)
@@ -236,8 +236,8 @@ struct VaultView: View {
         Button(action: action) {
             Text(title)
                 .font(.caption.weight(.semibold))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
                 .background(active ? TalthoPalette.copper : TalthoPalette.surface2)
                 .foregroundStyle(active ? TalthoPalette.onAccent : TalthoPalette.soft)
                 .clipShape(Capsule())
@@ -317,7 +317,7 @@ private struct VaultItemEditorSheet: View {
                     ForEach(fieldSpecs, id: \.key) { spec in
                         let exists = existing.secret_names.contains(spec.key)
                         let mode = fieldModes[spec.key] ?? (exists ? .keep : .replace)
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 8) {
                             HStack {
                                 Text(spec.label).font(.subheadline.weight(.medium))
                                 Spacer()
@@ -463,7 +463,7 @@ private struct VaultTotpSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 18) {
+            VStack(spacing: 16) {
                 Text(item.name).font(.title3.weight(.semibold)).foregroundStyle(TalthoPalette.ink)
                 Text(l.t("Alleen voor jou. Geef deze code nooit aan een agent. De code verdwijnt zodra je de app verlaat.",
                          "For your eyes only. Never give this code to an agent. The code clears automatically when leaving the app."))
@@ -478,7 +478,7 @@ private struct VaultTotpSheet: View {
                         .padding(.vertical, 12)
                         .padding(.horizontal, 24)
                         .background(TalthoPalette.surface2)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     Text(l.t("Geldig voor \(secondsLeft) s", "Valid for \(secondsLeft) s"))
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(secondsLeft <= 5 ? TalthoPalette.warn : TalthoPalette.ok)
@@ -497,7 +497,7 @@ private struct VaultTotpSheet: View {
                     .padding(.vertical, 12)
                     .background(TalthoPalette.copper)
                     .foregroundStyle(TalthoPalette.onAccent)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 .disabled(loading || !code.isEmpty)
 

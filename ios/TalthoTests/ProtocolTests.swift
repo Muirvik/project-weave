@@ -437,6 +437,15 @@ extension ProtocolTests {
         XCTAssertFalse(a.validRouting(in: []))
     }
 
+    func testModelSelectionKeepsDefaultWithinLimit() {
+        let pool = (0..<110).map { "m\($0)" }
+        let picked = Account.modelSelection(pool, preferred: "m109", limit: 100)
+        XCTAssertEqual(picked.count, 100)
+        XCTAssertEqual(picked.first, "m109")
+        XCTAssertEqual(Account.modelSelection(pool, preferred: "m4", limit: 12), Array(pool.prefix(12)))
+        XCTAssertEqual(Account.modelSelection(pool, preferred: "custom", limit: 12).first, "custom")
+    }
+
     func testQwenAccountModelsAndLegacyServiceNameDecodeToSingleQwen() throws {
         let raw = #"{"id":"q1","service":"qwen_token_plan","name":"Qwen","kind":"key","status":"connected","base_url":"https://coding-intl.dashscope.aliyuncs.com/v1","model":"qwen3-coder-plus","models":["qwen3-coder-plus","qwen3.5-plus"]}"#
         let acc = try JSONDecoder().decode(Account.self, from: Data(raw.utf8))
@@ -464,5 +473,39 @@ extension ProtocolTests {
         let brainAsk = try JSONEncoder().encode(AskPayload.brain(id: "qwen", options: [:], account: "q1"))
         let brainObj = try XCTUnwrap(JSONSerialization.jsonObject(with: brainAsk) as? [String: [String: Any]])
         XCTAssertEqual(brainObj["brain"]?["account"] as? String, "q1")
+    }
+
+    func testAgentFaceFieldsAndArt() throws {
+        let old = try JSONDecoder().decode(Agent.self, from: Data(##"{"id":"a","name":"A","color":"#e5675c"}"##.utf8))
+        XCTAssertEqual(old.accessory, Accessory.none)
+        XCTAssertFalse(old.glow)
+        let new = try JSONDecoder().decode(Agent.self, from: Data(#"{"id":"a","glow":true,"accessory":"top_hat"}"#.utf8))
+        XCTAssertEqual(new.accessory, .topHat)
+        let sent = try JSONSerialization.jsonObject(with: JSONEncoder().encode(new)) as? [String: Any]
+        XCTAssertEqual(sent?["accessory"] as? String, "top_hat")
+        XCTAssertEqual(sent?["glow"] as? Bool, true)
+        let later = try JSONDecoder().decode(Agent.self, from: Data(#"{"id":"a","accessory":"jetpack"}"#.utf8))
+        XCTAssertEqual(later.accessory, Accessory.none)
+
+        for shape in FaceArt.bodies {
+            let box = shape.boundingRect
+            XCTAssertTrue(box.minX >= 2 && box.maxX <= 38 && box.minY >= 1 && box.maxY <= 39, "\(box)")
+        }
+        for accessory in Accessory.allCases {
+            let layers = FaceArt.drawings[accessory] ?? []
+            XCTAssertEqual(layers.isEmpty, accessory == Accessory.none)
+            for layer in layers {
+                let box = layer.path.boundingRect
+                XCTAssertTrue(box.minX >= 0 && box.maxX <= 40 && box.minY >= -10 && box.maxY <= 40, "\(accessory) \(box)")
+            }
+        }
+        let traits = FaceTraits(id: "5ef8962cc7902568")
+        XCTAssertEqual(traits, FaceTraits(id: "5ef8962cc7902568"))
+        for step in 0..<400 {
+            for busy in [false, true] {
+                let pose = FacePose(traits, at: Double(step) * 0.1, busy: busy)
+                XCTAssertTrue(pose.left > 0 && pose.left <= 1 && pose.lift >= 0 && pose.lift < 4)
+            }
+        }
     }
 }

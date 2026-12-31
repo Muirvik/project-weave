@@ -172,7 +172,7 @@ private struct AccountRowView: View {
                 } else {
                     Text(account.name).font(.headline)
                     Spacer()
-                    HStack(spacing: 5) {
+                    HStack(spacing: 4) {
                         Circle().fill(statusColor).frame(width: 8, height: 8)
                         Text(statusLabel).font(.caption.weight(.medium)).foregroundStyle(statusColor)
                     }
@@ -233,12 +233,12 @@ private struct AccountRowView: View {
                         }
                         .buttonStyle(.bordered)
                     }
-                    .padding(10)
+                    .padding(12)
                     .background(TalthoPalette.surface2)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 if isPendingLogin && account.service.wantsCode {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 8) {
                         Text(l.t("Log in op de inlogpagina en plak daarna hier de code:",
                                  "Sign in on the sign-in page, then paste the code here:"))
                             .font(.caption)
@@ -274,7 +274,7 @@ private struct AccountRowView: View {
                 .font(.caption)
             }
 
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 if isPendingLogin || isLoginProblem {
                     Button(l.t("Opnieuw", "Retry")) {
                         Task {
@@ -324,7 +324,7 @@ private struct AccountRowView: View {
             }
             .font(.caption.weight(.semibold))
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 8)
     }
 }
 
@@ -384,7 +384,7 @@ private struct EndpointModelsSection: View {
             if !allModels.isEmpty {
                 HStack {
                     Button(l.t("Alles selecteren", "Select all")) {
-                        selectedModels = Array(allModels.prefix(100))
+                        selectedModels = Account.modelSelection(allModels, preferred: model, limit: 100)
                         if model.isEmpty, let first = selectedModels.first {
                             model = first
                         }
@@ -398,6 +398,7 @@ private struct EndpointModelsSection: View {
                     .font(.caption)
                     .foregroundStyle(TalthoPalette.faint)
                 }
+                .buttonStyle(.borderless)
 
                 ForEach(allModels, id: \.self) { name in
                     let isSelected = selectedModels.contains(name)
@@ -411,6 +412,7 @@ private struct EndpointModelsSection: View {
                             Spacer()
                         }
                     }
+                    .disabled(!isSelected && selectedModels.count >= 100)
                 }
             }
 
@@ -456,11 +458,17 @@ private struct EndpointModelsSection: View {
             .split(whereSeparator: { $0 == "," || $0 == "\n" })
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
-        for p in parts {
+        let preferred = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        let additions = (preferred.isEmpty ? [] : [preferred]) + parts
+        guard Set(selectedModels + additions).count <= 100 else {
+            store.showToast(l.t("Kies maximaal 100 modellen.", "Choose at most 100 models."), isError: true)
+            return
+        }
+        for p in additions {
             if !availableModels.contains(p) { availableModels.append(p) }
             if !selectedModels.contains(p) { selectedModels.append(p) }
         }
-        if model.isEmpty, let first = parts.first {
+        if preferred.isEmpty, let first = parts.first {
             model = first
         }
         customModel = ""
@@ -490,7 +498,7 @@ private struct EndpointModelsSection: View {
                         availableModels.append(m)
                     }
                     if selectedModels.isEmpty {
-                        selectedModels = Array(found.prefix(12))
+                        selectedModels = Account.modelSelection(found, preferred: model, limit: 12)
                     }
                     if model.isEmpty, let first = selectedModels.first {
                         model = first
@@ -541,7 +549,7 @@ private struct AddAccountSheet: View {
                                 Text(l.t("Inloggen starten", "Start sign-in")).fontWeight(.semibold)
                                 Spacer()
                             }
-                            .padding(.vertical, 6)
+                            .padding(.vertical, 8)
                         }
                         .listRowBackground(TalthoPalette.copper)
                         .foregroundStyle(TalthoPalette.onAccent)

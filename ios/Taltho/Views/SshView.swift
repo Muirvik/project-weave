@@ -74,7 +74,7 @@ struct SshView: View {
                                 }
                             }
                         }
-                        .padding(.vertical, 3)
+                        .padding(.vertical, 4)
                         .listRowBackground(TalthoPalette.raised)
                     }
                 }
@@ -87,7 +87,7 @@ struct SshView: View {
                         .listRowBackground(TalthoPalette.raised)
                 } else {
                     ForEach(store.sshServers) { server in
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 8) {
                             HStack {
                                 Text(server.name).font(.headline)
                                 Spacer()

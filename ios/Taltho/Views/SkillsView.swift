@@ -37,7 +37,7 @@ struct SkillsView: View {
                     .font(.footnote)
                     .foregroundStyle(TalthoPalette.soft)
 
-                HStack(spacing: 10) {
+                HStack(spacing: 12) {
                     Button {
                         showLibrary = true
                     } label: {
@@ -106,7 +106,7 @@ struct SkillsView: View {
                                 .tint(TalthoPalette.copper)
                             }
                         }
-                        .padding(.vertical, 6)
+                        .padding(.vertical, 8)
                         .listRowBackground(TalthoPalette.raised)
                     }
                 }
@@ -119,7 +119,7 @@ struct SkillsView: View {
                         .listRowBackground(TalthoPalette.raised)
                 } else {
                     ForEach(filteredSkills) { info in
-                        HStack(spacing: 10) {
+                        HStack(spacing: 12) {
                             Button {
                                 Task {
                                     if case .skill(let full) = try? await store.askRaw(.skill(id: info.id)) {
@@ -127,7 +127,7 @@ struct SkillsView: View {
                                     }
                                 }
                             } label: {
-                                VStack(alignment: .leading, spacing: 3) {
+                                VStack(alignment: .leading, spacing: 4) {
                                     Text(info.name).font(.body.weight(.semibold)).foregroundStyle(TalthoPalette.ink)
                                     Text(info.description).font(.caption).foregroundStyle(TalthoPalette.soft).lineLimit(2)
                                     Text(agentsText(info)).font(.caption2).foregroundStyle(TalthoPalette.faint)
@@ -473,7 +473,7 @@ private struct SkillLibrarySheet: View {
                                     }
                                 }
                             } label: {
-                                VStack(alignment: .leading, spacing: 3) {
+                                VStack(alignment: .leading, spacing: 4) {
                                     Text(item.name).font(.body.weight(.semibold)).foregroundStyle(TalthoPalette.ink)
                                     Text(item.description).font(.caption).foregroundStyle(TalthoPalette.soft).lineLimit(2)
                                     if item.source < r.sources.count {
