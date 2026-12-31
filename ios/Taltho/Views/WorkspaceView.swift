@@ -107,6 +107,7 @@ struct WorkspaceView: View {
             .scrollContentBackground(.hidden)
             .background(TalthoPalette.bg.ignoresSafeArea())
             .navigationTitle(l.t("Werkplek", "Workspace"))
+            .modifier(SheetClose())
             .refreshable {
                 await store.refreshStart()
                 await store.loadAccounts()
@@ -120,11 +121,11 @@ struct WorkspaceView: View {
         HStack(spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(TalthoPalette.copper.opacity(0.16))
+                    .fill(TalthoPalette.surface2)
                     .frame(width: 36, height: 36)
                 Image(systemName: icon)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(TalthoPalette.copper)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(TalthoPalette.ink)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
@@ -141,7 +142,7 @@ struct WorkspaceView: View {
                     .font(.caption2.weight(.bold))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-                    .background(highlightBadge ? TalthoPalette.copper : TalthoPalette.surface2)
+                    .background(highlightBadge ? TalthoPalette.accentFill : TalthoPalette.surface2)
                     .foregroundStyle(highlightBadge ? TalthoPalette.onAccent : TalthoPalette.soft)
                     .clipShape(Capsule())
             }

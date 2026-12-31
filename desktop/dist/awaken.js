@@ -25,10 +25,10 @@
     frame.innerHTML = `<svg class="harbor" aria-hidden="true" focusable="false" viewBox="-1200 -450 2400 900" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
       <defs>
         <linearGradient id="dawn" x2="0" y2="1">
-          <stop stop-color="#131116"/><stop offset=".43" stop-color="#261f33"/><stop offset=".65" stop-color="#4e3952"/><stop offset=".78" stop-color="#c4784d"/><stop offset="1" stop-color="#f5cc96"/>
+          <stop stop-color="#0d0d0d"/><stop offset=".43" stop-color="#261f33"/><stop offset=".65" stop-color="#4e3952"/><stop offset=".78" stop-color="#c4784d"/><stop offset="1" stop-color="#f5cc96"/>
         </linearGradient>
         <linearGradient id="strait" x2="0" y2="1">
-          <stop stop-color="#d68c5e"/><stop offset=".32" stop-color="#5d4c5c"/><stop offset=".69" stop-color="#2a2234"/><stop offset="1" stop-color="#131116"/>
+          <stop stop-color="#d68c5e"/><stop offset=".32" stop-color="#5d4c5c"/><stop offset=".69" stop-color="#2a2234"/><stop offset="1" stop-color="#0d0d0d"/>
         </linearGradient>
         <radialGradient id="corona"><stop stop-color="#fff3ba"/><stop offset="1" stop-color="#ffa15b" stop-opacity="0"/></radialGradient>
       </defs>
@@ -68,7 +68,7 @@
           <path d="M307 172L313 95H335L343 179ZM307 87H341V95H307ZM310 87V69H314V87ZM334 87V69H338V87ZM301 69L324 55L346 69Z"/>
           <path fill="#fff3b1" d="M314 69H334V87H314Z"/>
         </g>
-        <path fill="#131116" d="M-1200 53L-613 203L-497 288L-324 324L-264 373L-149 417L-104 450H-1200ZM1200 108L793 181L648 224L559 314L385 337L341 399L243 416L187 450H1200Z"/>
+        <path fill="#0d0d0d" d="M-1200 53L-613 203L-497 288L-324 324L-264 373L-149 417L-104 450H-1200ZM1200 108L793 181L648 224L559 314L385 337L341 399L243 416L187 450H1200Z"/>
       </g>
     </svg>`;
     return frame.firstElementChild;

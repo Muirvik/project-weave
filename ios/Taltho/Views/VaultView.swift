@@ -95,7 +95,7 @@ struct VaultView: View {
                                     } label: {
                                         Label(l.t("Tweestapscode", "Two-step code"), systemImage: "lock.rotation")
                                             .font(.caption.weight(.semibold))
-                                            .foregroundStyle(TalthoPalette.copper)
+                                            .foregroundStyle(TalthoPalette.accent)
                                     }
                                     .buttonStyle(.plain)
                                 }
@@ -136,7 +136,7 @@ struct VaultView: View {
                     showCsvImporter = true
                 } label: {
                     Label(l.t("CSV-bestand kiezen", "Choose CSV file"), systemImage: "square.and.arrow.down")
-                        .foregroundStyle(TalthoPalette.copper)
+                        .foregroundStyle(TalthoPalette.accent)
                 }
             }
             .listRowBackground(TalthoPalette.raised)
@@ -151,7 +151,7 @@ struct VaultView: View {
                     showKindChooser = true
                 } label: {
                     Image(systemName: "plus")
-                        .foregroundStyle(TalthoPalette.copper)
+                        .foregroundStyle(TalthoPalette.accent)
                 }
             }
         }
@@ -238,8 +238,8 @@ struct VaultView: View {
                 .font(.caption.weight(.semibold))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(active ? TalthoPalette.copper : TalthoPalette.surface2)
-                .foregroundStyle(active ? TalthoPalette.onAccent : TalthoPalette.soft)
+                .background(active ? TalthoPalette.main : TalthoPalette.surface2)
+                .foregroundStyle(active ? TalthoPalette.onMain : TalthoPalette.soft)
                 .clipShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -358,7 +358,7 @@ private struct VaultItemEditorSheet: View {
                                     else { selectedAgents.remove(agent.id) }
                                 }
                             ))
-                            .tint(TalthoPalette.copper)
+                            .tint(TalthoPalette.accentFill)
                         }
                     }
                 }
@@ -474,7 +474,7 @@ private struct VaultTotpSheet: View {
                 if !code.isEmpty {
                     Text(code)
                         .font(.system(size: 40, weight: .bold, design: .monospaced))
-                        .foregroundStyle(TalthoPalette.copper)
+                        .foregroundStyle(TalthoPalette.accent)
                         .padding(.vertical, 12)
                         .padding(.horizontal, 24)
                         .background(TalthoPalette.surface2)
@@ -490,13 +490,13 @@ private struct VaultTotpSheet: View {
                     fetchCode()
                 } label: {
                     HStack {
-                        if loading { ProgressView().tint(TalthoPalette.onAccent) }
+                        if loading { ProgressView().tint(TalthoPalette.onMain) }
                         Text(l.t("Code tonen", "Show code")).fontWeight(.semibold)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
-                    .background(TalthoPalette.copper)
-                    .foregroundStyle(TalthoPalette.onAccent)
+                    .background(TalthoPalette.main)
+                    .foregroundStyle(TalthoPalette.onMain)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 .disabled(loading || !code.isEmpty)

@@ -38,6 +38,77 @@ fn walk(e: &leptos::ev::KeyboardEvent, at: usize, many: usize) -> Option<usize> 
     Some(next)
 }
 
+/// Who the agent is: a character to start from, its own voice, and how it deals with you.
+#[component]
+fn Character(a: RwSignal<Agent>) -> impl IntoView {
+    let dutch = words::language() == "nl";
+    let own = move |p: &Persona| {
+        !p.voice.trim().is_empty()
+            && !STARTERS
+                .iter()
+                .any(|s| [s.voice_nl, s.voice_en].contains(&p.voice.as_str()))
+    };
+    // A text of your own is never lost by looking at another character.
+    let before = RwSignal::new(None::<Persona>);
+    let pick = move |p: Persona| {
+        let now = a.with_untracked(|a| a.persona.clone());
+        if own(&now) {
+            before.set(Some(now));
+        }
+        a.update(|a| a.persona = p);
+    };
+    let chosen = Memo::new(move |_| {
+        a.with(|a| {
+            STARTERS
+                .iter()
+                .position(|s| [s.voice_nl, s.voice_en].contains(&a.persona.voice.as_str()))
+        })
+    });
+    let plain = Memo::new(move |_| a.with(|a| a.persona == Persona::default()));
+    view! {
+        <fieldset class="character">
+            <legend>{t("Karakter", "Character")}</legend>
+            <p class="hint">{t(
+                "Geef je agent een eigen stem. Kies een begin en schrijf erin wat je wilt. Rechten en veiligheid veranderen er niet door.",
+                "Give your agent a voice of its own. Pick a start and write in it what you like. It does not change permissions or safety."
+            )}</p>
+            <div class="starters">
+                <button type="button" aria-pressed=move || plain.get().to_string() on:click=move |_| pick(Persona::default())>
+                    <b>{t("Neutraal", "Neutral")}</b><small>{t("Geen eigen karakter, zoals het altijd was.", "No character of its own, as it always was.")}</small>
+                </button>
+                {STARTERS.iter().enumerate().map(|(i, s)| view! {
+                    <button type="button" aria-pressed=move || (chosen.get() == Some(i)).to_string() on:click=move |_| pick(s.persona(dutch))>
+                        <b>{t(s.nl, s.en)}</b><small>{t(s.says_nl, s.says_en)}</small>
+                    </button>
+                }).collect_view()}
+            </div>
+            <Show when=move || before.with(Option::is_some)>
+                <button type="button" class="quiet" on:click=move |_| if let Some(p) = before.get_untracked() { before.set(None); a.update(|a| a.persona = p) }>{t("Mijn eigen tekst terugzetten", "Bring back my own text")}</button>
+            </Show>
+            <label class="field"><span>{t("Stem en karakter", "Voice and character")}</span>
+                <textarea rows="5" maxlength="6000" placeholder=t("Hoe praat deze agent, waar geeft die om, en wat vindt die vreselijk?", "How does this agent talk, what does it care about, and what can it not stand?")
+                    prop:value=move || a.with(|a| a.persona.voice.clone()) on:input=move |e| a.update(|a| a.persona.voice = event_target_value(&e))></textarea>
+            </label>
+            <label class="field"><span>{t("Humor", "Humour")}</span>
+                <select on:change=move |e| a.update(|a| a.persona.humor = match event_target_value(&e).as_str() { "some" => Humor::Some, "lots" => Humor::Lots, _ => Humor::None })>
+                    {[(Humor::None, "none", t("Geen", "None")), (Humor::Some, "some", t("Af en toe", "Now and then")), (Humor::Lots, "lots", t("Vaak", "Often"))].map(|(h, value, name)| view! {
+                        <option value=value prop:selected=move || a.with(|a| a.persona.humor == h)>{name}</option>
+                    }).collect_view()}
+                </select>
+                <small class="hint">{t("Bij verlies van gegevens, storingen of zorgen blijven grappen altijd weg.", "Jokes always stay out when data is lost, something is down or you are worried.")}</small>
+            </label>
+            <label class="switch">
+                <span>{t("Spreekt tegen", "Speaks up")}<small>{t("Zegt het als die het oneens is, met een reden en een ander voorstel. Jij beslist.", "Says so when it disagrees, with a reason and another proposal. You decide.")}</small></span>
+                <input type="checkbox" role="switch" prop:checked=move || a.with(|a| a.persona.candid) on:change=move |e| a.update(|a| a.persona.candid = event_target_checked(&e)) />
+            </label>
+            <label class="switch">
+                <span>{t("Groeit met je mee", "Grows with you")}<small>{t("Onthoudt zelf besluiten, correcties en blijvende voorkeuren. Je ziet en wist ze onder Geheugen.", "Remembers decisions, corrections and lasting preferences by itself. See and erase them under Memory.")}</small></span>
+                <input type="checkbox" role="switch" prop:checked=move || a.with(|a| a.persona.grow) on:change=move |e| a.update(|a| a.persona.grow = event_target_checked(&e)) />
+            </label>
+        </fieldset>
+    }
+}
+
 #[component]
 pub fn AgentPage(id: String) -> impl IntoView {
     let w = taltho();
@@ -366,6 +437,7 @@ pub fn AgentPage(id: String) -> impl IntoView {
                         }
                     }}</small>
                 </label>
+                <Character a />
                 <label class="field"><span>{t("Instructies", "Instructions")}</span>
                     <textarea rows="6" maxlength="60000" placeholder=t("Hoe werkt deze agent, en waar moet die op letten?", "How does this agent work, and what should it watch for?")
                         prop:value=move || a.with(|a| a.instructions.clone()) on:input=move |e| a.update(|a| a.instructions = event_target_value(&e))></textarea>

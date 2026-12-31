@@ -7,7 +7,7 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::JsValue;
 use wasm_bindgen_futures::JsFuture;
 
-use crate::face::Face;
+use crate::face::{Face, color};
 use crate::line::address;
 use crate::markdown;
 use crate::parts::Icon;
@@ -377,7 +377,7 @@ pub fn MessageView(row: Row, joined: bool) -> impl IntoView {
             let head = row.head.clone();
             let busy = Signal::derive(move || head.with(|h| h.state == MessageState::Working));
             view! {
-                <article class="theirs" id=place data-agent=reader class:joined=joined>
+                <article class="theirs" id=place data-agent=reader class:joined=joined style=move || agent.with(|a| format!("--tone:{}", color(a)))>
                     {(!joined).then(|| view! { <Face agent busy /><b class="who">{move || agent.with(|a| a.name.clone())}</b> })}
                     <div class="body"><Body row />{foot}</div>
                 </article>

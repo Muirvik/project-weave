@@ -24,9 +24,42 @@ const menus=[
     ['import','Importeren','Import','csv json'],['transfer','Overdracht','Transfer','exporteren backup'],['experimental','Experimenteel','Experimental','flags beta']]]
 ];
 const routes=menus.flatMap(([,items])=>items);
+// Own drawings on a grid of 24.
+const marks={
+  start:'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17ZM15.5 8.5l-2 5-5 2 2-5Z',
+  profile:'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM4.5 20a7.5 7.5 0 0 1 15 0',
+  preferences:'M4 8h8M18 8h2M4 16h2M12 16h8M15 5.500a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5ZM9 13.500a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z',
+  proactivity:'M12 4l1.8 5.200L19 11l-5.2 1.800L12 18l-1.8-5.200L5 11l5.2-1.800ZM19 4v3M17.5 5.500h3',
+  keyboard:'M3 7h18v10H3ZM7 10.500h.01M11 10.500h.01M15 10.500h.01M8 14h8',
+  invites:'M4 10h16v10H4ZM12 10v10M4 14h16M12 10c-5 0-5-5-2.5-5S12 10 12 10s0-5 2.5-5 2.5 5-2.5 5',
+  billing:'M3.5 6h17v12h-17ZM3.5 10h17M7 14.500h3',
+  device:'M8 3h8v18H8ZM11 18h2',
+  general:'M12 8.500a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7ZM12 3v2.500M12 18.500V21M3 12h2.500M18.5 12H21M5.6 5.600l1.8 1.800M16.6 16.600l1.8 1.800M18.4 5.600l-1.8 1.800M7.4 16.600l-1.8 1.8',
+  providers:'M8 4v5M16 4v5M5.5 9h13v3a6.5 6.5 0 0 1-13 0ZM12 18.500V21',
+  personality:'M12 3.500a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17ZM9 10v.01M15 10v.01M8.5 14.500c2 2 5 2 7 0',
+  defaults:'M6 8h12v10H6ZM12 8V4M9.5 12v1.500M14.5 12v1.500M3.5 12v3M20.5 12v3',
+  memory:'M6 4h12v16l-6-4-6 4Z',vault:'M5 4h14v16H5ZM12 8.500a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7ZM12 12v2',
+  browsers:'M3.5 5h17v14h-17ZM3.5 9h17M6.5 7h.01M9 7h.01',
+  sites:'M12 3.500a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17ZM3.5 12h17M12 3.500c3 3 3 14 0 17M12 3.500c-3 3-3 14 0 17',
+  members:'M9 5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7ZM2.5 19a6.5 6.5 0 0 1 13 0M16 5.500a3.5 3.5 0 0 1 0 6M18 14.500a6.5 6.5 0 0 1 3.5 4.5',
+  roles:'M12 3.500l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9v-5ZM9 12l2.2 2.200L15 10.5',
+  mcp:'M9 9L6 12a4.2 4.2 0 0 0 6 6l3-3M15 15l3-3a4.2 4.2 0 0 0-6-6L9 9M10 14l4-4',
+  audit:'M6 3.500h12v17H6ZM9 8h6M9 12h6M9 16h3',
+  storage:'M12 4c4 0 7 1.2 7 2.800S16 9.5 12 9.5 5 8.3 5 6.8 8 4 12 4ZM5 7v10c0 1.6 3 3 7 3s7-1.4 7-3V7M5 12c0 1.6 3 3 7 3s7-1.4 7-3',
+  google:'M4 4.500h6.500V11H4ZM13.5 4.500H20V11h-6.500ZM4 14h6.500v6H4ZM17 14v6M14 17h6',
+  updates:'M12 3.500a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17ZM12 8v7.500M8.5 12.500l3.5 3.5 3.5-3.5',
+  desktop:'M3.5 5h17v11h-17ZM9 20h6M12 16v4',
+  import:'M12 4v10M8 10.500l4 4 4-4M4.5 15v5h15v-5',transfer:'M4 9h15M15 5l4 4-4 4M20 16H5M9 12.500L5 16l4 4',
+  experimental:'M9.5 4h5M10.5 4v6L5 19.500h14L13.5 10V4M8 15h8'
+};
+function icon(d){
+  const ns='http://www.w3.org/2000/svg',s=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path');
+  s.setAttribute('viewBox','0 0 24 24');s.setAttribute('class','icon');s.setAttribute('aria-hidden','true');p.setAttribute('d',d);s.append(p);
+  return s;
+}
 export const path=k=>k==='vault'?'/vault':'/settings/'+k;
 function navlink(key,title,cls=''){
-  const a=el('a',{href:path(key),class:cls||null},title);
+  const a=el('a',{href:path(key),class:cls||null},marks[key]&&!cls?icon(marks[key]):null,title);
   a.onclick=e=>{
     if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
     e.preventDefault();
@@ -72,9 +105,9 @@ class Settings extends HTMLElement {
     };
     q.oninput=paint;q.onkeydown=e=>{if(e.key==='Enter')list.querySelector('a')?.click()};paint();
     this.onkeydown=e=>{if(e.key==='Escape'&&this.classList.contains('show-nav'))menu.click()};
-    const close=el('a',{href:'/',class:'button quiet',onclick:e=>{e.preventDefault();go('/')}},t('Sluiten','Close'));
-    const scroll=div('set-scroll',content);
-    this.replaceChildren(el('header',{},menu,title,close),nav,div('set-main',status,scroll));
+    const close=el('a',{href:'/',class:'tool','aria-label':t('Sluiten','Close'),title:t('Sluiten','Close'),onclick:e=>{e.preventDefault();go('/')}},icon('M6 6l12 12M18 6L6 18'));
+    const scroll=div('set-scroll',title,content);
+    this.replaceChildren(el('header',{},menu,close),nav,div('set-main',status,scroll));
     list.querySelector('[aria-current]')?.scrollIntoView({block:'nearest'});
     title.focus({preventScroll:true});
     const ctx={go,navlink:(k,label)=>navlink(k,label,'button'),key,alive:()=>this.isConnected};

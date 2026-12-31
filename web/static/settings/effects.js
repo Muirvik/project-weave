@@ -35,9 +35,9 @@ export function apply(s){
   d.bubbles=p.bubble_style;d.compact=p.compact_messages;d.back=p.chat_background;
   d.acp=p.show_acp_notices;
   const set=(name,values,key)=>root.style.setProperty('--talk-'+name,values[key]||'');
-  set('width',{wide:'68rem',narrow:'36rem'},p.chat_width);
-  set('weight',{small:'350',large:'500'},p.text_weight);
-  set('size',{small:'.875rem',large:'1.125rem'},p.chat_text_size);
+  set('width',{wide:'200rem',narrow:'46rem'},p.chat_width);
+  set('weight',{small:'350',large:'525'},p.text_weight);
+  set('size',{small:'.8125rem',large:'1.0625rem'},p.chat_text_size);
   set('spacing',{tight:'-.02em',wide:'.04em'},p.letter_spacing);
   set('lines',{tight:'1.3',wide:'1.85'},p.chat_line_height);
   const old=document.querySelector('.set-wall');

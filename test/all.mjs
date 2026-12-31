@@ -259,7 +259,7 @@ try {
   ], [true, true, true]);
 
   // Making it yours, and signing in
-  is('a new Taltho', await (await fetch(`${base}/api/hello`)).json(), { setup: true, signed_in: false, version: '0.3.5', rights: 'shielded', container: false });
+  is('a new Taltho', await (await fetch(`${base}/api/hello`)).json(), { setup: true, signed_in: false, version: '0.4.0', rights: 'shielded', container: false });
   is('no socket without a device', (await fetch(`${base}/ws`)).status, 401);
   is('no upload without a device', (await post('/files?name=a', 'x')).status, 401);
   const code = readFileSync(`${root}/data/setup-code`, 'utf8');
@@ -330,6 +330,13 @@ try {
   // An older app does not send the new fields.
   const older = (await app.ask({ save_agent: plainBob })).agent;
   is('an older app keeps them', [older.glow, older.accessory], [true, 'top_hat']);
+  // A character reaches the brain, also after an edit from an older app, and a member never sees it.
+  const persona = { voice: 'Calm as a harbour.', candid: true, humor: 'some', grow: true };
+  const lively = (await app.ask({ save_agent: { ...plainBob, persona } })).agent;
+  is('a character is kept', lively.persona, persona);
+  const { persona: _p, ...noPersona } = lively;
+  is('an older app keeps the character', (await app.ask({ save_agent: noPersona })).agent.persona, persona);
+  is('a character has a limit', await app.ask({ save_agent: { ...lively, persona: { ...persona, voice: 'x'.repeat(8001) } } }), { refused: 'too_long' });
   let m = await app.talk(bob.chat, 'Hello Zoë');
   is('an answer', [m.state, m.parts], ['done', [{ thought: 'Thinking' }, { text: 'You said: Hello Zoë' }]]);
   // An app that only follows the pieces ends with the same text.
@@ -348,7 +355,7 @@ try {
   is('it is there once', (await app.ask({ messages: { chat: bob.chat } })).messages.list.filter((m) => m.id === 'same-id-12').length, 1);
   is('nothing to send', await app.send(bob.chat, '  '), { refused: 'empty' });
   let c = JSON.parse(text(await app.talk(bob.chat, 'context')));
-  is('what it knows', [c.system.includes('You are Bob, an agent of Sam'), c.system.includes('Always be kind.'), c.system.includes('fenced block whose language is chart'), c.heard, c.cwd], [true, true, true, 4, `${root}/data/agents/${bob.id}`]);
+  is('what it knows', [c.system.includes('You are Bob, an agent of Sam'), c.system.includes('Always be kind.'), c.system.includes('fenced block whose language is chart') && c.system.includes('Calm as a harbour.') && c.system.includes('never changes permissions') && c.system.indexOf('Calm as') < c.system.indexOf('Always be kind.'), c.heard, c.cwd], [true, true, true, 4, `${root}/data/agents/${bob.id}`]);
   m = await app.talk(bob.chat, 'chart-demo');
   is('chart markdown flows through a message', text(m).includes('```chart'), true);
   is('only new words', [c.text.includes('Hello'), c.text.endsWith('context')], [false, true]);

@@ -1,253 +1,353 @@
-// Conversation list matching web/src/side.rs: Direct agents, Channels (rooms), Threads, Archive, global Search and First Steps.
+// The list, matching web/src/side.rs: big faces at the top, agents, channels, threads, archive, and search at the bottom.
 
 import SwiftUI
 
 struct ChatListView: View {
     @EnvironmentObject private var store: AppStore
-    @Binding var navPath: NavigationPath
+    @Binding var path: [String]
+    @Binding var section: AppSection?
+    /// The list stands beside the open chat.
+    var beside = false
 
     @State private var filterText: String = ""
+    @State private var unreadOnly: Bool = false
     @State private var showArchive: Bool = false
     @State private var showNewRoom: Bool = false
     @State private var showNewAgent: Bool = false
     @State private var showGlobalSearch: Bool = false
     @State private var confirmDeleteChat: Chat?
+    @FocusState private var searching: Bool
 
     private var l: L10n { store.l10n }
 
-    var body: some View {
-        NavigationStack(path: $navPath) {
-            ZStack {
-                TalthoPalette.bg.ignoresSafeArea()
-
-                let direct = store.sortedChats(kind: .direct, archived: false, filter: filterText)
-                let rooms = store.sortedChats(kind: .room, archived: false, filter: filterText)
-                let threads = store.sortedChats(kind: .thread, archived: false, filter: filterText)
-                let archived = store.sortedChats(kind: .thread, archived: true, filter: filterText)
-
-                List {
-                    if store.connection == .reconnecting {
-                        HStack(spacing: 8) {
-                            ProgressView()
-                            Text(l.t("Opnieuw verbinden...", "Reconnecting..."))
-                                .font(.footnote)
-                                .foregroundStyle(TalthoPalette.warn)
-                        }
-                        .listRowBackground(TalthoPalette.raised)
-                    }
-
-                    if !store.isMember && store.agents.isEmpty {
-                        FirstStepsCard(
-                            onNewAgent: { showNewAgent = true }
-                        )
-                        .listRowBackground(TalthoPalette.raised)
-                    }
-
-                    if store.isMember && direct.isEmpty {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text(l.t("De eigenaar moet je eerst een agent toewijzen.",
-                                     "The owner needs to grant you access to an agent."))
-                                .font(.subheadline)
-                                .foregroundStyle(TalthoPalette.soft)
-                            Button(l.t("Toegang vernieuwen", "Refresh access")) {
-                                Task { await store.refreshStart() }
-                            }
-                            .foregroundStyle(TalthoPalette.copper)
-                        }
-                        .padding(.vertical, 8)
-                        .listRowBackground(TalthoPalette.raised)
-                    }
-
-                    if !direct.isEmpty {
-                        Section {
-                            ForEach(direct) { chat in
-                                NavigationLink(value: chat.id) {
-                                    ChatRow(chat: chat)
-                                }
-                                .listRowBackground(TalthoPalette.raised)
-                            }
-                        } header: {
-                            sectionHeader(title: "Agents", addAction: store.isMember ? nil : { showNewAgent = true })
-                        }
-                    }
-
-                    if !store.isMember && (!rooms.isEmpty || !store.agents.isEmpty) {
-                        Section {
-                            if rooms.isEmpty {
-                                Text(l.t("Nog geen kanalen. Tik op + voor een groepsgesprek.",
-                                         "No channels yet. Tap + for a group conversation."))
-                                    .font(.caption)
-                                    .foregroundStyle(TalthoPalette.faint)
-                                    .listRowBackground(TalthoPalette.raised)
-                            } else {
-                                ForEach(rooms) { chat in
-                                    NavigationLink(value: chat.id) {
-                                        ChatRow(chat: chat)
-                                    }
-                                    .listRowBackground(TalthoPalette.raised)
-                                }
-                            }
-                        } header: {
-                            sectionHeader(title: l.t("Kanalen", "Channels"), addAction: { showNewRoom = true })
-                        }
-                    }
-
-                    if !threads.isEmpty {
-                        Section(header: Text("Threads")) {
-                            ForEach(threads) { chat in
-                                NavigationLink(value: chat.id) {
-                                    ChatRow(chat: chat)
-                                }
-                                .swipeActions(edge: .trailing) {
-                                    if !store.isMember {
-                                        Button {
-                                            var updated = chat
-                                            updated.archived = true
-                                            Task { _ = await store.saveChat(updated) }
-                                        } label: {
-                                            Label(l.t("Archiveer", "Archive"), systemImage: "archivebox")
-                                        }
-                                        .tint(TalthoPalette.warn)
-
-                                        Button(role: .destructive) {
-                                            confirmDeleteChat = chat
-                                        } label: {
-                                            Label(l.t("Verwijder", "Delete"), systemImage: "trash")
-                                        }
-                                    }
-                                }
-                                .listRowBackground(TalthoPalette.raised)
-                            }
-                        }
-                    }
-
-                    if !archived.isEmpty {
-                        Section {
-                            DisclosureGroup(isExpanded: $showArchive) {
-                                ForEach(archived) { chat in
-                                    NavigationLink(value: chat.id) {
-                                        ChatRow(chat: chat)
-                                    }
-                                    .swipeActions(edge: .trailing) {
-                                        if !store.isMember {
-                                            Button {
-                                                var updated = chat
-                                                updated.archived = false
-                                                Task { _ = await store.saveChat(updated) }
-                                            } label: {
-                                                Label(l.t("Terugzetten", "Restore"), systemImage: "arrow.uturn.backward")
-                                            }
-                                            .tint(TalthoPalette.ok)
-
-                                            Button(role: .destructive) {
-                                                confirmDeleteChat = chat
-                                            } label: {
-                                                Label(l.t("Verwijder", "Delete"), systemImage: "trash")
-                                            }
-                                        }
-                                    }
-                                }
-                            } label: {
-                                Label(l.t("Archief (\(archived.count))", "Archive (\(archived.count))"), systemImage: "archivebox")
-                                    .foregroundStyle(TalthoPalette.soft)
-                            }
-                            .listRowBackground(TalthoPalette.raised)
-                        }
-                    }
-                }
-                .scrollContentBackground(.hidden)
-                .refreshable {
-                    await store.refreshStart()
-                }
-            }
-            .navigationTitle(store.serverDisplayName)
-            .searchable(text: $filterText, prompt: l.t("Filter gesprekken", "Filter chats"))
-            .navigationDestination(for: String.self) { chatId in
-                ChatDetailView(chatId: chatId)
-            }
-            .toolbar {
-                if !store.isMember {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button {
-                            showGlobalSearch = true
-                        } label: {
-                            Image(systemName: "magnifyingglass")
-                                .foregroundStyle(TalthoPalette.copper)
-                        }
-                        .accessibilityLabel(l.t("Zoek in berichten", "Search messages"))
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Menu {
-                            Button {
-                                showNewRoom = true
-                            } label: {
-                                Label(l.t("Nieuw kanaal", "New channel"), systemImage: "person.2")
-                            }
-                            Button {
-                                showNewAgent = true
-                            } label: {
-                                Label(l.t("Nieuwe agent", "New agent"), systemImage: "sparkles")
-                            }
-                        } label: {
-                            Image(systemName: "plus.circle.fill")
-                                .foregroundStyle(TalthoPalette.copper)
-                        }
-                        .accessibilityLabel(l.t("Nieuw", "New"))
-                    }
-                }
-            }
-            .sheet(isPresented: $showNewRoom) {
-                RoomEditorView(existing: nil) { created in
-                    showNewRoom = false
-                    navPath.append(created.id)
-                }
-            }
-            .sheet(isPresented: $showNewAgent) {
-                NavigationStack {
-                    AgentEditorView(existing: nil) { agent in
-                        showNewAgent = false
-                        if let direct = store.delegationChat(for: agent) {
-                            navPath.append(direct.id)
-                        }
-                    }
-                }
-            }
-            .sheet(isPresented: $showGlobalSearch) {
-                GlobalSearchSheet { chatId, msgId in
-                    showGlobalSearch = false
-                    store.jumpToChat(chatId, messageId: msgId)
-                }
-            }
-            .confirmationDialog(
-                l.t("Gesprek verwijderen? Alle berichten verdwijnen.", "Delete chat? All messages will be removed."),
-                isPresented: Binding(
-                    get: { confirmDeleteChat != nil },
-                    set: { if !$0 { confirmDeleteChat = nil } }
-                ),
-                titleVisibility: .visible
-            ) {
-                if let chat = confirmDeleteChat {
-                    Button(l.t("Verwijderen", "Delete"), role: .destructive) {
-                        Task { _ = await store.deleteChat(chat.id) }
-                    }
-                }
-                Button(l.t("Annuleer", "Cancel"), role: .cancel) {}
-            }
+    private func list(_ kind: ChatKind, archived: Bool = false) -> [Chat] {
+        store.sortedChats(kind: kind, archived: archived, filter: filterText).filter {
+            !unreadOnly || $0.unread > 0 || !store.questions(for: $0.id).isEmpty
         }
     }
 
-    private func sectionHeader(title: String, addAction: (() -> Void)?) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            if let addAction {
-                Button(action: addAction) {
-                    Image(systemName: "plus")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(TalthoPalette.copper)
+    var body: some View {
+        let direct = list(.direct)
+        let rooms = list(.room)
+        let threads = list(.thread)
+        let archived = unreadOnly ? [] : list(.thread, archived: true)
+        // With only a few agents the rows say more than big faces do.
+        let pinned = direct.count > 4 && filterText.isEmpty && !unreadOnly ? Array(direct.prefix(4)) : []
+
+        List {
+            Group {
+                if store.connection == .reconnecting {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text(l.t("Opnieuw verbinden...", "Reconnecting..."))
+                            .font(.footnote)
+                            .foregroundStyle(TalthoPalette.warn)
+                    }
+                }
+
+                if !store.isMember && store.agents.isEmpty {
+                    FirstStepsCard(onNewAgent: { showNewAgent = true })
+                }
+
+                if store.isMember && direct.isEmpty && filterText.isEmpty && !unreadOnly {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(l.t("De eigenaar moet je eerst een agent toewijzen.",
+                                 "The owner needs to grant you access to an agent."))
+                            .font(.subheadline)
+                            .foregroundStyle(TalthoPalette.soft)
+                        Button(l.t("Toegang vernieuwen", "Refresh access")) {
+                            Task { await store.refreshStart() }
+                        }
+                        .foregroundStyle(TalthoPalette.accent)
+                    }
+                    .padding(.vertical, 8)
+                }
+
+                if !pinned.isEmpty {
+                    HStack(alignment: .top, spacing: 4) {
+                        ForEach(pinned) { chat in PinnedFace(chat: chat) { path = [chat.id] } }
+                    }
+                    .padding(.vertical, 8)
+                }
+
+                if unreadOnly && direct.isEmpty && rooms.isEmpty && threads.isEmpty {
+                    Text(l.t("Je bent helemaal bij.", "You are all caught up."))
+                        .font(.subheadline)
+                        .foregroundStyle(TalthoPalette.faint)
+                        .padding(8)
+                }
+
+                let rest = Array(direct.dropFirst(pinned.count))
+                if !rest.isEmpty {
+                    title("Agents")
+                    ForEach(rest) { row($0) }
+                }
+                if !rooms.isEmpty {
+                    title(l.t("Kanalen", "Channels"))
+                    ForEach(rooms) { row($0) }
+                }
+                if !threads.isEmpty {
+                    title("Threads")
+                    ForEach(threads) { chat in row(chat).swipeActions(edge: .trailing) { threadActions(chat) } }
+                }
+                if !archived.isEmpty {
+                    Button {
+                        withAnimation { showArchive.toggle() }
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text(l.t("Archief", "Archive"))
+                            Text("\(archived.count)").foregroundStyle(TalthoPalette.faint)
+                            Image(systemName: "chevron.down")
+                                .font(.caption2.weight(.semibold))
+                                .rotationEffect(.degrees(showArchive ? 0 : -90))
+                            Spacer()
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(TalthoPalette.soft)
+                        .padding(.horizontal, 8)
+                        .padding(.top, 12)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    if showArchive {
+                        ForEach(archived) { chat in row(chat).swipeActions(edge: .trailing) { threadActions(chat) } }
+                    }
+                }
+                if !filterText.isEmpty && !store.isMember {
+                    Button {
+                        showGlobalSearch = true
+                    } label: {
+                        Label(l.t("Zoek in alle berichten", "Search all messages"), systemImage: "text.magnifyingglass")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(TalthoPalette.accent)
+                            .padding(8)
+                    }
+                }
+            }
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 1, leading: 8, bottom: 1, trailing: 8))
+        }
+        .listStyle(.plain)
+        .environment(\.defaultMinListRowHeight, 1)
+        .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.immediately)
+        .refreshable { await store.refreshStart() }
+        .background(TalthoPalette.bg.ignoresSafeArea())
+        .safeAreaInset(edge: .top, spacing: 0) { head }
+        .safeAreaInset(edge: .bottom, spacing: 0) { search }
+        .sheet(isPresented: $showNewRoom) {
+            RoomEditorView(existing: nil) { created in
+                showNewRoom = false
+                path = [created.id]
+            }
+        }
+        .sheet(isPresented: $showNewAgent) {
+            NavigationStack {
+                AgentEditorView(existing: nil) { agent in
+                    showNewAgent = false
+                    if let direct = store.delegationChat(for: agent) { path = [direct.id] }
                 }
             }
         }
+        .sheet(isPresented: $showGlobalSearch) {
+            GlobalSearchSheet(query: filterText) { chatId, msgId in
+                showGlobalSearch = false
+                store.jumpToChat(chatId, messageId: msgId)
+            }
+        }
+        .confirmationDialog(
+            l.t("Gesprek verwijderen? Alle berichten verdwijnen.", "Delete chat? All messages will be removed."),
+            isPresented: Binding(
+                get: { confirmDeleteChat != nil },
+                set: { if !$0 { confirmDeleteChat = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let chat = confirmDeleteChat {
+                Button(l.t("Verwijderen", "Delete"), role: .destructive) {
+                    Task { _ = await store.deleteChat(chat.id) }
+                }
+            }
+            Button(l.t("Annuleer", "Cancel"), role: .cancel) {}
+        }
+    }
+
+    // MARK: - Pieces
+
+    private var head: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Menu {
+                    if store.isMember {
+                        Button { section = .device } label: { Label(l.t("Apparaat en uitloggen", "Device and sign out"), systemImage: "iphone") }
+                    } else {
+                        Button { section = .agents } label: { Label("Agents", systemImage: "face.smiling") }
+                        Button { section = .workspace } label: {
+                            Label(l.t("Werkplek", "Workspace") + (store.skillProposals.isEmpty ? "" : " (\(store.skillProposals.count))"),
+                                  systemImage: "square.grid.2x2")
+                        }
+                        Button { section = .settings } label: { Label(l.t("Instellingen", "Settings"), systemImage: "gearshape") }
+                    }
+                } label: {
+                    RoundKey(icon: "line.3.horizontal.decrease")
+                        .overlay(alignment: .topTrailing) {
+                            if !store.isMember && !store.skillProposals.isEmpty {
+                                Circle().fill(TalthoPalette.accentFill).frame(width: 10, height: 10)
+                            }
+                        }
+                }
+                .accessibilityLabel("Menu")
+                Text(store.serverDisplayName)
+                    .font(.headline)
+                    .foregroundStyle(TalthoPalette.ink)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+                if store.isMember {
+                    Color.clear.frame(width: 44, height: 44)
+                } else {
+                    Menu {
+                        Button { showNewAgent = true } label: { Label(l.t("Nieuwe agent", "New agent"), systemImage: "face.smiling") }
+                        if !store.agents.isEmpty {
+                            Button { showNewRoom = true } label: { Label(l.t("Nieuw kanaal", "New channel"), systemImage: "number") }
+                        }
+                    } label: {
+                        RoundKey(icon: "plus")
+                    }
+                    .accessibilityLabel(l.t("Nieuw", "New"))
+                }
+            }
+            HStack(spacing: 20) {
+                tab(l.t("Alles", "All"), unread: false)
+                tab(l.t("Ongelezen", "Unread"), unread: true)
+                Spacer()
+            }
+            .padding(.horizontal, 4)
+            .overlay(alignment: .bottom) { Rectangle().fill(TalthoPalette.line).frame(height: 1) }
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 4)
+        .background(TalthoPalette.bg)
+    }
+
+    private func tab(_ name: String, unread: Bool) -> some View {
+        let on = unreadOnly == unread
+        return Button { unreadOnly = unread } label: {
+            Text(name)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(on ? TalthoPalette.ink : TalthoPalette.faint)
+                .frame(minHeight: 40)
+                .overlay(alignment: .bottom) { Rectangle().fill(on ? TalthoPalette.ink : .clear).frame(height: 2) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private var search: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(TalthoPalette.faint)
+            TextField(l.t("Zoeken", "Search"), text: $filterText)
+                .focused($searching)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+                .foregroundStyle(TalthoPalette.ink)
+            if !filterText.isEmpty {
+                Button { filterText = ""; searching = false } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(TalthoPalette.faint).frame(width: 32, height: 44)
+                }
+                .accessibilityLabel(l.t("Wissen", "Clear"))
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 46)
+        .background(TalthoPalette.surface2, in: Capsule())
+        .overlay(Capsule().stroke(TalthoPalette.line, lineWidth: 1))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(LinearGradient(colors: [TalthoPalette.bg.opacity(0), TalthoPalette.bg], startPoint: .top, endPoint: .center).ignoresSafeArea())
+    }
+
+    private func title(_ name: String) -> some View {
+        Text(name)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(TalthoPalette.ink)
+            .padding(.horizontal, 8)
+            .padding(.top, 12)
+            .padding(.bottom, 4)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func row(_ chat: Chat) -> some View {
+        Button { path = [chat.id] } label: {
+            ChatRow(chat: chat)
+                .padding(8)
+                .background(beside && path.last == chat.id ? TalthoPalette.here : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func threadActions(_ chat: Chat) -> some View {
+        if !store.isMember {
+            Button {
+                var updated = chat
+                updated.archived.toggle()
+                Task { _ = await store.saveChat(updated) }
+            } label: {
+                if chat.archived {
+                    Label(l.t("Terugzetten", "Restore"), systemImage: "arrow.uturn.backward")
+                } else {
+                    Label(l.t("Archiveer", "Archive"), systemImage: "archivebox")
+                }
+            }
+            .tint(chat.archived ? TalthoPalette.ok : TalthoPalette.warn)
+            Button(role: .destructive) { confirmDeleteChat = chat } label: {
+                Label(l.t("Verwijder", "Delete"), systemImage: "trash")
+            }
+        }
+    }
+}
+
+private struct Badge: View {
+    let count: UInt32
+    var body: some View {
+        Text("\(min(count, 99))")
+            .font(.caption2.weight(.bold))
+            .monospacedDigit()
+            .padding(.horizontal, 6)
+            .frame(minWidth: 18, minHeight: 18)
+            .background(TalthoPalette.accentFill, in: Capsule())
+            .foregroundStyle(TalthoPalette.onAccent)
+    }
+}
+
+/// One of the four big faces at the top.
+private struct PinnedFace: View {
+    @EnvironmentObject private var store: AppStore
+    let chat: Chat
+    let open: () -> Void
+
+    var body: some View {
+        let agent = chat.members.first.flatMap { store.agent(for: $0) } ?? Agent()
+        let asks = !store.questions(for: chat.id).isEmpty
+        Button(action: open) {
+            VStack(spacing: 2) {
+                AgentFaceView(agent: agent, size: 60, busy: store.isWorking(chatId: chat.id))
+                    .overlay(alignment: .topTrailing) {
+                        if chat.unread > 0 { Badge(count: chat.unread) }
+                        else if asks { Circle().fill(TalthoPalette.warn).frame(width: 12, height: 12) }
+                    }
+                    .padding(.bottom, 4)
+                Text(agent.name).font(.footnote.weight(.semibold)).foregroundStyle(TalthoPalette.ink)
+                Text(agent.role).font(.caption2).foregroundStyle(TalthoPalette.faint)
+            }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -257,87 +357,79 @@ private struct ChatRow: View {
 
     private var l: L10n { store.l10n }
 
+    private var name: some View {
+        Text(store.chatTitle(chat)).font(.callout.weight(.semibold)).foregroundStyle(TalthoPalette.ink)
+    }
+
+    @ViewBuilder
+    private func role(_ agents: [Agent]) -> some View {
+        if chat.kind == .direct, let role = agents.first?.role, !role.isEmpty {
+            Text(role)
+                .font(.caption)
+                .foregroundStyle(TalthoPalette.faint)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .overlay(RoundedRectangle(cornerRadius: 5).stroke(TalthoPalette.line, lineWidth: 1))
+        }
+    }
+
     var body: some View {
-        let firstAgent = chat.members.first.flatMap { store.agent(for: $0) }
+        let agents = chat.members.compactMap { store.agent(for: $0) }
         let working = store.isWorking(chatId: chat.id)
-        let pendingQuestions = store.questions(for: chat.id).count
+        let asks = !store.questions(for: chat.id).isEmpty
 
         let subtitle: String = {
-            if pendingQuestions > 0 { return l.t("Wacht op jou", "Waits for you") }
+            if asks { return l.t("Wacht op jou", "Waits for you") }
             if working { return l.t("Is bezig", "Is working") }
             if !chat.last.isEmpty { return chat.last }
-            if chat.kind == .direct { return firstAgent?.role ?? "" }
-            let names = chat.members.compactMap { store.agent(for: $0)?.name }.joined(separator: ", ")
-            return names.isEmpty ? l.t("Nog geen berichten", "No messages yet") : names
+            if chat.kind == .room && !agents.isEmpty { return agents.map(\.name).joined(separator: ", ") }
+            return l.t("Nog geen berichten", "No messages yet")
         }()
 
         HStack(spacing: 12) {
             if chat.kind == .thread {
+                Image(systemName: "arrow.turn.down.right")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(TalthoPalette.soft)
+                    .frame(width: 36, height: 36)
+                    .background(TalthoPalette.surface2, in: Circle())
+                    .frame(width: 52)
+            } else if agents.count > 1 {
                 ZStack {
-                    Circle()
-                        .fill(TalthoPalette.surface2)
-                        .frame(width: 34, height: 34)
-                    Image(systemName: "arrow.turn.down.right")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(TalthoPalette.soft)
+                    AgentFaceView(agent: agents[0], size: 35, busy: working).offset(x: -8, y: -8)
+                    AgentFaceView(agent: agents[1], size: 35, busy: working).offset(x: 8, y: 8)
                 }
-            } else if let firstAgent {
-                AgentFaceView(agent: firstAgent, size: 40, busy: working)
+                .frame(width: 52, height: 52)
             } else {
-                ZStack {
-                    Circle()
-                        .fill(TalthoPalette.copper.opacity(0.18))
-                        .frame(width: 40, height: 40)
-                    Image(systemName: chat.kind == .room ? "person.2.fill" : "sparkles")
-                        .foregroundStyle(TalthoPalette.copper)
-                }
+                AgentFaceView(agent: agents.first ?? Agent(), size: 52, busy: working)
             }
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Text(store.chatTitle(chat))
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(TalthoPalette.ink)
-                        .lineLimit(1)
-                    if working {
-                        ProgressView().controlSize(.mini)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    // The role shows only where it fits whole.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) { name; role(agents) }.fixedSize()
+                        name
                     }
-                    Spacer()
+                    Spacer(minLength: 4)
                     if chat.at > 0 {
                         Text(TalthoFormat.relativeTime(chat.at, locale: l.locale))
-                            .font(.caption2)
+                            .font(.caption)
                             .foregroundStyle(TalthoPalette.faint)
+                            .fixedSize()
                     }
                 }
-
                 HStack(spacing: 8) {
                     Text(subtitle)
                         .font(.subheadline)
-                        .foregroundStyle(pendingQuestions > 0 ? TalthoPalette.warn : TalthoPalette.soft)
-                        .lineLimit(1)
-                    Spacer()
-                    if pendingQuestions > 0 {
-                        Text("\(pendingQuestions)")
-                            .font(.caption2.weight(.bold))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 2)
-                            .background(TalthoPalette.warn)
-                            .foregroundStyle(TalthoPalette.onAccent)
-                            .clipShape(Capsule())
-                    }
-                    if chat.unread > 0 {
-                        Text("\(min(chat.unread, 99))")
-                            .font(.caption2.weight(.bold))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 2)
-                            .background(TalthoPalette.copper)
-                            .foregroundStyle(TalthoPalette.onAccent)
-                            .clipShape(Capsule())
-                    }
+                        .foregroundStyle(asks ? TalthoPalette.warn : TalthoPalette.faint)
+                    Spacer(minLength: 0)
+                    if chat.unread > 0 { Badge(count: chat.unread) }
                 }
             }
+            .lineLimit(1)
         }
-        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -358,8 +450,8 @@ private struct FirstStepsCard: View {
             Text(hasConnectedAI
                  ? l.t("Je AI is gekoppeld. Maak nu je eerste agent aan om te beginnen.",
                        "Your AI is connected. Create your first agent to get started.")
-                 : l.t("Koppel eerst een AI-account onder Werkplek > AI-accounts en maak daarna je eerste agent.",
-                       "Connect an AI account under Workspace > AI accounts, then create your first agent."))
+                 : l.t("Koppel eerst een AI-account via het menu, Werkplek, AI-accounts en maak daarna je eerste agent.",
+                       "Connect an AI account in the menu under Workspace, AI accounts, then create your first agent."))
                 .font(.subheadline)
                 .foregroundStyle(TalthoPalette.soft)
             Button {
@@ -369,8 +461,8 @@ private struct FirstStepsCard: View {
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
-                    .background(TalthoPalette.copper)
-                    .foregroundStyle(TalthoPalette.onAccent)
+                    .background(TalthoPalette.main)
+                    .foregroundStyle(TalthoPalette.onMain)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
         }
@@ -381,9 +473,9 @@ private struct FirstStepsCard: View {
 struct GlobalSearchSheet: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
+    @State var query: String = ""
     let onSelect: (String, String) -> Void
 
-    @State private var query: String = ""
     @State private var results: [FoundMessage] = []
     @State private var searched: Bool = false
     @State private var searchTask: Task<Void, Never>?
@@ -406,7 +498,7 @@ struct GlobalSearchSheet: View {
                             HStack {
                                 Text(headerText(for: item))
                                     .font(.caption.weight(.semibold))
-                                    .foregroundStyle(TalthoPalette.copper)
+                                    .foregroundStyle(TalthoPalette.accent)
                                 Spacer()
                                 Text(TalthoFormat.relativeTime(item.at, locale: l.locale))
                                     .font(.caption2)
@@ -427,7 +519,7 @@ struct GlobalSearchSheet: View {
             .navigationTitle(l.t("Zoeken in berichten", "Search messages"))
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, prompt: l.t("Zoek in alle berichten", "Search all messages"))
-            .onChange(of: query) { _, value in
+            .onChange(of: query, initial: true) { _, value in
                 searchTask?.cancel()
                 let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
                 if trimmed.count < 2 {

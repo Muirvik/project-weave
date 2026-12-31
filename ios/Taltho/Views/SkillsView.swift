@@ -44,7 +44,7 @@ struct SkillsView: View {
                         Label(l.t("Bibliotheek", "Library"), systemImage: "books.vertical")
                             .font(.subheadline.weight(.medium))
                     }
-                    .foregroundStyle(TalthoPalette.copper)
+                    .foregroundStyle(TalthoPalette.accent)
                     Spacer()
                     Menu {
                         Button {
@@ -62,7 +62,7 @@ struct SkillsView: View {
                     } label: {
                         Label(l.t("Importeer", "Import"), systemImage: "square.and.arrow.down")
                             .font(.subheadline.weight(.medium))
-                            .foregroundStyle(TalthoPalette.copper)
+                            .foregroundStyle(TalthoPalette.accent)
                     }
                 }
             }
@@ -76,7 +76,7 @@ struct SkillsView: View {
                             let targetName = proposal.target.flatMap { tid in store.skills.first(where: { $0.id == tid })?.name }
                             Text("\(who) · \(targetName.map { l.t("verbetering van \($0)", "improvement of \($0)") } ?? l.t("nieuwe skill", "new skill"))")
                                 .font(.caption)
-                                .foregroundStyle(TalthoPalette.copper)
+                                .foregroundStyle(TalthoPalette.accent)
                             Text(proposal.name).font(.headline)
                             Text(proposal.description).font(.subheadline).foregroundStyle(TalthoPalette.soft)
                             if !proposal.why.isEmpty {
@@ -103,7 +103,7 @@ struct SkillsView: View {
                                     }
                                 }
                                 .buttonStyle(.borderedProminent)
-                                .tint(TalthoPalette.copper)
+                                .tint(TalthoPalette.accentFill)
                             }
                         }
                         .padding(.vertical, 8)
@@ -148,7 +148,7 @@ struct SkillsView: View {
                                 }
                             ))
                             .labelsHidden()
-                            .tint(TalthoPalette.copper)
+                            .tint(TalthoPalette.accentFill)
                         }
                         .swipeActions(edge: .trailing) {
                             Button(role: .destructive) {
@@ -165,7 +165,7 @@ struct SkillsView: View {
                             } label: {
                                 Label(l.t("Bewerk", "Edit"), systemImage: "pencil")
                             }
-                            .tint(TalthoPalette.copper)
+                            .tint(TalthoPalette.accentFill)
                         }
                         .listRowBackground(TalthoPalette.raised)
                     }
@@ -182,7 +182,7 @@ struct SkillsView: View {
                     creatingNew = true
                 } label: {
                     Image(systemName: "plus")
-                        .foregroundStyle(TalthoPalette.copper)
+                        .foregroundStyle(TalthoPalette.accent)
                 }
             }
         }
@@ -308,7 +308,7 @@ private struct SkillPreviewSheet: View {
                     Text(preview.name).font(.title3.weight(.semibold))
                     Text(preview.description).font(.subheadline).foregroundStyle(TalthoPalette.soft)
                     if !preview.source.isEmpty {
-                        Text(preview.source).font(.caption).foregroundStyle(TalthoPalette.copper)
+                        Text(preview.source).font(.caption).foregroundStyle(TalthoPalette.accent)
                     }
                     Divider()
                     Text(preview.body)
@@ -360,13 +360,13 @@ private struct SkillEditorSheet: View {
                 Section(l.t("Details", "Details")) {
                     TextField(l.t("Naam (bijv. korte-naam)", "Name (e.g. short-name)"), text: $skill.name)
                     TextField(l.t("Korte beschrijving", "Short description"), text: $skill.description)
-                    Toggle(l.t("Aan", "On"), isOn: $skill.on).tint(TalthoPalette.copper)
+                    Toggle(l.t("Aan", "On"), isOn: $skill.on).tint(TalthoPalette.accentFill)
                 }
                 .listRowBackground(TalthoPalette.raised)
 
                 Section(l.t("Voor wie", "For whom")) {
                     Toggle(l.t("Alle agents", "All agents"), isOn: $skill.all_agents)
-                        .tint(TalthoPalette.copper)
+                        .tint(TalthoPalette.accentFill)
                     if !skill.all_agents {
                         ForEach(store.agents) { agent in
                             Toggle(agent.name, isOn: Binding(
@@ -379,7 +379,7 @@ private struct SkillEditorSheet: View {
                                     }
                                 }
                             ))
-                            .tint(TalthoPalette.copper)
+                            .tint(TalthoPalette.accentFill)
                         }
                     }
                 }
@@ -477,7 +477,7 @@ private struct SkillLibrarySheet: View {
                                     Text(item.name).font(.body.weight(.semibold)).foregroundStyle(TalthoPalette.ink)
                                     Text(item.description).font(.caption).foregroundStyle(TalthoPalette.soft).lineLimit(2)
                                     if item.source < r.sources.count {
-                                        Text(r.sources[item.source].name).font(.caption2).foregroundStyle(TalthoPalette.copper)
+                                        Text(r.sources[item.source].name).font(.caption2).foregroundStyle(TalthoPalette.accent)
                                     }
                                 }
                                 .padding(.vertical, 2)

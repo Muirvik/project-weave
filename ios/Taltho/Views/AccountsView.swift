@@ -29,7 +29,7 @@ struct AccountsView: View {
                 } label: {
                     Label(l.t("AI koppelen", "Connect an AI"), systemImage: "plus.circle.fill")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(TalthoPalette.copper)
+                        .foregroundStyle(TalthoPalette.accent)
                 }
             }
             .listRowBackground(TalthoPalette.raised)
@@ -219,7 +219,7 @@ private struct AccountRowView: View {
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(TalthoPalette.copper)
+                    .tint(TalthoPalette.accentFill)
                 }
                 if let code = TalthoHelpers.loginCode(in: account.detail) {
                     HStack {
@@ -259,7 +259,7 @@ private struct AccountRowView: View {
                                 }
                             }
                             .buttonStyle(.borderedProminent)
-                            .tint(TalthoPalette.copper)
+                            .tint(TalthoPalette.accentFill)
                             .disabled(busy || codeInput.trimmingCharacters(in: .whitespaces).isEmpty)
                         }
                     }
@@ -299,7 +299,7 @@ private struct AccountRowView: View {
                 } else {
                     if account.status == .connected && usedByAgents.isEmpty {
                         Button(l.t("Maak agent", "Make agent")) { onMakeAgent() }
-                            .foregroundStyle(TalthoPalette.copper)
+                            .foregroundStyle(TalthoPalette.accent)
                     }
                     if account.kind == .key {
                         Button(l.t("Bewerken", "Edit")) { onEdit() }
@@ -372,7 +372,7 @@ private struct EndpointModelsSection: View {
                     Text(fetching ? l.t("Modellen ophalen...", "Fetching models...") : l.t("Modellen ophalen", "Fetch models"))
                 }
             }
-            .foregroundStyle(TalthoPalette.copper)
+            .foregroundStyle(TalthoPalette.accent)
             .disabled(fetching || baseUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
             if !fetchMessage.isEmpty {
@@ -407,7 +407,7 @@ private struct EndpointModelsSection: View {
                     } label: {
                         HStack {
                             Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(isSelected ? TalthoPalette.copper : TalthoPalette.faint)
+                                .foregroundStyle(isSelected ? TalthoPalette.accent : TalthoPalette.faint)
                             Text(name).foregroundStyle(TalthoPalette.ink)
                             Spacer()
                         }
@@ -423,7 +423,7 @@ private struct EndpointModelsSection: View {
                 Button(l.t("Toevoegen", "Add")) {
                     addCustomModels()
                 }
-                .foregroundStyle(TalthoPalette.copper)
+                .foregroundStyle(TalthoPalette.accent)
                 .disabled(customModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
 
@@ -545,14 +545,14 @@ private struct AddAccountSheet: View {
                         } label: {
                             HStack {
                                 Spacer()
-                                if busy { ProgressView().tint(TalthoPalette.onAccent) }
+                                if busy { ProgressView().tint(TalthoPalette.onMain) }
                                 Text(l.t("Inloggen starten", "Start sign-in")).fontWeight(.semibold)
                                 Spacer()
                             }
                             .padding(.vertical, 8)
                         }
-                        .listRowBackground(TalthoPalette.copper)
-                        .foregroundStyle(TalthoPalette.onAccent)
+                        .listRowBackground(TalthoPalette.main)
+                        .foregroundStyle(TalthoPalette.onMain)
                         .disabled(busy)
                     }
                 }
@@ -585,7 +585,7 @@ private struct AddAccountSheet: View {
                     Button(l.t("Sleutel bewaren", "Save key")) {
                         saveKey()
                     }
-                    .foregroundStyle(TalthoPalette.copper)
+                    .foregroundStyle(TalthoPalette.accent)
                     .disabled(busy || apiKey.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
                 .listRowBackground(TalthoPalette.raised)
@@ -682,7 +682,7 @@ private struct EditAccountSheet: View {
                     Button(l.t("Bewaar wijzigingen", "Save changes")) {
                         saveChanges()
                     }
-                    .foregroundStyle(TalthoPalette.copper)
+                    .foregroundStyle(TalthoPalette.accent)
                     .disabled(busy)
                 }
                 .listRowBackground(TalthoPalette.raised)

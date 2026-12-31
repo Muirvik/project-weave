@@ -72,7 +72,7 @@ struct MemoryView: View {
                                     editingMemory = item
                                 } label: {
                                     Image(systemName: "pencil")
-                                        .foregroundStyle(TalthoPalette.copper)
+                                        .foregroundStyle(TalthoPalette.accent)
                                 }
                                 .buttonStyle(.plain)
                                 Button(role: .destructive) {
@@ -108,7 +108,7 @@ struct MemoryView: View {
                                     }
                                 }
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(TalthoPalette.copper)
+                                .foregroundStyle(TalthoPalette.accent)
                             }
                             if let st = reviewStatusByAgent[agent.id] {
                                 Text(st)
@@ -131,7 +131,7 @@ struct MemoryView: View {
                     creatingNew = true
                 } label: {
                     Image(systemName: "plus")
-                        .foregroundStyle(TalthoPalette.copper)
+                        .foregroundStyle(TalthoPalette.accent)
                 }
             }
         }

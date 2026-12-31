@@ -1,4 +1,4 @@
-// Hearthlight Obsidian (dark) and Warm Alabaster (light) tokens, agent faces, formatters and Dutch/English copy.
+// Colours (the same as web/static/style.css), agent faces, formatters and Dutch/English copy.
 
 import SwiftUI
 import UIKit
@@ -38,23 +38,28 @@ struct AgentColorChoice: Identifiable, Hashable {
 }
 
 enum TalthoPalette {
-    static let bg = adaptive(light: 0xF7F3EC, dark: 0x131116)
-    static let bgSea = adaptive(light: 0xEDF4F4, dark: 0x11171A)
-    static let bgAmber = adaptive(light: 0xF8F0E3, dark: 0x1A1410)
-    static let side = adaptive(light: 0xEFEAE0, dark: 0x19161D)
-    static let raised = adaptive(light: 0xFFFFFF, dark: 0x211D27)
-    static let surface2 = adaptive(light: 0xF3EEE5, dark: 0x292431)
-    static let bubble = adaptive(light: 0xEBE2D5, dark: 0x2B2333)
-    static let line = adaptive(light: 0xDDD4C5, dark: 0x322B3B)
-    static let edge = adaptive(light: 0x8C8071, dark: 0x746B82)
-    static let ink = adaptive(light: 0x1E1A21, dark: 0xF3EDE3)
-    static let soft = adaptive(light: 0x4A424D, dark: 0xC8BFB2)
-    static let faint = adaptive(light: 0x655C67, dark: 0x9B9188)
-    static let copper = adaptive(light: 0xA34F1E, dark: 0xE39D5C)
-    static let onAccent = adaptive(light: 0xFFFAF4, dark: 0x161112)
-    static let ok = adaptive(light: 0x1E6B48, dark: 0x78C99A)
+    static let bg = adaptive(light: 0xF5F5F6, dark: 0x141414)
+    static let bgSea = adaptive(light: 0xEDF4F6, dark: 0x10171A)
+    static let bgAmber = adaptive(light: 0xF8F2E9, dark: 0x1A1510)
+    static let side = adaptive(light: 0xF5F5F6, dark: 0x141414)
+    static let raised = adaptive(light: 0xFFFFFF, dark: 0x1C1C1C)
+    static let surface2 = adaptive(light: 0xFFFFFF, dark: 0x242424)
+    static let bubble = adaptive(light: 0xFFFFFF, dark: 0x242424)
+    static let here = adaptive(light: 0xE2E2E6, dark: 0x2C2C2C)
+    static let line = adaptive(light: 0xE1E1E4, dark: 0x292929)
+    static let edge = adaptive(light: 0xCDCDD1, dark: 0x404040)
+    static let ink = adaptive(light: 0x141414, dark: 0xFFFFFF)
+    static let soft = adaptive(light: 0x3A3A3C, dark: 0xDCDCDC)
+    static let faint = adaptive(light: 0x66666B, dark: 0x979797)
+    static let accent = adaptive(light: 0x0064C8, dark: 0x57A8FF)
+    static let accentFill = adaptive(light: 0x0A6FE0, dark: 0x0A6FE0)
+    static let onAccent = adaptive(light: 0xFFFFFF, dark: 0xFFFFFF)
+    static let main = adaptive(light: 0x141414, dark: 0xFFFFFF)
+    static let onMain = adaptive(light: 0xFFFFFF, dark: 0x141414)
+    static let mark = adaptive(light: 0xA34F1E, dark: 0xE39D5C)
+    static let ok = adaptive(light: 0x187A41, dark: 0x4FC47F)
     static let warn = adaptive(light: 0x8C4A0D, dark: 0xF0B36B)
-    static let bad = adaptive(light: 0xB33428, dark: 0xEB7A70)
+    static let bad = adaptive(light: 0xB8302A, dark: 0xF07A72)
 
     /// Official 10 agent colors from web/src/face.rs.
     static let agentColors: [AgentColorChoice] = [
@@ -90,7 +95,7 @@ enum TalthoPalette {
         })
     }
 
-    static func fromHex(_ raw: String, fallback: Color = TalthoPalette.copper) -> Color {
+    static func fromHex(_ raw: String, fallback: Color = TalthoPalette.accent) -> Color {
         let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "#", with: "")
         guard clean.count == 6, let value = UInt32(clean, radix: 16) else {
@@ -101,6 +106,21 @@ enum TalthoPalette {
             green: Double((value >> 8) & 0xFF) / 255.0,
             blue: Double(value & 0xFF) / 255.0
         )
+    }
+
+    /// Black or white text, whichever reads best on this colour. The same rule as ink_on in web/src/face.rs.
+    static func ink(on hex: String) -> Color {
+        let clean = hex.replacingOccurrences(of: "#", with: "")
+        guard clean.count == 6, let value = UInt32(clean, radix: 16) else { return Color(white: 0.08) }
+        func part(_ shift: UInt32) -> Double {
+            let v = Double((value >> shift) & 0xFF) / 255
+            return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * part(16) + 0.7152 * part(8) + 0.0722 * part(0) > 0.19 ? Color(white: 0.08) : .white
+    }
+
+    static func hex(of agent: Agent) -> String {
+        agent.color.isEmpty ? defaultAgentHex(for: agent.id) : agent.color
     }
 
     static func defaultAgentHex(for id: String) -> String {

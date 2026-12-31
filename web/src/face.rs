@@ -55,6 +55,25 @@ pub fn color(a: &Agent) -> String {
     }
 }
 
+/// Dark or white text, whichever reads best on this colour.
+pub fn ink_on(color: &str) -> &'static str {
+    let part = |i: usize| {
+        let v = color
+            .get(i..i + 2)
+            .and_then(|h| u8::from_str_radix(h, 16).ok())
+            .unwrap_or(128) as f32
+            / 255.0;
+        if v <= 0.040_45 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let light = 0.2126 * part(1) + 0.7152 * part(3) + 0.0722 * part(5);
+    // Equal contrast against #141414 and white lies here.
+    if light > 0.19 { "#141414" } else { "#ffffff" }
+}
+
 /// One piece of an accessory: path, colour, line width (0 fills it) and opacity.
 /// ios/Taltho/AgentFace.swift has the same drawings; a test compares them.
 pub type Layer = (&'static str, &'static str, f32, f32);
@@ -352,6 +371,13 @@ pub fn Faces(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_on_a_colour_stays_readable() {
+        assert_eq!(ink_on("#e08a3c"), "#141414");
+        assert_eq!(ink_on("#1d3b8a"), "#ffffff");
+        assert_eq!(ink_on("odd"), "#141414");
+    }
 
     #[test]
     fn the_iphone_draws_the_same_faces() {

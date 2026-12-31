@@ -1423,6 +1423,7 @@ fn instructions(hub: &Hub, chat: &Chat, agent: &Agent) -> Result<String, Fault> 
         );
     }
     s.push_str(&crate::settings::instruction_extras(hub, agent));
+    s.push_str(&crate::persona::prompt(&agent.persona));
     if !agent.instructions.trim().is_empty() {
         s.push_str(&format!("\n\n{}", agent.instructions.trim()));
     }

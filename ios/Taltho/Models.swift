@@ -344,7 +344,7 @@ struct AgentModel: Codable, Equatable, Sendable {
 
 struct Agent: Codable, Identifiable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
-        case id, name, color, glow, accessory, role, instructions, brain, options, trust, network
+        case id, name, color, glow, accessory, role, persona, instructions, brain, options, trust, network
         case account, local_login, sudo_mode, parent, fallbacks, at
     }
 
@@ -354,6 +354,7 @@ struct Agent: Codable, Identifiable, Equatable, Sendable {
     var glow: Bool
     var accessory: Accessory
     var role: String
+    var persona: Persona
     var instructions: String
     var brain: String
     var options: BrainOptions
@@ -373,6 +374,7 @@ struct Agent: Codable, Identifiable, Equatable, Sendable {
         glow: Bool = false,
         accessory: Accessory = .none,
         role: String = "",
+        persona: Persona = Persona(),
         instructions: String = "",
         brain: String = "",
         options: BrainOptions = [:],
@@ -391,6 +393,7 @@ struct Agent: Codable, Identifiable, Equatable, Sendable {
         self.glow = glow
         self.accessory = accessory
         self.role = role
+        self.persona = persona
         self.instructions = instructions
         self.brain = brain
         self.options = options
@@ -412,6 +415,7 @@ struct Agent: Codable, Identifiable, Equatable, Sendable {
         glow = try c.decodeIfPresent(Bool.self, forKey: .glow) ?? false
         accessory = try c.decodeIfPresent(Accessory.self, forKey: .accessory) ?? Accessory.none
         role = try c.decodeIfPresent(String.self, forKey: .role) ?? ""
+        persona = try c.decodeIfPresent(Persona.self, forKey: .persona) ?? Persona()
         instructions = try c.decodeIfPresent(String.self, forKey: .instructions) ?? ""
         brain = try c.decodeIfPresent(String.self, forKey: .brain) ?? ""
         options = try c.decodeIfPresent(BrainOptions.self, forKey: .options) ?? [:]
@@ -434,6 +438,7 @@ struct Agent: Codable, Identifiable, Equatable, Sendable {
         try c.encode(glow, forKey: .glow)
         try c.encode(accessory, forKey: .accessory)
         try c.encode(role, forKey: .role)
+        try c.encode(persona, forKey: .persona)
         try c.encode(instructions, forKey: .instructions)
         try c.encode(brain, forKey: .brain)
         try c.encode(options, forKey: .options)

@@ -12,7 +12,7 @@ struct TalthoApp: App {
                 if store.connection == .signedOut {
                     SignInView()
                 } else {
-                    RootTabView()
+                    RootView()
                 }
             }
             .environmentObject(store)

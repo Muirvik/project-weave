@@ -21,6 +21,7 @@ mod hub;
 mod import;
 mod limits;
 mod members;
+mod persona;
 mod push;
 mod reply;
 mod run;

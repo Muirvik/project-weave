@@ -47,7 +47,7 @@ struct SshView: View {
                                     } else {
                                         Text(l.t("Toon sleutel", "Show key"))
                                             .font(.caption.weight(.semibold))
-                                            .foregroundStyle(TalthoPalette.copper)
+                                            .foregroundStyle(TalthoPalette.accent)
                                     }
                                 }
                                 .disabled(loadingAgentKey.contains(agent.id))
@@ -70,7 +70,7 @@ struct SshView: View {
                                 } label: {
                                     Label(l.t("Kopieer sleutel", "Copy key"), systemImage: "doc.on.doc")
                                         .font(.caption.weight(.semibold))
-                                        .foregroundStyle(TalthoPalette.copper)
+                                        .foregroundStyle(TalthoPalette.accent)
                                 }
                             }
                         }
@@ -129,7 +129,7 @@ struct SshView: View {
                                     } else {
                                         Text(l.t("Verbinding testen", "Test connection"))
                                             .font(.caption.weight(.semibold))
-                                            .foregroundStyle(TalthoPalette.copper)
+                                            .foregroundStyle(TalthoPalette.accent)
                                     }
                                 }
                                 .buttonStyle(.plain)
@@ -170,7 +170,7 @@ struct SshView: View {
                     creatingNew = true
                 } label: {
                     Image(systemName: "plus")
-                        .foregroundStyle(TalthoPalette.copper)
+                        .foregroundStyle(TalthoPalette.accent)
                 }
             }
         }
@@ -269,7 +269,7 @@ private struct SshServerEditorSheet: View {
                     } label: {
                         HStack {
                             Text(l.t("Sleutel van server ophalen", "Fetch server key"))
-                                .foregroundStyle(TalthoPalette.copper)
+                                .foregroundStyle(TalthoPalette.accent)
                             Spacer()
                             if busy { ProgressView().controlSize(.small) }
                         }
@@ -302,7 +302,7 @@ private struct SshServerEditorSheet: View {
                                 }
                             }
                         ))
-                        .tint(TalthoPalette.copper)
+                        .tint(TalthoPalette.accentFill)
                     }
                 }
                 .listRowBackground(TalthoPalette.raised)

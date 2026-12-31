@@ -53,8 +53,8 @@ struct GettingStartedGuideView: View {
             Text("\(n)")
                 .font(.caption.weight(.bold))
                 .frame(width: 24, height: 24)
-                .background(TalthoPalette.copper)
-                .foregroundStyle(TalthoPalette.onAccent)
+                .background(TalthoPalette.main)
+                .foregroundStyle(TalthoPalette.onMain)
                 .clipShape(Circle())
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.subheadline.weight(.semibold))
@@ -101,19 +101,19 @@ struct ProfileSettingsView: View {
                             .clipShape(Circle())
                     } else {
                         Circle()
-                            .fill(TalthoPalette.copper.opacity(0.2))
+                            .fill(TalthoPalette.accent.opacity(0.2))
                             .frame(width: 56, height: 56)
                             .overlay(
                                 Text(String((displayName.isEmpty ? store.ownerName : displayName).prefix(1)).uppercased())
                                     .font(.title3.weight(.bold))
-                                    .foregroundStyle(TalthoPalette.copper)
+                                    .foregroundStyle(TalthoPalette.accent)
                             )
                     }
                     VStack(alignment: .leading, spacing: 8) {
                         PhotosPicker(selection: $photoItem, matching: .images) {
                             Text(l.t("Profielfoto kiezen", "Choose profile photo"))
                                 .font(.subheadline.weight(.medium))
-                                .foregroundStyle(TalthoPalette.copper)
+                                .foregroundStyle(TalthoPalette.accent)
                         }
                         if !avatarFile.isEmpty {
                             Button(l.t("Foto verwijderen", "Remove photo"), role: .destructive) {
@@ -132,7 +132,7 @@ struct ProfileSettingsView: View {
                     TextEditor(text: $bio).frame(minHeight: 72)
                 }
                 Toggle(l.t("Naam en bio delen", "Share name and bio"), isOn: $shareEnabled)
-                    .tint(TalthoPalette.copper)
+                    .tint(TalthoPalette.accentFill)
 
                 if shareEnabled {
                     let shareText = [displayName, bio].filter { !$0.isEmpty }.joined(separator: "\n")
@@ -141,11 +141,11 @@ struct ProfileSettingsView: View {
                             UIPasteboard.general.string = shareText
                             store.showToast(l.t("Naam en bio gekopieerd.", "Name and bio copied."))
                         }
-                        .foregroundStyle(TalthoPalette.copper)
+                        .foregroundStyle(TalthoPalette.accent)
                         Spacer()
                         ShareLink(item: shareText) {
                             Label(l.t("Delen", "Share"), systemImage: "square.and.arrow.up")
-                                .foregroundStyle(TalthoPalette.copper)
+                                .foregroundStyle(TalthoPalette.accent)
                         }
                     }
                 }
@@ -165,7 +165,7 @@ struct ProfileSettingsView: View {
                 } label: {
                     Text(l.t("Profiel bewaren", "Save profile"))
                         .fontWeight(.semibold)
-                        .foregroundStyle(TalthoPalette.copper)
+                        .foregroundStyle(TalthoPalette.accent)
                 }
                 .disabled(saving || displayName.trimmingCharacters(in: .whitespaces).isEmpty)
             }
@@ -263,7 +263,7 @@ private struct ActivityHeatmapView: View {
                 ForEach(recent) { day in
                     let intensity = day.count == 0 ? 0.0 : (0.25 + 0.75 * sqrt(Double(day.count) / Double(peak)))
                     RoundedRectangle(cornerRadius: 2, style: .continuous)
-                        .fill(day.count == 0 ? TalthoPalette.surface2 : TalthoPalette.copper.opacity(intensity))
+                        .fill(day.count == 0 ? TalthoPalette.surface2 : TalthoPalette.accent.opacity(intensity))
                         .frame(width: 11, height: 11)
                 }
             }
@@ -307,10 +307,10 @@ struct PreferencesSettingsView: View {
                     Text(l.t("Recente activiteit", "Recent activity")).tag(ChatSort.recent)
                     Text(l.t("Handmatig", "Manual")).tag(ChatSort.manual)
                 }
-                Toggle(l.t("Stappen uitgeklapt tonen", "Expand agent steps"), isOn: $prefs.show_steps).tint(TalthoPalette.copper)
-                Toggle(l.t("Informatieve ACP-notities tonen", "Show informational ACP notices"), isOn: $prefs.show_acp_notices).tint(TalthoPalette.copper)
-                Toggle(l.t("Compacte berichtacties", "Compact message actions"), isOn: $prefs.compact_messages).tint(TalthoPalette.copper)
-                Toggle(l.t("Taltho als bron vermelden", "Identify Taltho as source"), isOn: $prefs.share_referrer).tint(TalthoPalette.copper)
+                Toggle(l.t("Stappen uitgeklapt tonen", "Expand agent steps"), isOn: $prefs.show_steps).tint(TalthoPalette.accentFill)
+                Toggle(l.t("Informatieve ACP-notities tonen", "Show informational ACP notices"), isOn: $prefs.show_acp_notices).tint(TalthoPalette.accentFill)
+                Toggle(l.t("Compacte berichtacties", "Compact message actions"), isOn: $prefs.compact_messages).tint(TalthoPalette.accentFill)
+                Toggle(l.t("Taltho als bron vermelden", "Identify Taltho as source"), isOn: $prefs.share_referrer).tint(TalthoPalette.accentFill)
             }
             .listRowBackground(TalthoPalette.raised)
 
@@ -365,53 +365,53 @@ struct PreferencesSettingsView: View {
             Section(l.t("Achtergrond en beweging", "Background and motion")) {
                 PhotosPicker(selection: $wallpaperItem, matching: .images) {
                     Label(prefs.wallpaper_file.isEmpty ? l.t("Achtergrondafbeelding kiezen", "Choose wallpaper") : l.t("Achtergrond wijzigen", "Change wallpaper"), systemImage: "photo")
-                        .foregroundStyle(TalthoPalette.copper)
+                        .foregroundStyle(TalthoPalette.accent)
                 }
                 if !prefs.wallpaper_file.isEmpty {
                     Button(l.t("Achtergrond wissen", "Clear wallpaper"), role: .destructive) {
                         prefs.wallpaper_file = ""
                     }
                 }
-                Toggle(l.t("Achtergrondvervaging", "Background blur"), isOn: $prefs.glass).tint(TalthoPalette.copper)
-                Toggle(l.t("Bewegende agentgezichten", "Animated agent faces"), isOn: $prefs.moving_faces).tint(TalthoPalette.copper)
-                Toggle(l.t("Pictogramanimaties", "Icon animations"), isOn: $prefs.pixel_animations).tint(TalthoPalette.copper)
-                Toggle(l.t("Startanimatie", "Startup animation"), isOn: $prefs.start_animation).tint(TalthoPalette.copper)
+                Toggle(l.t("Achtergrondvervaging", "Background blur"), isOn: $prefs.glass).tint(TalthoPalette.accentFill)
+                Toggle(l.t("Bewegende agentgezichten", "Animated agent faces"), isOn: $prefs.moving_faces).tint(TalthoPalette.accentFill)
+                Toggle(l.t("Pictogramanimaties", "Icon animations"), isOn: $prefs.pixel_animations).tint(TalthoPalette.accentFill)
+                Toggle(l.t("Startanimatie", "Startup animation"), isOn: $prefs.start_animation).tint(TalthoPalette.accentFill)
             }
             .listRowBackground(TalthoPalette.raised)
 
             Section(l.t("Live spraak", "Live voice")) {
                 TextField(l.t("Praattoets (bijv. Ctrl+Alt+V)", "Push to talk (e.g. Ctrl+Alt+V)"), text: $pushToTalkText)
-                Toggle(l.t("Codex live spraak", "Codex live voice"), isOn: $prefs.live_codex).tint(TalthoPalette.copper)
+                Toggle(l.t("Codex live spraak", "Codex live voice"), isOn: $prefs.live_codex).tint(TalthoPalette.accentFill)
                 TextField(l.t("Codex model (leeg = automatisch)", "Codex model (blank = auto)"), text: $prefs.live_codex_model)
                     .textInputAutocapitalization(.never)
                 Picker("Codex account", selection: $prefs.live_codex_account) {
                     Text(l.t("Automatisch", "Automatic")).tag("")
                     ForEach(codexAccounts) { a in Text(a.name).tag(a.id) }
                 }
-                Toggle(l.t("Gemini live spraak", "Gemini live voice"), isOn: $prefs.live_gemini).tint(TalthoPalette.copper)
+                Toggle(l.t("Gemini live spraak", "Gemini live voice"), isOn: $prefs.live_gemini).tint(TalthoPalette.accentFill)
 
                 Button(l.t("Voorkeuren bewaren", "Save preferences")) {
                     savePreferences()
                 }
                 .fontWeight(.semibold)
-                .foregroundStyle(TalthoPalette.copper)
+                .foregroundStyle(TalthoPalette.accent)
                 .disabled(saving)
             }
             .listRowBackground(TalthoPalette.raised)
 
             Section(l.t("Meldingen", "Notifications")) {
-                Toggle(l.t("Proactieve controles", "Proactive checks"), isOn: $notify.proactivity).tint(TalthoPalette.copper)
-                Toggle(l.t("Vragen", "Questions"), isOn: $notify.questions).tint(TalthoPalette.copper)
-                Toggle(l.t("Goedkeuringen", "Approvals"), isOn: $notify.approvals).tint(TalthoPalette.copper)
-                Toggle(l.t("Aanmeldverzoeken", "Sign-in requests"), isOn: $notify.signin_requests).tint(TalthoPalette.copper)
-                Toggle(l.t("Browseroverdrachten", "Browser handoffs"), isOn: $notify.browser_handoffs).tint(TalthoPalette.copper)
-                Toggle(l.t("Antwoorden op taken", "Task replies"), isOn: $notify.answers).tint(TalthoPalette.copper)
-                Toggle(l.t("Fouten", "Failures"), isOn: $notify.failures).tint(TalthoPalette.copper)
-                Toggle(l.t("Routineresultaten", "Routine results"), isOn: $notify.routine_results).tint(TalthoPalette.copper)
-                Toggle(l.t("Threadantwoorden", "Thread replies"), isOn: $notify.thread_replies).tint(TalthoPalette.copper)
-                Toggle(l.t("Alleen mijn agents", "Only my agents"), isOn: $notify.only_my_agents).tint(TalthoPalette.copper)
-                Toggle(l.t("Gebruiksmetadata delen", "Share usage metadata"), isOn: $notify.share_usage_metadata).tint(TalthoPalette.copper)
-                Toggle(l.t("Alleen bij afwezigheid", "Only when away"), isOn: $notify.away_only).tint(TalthoPalette.copper)
+                Toggle(l.t("Proactieve controles", "Proactive checks"), isOn: $notify.proactivity).tint(TalthoPalette.accentFill)
+                Toggle(l.t("Vragen", "Questions"), isOn: $notify.questions).tint(TalthoPalette.accentFill)
+                Toggle(l.t("Goedkeuringen", "Approvals"), isOn: $notify.approvals).tint(TalthoPalette.accentFill)
+                Toggle(l.t("Aanmeldverzoeken", "Sign-in requests"), isOn: $notify.signin_requests).tint(TalthoPalette.accentFill)
+                Toggle(l.t("Browseroverdrachten", "Browser handoffs"), isOn: $notify.browser_handoffs).tint(TalthoPalette.accentFill)
+                Toggle(l.t("Antwoorden op taken", "Task replies"), isOn: $notify.answers).tint(TalthoPalette.accentFill)
+                Toggle(l.t("Fouten", "Failures"), isOn: $notify.failures).tint(TalthoPalette.accentFill)
+                Toggle(l.t("Routineresultaten", "Routine results"), isOn: $notify.routine_results).tint(TalthoPalette.accentFill)
+                Toggle(l.t("Threadantwoorden", "Thread replies"), isOn: $notify.thread_replies).tint(TalthoPalette.accentFill)
+                Toggle(l.t("Alleen mijn agents", "Only my agents"), isOn: $notify.only_my_agents).tint(TalthoPalette.accentFill)
+                Toggle(l.t("Gebruiksmetadata delen", "Share usage metadata"), isOn: $notify.share_usage_metadata).tint(TalthoPalette.accentFill)
+                Toggle(l.t("Alleen bij afwezigheid", "Only when away"), isOn: $notify.away_only).tint(TalthoPalette.accentFill)
                 Stepper(l.t("Weg na \(notify.away_after_seconds) s", "Away after \(notify.away_after_seconds) s"),
                         value: $notify.away_after_seconds, in: 0...3600, step: 15)
                 Picker(l.t("Geluid taak voltooid", "Task completed sound"), selection: $notify.task_sound) {
@@ -439,7 +439,7 @@ struct PreferencesSettingsView: View {
                     }
                 }
                 .fontWeight(.semibold)
-                .foregroundStyle(TalthoPalette.copper)
+                .foregroundStyle(TalthoPalette.accent)
                 .disabled(saving)
             }
             .listRowBackground(TalthoPalette.raised)
@@ -474,7 +474,7 @@ struct PreferencesSettingsView: View {
                 if muted { notify.exceptions.append(NotificationException(target: target, mute: true)) }
             }
         ))
-        .tint(TalthoPalette.copper)
+        .tint(TalthoPalette.accentFill)
     }
 
     private func savePreferences() {
@@ -564,24 +564,24 @@ struct ProactivitySettingsView: View {
                     }
                 } label: {
                     Label(l.t("Nu controleren", "Check now"), systemImage: "play.fill")
-                        .foregroundStyle(TalthoPalette.copper)
+                        .foregroundStyle(TalthoPalette.accent)
                 }
                 .disabled(busy || !p.enabled)
             }
             .listRowBackground(TalthoPalette.raised)
 
             Section(l.t("Controle instellen", "Configure checks")) {
-                Toggle(l.t("Proactiviteit inschakelen", "Enable proactive suggestions"), isOn: $p.enabled).tint(TalthoPalette.copper)
+                Toggle(l.t("Proactiviteit inschakelen", "Enable proactive suggestions"), isOn: $p.enabled).tint(TalthoPalette.accentFill)
                 Picker(l.t("Hoofdagent", "Primary agent"), selection: $p.primary_agent) {
                     Text(l.t("Automatisch", "Automatic")).tag("")
                     ForEach(store.agents) { a in Text(a.name).tag(a.id) }
                 }
-                Toggle("Deadlines", isOn: $p.deadlines).tint(TalthoPalette.copper)
-                Toggle(l.t("Antwoorden", "Answers"), isOn: $p.answers).tint(TalthoPalette.copper)
-                Toggle(l.t("Volgende stappen", "Next steps"), isOn: $p.next_steps).tint(TalthoPalette.copper)
-                Toggle(l.t("Ideeën", "Ideas"), isOn: $p.ideas).tint(TalthoPalette.copper)
-                Toggle(l.t("Lopende zaken", "Ongoing matters"), isOn: $p.ongoing).tint(TalthoPalette.copper)
-                Toggle(l.t("Meldingen", "Notifications"), isOn: $p.notifications).tint(TalthoPalette.copper)
+                Toggle("Deadlines", isOn: $p.deadlines).tint(TalthoPalette.accentFill)
+                Toggle(l.t("Antwoorden", "Answers"), isOn: $p.answers).tint(TalthoPalette.accentFill)
+                Toggle(l.t("Volgende stappen", "Next steps"), isOn: $p.next_steps).tint(TalthoPalette.accentFill)
+                Toggle(l.t("Ideeën", "Ideas"), isOn: $p.ideas).tint(TalthoPalette.accentFill)
+                Toggle(l.t("Lopende zaken", "Ongoing matters"), isOn: $p.ongoing).tint(TalthoPalette.accentFill)
+                Toggle(l.t("Meldingen", "Notifications"), isOn: $p.notifications).tint(TalthoPalette.accentFill)
                 Stepper(l.t("Interval: \(p.interval_minutes) min", "Interval: \(p.interval_minutes) min"),
                         value: $p.interval_minutes, in: 0...10080, step: 15)
 
@@ -605,7 +605,7 @@ struct ProactivitySettingsView: View {
                     }
                 }
                 .fontWeight(.semibold)
-                .foregroundStyle(TalthoPalette.copper)
+                .foregroundStyle(TalthoPalette.accent)
                 .disabled(busy)
             }
             .listRowBackground(TalthoPalette.raised)
@@ -658,7 +658,7 @@ struct KeyboardSettingsView: View {
                     }
                 }
                 .fontWeight(.semibold)
-                .foregroundStyle(TalthoPalette.copper)
+                .foregroundStyle(TalthoPalette.accent)
                 .disabled(saving)
 
                 Button(l.t("Standaardtoetsen herstellen", "Restore defaults")) {
@@ -731,7 +731,7 @@ struct InvitationsSettingsView: View {
                     }
                 }
                 .fontWeight(.semibold)
-                .foregroundStyle(TalthoPalette.copper)
+                .foregroundStyle(TalthoPalette.accent)
                 .disabled(busy || label.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             .listRowBackground(TalthoPalette.raised)
@@ -800,7 +800,7 @@ struct InvitationsSettingsView: View {
                             store.showToast(l.t("Gekopieerd. Deel de code privé.", "Copied. Share privately."))
                         }
                         .buttonStyle(.borderedProminent)
-                        .tint(TalthoPalette.copper)
+                        .tint(TalthoPalette.accentFill)
                     }
                     Spacer()
                 }
@@ -858,7 +858,7 @@ struct BillingSettingsView: View {
             .listRowBackground(TalthoPalette.raised)
 
             Section(l.t("Lokale credits", "Local credits")) {
-                Toggle(l.t("Credits gebruiken", "Use credits"), isOn: $b.credits_enabled).tint(TalthoPalette.copper)
+                Toggle(l.t("Credits gebruiken", "Use credits"), isOn: $b.credits_enabled).tint(TalthoPalette.accentFill)
                 HStack {
                     Text(l.t("Tegoed", "Credit balance"))
                     Spacer()
@@ -883,7 +883,7 @@ struct BillingSettingsView: View {
                     }
                 }
                 .fontWeight(.semibold)
-                .foregroundStyle(TalthoPalette.copper)
+                .foregroundStyle(TalthoPalette.accent)
                 .disabled(saving)
             }
             .listRowBackground(TalthoPalette.raised)
@@ -932,14 +932,14 @@ struct DevicesSecuritySettingsView: View {
                         Task { _ = await store.runAction(.setRights(mode: .shielded), successToast: l.t("Rechten veranderd.", "Rights changed.")) }
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(store.serverRights == .shielded ? TalthoPalette.copper : TalthoPalette.surface2)
+                    .tint(store.serverRights == .shielded ? TalthoPalette.accent : TalthoPalette.surface2)
                     .disabled(store.serverRights == .shielded)
 
                     Button(l.t("Volledige rechten", "Full rights")) {
                         confirmFullRights = true
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(store.serverRights == .full ? TalthoPalette.copper : TalthoPalette.surface2)
+                    .tint(store.serverRights == .full ? TalthoPalette.accent : TalthoPalette.surface2)
                     .disabled(store.serverRights == .full)
                 }
             }
@@ -969,7 +969,7 @@ struct DevicesSecuritySettingsView: View {
                             } else {
                                 Text(l.t("Controleer", "Check"))
                                     .font(.caption.weight(.semibold))
-                                    .foregroundStyle(TalthoPalette.copper)
+                                    .foregroundStyle(TalthoPalette.accent)
                             }
                         }
                         .disabled(checkingBrains.contains(brain.id))
@@ -995,7 +995,7 @@ struct DevicesSecuritySettingsView: View {
                         }
                     }
                 }
-                .foregroundStyle(TalthoPalette.copper)
+                .foregroundStyle(TalthoPalette.accent)
                 .disabled(busy || sudoPassword.isEmpty)
             }
             .listRowBackground(TalthoPalette.raised)
@@ -1006,7 +1006,7 @@ struct DevicesSecuritySettingsView: View {
                 } label: {
                     Label(l.t("Ander apparaat koppelen (QR / code)", "Pair another device (QR / code)"), systemImage: "qrcode")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(TalthoPalette.copper)
+                        .foregroundStyle(TalthoPalette.accent)
                 }
 
                 ForEach(store.devices) { device in
@@ -1046,7 +1046,7 @@ struct DevicesSecuritySettingsView: View {
                         }
                     }
                 ))
-                .tint(TalthoPalette.copper)
+                .tint(TalthoPalette.accentFill)
                 Toggle(l.t("Antwoordtekst in meldingen", "Reply text in notifications"), isOn: Binding(
                     get: { store.pushState.notify_text },
                     set: { on in
@@ -1057,7 +1057,7 @@ struct DevicesSecuritySettingsView: View {
                         }
                     }
                 ))
-                .tint(TalthoPalette.copper)
+                .tint(TalthoPalette.accentFill)
                 if store.pushState.subscribed {
                     Button(l.t("Testmelding sturen", "Send test notification")) {
                         Task {
@@ -1066,7 +1066,7 @@ struct DevicesSecuritySettingsView: View {
                             }
                         }
                     }
-                    .foregroundStyle(TalthoPalette.copper)
+                    .foregroundStyle(TalthoPalette.accent)
                 }
             }
             .listRowBackground(TalthoPalette.raised)
@@ -1088,7 +1088,7 @@ struct DevicesSecuritySettingsView: View {
                         }
                     }
                 }
-                .foregroundStyle(TalthoPalette.copper)
+                .foregroundStyle(TalthoPalette.accent)
                 .disabled(busy || oldPassword.isEmpty || newPassword.count < 10)
             }
             .listRowBackground(TalthoPalette.raised)
@@ -1192,7 +1192,7 @@ private struct PairDeviceSheet: View {
                                 store.showToast(l.t("Koppellink gekopieerd", "Pairing link copied"))
                             }
                             .buttonStyle(.borderedProminent)
-                            .tint(TalthoPalette.copper)
+                            .tint(TalthoPalette.accentFill)
                         }
                     }
 
@@ -1206,8 +1206,8 @@ private struct PairDeviceSheet: View {
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
-                        .background(pairing == nil ? TalthoPalette.copper : TalthoPalette.surface2)
-                        .foregroundStyle(pairing == nil ? TalthoPalette.onAccent : TalthoPalette.ink)
+                        .background(pairing == nil ? TalthoPalette.main : TalthoPalette.surface2)
+                        .foregroundStyle(pairing == nil ? TalthoPalette.onMain : TalthoPalette.ink)
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                     .disabled(busy)

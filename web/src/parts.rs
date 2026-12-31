@@ -11,6 +11,18 @@ use crate::words::{self, t};
 #[component]
 pub fn Icon(name: &'static str) -> impl IntoView {
     let d = match name {
+        "chats" => {
+            "M12 4c5 0 8.5 3 8.5 7s-3.5 7-8.5 7c-1 0-2-.1-2.9-.4L4.5 20l1.2-3.800C4.300 15 3.5 13.100 3.5 11 3.5 7 7 4 12 4ZM9 10.5v1.5M15 10.5v1.5"
+        }
+        "room" => "M9 4L7 20M17 4l-2 16M4.5 9h16M3.5 15h16",
+        "face" => {
+            "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17ZM9 10v1.5M15 10v1.5M9 15c1.800 1.400 4.200 1.400 6 0"
+        }
+        "menu" => "M5 8.5h14M5 15.5h9",
+        "side" => "M4 5h16v14H4ZM10 5v14",
+        "tune" => {
+            "M4 8h8M18 8h2M4 16h2M12 16h8M15 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5ZM9 13.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z"
+        }
         "plus" => "M12 5v14M5 12h14",
         "search" => "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM16 16l4.5 4.5",
         "back" => "M15 5l-7 7 7 7",
@@ -126,9 +138,8 @@ pub fn Page(
         <section class="page">
             <header class="top">
                 <Go to=back.unwrap_or(Place::Home) class="tool back" label=t("Terug", "Back")><Icon name="back" /></Go>
-                <h1>{title}</h1>
             </header>
-            <div class="sheet"><div class="column">{children()}</div></div>
+            <div class="sheet"><div class="column"><h1>{title}</h1>{children()}</div></div>
         </section>
     }
 }

@@ -475,6 +475,34 @@ extension ProtocolTests {
         XCTAssertEqual(brainObj["brain"]?["account"] as? String, "q1")
     }
 
+    func testCharacterIsKeptAndOlderAgentsHaveNone() throws {
+        let old = try JSONDecoder().decode(Agent.self, from: Data(#"{"id":"a"}"#.utf8))
+        XCTAssertEqual(old.persona, Persona())
+        XCTAssertFalse(old.persona.isOwn)
+        let new = try JSONDecoder().decode(Agent.self, from: Data(#"{"id":"a","persona":{"voice":"Calm.","candid":true,"humor":"lots"}}"#.utf8))
+        XCTAssertEqual(new.persona, Persona(voice: "Calm.", candid: true, humor: .lots, grow: false))
+        XCTAssertTrue(new.persona.isOwn)
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(new)) as? [String: Any])
+        let persona = try XCTUnwrap(sent["persona"] as? [String: Any])
+        XCTAssertEqual(persona["voice"] as? String, "Calm.")
+        XCTAssertEqual(persona["humor"] as? String, "lots")
+        XCTAssertEqual(persona["grow"] as? Bool, false)
+        let later = try JSONDecoder().decode(Persona.self, from: Data(#"{"humor":"constant"}"#.utf8))
+        XCTAssertEqual(later.humor, Humor.none)
+        for starter in PersonaStarter.all {
+            for lang in AppLanguage.allCases {
+                let p = starter.persona(lang)
+                XCTAssertEqual(p.starter?.id, starter.id)
+                XCTAssertTrue(p.grow && !p.isOwn && p.voice.utf8.count < Persona.voiceMost)
+            }
+        }
+    }
+
+    func testTextOnAnAgentColourIsReadable() {
+        XCTAssertEqual(TalthoPalette.ink(on: "#1d3b8a"), .white)
+        XCTAssertNotEqual(TalthoPalette.ink(on: "#e08a3c"), .white)
+    }
+
     func testAgentFaceFieldsAndArt() throws {
         let old = try JSONDecoder().decode(Agent.self, from: Data(##"{"id":"a","name":"A","color":"#e5675c"}"##.utf8))
         XCTAssertEqual(old.accessory, Accessory.none)

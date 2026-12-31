@@ -78,7 +78,7 @@ struct SignInView: View {
                     .frame(width: 48, height: 48)
                 Image(systemName: "flame.fill")
                     .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(TalthoPalette.copper)
+                    .foregroundStyle(TalthoPalette.accent)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text("Taltho")
@@ -103,7 +103,7 @@ struct SignInView: View {
                 HStack {
                     Text(mode == .invite ? l.t("Uitnodiging gebruiken", "Use an invitation") : l.t("Nieuwe server instellen", "Set up new server"))
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(TalthoPalette.copper)
+                        .foregroundStyle(TalthoPalette.accent)
                     Spacer()
                     Button(l.t("Terug naar inloggen", "Back to sign in")) {
                         mode = .password
@@ -197,15 +197,15 @@ struct SignInView: View {
             } label: {
                 HStack(spacing: 8) {
                     if busy {
-                        ProgressView().tint(TalthoPalette.onAccent)
+                        ProgressView().tint(TalthoPalette.onMain)
                     }
                     Text(submitLabel)
                         .font(.body.weight(.semibold))
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
-                .background(TalthoPalette.copper)
-                .foregroundStyle(TalthoPalette.onAccent)
+                .background(TalthoPalette.main)
+                .foregroundStyle(TalthoPalette.onMain)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             .disabled(busy || address.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -252,7 +252,7 @@ struct SignInView: View {
                 } label: {
                     Label(l.t("Scan QR", "Scan QR"), systemImage: "qrcode.viewfinder")
                         .font(.footnote.weight(.medium))
-                        .foregroundStyle(TalthoPalette.copper)
+                        .foregroundStyle(TalthoPalette.accent)
                 }
             }
             TextField("ABCD-EFGH", text: $code)

@@ -220,6 +220,7 @@ export function admin(c){
     case 'providers':return providers(c);
     case 'personality':return settings(c,'personality','save_personality','Agents',[
       note(t('Hier stel je de basisstijl en vaste afspraken in die elke agent op deze server meekrijgt.','Set the baseline reply style and standing rules shared with every agent on this server.')),
+      note(t('Een eigen karakter geef je per agent, bij Agent aanpassen.','Give each agent its own character under Edit agent.')),
       ['answer_style',t('Antwoordstijl','Reply style'),[['natural',t('Natuurlijk','Natural')],['classic',t('Klassiek','Classic')]],t('Natuurlijk schrijft direct en vlot; Klassiek houdt antwoorden strakker en formeler.','Natural writes directly and conversationally; Classic keeps replies tighter and more formal.')],
       yes('own_behavior','Eigen gedrag','Custom behaviour',t('Deel deze instructies met alle agents op deze server.','Share these instructions with all agents on this server.')),
       ['about_me',t('Over mij','About me'),'area',t('Korte achtergrond over jou, je voorkeuren en werkcontext die agents mogen meenemen.','Short background about you, your preferences and context that agents can use.')],

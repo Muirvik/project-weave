@@ -59,16 +59,16 @@ struct RoomEditorView: View {
                                              ? l.t("Antwoordt als je niemand noemt", "Answers when you name nobody")
                                              : agent.role)
                                             .font(.caption)
-                                            .foregroundStyle(index == 0 ? TalthoPalette.copper : TalthoPalette.faint)
+                                            .foregroundStyle(index == 0 ? TalthoPalette.accent : TalthoPalette.faint)
                                             .lineLimit(1)
                                     }
                                     Spacer()
                                     if let idx = index {
                                         Text("#\(idx + 1)")
                                             .font(.caption.weight(.bold))
-                                            .foregroundStyle(TalthoPalette.copper)
+                                            .foregroundStyle(TalthoPalette.accent)
                                         Image(systemName: "checkmark.circle.fill")
-                                            .foregroundStyle(TalthoPalette.copper)
+                                            .foregroundStyle(TalthoPalette.accent)
                                     }
                                 }
                             }

@@ -165,6 +165,7 @@ impl Import<'_> {
                 glow: false,
                 accessory: Default::default(),
                 role: word(&old, "for"),
+                persona: Default::default(),
                 instructions: word(&old, "instructions"),
                 brain,
                 options,

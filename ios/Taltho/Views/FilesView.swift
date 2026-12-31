@@ -100,7 +100,7 @@ struct FilesView: View {
                             HStack(spacing: 12) {
                                 Image(systemName: icon(for: entry.file))
                                     .font(.title3)
-                                    .foregroundStyle(TalthoPalette.copper)
+                                    .foregroundStyle(TalthoPalette.accent)
                                     .frame(width: 28)
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(entry.file.name.isEmpty ? l.t("Bestand zonder naam", "Unnamed file") : entry.file.name)

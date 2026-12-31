@@ -41,16 +41,26 @@ fn Line(id: String) -> impl IntoView {
                 };
                 match c.kind {
                     _ if !c.last.is_empty() => c.last.clone(),
-                    ChatKind::Direct => of(|a| a.role).concat(),
+                    ChatKind::Direct => t("Nog geen berichten", "No messages yet").into(),
                     _ => of(|a| a.name).join(", "),
                 }
             })
         }
     };
+    let role = move || {
+        chat.with(|c| match c.kind {
+            ChatKind::Direct => c.members.first().and_then(|a| w.agent(a)).map(|a| a.role),
+            _ => None,
+        })
+        .unwrap_or_default()
+    };
     view! {
         <Go to=Place::Chat(id) class=Signal::derive(move || format!("line{}{}", if thread() { " thin" } else { "" }, if asks.get() { " asks" } else { "" }))>
             {move || (!thread()).then(|| view! { <Faces members=Signal::derive(move || chat.with(|c| c.members.clone())) busy /> })}
-            <span class="name">{move || chat.with(|c| w.title(c))}</span>
+            <span class="head">
+                <span class="name">{move || chat.with(|c| w.title(c))}</span>
+                {move || Some(role()).filter(|r| !r.is_empty()).map(|r| view! { <span class="role" title=r.clone()>{r.clone()}</span> })}
+            </span>
             <time>{move || chat.with(|c| if c.at > 0 { words::short(c.at) } else { String::new() })}</time>
             {move || (!thread()).then(|| view! { <span class="last">{below}</span> })}
             {move || {
@@ -67,9 +77,112 @@ fn Line(id: String) -> impl IntoView {
     }
 }
 
+/// The icons beside everything. On a phone it is a sheet with names, behind the menu key.
 #[component]
-pub fn Side() -> impl IntoView {
+pub fn Rail(menu: RwSignal<bool>, shut: RwSignal<bool>) -> impl IntoView {
     let w = taltho();
+    let talk = Signal::derive(move || {
+        w.place
+            .with(|p| match p {
+                Place::Chat(_) | Place::Agent(_) | Place::Room(_) => "here",
+                _ => "",
+            })
+            .to_string()
+    });
+    let set = Signal::derive(move || {
+        w.place
+            .with(|p| {
+                if matches!(p, Place::Devices | Place::Pair) {
+                    "here"
+                } else {
+                    ""
+                }
+            })
+            .to_string()
+    });
+    let clock = Signal::derive(move || {
+        w.place
+            .with(|p| {
+                if matches!(p, Place::Routine(_)) {
+                    "here"
+                } else {
+                    ""
+                }
+            })
+            .to_string()
+    });
+    let label = move || {
+        if shut.get() {
+            t("Lijst tonen", "Show the list")
+        } else {
+            t("Lijst verbergen", "Hide the list")
+        }
+    };
+    let fold = move |_| {
+        shut.update(|s| *s = !*s);
+        words::keep("side.shut", if shut.get_untracked() { "on" } else { "" });
+    };
+    let item = move |to: Place, icon: &'static str, name: &'static str, class: Signal<String>| {
+        view! { <Go to=to class=class label=name><Icon name=icon /><span aria-hidden="true">{name}</span></Go> }
+    };
+    let none = Signal::derive(String::new);
+    let keys = window_event_listener(leptos::ev::keydown, move |e| {
+        if e.key() == "Escape" {
+            menu.set(false);
+        }
+    });
+    on_cleanup(move || keys.remove());
+    Effect::new(move || {
+        w.place.track();
+        menu.set(false);
+    });
+    view! {
+        <Show when=move || menu.get()><div class="veil rail-veil" on:click=move |_| menu.set(false)></div></Show>
+        <nav class="rail" id="rail" class:open=menu aria-label=t("Onderdelen", "Sections")>
+            <button type="button" class="tool" on:click=fold title=label aria-label=label aria-pressed=move || shut.get().to_string()><Icon name="side" /></button>
+            {item(Place::Home, "chats", t("Gesprekken", "Chats"), talk)}
+            {if w.member() {
+                view! {
+                    <span class="gap"></span>
+                    {item(Place::Devices, "settings", t("Apparaat en uitloggen", "Device and sign out"), set)}
+                }.into_any()
+            } else {
+                view! {
+                    {item(Place::Routines, "clock", "Routines", clock)}
+                    {item(Place::Memory, "memory", t("Geheugen", "Memory"), none)}
+                    {item(Place::Skills, "skills", "Skills", none)}
+                    {item(Place::Files, "file", t("Bestanden", "Files"), none)}
+                    <span class="gap"></span>
+                    {item(Place::Accounts, "key", t("AI-accounts", "AI accounts"), none)}
+                    {item(Place::Vault, "safe", t("Kluis", "Vault"), none)}
+                    {item(Place::Ssh, "ssh", "SSH", none)}
+                    {item(Place::Settings, "settings", t("Instellingen", "Settings"), set)}
+                }.into_any()
+            }}
+            <hr />
+            {move || {
+                let logo = w.server_identity.get().1;
+                if logo.is_empty() {
+                    view! { <i class="server-mark"></i> }.into_any()
+                } else {
+                    view! { <img class="server-mark" alt="" src=format!("/files/{logo}/image.png") /> }.into_any()
+                }
+            }}
+        </nav>
+    }
+}
+
+#[component]
+pub fn Side(menu: RwSignal<bool>) -> impl IntoView {
+    let w = taltho();
+    // Everything, or only what waits for you.
+    let unread = RwSignal::new(false);
+    let adding = RwSignal::new(false);
+    let menu_key = move || {
+        view! {
+            <button type="button" class="menu-key" aria-controls="rail" aria-expanded=move || menu.get().to_string() aria-label=t("Menu", "Menu") on:click=move |_| menu.update(|m| *m = !*m)><Icon name="menu" /></button>
+        }
+    };
     let order_revision = RwSignal::new(0_u32);
     let order = window_event_listener(
         leptos::ev::Custom::<web_sys::Event>::new("taltho-order"),
@@ -82,6 +195,11 @@ pub fn Side() -> impl IntoView {
             let mut l: Vec<(Time, String)> = w.chats.with(|l| {
                 l.iter()
                     .filter(|c| c.kind == kind && c.archived == archived)
+                    .filter(|c| {
+                        !unread.get()
+                            || c.unread > 0
+                            || w.questions.with(|q| q.iter().any(|q| q.chat == c.id))
+                    })
                     .map(|c| (c.at, c.id.clone()))
                     .collect()
             });
@@ -114,15 +232,10 @@ pub fn Side() -> impl IntoView {
         list(ChatKind::Thread, false),
         list(ChatKind::Thread, true),
     );
-    let part = move |title: &'static str,
-                     ids: Memo<Vec<String>>,
-                     new: Option<(Place, &'static str)>| {
+    let part = move |title: &'static str, ids: Memo<Vec<String>>| {
         view! {
             <section>
-                <h2>
-                    {title}
-                    {new.map(|(to, label)| view! { <Go to=to class="tool" label=label><Icon name="plus" /></Go> })}
-                </h2>
+                <h2>{title}</h2>
                 <For each=move || ids.get() key=|id| id.clone() let:id><Line id /></For>
             </section>
         }
@@ -130,45 +243,59 @@ pub fn Side() -> impl IntoView {
     if w.member() {
         return view! {
             <aside class="side">
-                <header class="top"><Go to=Place::Home class="brand">{crate::brand::name()}</Go></header>
+                <header class="top">{menu_key()}<Go to=Place::Home class="brand"><span>{crate::brand::name()}</span></Go></header>
                 <nav class="lists" aria-label=t("Gesprekken", "Conversations")>
-                    {part("Agents", direct, None)}
+                    {part("Agents", direct)}
                     <Show when=move || direct.with(Vec::is_empty)>
                         <p class="hint">{t("De eigenaar moet je eerst een agent toewijzen.", "The owner needs to grant you access to an agent.")}</p>
                     </Show>
                     <button type="button" class="quiet" on:click=move |_| { let _ = window().location().reload(); }>{t("Toegang vernieuwen", "Refresh access")}</button>
                 </nav>
-                <footer><Go to=Place::Devices class="foot"><Icon name="settings" />{t("Apparaat en uitloggen","Device and sign out")}</Go></footer>
             </aside>
         }.into_any();
     }
     view! {
         <aside class="side">
             <header class="top">
+                {menu_key()}
                 <Go to=Place::Home class="brand">
                     {move || {
-                        let (name, logo) = w.server_identity.get();
+                        let name = w.server_identity.get().0;
                         let name = if name.is_empty() || name == "Taltho" {
                             crate::brand::name().to_owned()
                         } else {
                             name
                         };
-                        view! {
-                            {(!logo.is_empty()).then(|| view! { <img alt="" src=format!("/files/{logo}/image.png") /> })}
-                            <span title=name.clone()>{name.clone()}</span>
-                        }
+                        view! { <span title=name.clone()>{name.clone()}</span> }
                     }}
                 </Go>
-                <Go to=Place::Search class="tool" label=t("Zoeken", "Search")><Icon name="search" /></Go>
             </header>
+            <div class="seek">
+                <Go to=Place::Search class="find"><Icon name="search" />{t("Zoeken", "Search")}</Go>
+                <div class="add">
+                    <button type="button" aria-expanded=move || adding.get().to_string() aria-label=t("Nieuw", "New") title=t("Nieuw", "New") on:click=move |_| adding.update(|a| *a = !*a)><Icon name="plus" /></button>
+                    <Show when=move || adding.get()>
+                        <div class="veil" on:click=move |_| adding.set(false)></div>
+                        <div class="pop" on:click=move |_| adding.set(false)>
+                            <Go to=Place::Agent(String::new())><Icon name="face" />{t("Nieuwe agent", "New agent")}</Go>
+                            <Show when=move || !w.agents.with(Vec::is_empty)><Go to=Place::Room(String::new())><Icon name="room" />{t("Nieuw kanaal", "New channel")}</Go></Show>
+                        </div>
+                    </Show>
+                </div>
+            </div>
+            <div class="tabs" role="group" aria-label=t("Lijst filteren", "Filter the list")>
+                <button type="button" aria-pressed=move || (!unread.get()).to_string() on:click=move |_| unread.set(false)>{t("Alles", "All")}</button>
+                <button type="button" aria-pressed=move || unread.get().to_string() on:click=move |_| unread.set(true)>{t("Ongelezen", "Unread")}</button>
+            </div>
             <nav class="lists" aria-label=t("Gesprekken", "Conversations")>
                 // A phone shows this list instead of the home page.
                 <Show when=move || w.agents.with(Vec::is_empty)><div class="first"><FirstSteps /></div></Show>
-                {part("Agents", direct, Some((Place::Agent(String::new()), t("Nieuwe agent", "New agent"))))}
-                <Show when=move || !w.agents.with(Vec::is_empty)>
-                    {part(t("Kanalen", "Channels"), rooms, Some((Place::Room(String::new()), t("Nieuw kanaal", "New channel"))))}
+                <Show when=move || unread.get() && [direct, rooms, threads].iter().all(|l| l.with(Vec::is_empty))><p class="hint">{t("Je bent helemaal bij.", "You are all caught up.")}</p></Show>
+                <Show when=move || !direct.with(Vec::is_empty)>{part("Agents", direct)}</Show>
+                <Show when=move || !rooms.with(Vec::is_empty)>
+                    {part(t("Kanalen", "Channels"), rooms)}
                 </Show>
-                <Show when=move || w.agents.with(|l| l.iter().any(|a| a.parent.is_some()))>
+                <Show when=move || !unread.get() && w.agents.with(|l| l.iter().any(|a| a.parent.is_some()))>
                     <section>
                         <h2>{t("Sub-agents", "Sub-agents")}</h2>
                         <For
@@ -224,7 +351,7 @@ pub fn Side() -> impl IntoView {
                                 view! {
                                     <Go to=Place::Agent(id_for_place) class="line">
                                         <Face agent busy />
-                                        <span class="name">{move || agent.with(|a| a.name.clone())}</span>
+                                        <span class="head"><span class="name">{move || agent.with(|a| a.name.clone())}</span></span>
                                         <span class="last">{subtitle}</span>
                                     </Go>
                                 }
@@ -232,7 +359,7 @@ pub fn Side() -> impl IntoView {
                         </For>
                     </section>
                 </Show>
-                <Show when=move || !threads.with(Vec::is_empty)>{part("Threads", threads, None)}</Show>
+                <Show when=move || !threads.with(Vec::is_empty)>{part("Threads", threads)}</Show>
                 <Show when=move || !old.with(Vec::is_empty)>
                     <details class="old">
                         <summary>{t("Archief", "Archive")}</summary>
@@ -240,16 +367,6 @@ pub fn Side() -> impl IntoView {
                     </details>
                 </Show>
             </nav>
-            <footer>
-                <Go to=Place::Routines class="foot"><Icon name="clock" />"Routines"</Go>
-                <Go to=Place::Memory class="foot"><Icon name="memory" />{t("Geheugen", "Memory")}</Go>
-                <Go to=Place::Skills class="foot"><Icon name="skills" />{t("Skills", "Skills")}</Go>
-                <Go to=Place::Accounts class="foot"><Icon name="key" />{t("AI-accounts", "AI accounts")}</Go>
-                <Go to=Place::Vault class="foot"><Icon name="safe" />{t("Kluis", "Vault")}</Go>
-                <Go to=Place::Files class="foot"><Icon name="file" />{t("Bestanden", "Files")}</Go>
-                <Go to=Place::Ssh class="foot"><Icon name="ssh" />{t("SSH", "SSH")}</Go>
-                <Go to=Place::Settings class="foot"><Icon name="settings" />{t("Instellingen", "Settings")}</Go>
-            </footer>
         </aside>
     }.into_any()
 }

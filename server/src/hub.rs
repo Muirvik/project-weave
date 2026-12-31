@@ -805,7 +805,8 @@ impl Hub {
             let keep_backups = fields.get("fallbacks").is_none();
             let keep_glow = fields.get("glow").is_none();
             let keep_accessory = fields.get("accessory").is_none();
-            if keep_parent || keep_backups || keep_glow || keep_accessory {
+            let keep_persona = fields.get("persona").is_none();
+            if keep_parent || keep_backups || keep_glow || keep_accessory || keep_persona {
                 let previous =
                     db(self.store.get::<Agent>(&agent.id)).and_then(|v| v.ok_or(Fault::Gone));
                 match previous {
@@ -815,6 +816,9 @@ impl Hub {
                         }
                         if keep_backups {
                             agent.fallbacks = old.fallbacks;
+                        }
+                        if keep_persona {
+                            agent.persona = old.persona.clone();
                         }
                         if keep_glow {
                             agent.glow = old.glow;
@@ -2084,7 +2088,8 @@ impl Hub {
         }
         a.name = trimmed(&a.name, 40)?;
         a.role = a.role.trim().chars().take(200).collect();
-        if a.instructions.len() > 60_000 {
+        a.persona.voice = a.persona.voice.trim().to_string();
+        if a.instructions.len() > 60_000 || a.persona.voice.len() > VOICE_MOST {
             return Err(Fault::TooLong);
         }
         if self.find_brain(&a.brain).is_none() {

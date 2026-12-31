@@ -7,6 +7,12 @@ use serde::ser::SerializeStruct;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+mod persona;
+pub use persona::{STARTERS, Starter};
+
+/// The longest text of a character, in bytes.
+pub const VOICE_MOST: usize = 8_000;
+
 /// Milliseconds since 1970.
 pub type Time = i64;
 /// The chosen settings of a brain: setting id to value.
@@ -58,6 +64,8 @@ choice! {
     ThemeChoice { System, Light, Dark }
     SizeChoice { Normal, Small, Large }
     SpacingChoice { Normal, Tight, Wide }
+    /// How often an agent may joke.
+    Humor { None, Some, Lots }
     WidthChoice { Standard, Narrow, Wide }
     ExternalDesktop { Nobody, Admins, All }
     VaultKind { ApiKey, Login, Card, Contact, Crypto }
@@ -91,6 +99,16 @@ data! {
         account: Option<String>,
         local_login: bool,
     }
+    /// Who an agent is in a conversation. Empty changes nothing.
+    Persona {
+        /// How it talks and what it cares about, in the owner's own words.
+        voice: String,
+        /// It says so when it disagrees, with a reason and another way.
+        candid: bool,
+        humor: Humor,
+        /// It remembers decisions, corrections and lasting preferences by itself.
+        grow: bool,
+    }
     Agent {
         id: String,
         name: String,
@@ -100,6 +118,7 @@ data! {
         accessory: Accessory,
         /// One line about what this agent is for.
         role: String,
+        persona: Persona,
         instructions: String,
         brain: String,
         options: Options,

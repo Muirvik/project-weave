@@ -29,7 +29,7 @@ struct ServerGeneralView: View {
                     }
                     PhotosPicker(selection: $logoItem, matching: .images) {
                         Text(l.t("Serverlogo kiezen", "Choose server logo"))
-                            .foregroundStyle(TalthoPalette.copper)
+                            .foregroundStyle(TalthoPalette.accent)
                     }
                     Spacer()
                     if !general.server_logo.isEmpty {
@@ -51,7 +51,7 @@ struct ServerGeneralView: View {
                         }
                     }
                 }
-                .foregroundStyle(TalthoPalette.copper)
+                .foregroundStyle(TalthoPalette.accent)
                 if let c = connStatus {
                     LabeledContent(l.t("AI-accounts", "AI accounts"), value: "\(c.accounts_connected) / \(c.accounts_total)")
                     LabeledContent("SSH", value: "\(c.ssh_servers)")
@@ -70,9 +70,9 @@ struct ServerGeneralView: View {
                     Text(l.t("Uit", "Off")).tag("off")
                 }
                 Toggle(l.t("Externe inhoud in chats", "External content in chats"), isOn: $general.external_content)
-                    .tint(TalthoPalette.copper)
+                    .tint(TalthoPalette.accentFill)
                 Toggle(l.t("E-mailconcepten via mailadres", "Email drafts from mail links"), isOn: $general.email_enabled)
-                    .tint(TalthoPalette.copper)
+                    .tint(TalthoPalette.accentFill)
 
                 Button(l.t("Bewaar", "Save")) {
                     busy = true
@@ -82,7 +82,7 @@ struct ServerGeneralView: View {
                     }
                 }
                 .fontWeight(.semibold)
-                .foregroundStyle(TalthoPalette.copper)
+                .foregroundStyle(TalthoPalette.accent)
                 .disabled(busy || general.server_name.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             .listRowBackground(TalthoPalette.raised)
@@ -142,7 +142,7 @@ struct ProvidersSettingsView: View {
                 TextField(l.t("Inspanning (leeg = automatisch)", "Effort (blank = auto)"), text: $defaultEffort)
                     .textInputAutocapitalization(.never)
                 Toggle(l.t("Bij openen lokale modellen zoeken", "Discover local models on open"), isOn: $autoDiscover)
-                    .tint(TalthoPalette.copper)
+                    .tint(TalthoPalette.accentFill)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(l.t("Lokale adressen (één host:poort per regel)", "Local addresses (one host:port per line)"))
                         .font(.caption).foregroundStyle(TalthoPalette.faint)
@@ -165,7 +165,7 @@ struct ProvidersSettingsView: View {
                     }
                 }
                 .fontWeight(.semibold)
-                .foregroundStyle(TalthoPalette.copper)
+                .foregroundStyle(TalthoPalette.accent)
                 .disabled(busy)
             }
             .listRowBackground(TalthoPalette.raised)
@@ -189,7 +189,7 @@ struct ProvidersSettingsView: View {
                                 }
                             }
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(TalthoPalette.copper)
+                            .foregroundStyle(TalthoPalette.accent)
                         }
                         if !pr.models.isEmpty {
                             DisclosureGroup("\(l.t("Modellen", "Models")) (\(pr.models.count))") {
@@ -214,7 +214,7 @@ struct ProvidersSettingsView: View {
                 Button(l.t("Opnieuw scannen", "Rescan")) {
                     Task { _ = await store.runAction(.refreshProviders, successToast: l.t("Bijgewerkt", "Refreshed")) }
                 }
-                .foregroundStyle(TalthoPalette.copper)
+                .foregroundStyle(TalthoPalette.accent)
                 .disabled(p.scan_hosts.isEmpty)
 
                 if p.local_models.isEmpty {
@@ -233,7 +233,7 @@ struct ProvidersSettingsView: View {
                     creatingAcp = true
                 } label: {
                     Label(l.t("Eigen ACP-agent toevoegen", "Add custom ACP agent"), systemImage: "plus.circle")
-                        .foregroundStyle(TalthoPalette.copper)
+                        .foregroundStyle(TalthoPalette.accent)
                 }
                 ForEach(p.acp_agents) { a in
                     HStack {
@@ -371,7 +371,7 @@ struct PersonalitySettingsView: View {
                     Text(l.t("Klassiek", "Classic")).tag(AnswerStyle.classic)
                 }
                 Toggle(l.t("Eigen gedrag delen met alle agents", "Share custom behaviour with all agents"), isOn: $p.own_behavior)
-                    .tint(TalthoPalette.copper)
+                    .tint(TalthoPalette.accentFill)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(l.t("Over mij", "About me")).font(.caption).foregroundStyle(TalthoPalette.faint)
                     TextEditor(text: $p.about_me).frame(minHeight: 88)
@@ -388,7 +388,7 @@ struct PersonalitySettingsView: View {
                     }
                 }
                 .fontWeight(.semibold)
-                .foregroundStyle(TalthoPalette.copper)
+                .foregroundStyle(TalthoPalette.accent)
                 .disabled(saving)
             }
             .listRowBackground(TalthoPalette.raised)
@@ -433,22 +433,22 @@ struct AgentDefaultsView: View {
                         value: $d.parallel_per_agent, in: 1...64)
                 Stepper(l.t("Max. agents: \(d.max_agents)", "Max agents: \(d.max_agents)"),
                         value: $d.max_agents, in: 1...10000, step: 5)
-                Toggle(l.t("Credits toestaan", "Allow credits"), isOn: $d.credits_enabled).tint(TalthoPalette.copper)
+                Toggle(l.t("Credits toestaan", "Allow credits"), isOn: $d.credits_enabled).tint(TalthoPalette.accentFill)
                 Stepper(l.t("Eerst vragen boven: \(d.ask_above_credits)", "Ask first above: \(d.ask_above_credits)"),
                         value: $d.ask_above_credits, in: 0...1000000, step: 10)
             }
             .listRowBackground(TalthoPalette.raised)
 
             Section(l.t("Gedrag", "Behaviour")) {
-                Toggle(l.t("Lokale scripts", "Local scripts"), isOn: $d.local_scripts).tint(TalthoPalette.copper)
-                Toggle(l.t("Nieuwe chats starten", "Start new chats"), isOn: $d.start_new_chats).tint(TalthoPalette.copper)
-                Toggle(l.t("Plan tonen voor lange taken", "Show a plan for long tasks"), isOn: $d.plan_before_long_tasks).tint(TalthoPalette.copper)
+                Toggle(l.t("Lokale scripts", "Local scripts"), isOn: $d.local_scripts).tint(TalthoPalette.accentFill)
+                Toggle(l.t("Nieuwe chats starten", "Start new chats"), isOn: $d.start_new_chats).tint(TalthoPalette.accentFill)
+                Toggle(l.t("Plan tonen voor lange taken", "Show a plan for long tasks"), isOn: $d.plan_before_long_tasks).tint(TalthoPalette.accentFill)
                 Picker(l.t("Tijdens het werk", "While working"), selection: $d.steer_while_working) {
                     Text(l.t("Bijsturen", "Steer")).tag("steer")
                     Text(l.t("Wachtrij", "Queue")).tag("queue")
                     Text(l.t("Uit", "Off")).tag("off")
                 }
-                Toggle(l.t("Taltho vermelden in commits", "Credit Taltho in commits"), isOn: $d.include_in_commits).tint(TalthoPalette.copper)
+                Toggle(l.t("Taltho vermelden in commits", "Credit Taltho in commits"), isOn: $d.include_in_commits).tint(TalthoPalette.accentFill)
             }
             .listRowBackground(TalthoPalette.raised)
 
@@ -462,7 +462,7 @@ struct AgentDefaultsView: View {
                         }
                     }
                 }
-                .foregroundStyle(TalthoPalette.copper)
+                .foregroundStyle(TalthoPalette.accent)
                 if !speechStatusText.isEmpty {
                     Text(speechStatusText).font(.caption).foregroundStyle(TalthoPalette.soft)
                 }
@@ -481,7 +481,7 @@ struct AgentDefaultsView: View {
                             }
                         }
                     }
-                    .foregroundStyle(TalthoPalette.copper)
+                    .foregroundStyle(TalthoPalette.accent)
                     .disabled(geminiKey.isEmpty)
                     Spacer()
                     if d.gemini_key_set {
@@ -503,7 +503,7 @@ struct AgentDefaultsView: View {
                                 return AgentVoice(agent: a.id, speech: name, answer: name)
                             }
                         }
-                        .foregroundStyle(TalthoPalette.copper)
+                        .foregroundStyle(TalthoPalette.accent)
                     }
 
                     ForEach(store.agents) { agent in
@@ -526,7 +526,7 @@ struct AgentDefaultsView: View {
                                     voice.speak(l.t("Welkom bij Taltho.", "Welcome to Taltho."), voiceName: currentVoice, language: store.language)
                                 } label: {
                                     Image(systemName: "play.circle.fill")
-                                        .foregroundStyle(TalthoPalette.copper)
+                                        .foregroundStyle(TalthoPalette.accent)
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -547,7 +547,7 @@ struct AgentDefaultsView: View {
                     }
                 }
                 .fontWeight(.semibold)
-                .foregroundStyle(TalthoPalette.copper)
+                .foregroundStyle(TalthoPalette.accent)
                 .disabled(saving)
             }
             .listRowBackground(TalthoPalette.raised)
@@ -600,7 +600,7 @@ struct MemorySettingsView: View {
                     Text(l.t("Uit", "Off")).tag(SkillLearning.off)
                 }
                 Toggle(l.t("Leren van browsen", "Learn from browsing"), isOn: $m.learn_from_browser)
-                    .tint(TalthoPalette.copper)
+                    .tint(TalthoPalette.accentFill)
                 Button(l.t("Bewaar", "Save")) {
                     saving = true
                     Task {
@@ -609,7 +609,7 @@ struct MemorySettingsView: View {
                     }
                 }
                 .fontWeight(.semibold)
-                .foregroundStyle(TalthoPalette.copper)
+                .foregroundStyle(TalthoPalette.accent)
                 .disabled(saving)
             }
             .listRowBackground(TalthoPalette.raised)
@@ -677,7 +677,7 @@ struct BrowserProfilesView: View {
                             }
                             HStack {
                                 Button(l.t("Bewerken", "Edit")) { editing = profile }
-                                    .font(.caption.weight(.semibold)).foregroundStyle(TalthoPalette.copper)
+                                    .font(.caption.weight(.semibold)).foregroundStyle(TalthoPalette.accent)
                                 Spacer()
                                 Button(role: .destructive) { confirmDelete = profile } label: {
                                     Image(systemName: "trash").font(.caption)
@@ -697,7 +697,7 @@ struct BrowserProfilesView: View {
         .toolbar {
             if !store.agents.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { creating = true } label: { Image(systemName: "plus").foregroundStyle(TalthoPalette.copper) }
+                    Button { creating = true } label: { Image(systemName: "plus").foregroundStyle(TalthoPalette.accent) }
                 }
             }
         }
@@ -740,7 +740,7 @@ private struct BrowserProfileEditorSheet: View {
                         .textInputAutocapitalization(.never)
                     TextField("User agent", text: $p.user_agent)
                         .textInputAutocapitalization(.never)
-                    Toggle(l.t("Actief", "Enabled"), isOn: $p.enabled).tint(TalthoPalette.copper)
+                    Toggle(l.t("Actief", "Enabled"), isOn: $p.enabled).tint(TalthoPalette.accentFill)
                 }
                 .listRowBackground(TalthoPalette.raised)
             }
@@ -798,7 +798,7 @@ struct SitesSettingsView: View {
                     ForEach(store.settings.sites) { site in
                         VStack(alignment: .leading, spacing: 8) {
                             Text(site.name).font(.body.weight(.semibold))
-                            Text(site.url).font(.caption).foregroundStyle(TalthoPalette.copper)
+                            Text(site.url).font(.caption).foregroundStyle(TalthoPalette.accent)
                             if !site.note.isEmpty {
                                 Text(site.note).font(.caption).foregroundStyle(TalthoPalette.soft)
                             }
@@ -811,7 +811,7 @@ struct SitesSettingsView: View {
                             HStack(spacing: 12) {
                                 if let url = TalthoHelpers.isSafeHTTPS(site.url) {
                                     Button(l.t("Openen", "Open")) { openURL(url) }
-                                        .foregroundStyle(TalthoPalette.copper)
+                                        .foregroundStyle(TalthoPalette.accent)
                                 }
                                 Button(l.t("Logins", "Logins")) { findLogins(for: site) }
                                 Button(l.t("Bewerken", "Edit")) { editing = site }
@@ -834,7 +834,7 @@ struct SitesSettingsView: View {
         .navigationTitle("Sites")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { creating = true } label: { Image(systemName: "plus").foregroundStyle(TalthoPalette.copper) }
+                Button { creating = true } label: { Image(systemName: "plus").foregroundStyle(TalthoPalette.accent) }
             }
         }
         .task { await store.loadSettings() }
@@ -899,7 +899,7 @@ private struct SiteEditorSheet: View {
                                 else { s.agents.removeAll { $0 == a.id } }
                             }
                         ))
-                        .tint(TalthoPalette.copper)
+                        .tint(TalthoPalette.accentFill)
                     }
                 }
                 .listRowBackground(TalthoPalette.raised)
@@ -942,7 +942,7 @@ struct MembersSettingsView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(member.name).font(.body.weight(.semibold))
                             if member.owner {
-                                Text(l.t("Eigenaar", "Owner")).font(.caption).foregroundStyle(TalthoPalette.copper)
+                                Text(l.t("Eigenaar", "Owner")).font(.caption).foregroundStyle(TalthoPalette.accent)
                             } else {
                                 let roleLabel = member.active
                                     ? (member.role == "member" ? l.t("Chatten", "Chat") : l.t("Alleen lezen", "Read only"))
@@ -955,7 +955,7 @@ struct MembersSettingsView: View {
                         if !member.owner {
                             Button(l.t("Bewerk", "Edit")) { editing = member }
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(TalthoPalette.copper)
+                                .foregroundStyle(TalthoPalette.accent)
                                 .buttonStyle(.plain)
                             Button(role: .destructive) { confirmDelete = member } label: {
                                 Image(systemName: "trash").font(.caption)
@@ -1013,7 +1013,7 @@ private struct MemberEditorSheet: View {
                         Text(l.t("Alleen lezen", "Read only")).tag("viewer")
                         Text(l.t("Chatten", "Chat")).tag("member")
                     }
-                    Toggle(l.t("Actief", "Active"), isOn: $active).tint(TalthoPalette.copper)
+                    Toggle(l.t("Actief", "Active"), isOn: $active).tint(TalthoPalette.accentFill)
                 }
                 .listRowBackground(TalthoPalette.raised)
 
@@ -1023,7 +1023,7 @@ private struct MemberEditorSheet: View {
                             get: { allowedAgents.contains(a.id) },
                             set: { on in if on { allowedAgents.insert(a.id) } else { allowedAgents.remove(a.id) } }
                         ))
-                        .tint(TalthoPalette.copper)
+                        .tint(TalthoPalette.accentFill)
                     }
                 }
                 .listRowBackground(TalthoPalette.raised)
@@ -1105,7 +1105,7 @@ struct RolesSettingsView: View {
         .navigationTitle(l.t("Machtigingen", "Permissions"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { creating = true } label: { Image(systemName: "plus").foregroundStyle(TalthoPalette.copper) }
+                Button { creating = true } label: { Image(systemName: "plus").foregroundStyle(TalthoPalette.accent) }
             }
         }
         .task { await store.loadSettings() }
@@ -1206,7 +1206,7 @@ struct McpAccessView: View {
         List {
             Section {
                 Toggle(l.t("MCP-toegang inschakelen", "Enable MCP access"), isOn: $enabled)
-                    .tint(TalthoPalette.copper)
+                    .tint(TalthoPalette.accentFill)
                     .onChange(of: enabled) { _, val in
                         saveMcp(enabled: val, rules: rules)
                     }
@@ -1246,7 +1246,7 @@ struct McpAccessView: View {
         .navigationTitle(l.t("MCP-toegang", "MCP access"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { creating = true } label: { Image(systemName: "plus").foregroundStyle(TalthoPalette.copper) }
+                Button { creating = true } label: { Image(systemName: "plus").foregroundStyle(TalthoPalette.accent) }
             }
         }
         .task {
@@ -1311,7 +1311,7 @@ private struct McpRuleEditorSheet: View {
                                 else { rule.agents.removeAll { $0 == a.id } }
                             }
                         ))
-                        .tint(TalthoPalette.copper)
+                        .tint(TalthoPalette.accentFill)
                     }
                 }
                 .listRowBackground(TalthoPalette.raised)
@@ -1389,7 +1389,7 @@ struct AuditLogView: View {
                     Button(l.t("Meer laden", "Load more")) {
                         Task { await load(append: true) }
                     }
-                    .foregroundStyle(TalthoPalette.copper)
+                    .foregroundStyle(TalthoPalette.accent)
                     .disabled(loading)
                 }
             }
@@ -1448,7 +1448,7 @@ struct StorageSettingsView: View {
                     Button(l.t("Opnieuw meten", "Measure again")) {
                         Task { _ = await store.runAction(.remeasureStorage, successToast: l.t("Gemeten", "Measured")) }
                     }
-                    .foregroundStyle(TalthoPalette.copper)
+                    .foregroundStyle(TalthoPalette.accent)
                 }
 
                 ForEach(view.categories) { cat in
@@ -1459,7 +1459,7 @@ struct StorageSettingsView: View {
                             Text(TalthoFormat.bytes(cat.bytes)).font(.caption).foregroundStyle(TalthoPalette.soft)
                         }
                         ProgressView(value: Double(cat.bytes), total: Double(max(view.total_bytes, cat.bytes, 1)))
-                            .tint(TalthoPalette.copper)
+                            .tint(TalthoPalette.accentFill)
                     }
                 }
             }
@@ -1468,11 +1468,11 @@ struct StorageSettingsView: View {
             Section(l.t("Opruimbeleid", "Retention policy")) {
                 Stepper(l.t("Ouder dan \(s.cleanup_after_hours) uur", "Older than \(s.cleanup_after_hours) hours"),
                         value: $s.cleanup_after_hours, in: 1...8760)
-                Toggle(l.t("Automatisch opruimen", "Automatic cleanup"), isOn: $s.auto_cleanup).tint(TalthoPalette.copper)
+                Toggle(l.t("Automatisch opruimen", "Automatic cleanup"), isOn: $s.auto_cleanup).tint(TalthoPalette.accentFill)
                 Button(l.t("Beleid bewaren", "Save policy")) {
                     Task { _ = await store.runAction(.saveStorageSettings(s), successToast: l.t("Bewaard", "Saved")) }
                 }
-                .foregroundStyle(TalthoPalette.copper)
+                .foregroundStyle(TalthoPalette.accent)
 
                 Button(l.t("Opruimvoorstel bekijken", "Preview cleanup")) {
                     busy = true
@@ -1483,7 +1483,7 @@ struct StorageSettingsView: View {
                         }
                     }
                 }
-                .foregroundStyle(TalthoPalette.copper)
+                .foregroundStyle(TalthoPalette.accent)
                 .disabled(busy)
 
                 if let p = preview {
@@ -1562,7 +1562,7 @@ struct GoogleAppsView: View {
                          "Opens your own Google session in Safari. Agents receive no access."))
                     .font(.caption).foregroundStyle(TalthoPalette.faint)
                 Toggle(l.t("Google-apps tonen", "Show Google apps"), isOn: $enabled)
-                    .tint(TalthoPalette.copper)
+                    .tint(TalthoPalette.accentFill)
                     .onChange(of: enabled) { _, val in
                         Task {
                             _ = await store.runAction(.saveGoogleApps(GoogleAppsSettings(enabled: val, updated: store.settings.google_apps.updated)), successToast: l.t("Bewaard", "Saved"))
@@ -1573,9 +1573,9 @@ struct GoogleAppsView: View {
 
             if enabled {
                 Section(l.t("Openen in browser", "Open in browser")) {
-                    Button("Gmail") { if let u = URL(string: "https://mail.google.com/") { openURL(u) } }.foregroundStyle(TalthoPalette.copper)
-                    Button("Google Calendar") { if let u = URL(string: "https://calendar.google.com/") { openURL(u) } }.foregroundStyle(TalthoPalette.copper)
-                    Button("Google Drive") { if let u = URL(string: "https://drive.google.com/") { openURL(u) } }.foregroundStyle(TalthoPalette.copper)
+                    Button("Gmail") { if let u = URL(string: "https://mail.google.com/") { openURL(u) } }.foregroundStyle(TalthoPalette.accent)
+                    Button("Google Calendar") { if let u = URL(string: "https://calendar.google.com/") { openURL(u) } }.foregroundStyle(TalthoPalette.accent)
+                    Button("Google Drive") { if let u = URL(string: "https://drive.google.com/") { openURL(u) } }.foregroundStyle(TalthoPalette.accent)
                 }
                 .listRowBackground(TalthoPalette.raised)
             }
@@ -1642,7 +1642,7 @@ struct UpdatesSettingsView: View {
                     }
                 } label: {
                     HStack {
-                        Text(l.t("Versie controleren", "Check version")).foregroundStyle(TalthoPalette.copper)
+                        Text(l.t("Versie controleren", "Check version")).foregroundStyle(TalthoPalette.accent)
                         Spacer()
                         if checking { ProgressView().controlSize(.small) }
                     }
@@ -1651,14 +1651,14 @@ struct UpdatesSettingsView: View {
 
                 if u.check_error.isEmpty, let url = TalthoHelpers.isSafeHTTPS(u.release_url) {
                     Button(l.t("Release-informatie openen", "Open release notes")) { openURL(url) }
-                        .foregroundStyle(TalthoPalette.copper)
+                        .foregroundStyle(TalthoPalette.accent)
                 }
             }
             .listRowBackground(TalthoPalette.raised)
 
             Section(l.t("Voorkeur", "Preference")) {
                 Toggle(l.t("Bij opstarten controleren", "Check at startup"), isOn: $checkOnStart)
-                    .tint(TalthoPalette.copper)
+                    .tint(TalthoPalette.accentFill)
                     .onChange(of: checkOnStart) { _, val in
                         Task {
                             _ = await store.runAction(.saveUpdateSettings(UpdateSettings(check_on_start: val, updated: u.settings.updated)), successToast: l.t("Bewaard", "Saved"))
@@ -1739,14 +1739,14 @@ struct ImportTransferView: View {
                 if let exportURL {
                     ShareLink(item: exportURL) {
                         Label(l.t("Voorkeuren exporteren (JSON)", "Export preferences (JSON)"), systemImage: "square.and.arrow.up")
-                            .foregroundStyle(TalthoPalette.copper)
+                            .foregroundStyle(TalthoPalette.accent)
                     }
                 }
                 Button {
                     showJsonImporter = true
                 } label: {
                     Label(l.t("Voorkeuren importeren (JSON)", "Import preferences (JSON)"), systemImage: "square.and.arrow.down")
-                        .foregroundStyle(TalthoPalette.copper)
+                        .foregroundStyle(TalthoPalette.accent)
                 }
             }
             .listRowBackground(TalthoPalette.raised)
@@ -1831,7 +1831,7 @@ struct ExperimentalSettingsView: View {
                                 }
                             }
                         }
-                        .tint(TalthoPalette.copper)
+                        .tint(TalthoPalette.accentFill)
                     }
                     Button(l.t("Bewaar", "Save")) {
                         saving = true
@@ -1842,7 +1842,7 @@ struct ExperimentalSettingsView: View {
                         }
                     }
                     .fontWeight(.semibold)
-                    .foregroundStyle(TalthoPalette.copper)
+                    .foregroundStyle(TalthoPalette.accent)
                     .disabled(saving)
                 }
             }

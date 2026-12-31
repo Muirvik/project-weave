@@ -36,8 +36,8 @@ struct AgentsView: View {
                                 .font(.subheadline.weight(.semibold))
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 12)
-                                .background(TalthoPalette.copper)
-                                .foregroundStyle(TalthoPalette.onAccent)
+                                .background(TalthoPalette.main)
+                                .foregroundStyle(TalthoPalette.onMain)
                                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
                     }
@@ -63,7 +63,7 @@ struct AgentsView: View {
                                                 Label(l.t("Subagent van ", "Subagent of ") + (store.agent(for: parent)?.name ?? parent),
                                                       systemImage: "arrow.turn.down.right")
                                                     .font(.caption)
-                                                    .foregroundStyle(TalthoPalette.copper)
+                                                    .foregroundStyle(TalthoPalette.accent)
                                             }
                                             if !agent.fallbacks.isEmpty {
                                                 Text(l.t("Reservemodellen", "Backup models") + " · \(agent.fallbacks.count)")
@@ -102,7 +102,7 @@ struct AgentsView: View {
                                     editingAgent = agent
                                 } label: {
                                     Image(systemName: "slider.horizontal.3")
-                                        .foregroundStyle(TalthoPalette.copper)
+                                        .foregroundStyle(TalthoPalette.accent)
                                         .padding(8)
                                 }
                                 .buttonStyle(.plain)
@@ -120,13 +120,14 @@ struct AgentsView: View {
                 }
             }
             .navigationTitle("Agents")
+            .modifier(SheetClose())
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         showCreate = true
                     } label: {
                         Image(systemName: "plus")
-                            .foregroundStyle(TalthoPalette.copper)
+                            .foregroundStyle(TalthoPalette.accent)
                     }
                     .accessibilityLabel(l.t("Nieuwe agent", "New agent"))
                 }
@@ -224,7 +225,7 @@ struct AgentEditorView: View {
                                     .frame(width: 32, height: 32)
                                     .overlay(
                                         Circle()
-                                            .stroke(TalthoPalette.copper, lineWidth: active ? 2 : 0)
+                                            .stroke(TalthoPalette.accent, lineWidth: active ? 2 : 0)
                                             .padding(-4)
                                     )
                                     .frame(maxWidth: .infinity, minHeight: 44)
@@ -257,7 +258,7 @@ struct AgentEditorView: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                            .stroke(active ? TalthoPalette.copper : TalthoPalette.line, lineWidth: active ? 2 : 1)
+                                            .stroke(active ? TalthoPalette.accent : TalthoPalette.line, lineWidth: active ? 2 : 1)
                                     )
                             }
                             .buttonStyle(.plain)
@@ -277,7 +278,7 @@ struct AgentEditorView: View {
                             .foregroundStyle(TalthoPalette.faint)
                     }
                 }
-                .tint(TalthoPalette.copper)
+                .tint(TalthoPalette.accentFill)
             }
             .listRowBackground(TalthoPalette.raised)
 
@@ -293,6 +294,8 @@ struct AgentEditorView: View {
                 }
             }
             .listRowBackground(TalthoPalette.raised)
+
+            CharacterSection(persona: $agent.persona)
 
             ParentAgentSection(agent: $agent)
 
@@ -353,7 +356,7 @@ struct AgentEditorView: View {
                             .foregroundStyle(TalthoPalette.faint)
                     }
                 }
-                .tint(TalthoPalette.copper)
+                .tint(TalthoPalette.accentFill)
 
                 if store.serverRights == .shielded {
                     Toggle(isOn: $agent.network) {
@@ -365,7 +368,7 @@ struct AgentEditorView: View {
                                 .foregroundStyle(TalthoPalette.faint)
                         }
                     }
-                    .tint(TalthoPalette.copper)
+                    .tint(TalthoPalette.accentFill)
                 }
             }
             .listRowBackground(TalthoPalette.raised)
@@ -511,7 +514,7 @@ struct AgentEditorView: View {
                         }
                     }
                 }
-                .disabled(!initialized || saving || !agent.validRouting(in: store.agents) || agent.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || agent.brain.isEmpty)
+                .disabled(!initialized || saving || !agent.validRouting(in: store.agents) || agent.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || agent.brain.isEmpty || agent.persona.voice.utf8.count > Persona.voiceMost)
             }
         }
         .alert(l.t("Agent", "Agent"), isPresented: Binding(
@@ -575,6 +578,99 @@ extension Agent {
         return fallbacks.count <= 8 && fallbacks.enumerated().allSatisfy { i, model in
             !model.brain.isEmpty && model != primaryModel && !fallbacks.prefix(i).contains(model)
         }
+    }
+}
+
+/// Who the agent is: a character to start from, its own voice, and how it deals with you.
+private struct CharacterSection: View {
+    @EnvironmentObject private var store: AppStore
+    @Binding var persona: Persona
+    /// Text of your own is never lost by looking at another character.
+    @State private var before: Persona?
+    private var l: L10n { store.l10n }
+
+    private func pick(_ next: Persona) {
+        if persona.isOwn { before = persona }
+        persona = next
+    }
+
+    private func card(_ name: String, _ says: String, on: Bool, _ next: Persona) -> some View {
+        Button { pick(next) } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(TalthoPalette.ink)
+                Text(says).font(.caption).foregroundStyle(TalthoPalette.faint).multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .padding(12)
+            .frame(width: 190, alignment: .topLeading)
+            .frame(maxHeight: .infinity)
+            .background(on ? TalthoPalette.accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(on ? TalthoPalette.accent : TalthoPalette.edge, lineWidth: on ? 2 : 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    var body: some View {
+        Section {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 8) {
+                    card(l.t("Neutraal", "Neutral"), l.t("Geen eigen karakter, zoals het altijd was.", "No character of its own, as it always was."),
+                         on: persona == Persona(), Persona())
+                    ForEach(PersonaStarter.all) { s in
+                        card(l.t(s.nl, s.en), l.t(s.saysNl, s.saysEn), on: persona.starter?.id == s.id, s.persona(l.lang))
+                    }
+                }
+                .padding(2)
+            }
+            .padding(.vertical, 8)
+            if let own = before {
+                Button(l.t("Mijn eigen tekst terugzetten", "Bring back my own text")) {
+                    before = nil
+                    persona = own
+                }
+                .foregroundStyle(TalthoPalette.accent)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                Text(l.t("Stem en karakter", "Voice and character"))
+                    .font(.caption)
+                    .foregroundStyle(TalthoPalette.faint)
+                TextEditor(text: $persona.voice)
+                    .frame(minHeight: 120)
+                    .scrollContentBackground(.hidden)
+                if persona.voice.utf8.count > Persona.voiceMost {
+                    Text(l.t("Deze tekst is te lang.", "This text is too long.")).font(.caption).foregroundStyle(TalthoPalette.bad)
+                }
+            }
+            Picker(l.t("Humor", "Humour"), selection: $persona.humor) {
+                Text(l.t("Geen", "None")).tag(Humor.none)
+                Text(l.t("Af en toe", "Now and then")).tag(Humor.some)
+                Text(l.t("Vaak", "Often")).tag(Humor.lots)
+            }
+            toggle(l.t("Spreekt tegen", "Speaks up"),
+                   l.t("Zegt het als die het oneens is, met een reden en een ander voorstel. Jij beslist.",
+                       "Says so when it disagrees, with a reason and another proposal. You decide."), $persona.candid)
+            toggle(l.t("Groeit met je mee", "Grows with you"),
+                   l.t("Onthoudt zelf besluiten, correcties en blijvende voorkeuren. Je ziet en wist ze onder Geheugen.",
+                       "Remembers decisions, corrections and lasting preferences by itself. See and erase them under Memory."), $persona.grow)
+        } header: {
+            Text(l.t("Karakter", "Character"))
+        } footer: {
+            Text(l.t("Rechten en veiligheid veranderen er niet door. Bij verlies van gegevens, storingen of zorgen blijven grappen weg.",
+                     "It does not change permissions or safety. Jokes stay out when data is lost, something is down or you are worried."))
+        }
+        .listRowBackground(TalthoPalette.raised)
+    }
+
+    private func toggle(_ name: String, _ text: String, _ on: Binding<Bool>) -> some View {
+        Toggle(isOn: on) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                Text(text).font(.caption).foregroundStyle(TalthoPalette.faint)
+            }
+        }
+        .tint(TalthoPalette.accentFill)
     }
 }
 

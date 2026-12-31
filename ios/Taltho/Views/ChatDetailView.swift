@@ -51,7 +51,7 @@ struct ChatDetailView: View {
                             } label: {
                                 Text(l.t("Oudere berichten laden", "Load older messages"))
                                     .font(.footnote.weight(.medium))
-                                    .foregroundStyle(TalthoPalette.copper)
+                                    .foregroundStyle(TalthoPalette.accent)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 8)
                             }
@@ -72,6 +72,9 @@ struct ChatDetailView: View {
                             }
                             MessageBubble(
                                 message: message,
+                                inRoom: chat?.kind == .room,
+                                tone: chat?.kind == .room ? nil : primaryAgent.map(TalthoPalette.hex(of:)),
+                                joined: idx > 0 && !showDay && messages[idx - 1].author == message.author && message.at - messages[idx - 1].at < 300_000,
                                 highlighted: highlightedMessageId == message.id,
                                 onTapFile: { file in previewFile = file }
                             )
@@ -84,19 +87,23 @@ struct ChatDetailView: View {
                             }
                         }
 
-                        if isWorking {
-                            HStack(spacing: 8) {
-                                ProgressView().controlSize(.small)
-                                Text(l.t("Agent is bezig...", "Agent is working..."))
-                                    .font(.footnote)
-                                    .foregroundStyle(TalthoPalette.soft)
-                            }
-                            .padding(.horizontal, 4)
-                            .id("working-indicator")
+                        if isWorking && messages.last?.state != .working {
+                            Text(l.t("Denkt na", "Thinking"))
+                                .foregroundStyle(TalthoPalette.faint)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 9)
+                                .background(TalthoPalette.bubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                                .id("working-indicator")
                         }
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 16)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 12)
+                    Color.clear.frame(height: 1).id(Self.end)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                // A question that was already waiting is in view too.
+                .onAppear {
+                    if store.jumpTargetMessageId == nil { proxy.scrollTo(Self.end, anchor: .bottom) }
                 }
                 .background(chatBgColor)
                 .onChange(of: messages.count) { _, _ in
@@ -118,8 +125,6 @@ struct ChatDetailView: View {
                 }
             }
 
-            Divider().overlay(TalthoPalette.line)
-
             if store.isViewer {
                 Text(l.t("Alleen lezen", "Read only"))
                     .font(.footnote)
@@ -135,65 +140,11 @@ struct ChatDetailView: View {
         .navigationTitle(chat.map { store.chatTitle($0) } ?? "Taltho")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                if let chat, !store.isMember {
-                    if chat.kind == .direct {
-                        Button {
-                            Task {
-                                if let thread = await store.createThread(from: chat) {
-                                    store.jumpToChat(thread.id)
-                                }
-                            }
-                        } label: {
-                            Image(systemName: "bubble.left.and.text.bubble.right")
-                        }
-                        .accessibilityLabel(l.t("Nieuwe thread", "New thread"))
-
-                        if primaryAgent != nil {
-                            Button {
-                                showEditAgent = true
-                            } label: {
-                                Image(systemName: "slider.horizontal.3")
-                            }
-                            .accessibilityLabel(l.t("Agent aanpassen", "Edit agent"))
-                        }
-                    } else if chat.kind == .room {
-                        Button {
-                            showEditRoom = true
-                        } label: {
-                            Image(systemName: "slider.horizontal.3")
-                        }
-                        .accessibilityLabel(l.t("Kanaal aanpassen", "Edit channel"))
-                    } else if chat.kind == .thread {
-                        Button {
-                            var updated = chat
-                            updated.archived.toggle()
-                            Task {
-                                if await store.saveChat(updated) != nil {
-                                    store.showToast(updated.archived ? l.t("Thread gearchiveerd", "Thread archived") : l.t("Thread teruggezet", "Thread restored"))
-                                    if updated.archived { dismiss() }
-                                }
-                            }
-                        } label: {
-                            Image(systemName: chat.archived ? "arrow.uturn.backward" : "archivebox")
-                        }
-                        .accessibilityLabel(chat.archived ? l.t("Terugzetten", "Restore") : l.t("Archiveren", "Archive"))
-
-                        Button(role: .destructive) {
-                            confirmDeleteThread = true
-                        } label: {
-                            Image(systemName: "trash")
-                        }
-                        .accessibilityLabel(l.t("Verwijder thread", "Delete thread"))
-                    }
-                }
-
-                if store.pushState.subscribed {
-                    Button {
-                        Task { await store.toggleMuteChat(chatId) }
-                    } label: {
-                        Image(systemName: isMuted ? "bell.slash.fill" : "bell")
-                    }
+            ToolbarItem(placement: .principal) { who }
+            ToolbarItem(placement: .topBarTrailing) {
+                if !store.isMember || store.pushState.subscribed {
+                    Menu { choices } label: { Image(systemName: "ellipsis").foregroundStyle(TalthoPalette.ink) }
+                        .accessibilityLabel(l.t("Meer", "More"))
                 }
             }
         }
@@ -275,6 +226,86 @@ struct ChatDetailView: View {
         }
     }
 
+    /// The face, the name and what it is for.
+    private var who: some View {
+        HStack(spacing: 8) {
+            if let agent = primaryAgent {
+                AgentFaceView(agent: agent, size: 30, busy: isWorking)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                Text(chat.map { store.chatTitle($0) } ?? "Taltho")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(TalthoPalette.ink)
+                if !whoBelow.isEmpty {
+                    Text(whoBelow).font(.caption2).foregroundStyle(TalthoPalette.faint)
+                }
+            }
+            .lineLimit(1)
+        }
+        .padding(.leading, 6)
+        .padding(.trailing, 14)
+        .frame(height: 40)
+        .background(TalthoPalette.surface2, in: Capsule())
+        .frame(maxWidth: 240)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private var whoBelow: String {
+        guard let chat else { return "" }
+        switch chat.kind {
+        case .direct: return primaryAgent?.role ?? ""
+        case .room: return chat.members.compactMap { store.agent(for: $0)?.name }.joined(separator: ", ")
+        case .thread: return primaryAgent?.name ?? ""
+        }
+    }
+
+    @ViewBuilder
+    private var choices: some View {
+        if let chat, !store.isMember {
+            if chat.kind != .room && primaryAgent != nil {
+                Button { showModelSheet = true } label: { Label(modelButtonLabel, systemImage: "cpu") }
+            }
+            switch chat.kind {
+            case .direct:
+                Button {
+                    Task {
+                        if let thread = await store.createThread(from: chat) { store.jumpToChat(thread.id) }
+                    }
+                } label: {
+                    Label(l.t("Nieuwe thread", "New thread"), systemImage: "bubble.left.and.text.bubble.right")
+                }
+                if primaryAgent != nil {
+                    Button { showEditAgent = true } label: { Label(l.t("Agent aanpassen", "Edit agent"), systemImage: "slider.horizontal.3") }
+                }
+            case .room:
+                Button { showEditRoom = true } label: { Label(l.t("Kanaal aanpassen", "Edit channel"), systemImage: "slider.horizontal.3") }
+            case .thread:
+                Button {
+                    var updated = chat
+                    updated.archived.toggle()
+                    Task {
+                        if await store.saveChat(updated) != nil {
+                            store.showToast(updated.archived ? l.t("Thread gearchiveerd", "Thread archived") : l.t("Thread teruggezet", "Thread restored"))
+                            if updated.archived { dismiss() }
+                        }
+                    }
+                } label: {
+                    Label(chat.archived ? l.t("Terugzetten", "Restore") : l.t("Archiveren", "Archive"),
+                          systemImage: chat.archived ? "arrow.uturn.backward" : "archivebox")
+                }
+                Button(role: .destructive) { confirmDeleteThread = true } label: { Label(l.t("Verwijder thread", "Delete thread"), systemImage: "trash") }
+            }
+        }
+        if store.pushState.subscribed {
+            Button {
+                Task { await store.toggleMuteChat(chatId) }
+            } label: {
+                Label(isMuted ? l.t("Meldingen weer aan", "Unmute") : l.t("Meldingen dempen", "Mute"), systemImage: isMuted ? "bell" : "bell.slash")
+            }
+        }
+    }
+
     private func handleUpload(name: String, data: Data) async {
         let limit = store.maxUploadMB
         if !(store.isMember && limit == 0) && UInt64(data.count) > limit * 1_048_576 {
@@ -321,12 +352,11 @@ struct ChatDetailView: View {
     }
 
     private func scrollToBottom(_ proxy: ScrollViewProxy) {
-        if let lastId = messages.last?.id {
-            withAnimation(.easeOut(duration: 0.2)) {
-                proxy.scrollTo(lastId, anchor: .bottom)
-            }
-        }
+        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(Self.end, anchor: .bottom) }
     }
+
+    /// The empty line below the last message and question.
+    private static let end = "end"
 
     private func jumpToTargetMessage(_ targetId: String, proxy: ScrollViewProxy) async {
         store.jumpTargetMessageId = nil
@@ -401,8 +431,8 @@ struct ChatDetailView: View {
                                 .font(.caption.weight(.semibold))
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 8)
-                                .background(TalthoPalette.copper.opacity(0.2))
-                                .foregroundStyle(TalthoPalette.copper)
+                                .background(TalthoPalette.accent.opacity(0.2))
+                                .foregroundStyle(TalthoPalette.accent)
                                 .clipShape(Capsule())
                         }
                         ForEach(mentionCandidates) { agent in
@@ -452,30 +482,6 @@ struct ChatDetailView: View {
                 }
             }
 
-            if let chat, !store.isMember && chat.kind != .room && primaryAgent != nil {
-                HStack(spacing: 8) {
-                    Button {
-                        showModelSheet = true
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "cpu")
-                                .font(.caption2)
-                            Text(modelButtonLabel)
-                                .font(.caption.weight(.medium))
-                                .lineLimit(1)
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 9, weight: .semibold))
-                        }
-                        .foregroundStyle(TalthoPalette.soft)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 4)
-                        .background(TalthoPalette.surface2)
-                        .clipShape(Capsule())
-                    }
-                    Spacer()
-                }
-            }
-
             HStack(alignment: .bottom, spacing: 8) {
                 Menu {
                     PhotosPicker(selection: $selectedPhoto, matching: .images) {
@@ -487,63 +493,55 @@ struct ChatDetailView: View {
                         Label(l.t("Bestand kiezen", "Choose file"), systemImage: "doc")
                     }
                 } label: {
-                    Group {
-                        if uploading {
-                            ProgressView().frame(width: 30, height: 30)
-                        } else {
-                            Image(systemName: "plus.circle.fill")
-                                .font(.system(size: 25))
-                                .foregroundStyle(TalthoPalette.soft)
-                        }
+                    if uploading {
+                        ProgressView().frame(width: 44, height: 44)
+                    } else {
+                        RoundKey(icon: "plus")
                     }
                 }
+                .accessibilityLabel(l.t("Bestand toevoegen", "Add a file"))
 
-                Button {
-                    showMediaSheet = true
-                } label: {
-                    Image(systemName: "mic.circle.fill")
-                        .font(.system(size: 25))
-                        .foregroundStyle(TalthoPalette.soft)
+                HStack(alignment: .bottom, spacing: 0) {
+                    TextField(l.t("Bericht", "Message") + (primaryAgent.map { " " + (chat?.kind == .room ? "" : $0.name) } ?? ""), text: $draft, axis: .vertical)
+                        .lineLimit(1...6)
+                        .padding(.leading, 16)
+                        .padding(.vertical, 11)
+                        .foregroundStyle(TalthoPalette.ink)
+                    Button {
+                        showMediaSheet = true
+                    } label: {
+                        Image(systemName: "mic")
+                            .font(.system(size: 17))
+                            .foregroundStyle(TalthoPalette.soft)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(l.t("Spraak en kluis", "Voice and vault"))
                 }
-                .accessibilityLabel(l.t("Spraak en kluis", "Voice and vault"))
+                .background(TalthoPalette.surface2, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(TalthoPalette.edge, lineWidth: 1))
 
-                TextField(l.t("Typ een bericht...", "Write a message..."), text: $draft, axis: .vertical)
-                    .lineLimit(1...6)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(TalthoPalette.surface2)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .stroke(TalthoPalette.line, lineWidth: 1)
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .foregroundStyle(TalthoPalette.ink)
-
-                if isWorking && draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pendingFiles.isEmpty {
+                if isWorking && !canSend {
                     Button {
                         Task { await store.stopChat(chatId) }
                     } label: {
-                        Image(systemName: "stop.circle.fill")
-                            .font(.system(size: 32))
-                            .foregroundStyle(TalthoPalette.bad)
+                        RoundKey(icon: "stop.fill")
                     }
                     .accessibilityLabel(l.t("Stoppen", "Stop"))
-                } else {
+                } else if canSend {
                     Button {
                         send()
                     } label: {
-                        Image(systemName: "arrow.up.circle.fill")
-                            .font(.system(size: 32))
-                            .foregroundStyle(canSend ? TalthoPalette.copper : TalthoPalette.faint.opacity(0.5))
+                        RoundKey(icon: "arrow.up", filled: true)
                     }
-                    .disabled(!canSend)
                     .accessibilityLabel(l.t("Versturen", "Send"))
                 }
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 12)
-        .background(TalthoPalette.side)
+        .padding(.vertical, 8)
+        .background(chatBgColor)
+        .animation(.easeOut(duration: 0.15), value: canSend)
     }
 
     private var canSend: Bool {
@@ -604,7 +602,7 @@ private struct ChatMediaSheet: View {
                             Label(voice.isRecording ? l.t("Stop opname", "Stop recording") : l.t("Microfoon starten", "Start microphone"),
                                   systemImage: voice.isRecording ? "stop.circle.fill" : "mic.fill")
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(voice.isRecording ? TalthoPalette.bad : TalthoPalette.copper)
+                                .foregroundStyle(voice.isRecording ? TalthoPalette.bad : TalthoPalette.accent)
                         }
                         Spacer()
                         if voice.isRecording {
@@ -634,7 +632,7 @@ private struct ChatMediaSheet: View {
                             .frame(maxWidth: .infinity)
                     }
                     .disabled(voice.isRecording || voice.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .foregroundStyle(TalthoPalette.copper)
+                    .foregroundStyle(TalthoPalette.accent)
                 }
                 .listRowBackground(TalthoPalette.raised)
 
@@ -656,7 +654,7 @@ private struct ChatMediaSheet: View {
                         } label: {
                             Label(voice.isSpeaking ? l.t("Stop voorlezen", "Stop reading") : l.t("Voorlezen", "Read aloud"),
                                   systemImage: voice.isSpeaking ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                                .foregroundStyle(TalthoPalette.copper)
+                                .foregroundStyle(TalthoPalette.accent)
                         }
                     }
                 }
@@ -691,7 +689,7 @@ private struct ChatMediaSheet: View {
                                         Spacer()
                                         Text(item.env_name)
                                             .font(.system(.caption, design: .monospaced))
-                                            .foregroundStyle(TalthoPalette.copper)
+                                            .foregroundStyle(TalthoPalette.accent)
                                     }
                                 }
                             }
@@ -731,6 +729,11 @@ private struct ChatMediaSheet: View {
 private struct MessageBubble: View {
     @EnvironmentObject private var store: AppStore
     let message: ChatMessage
+    let inRoom: Bool
+    /// The colour of the agent you talk to; a room has no single one.
+    let tone: String?
+    /// The message above is from the same one, just before.
+    let joined: Bool
     let highlighted: Bool
     let onTapFile: (TalthoFile) -> Void
 
@@ -747,21 +750,18 @@ private struct MessageBubble: View {
     }
 
     private var bubbleBackground: Color {
-        if !isOwner { return TalthoPalette.raised }
+        guard isOwner else { return TalthoPalette.bubble }
+        let color = tone.map { TalthoPalette.fromHex($0) } ?? TalthoPalette.bubble
         switch prefs.bubble_style {
-        case .full: return TalthoPalette.bubble
-        case .tint: return TalthoPalette.copper.opacity(0.14)
-        case .off: return Color.clear
+        case .full: return color
+        case .tint: return color.opacity(0.28)
+        case .off: return .clear
         }
     }
 
-    private var bubbleBorder: Color {
-        if highlighted { return TalthoPalette.copper }
-        if !isOwner { return TalthoPalette.line }
-        switch prefs.bubble_style {
-        case .full, .tint: return TalthoPalette.copper.opacity(0.32)
-        case .off: return TalthoPalette.line.opacity(0.6)
-        }
+    private var bubbleInk: Color {
+        guard isOwner, prefs.bubble_style == .full, let tone else { return TalthoPalette.ink }
+        return TalthoPalette.ink(on: tone)
     }
 
     var body: some View {
@@ -778,7 +778,7 @@ private struct MessageBubble: View {
             HStack(spacing: 8) {
                 Image(systemName: "play.fill")
                     .font(.caption2)
-                    .foregroundStyle(TalthoPalette.copper)
+                    .foregroundStyle(TalthoPalette.accent)
                 Text(text.isEmpty ? "Taltho" : text)
                     .font(.footnote)
                     .foregroundStyle(TalthoPalette.soft)
@@ -798,82 +798,104 @@ private struct MessageBubble: View {
     }
 
     private var standardBubble: some View {
-        HStack {
-            if isOwner { Spacer(minLength: 36) }
-
-            VStack(alignment: .leading, spacing: 8) {
-                if !isOwner {
-                    HStack(spacing: 8) {
-                        if case .agent(let id) = message.author, let agent = store.agent(for: id) {
-                            AgentFaceView(agent: agent, size: 28, busy: message.state == .working, still: message.state != .working)
-                        }
-                        Text(authorLabel)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(TalthoPalette.soft)
-                        Spacer()
-                        if message.at > 0 {
-                            Text(TalthoFormat.clock(message.at, timeZoneId: store.serverZone))
-                                .font(.caption2)
-                                .foregroundStyle(TalthoPalette.faint)
-                        }
+        HStack(alignment: .top, spacing: 8) {
+            if isOwner {
+                Spacer(minLength: 48)
+            } else if inRoom {
+                Group {
+                    if !joined, case .agent(let id) = message.author, let agent = store.agent(for: id) {
+                        AgentFaceView(agent: agent, size: 32, busy: message.state == .working, still: message.state != .working)
+                    } else {
+                        Color.clear
                     }
                 }
+                .frame(width: 32, height: 32)
+            }
 
+            VStack(alignment: isOwner ? .trailing : .leading, spacing: 4) {
+                if inRoom && !isOwner && !joined {
+                    Text(authorLabel)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(TalthoPalette.soft)
+                        .padding(.horizontal, 14)
+                }
                 GroupedPartsView(
                     parts: message.parts,
                     working: message.state == .working,
                     onTapFile: onTapFile
                 )
-
-                HStack(spacing: 8) {
-                    if message.state == .failed {
-                        Text(l.t("Mislukt", "Failed"))
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(TalthoPalette.bad)
-                    } else if message.state == .stopped {
-                        Text(l.t("Gestopt", "Stopped"))
-                            .font(.caption2)
-                            .foregroundStyle(TalthoPalette.faint)
-                    }
-                    Spacer()
-                    if isOwner && message.at > 0 {
-                        Text(TalthoFormat.clock(message.at, timeZoneId: store.serverZone))
-                            .font(.caption2)
-                            .foregroundStyle(TalthoPalette.faint)
-                    }
-                    if !message.plainText.isEmpty && !prefs.compact_messages {
-                        Button {
-                            UIPasteboard.general.string = message.plainText
-                            store.showToast(l.t("Gekopieerd", "Copied"))
-                        } label: {
-                            Image(systemName: "doc.on.doc")
-                                .font(.caption2)
-                                .foregroundStyle(TalthoPalette.faint)
-                        }
-                        .accessibilityLabel(l.t("Kopieer bericht", "Copy message"))
-                    }
+                .environment(\.bubble, BubbleLook(fill: bubbleBackground, ink: bubbleInk, outline: isOwner && prefs.bubble_style == .off))
+                foot
+            }
+            .overlay {
+                if highlighted {
+                    RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(TalthoPalette.accent, lineWidth: 2).padding(-4)
                 }
             }
-            .padding(12)
-            .background(bubbleBackground)
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(bubbleBorder, lineWidth: highlighted ? 2 : 1)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .contextMenu {
                 if !message.plainText.isEmpty {
-                    Button {
-                        UIPasteboard.general.string = message.plainText
-                        store.showToast(l.t("Gekopieerd", "Copied"))
-                    } label: {
-                        Label(l.t("Kopieer bericht", "Copy message"), systemImage: "doc.on.doc")
-                    }
+                    Button(action: copy) { Label(l.t("Kopieer bericht", "Copy message"), systemImage: "doc.on.doc") }
                 }
             }
 
-            if !isOwner { Spacer(minLength: 20) }
+            if !isOwner { Spacer(minLength: 24) }
         }
+        .padding(.top, joined ? -8 : 0)
+    }
+
+    private func copy() {
+        UIPasteboard.general.string = message.plainText
+        store.showToast(l.t("Gekopieerd", "Copied"))
+    }
+
+    @ViewBuilder
+    private var foot: some View {
+        let state = message.state == .failed ? l.t("Mislukt", "Failed") : message.state == .stopped ? l.t("Gestopt", "Stopped") : ""
+        if !state.isEmpty || (!prefs.compact_messages && message.state != .working) {
+            HStack(spacing: 8) {
+                if !state.isEmpty {
+                    Text(state).foregroundStyle(message.state == .failed ? TalthoPalette.bad : TalthoPalette.faint)
+                }
+                if !prefs.compact_messages {
+                    if message.at > 0 { Text(TalthoFormat.clock(message.at, timeZoneId: store.serverZone)) }
+                    if !message.plainText.isEmpty {
+                        Button(action: copy) { Image(systemName: "doc.on.doc").frame(minWidth: 28, minHeight: 20).contentShape(Rectangle()) }
+                            .accessibilityLabel(l.t("Kopieer bericht", "Copy message"))
+                    }
+                }
+            }
+            .font(.caption2)
+            .foregroundStyle(TalthoPalette.faint)
+            .padding(.horizontal, 14)
+        }
+    }
+}
+
+/// How the text of one message looks. Steps and files stay outside the bubble.
+private struct BubbleLook {
+    var fill: Color = TalthoPalette.bubble
+    var ink: Color = TalthoPalette.ink
+    var outline = false
+}
+
+private struct BubbleKey: EnvironmentKey { static let defaultValue = BubbleLook() }
+private extension EnvironmentValues {
+    var bubble: BubbleLook {
+        get { self[BubbleKey.self] }
+        set { self[BubbleKey.self] = newValue }
+    }
+}
+
+private struct Bubble: ViewModifier {
+    @Environment(\.bubble) private var look
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(look.fill, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay {
+                if look.outline { RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(TalthoPalette.edge, lineWidth: 1) }
+            }
     }
 }
 
@@ -955,69 +977,82 @@ private struct StepsClusterView: View {
     }
 
     var body: some View {
-        DisclosureGroup(isExpanded: $expanded) {
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
-                    switch step {
-                    case .thought(let raw):
-                        if !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Text(raw.trimmingCharacters(in: .whitespacesAndNewlines))
-                                .font(.footnote)
-                                .foregroundStyle(TalthoPalette.soft)
-                        }
-                    case .tool(let tool):
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: 8) {
-                                Image(systemName: toolIcon(tool.state))
-                                    .font(.caption)
-                                    .foregroundStyle(toolColor(tool.state))
-                                Text(tool.title.isEmpty ? tool.kind : tool.title)
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(TalthoPalette.ink)
-                            }
-                            if !tool.input.isEmpty && tool.input != tool.title {
-                                Text(tool.input)
-                                    .font(.system(.caption2, design: .monospaced))
-                                    .foregroundStyle(TalthoPalette.soft)
-                                    .textSelection(.enabled)
-                            }
-                            if !tool.output.isEmpty {
-                                Text(tool.output)
-                                    .font(.system(.caption2, design: .monospaced))
-                                    .foregroundStyle(TalthoPalette.faint)
-                                    .textSelection(.enabled)
-                            }
-                        }
-                        .padding(8)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(TalthoPalette.bg.opacity(0.5))
-                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    default: EmptyView()
-                    }
-                }
-            }
-            .padding(.top, 8)
-        } label: {
-            HStack(spacing: 8) {
-                if working {
-                    ProgressView().controlSize(.mini)
-                } else {
-                    Image(systemName: "wrench.and.screwdriver")
-                        .font(.caption)
-                        .foregroundStyle(TalthoPalette.faint)
-                }
-                Text(summaryTitle)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(TalthoPalette.soft)
-                    .lineLimit(1)
-            }
+        VStack(alignment: .leading, spacing: 0) {
+            Button { withAnimation(.easeOut(duration: 0.15)) { expanded.toggle() } } label: { line }
+                .buttonStyle(.plain)
+                .accessibilityValue(expanded ? l.t("Open", "Open") : l.t("Dicht", "Closed"))
+            if expanded { list }
         }
-        .padding(8)
-        .background(TalthoPalette.surface2)
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .padding(.horizontal, 14)
         .onAppear {
             if defaultExpanded { expanded = true }
         }
+    }
+
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
+                switch step {
+                case .thought(let raw):
+                    if !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text(raw.trimmingCharacters(in: .whitespacesAndNewlines))
+                            .font(.footnote)
+                            .foregroundStyle(TalthoPalette.soft)
+                    }
+                case .tool(let tool):
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
+                            Image(systemName: toolIcon(tool.state))
+                                .font(.caption)
+                                .foregroundStyle(toolColor(tool.state))
+                            Text(tool.title.isEmpty ? tool.kind : tool.title)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(TalthoPalette.ink)
+                        }
+                        if !tool.input.isEmpty && tool.input != tool.title {
+                            Text(tool.input)
+                                .font(.system(.caption2, design: .monospaced))
+                                .foregroundStyle(TalthoPalette.soft)
+                                .textSelection(.enabled)
+                        }
+                        if !tool.output.isEmpty {
+                            Text(tool.output)
+                                .font(.system(.caption2, design: .monospaced))
+                                .foregroundStyle(TalthoPalette.faint)
+                                .textSelection(.enabled)
+                        }
+                    }
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(TalthoPalette.surface2)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                default: EmptyView()
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var line: some View {
+        HStack(spacing: 8) {
+            if working {
+                ProgressView().controlSize(.mini)
+            } else {
+                Image(systemName: "wrench.and.screwdriver")
+                    .font(.caption)
+                    .foregroundStyle(TalthoPalette.faint)
+            }
+            Text(summaryTitle)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(TalthoPalette.soft)
+                .lineLimit(1)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(TalthoPalette.faint)
+                .rotationEffect(.degrees(expanded ? 90 : 0))
+        }
+        .frame(minHeight: 32)
+        .contentShape(Rectangle())
     }
 }
 
@@ -1038,7 +1073,7 @@ private struct SinglePartView: View {
         switch part {
         case .text(let raw):
             if !raw.isEmpty {
-                MarkdownContentView(text: raw, bodyFont: textFont)
+                MarkdownContentView(text: raw, bodyFont: textFont).modifier(Bubble())
             }
         case .file(let file):
             AttachmentView(file: file, onTap: { onTapFile(file) })
@@ -1081,6 +1116,7 @@ private struct MarkdownContentView: View {
     @EnvironmentObject private var store: AppStore
     let text: String
     let bodyFont: Font
+    @Environment(\.bubble) private var look
 
     private enum Block: Identifiable {
         case prose(Int, String)
@@ -1127,7 +1163,10 @@ private struct MarkdownContentView: View {
             } else if inCode {
                 codeBuf.append(line)
             } else {
-                proseBuf.append(line)
+                // A list gets a real bullet.
+                let lead = line.prefix { $0 == " " }
+                let rest = line.dropFirst(lead.count)
+                proseBuf.append(rest.hasPrefix("- ") || rest.hasPrefix("* ") ? lead + "•  " + rest.dropFirst(2) : line)
             }
         }
         if inCode {
@@ -1149,12 +1188,12 @@ private struct MarkdownContentView: View {
                     ) {
                         Text(attributed)
                             .font(bodyFont)
-                            .foregroundStyle(TalthoPalette.ink)
+                            .foregroundStyle(look.ink)
                             .textSelection(.enabled)
                     } else {
                         Text(content)
                             .font(bodyFont)
-                            .foregroundStyle(TalthoPalette.ink)
+                            .foregroundStyle(look.ink)
                             .textSelection(.enabled)
                     }
                 case .code(_, let lang, let content):
@@ -1170,7 +1209,7 @@ private struct MarkdownContentView: View {
                             } label: {
                                 Label(store.l10n.t("Kopieer", "Copy"), systemImage: "doc.on.doc")
                                     .font(.caption2)
-                                    .foregroundStyle(TalthoPalette.copper)
+                                    .foregroundStyle(TalthoPalette.accent)
                             }
                         }
                         ScrollView(.horizontal, showsIndicators: false) {
@@ -1181,7 +1220,7 @@ private struct MarkdownContentView: View {
                         }
                     }
                     .padding(12)
-                    .background(TalthoPalette.surface2)
+                    .background(TalthoPalette.bg)
                     .overlay(
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                             .stroke(TalthoPalette.line, lineWidth: 1)
@@ -1211,7 +1250,7 @@ private struct AttachmentView: View {
                 }
                 HStack(spacing: 8) {
                     Image(systemName: file.isImage ? "photo" : (file.isPdf ? "doc.richtext" : "doc.fill"))
-                        .foregroundStyle(TalthoPalette.copper)
+                        .foregroundStyle(TalthoPalette.accent)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(file.name.isEmpty ? store.l10n.t("Bestand", "File") : file.name)
                             .font(.footnote.weight(.medium))
@@ -1260,7 +1299,7 @@ private struct QuestionCard: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Image(systemName: question.kind == .confirm ? "shield.lefthalf.filled" : "questionmark.circle.fill")
-                    .foregroundStyle(TalthoPalette.copper)
+                    .foregroundStyle(TalthoPalette.accent)
                 Text("\(who) \(question.kind == .confirm ? l.t("vraagt toestemming:", "asks permission:") : l.t("vraagt:", "asks:")) \(titleText)")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(TalthoPalette.ink)
@@ -1307,11 +1346,12 @@ private struct QuestionCard: View {
                         } label: {
                             Text(label)
                                 .font(.footnote.weight(.semibold))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
-                                .background(isPrimary ? TalthoPalette.copper : TalthoPalette.surface2)
-                                .foregroundStyle(isPrimary ? TalthoPalette.onAccent : TalthoPalette.ink)
-                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                .padding(.horizontal, 18)
+                                .frame(minHeight: 44)
+                                .background(isPrimary ? TalthoPalette.main : TalthoPalette.surface2)
+                                .foregroundStyle(isPrimary ? TalthoPalette.onMain : TalthoPalette.ink)
+                                .clipShape(Capsule())
+                                .overlay(Capsule().stroke(isPrimary ? .clear : TalthoPalette.edge, lineWidth: 1))
                         }
                         .disabled(sending)
                     }
@@ -1319,13 +1359,12 @@ private struct QuestionCard: View {
             }
         }
         .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(TalthoPalette.raised)
+        .frame(maxWidth: 520, alignment: .leading)
+        .background(TalthoPalette.bubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(TalthoPalette.copper.opacity(0.6), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(question.kind == .confirm ? TalthoPalette.warn.opacity(0.55) : TalthoPalette.line, lineWidth: 1)
         )
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 
@@ -1341,7 +1380,7 @@ private func toolIcon(_ state: ToolState) -> String {
 private func toolColor(_ state: ToolState) -> Color {
     switch state {
     case .pending: return TalthoPalette.faint
-    case .working: return TalthoPalette.copper
+    case .working: return TalthoPalette.accent
     case .done: return TalthoPalette.ok
     case .failed: return TalthoPalette.bad
     }

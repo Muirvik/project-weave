@@ -26,7 +26,7 @@ function profile(c){
   const heat=div('set-heat',s.heatmap.map(({day,count})=>{
     const title=day+' · '+number(count);
     const cell=el('span',{title,'aria-label':title,role:'img'});
-    if(count)cell.style.background='color-mix(in srgb,var(--copper) '+(25+75*Math.sqrt(count/peak))+'%, var(--line))';
+    if(count)cell.style.background='color-mix(in srgb,var(--accent) '+(25+75*Math.sqrt(count/peak))+'%, var(--line))';
     return cell;
   }));
   const breakdown=(title,list)=>section(title,list.length?list.map(x=>row(x.name,number(x.value??x.tokens)+' tokens')):empty());

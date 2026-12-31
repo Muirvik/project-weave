@@ -7,7 +7,7 @@ use leptos::task::spawn_local;
 use taltho_shared::*;
 use wasm_bindgen::prelude::*;
 
-use crate::face::{Face, Faces};
+use crate::face::{Face, Faces, color, ink_on};
 use crate::message::{LetterView, MessageView};
 use crate::parts::{Go, Icon, Settings, Sure};
 use crate::state::{Letter, Place, Row, taltho};
@@ -69,6 +69,20 @@ pub fn ChatPage(id: String) -> impl IntoView {
                 .unwrap_or_default(),
         })
     };
+    // Your own bubbles wear the colour of the agent. A room has no single one.
+    let tone = move || {
+        let one = chat.with(|c| {
+            (c.kind != ChatKind::Room)
+                .then(|| c.members.first().cloned())
+                .flatten()
+        });
+        one.and_then(|m| w.agent(&m))
+            .map(|a| {
+                let c = color(&a);
+                format!("--tone:{c};--tone-ink:{}", ink_on(&c))
+            })
+            .unwrap_or_default()
+    };
     let making = RwSignal::new(false);
     let thread = move |_| {
         let c = chat.get_untracked();
@@ -122,11 +136,14 @@ pub fn ChatPage(id: String) -> impl IntoView {
     };
     let answers = move |room: Signal<Vec<String>>| view! { <Composer chat busy members=room /> };
     view! {
-        <section class="page chat">
+        <section class="page chat" class:room=move || chat.with(|c| c.kind == ChatKind::Room) style=tone>
             <header class="top">
                 <Go to=Signal::derive(back) class="tool back" label=t("Terug", "Back")><Icon name="back" /></Go>
-                <Faces members busy=Signal::derive(move || !busy.with(Vec::is_empty)) />
-                <div class="title"><h1>{move || chat.with(|c| if c.kind == ChatKind::Thread && c.title.is_empty() { t("Nieuwe thread", "New thread").into() } else { w.title(c) })}</h1><p>{below}</p></div>
+                <div class="tab">
+                    <Faces members busy=Signal::derive(move || !busy.with(Vec::is_empty)) />
+                    <div class="title"><h1>{move || chat.with(|c| if c.kind == ChatKind::Thread && c.title.is_empty() { t("Nieuwe thread", "New thread").into() } else { w.title(c) })}</h1><p>{below}</p></div>
+                </div>
+                <Show when=move || !w.member() && chat.with(|c| c.kind != ChatKind::Room)><Model chat /></Show>
                 {move || { shape.track(); (!w.member()).then(|| untrack(tools)) }}
                 <Show when=move || w.push.with(|p| p.subscribed)><MuteButton chat=key.get_value() /></Show>
             </header>
@@ -747,6 +764,8 @@ fn Composer(
                     </For>
                 </div>
             </Show>
+                <button type="button" class="tool" on:click=move |_| if let Some(p) = picker.get_untracked() { p.click() } aria-label=t("Bestand toevoegen", "Add a file") title=t("Bestand toevoegen", "Add a file")><Icon name="plus" /></button>
+                <input node_ref=picker type="file" multiple hidden on:change=move |_| if let Some(p) = picker.get_untracked() { add(p.files()); p.set_value(""); } />
             <textarea node_ref=area rows="1" placeholder=hint aria-label=hint enterkeyhint=if touch { "enter" } else { "send" }
                 aria-controls="names" aria-activedescendant=move || (!names.with(Vec::is_empty)).then(|| format!("name-{}", chosen.get()))
                 prop:value=text
@@ -771,17 +790,11 @@ fn Composer(
                     }
                 }
             ></textarea>
-            <div class="row">
-                <button type="button" class="tool" on:click=move |_| if let Some(p) = picker.get_untracked() { p.click() } aria-label=t("Bestand toevoegen", "Add a file") title=t("Bestand toevoegen", "Add a file")><Icon name="clip" /></button>
-                <input node_ref=picker type="file" multiple hidden on:change=move |_| if let Some(p) = picker.get_untracked() { add(p.files()); p.set_value(""); } />
                 <taltho-media></taltho-media>
-                <Show when=move || !w.member() && !room.get()><Model chat /></Show>
-                <span class="gap"></span>
                 <Show when=move || !busy.with(Vec::is_empty)>
                     <button type="button" class="round" on:click=move |_| w.tell(Ask::Stop { chat: id.get_value() }) aria-label="Stop" title="Stop"><Icon name="stop" /></button>
                 </Show>
                 <button type="submit" class="round main" disabled=move || !ready() aria-label=t("Versturen", "Send") title=t("Versturen", "Send")><Icon name="send" /></button>
-            </div>
         </form>
     }
 }
@@ -869,7 +882,7 @@ fn Model(chat: Memo<Chat>) -> impl IntoView {
     on_cleanup(move || keys.remove());
     view! {
         <div class="model">
-            <button node_ref=button type="button" class="quiet" aria-expanded=move || open.get().to_string() on:click=move |_| open.update(|o| *o = !*o)><span>{label}</span><Icon name="down" /></button>
+            <button node_ref=button type="button" class="quiet" title=label aria-expanded=move || open.get().to_string() on:click=move |_| open.update(|o| *o = !*o)><Icon name="tune" /><span>{label}</span><Icon name="down" /></button>
             <Show when=move || open.get()>
                 <div class="veil" on:click=move |_| open.set(false)></div>
                 <div class="pop">

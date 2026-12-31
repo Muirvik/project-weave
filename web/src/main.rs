@@ -215,6 +215,8 @@ fn Splash() -> impl IntoView {
 #[component]
 fn Main() -> impl IntoView {
     let w = state::taltho();
+    let menu = RwSignal::new(false);
+    let shut = RwSignal::new(words::kept("side.shut").as_deref() == Some("on"));
     let back = window_event_listener(leptos::ev::popstate, move |_| {
         w.place.set(w.allowed_page(Place::read(
             &window().location().pathname().unwrap_or_default(),
@@ -317,8 +319,9 @@ fn Main() -> impl IntoView {
         t("probeert het opnieuw.", "keeps trying.")
     );
     view! {
-        <div class="app" class:at-home=move || w.place.with(|p| *p == Place::Home)>
-            <side::Side />
+        <div class="app" class:shut=shut class:at-home=move || w.place.with(|p| *p == Place::Home)>
+            <side::Rail menu shut />
+            <side::Side menu />
             <main>{page}</main>
             <p class="offline" class:hidden=move || w.online.get() role="status">{move || if w.online.get() { String::new() } else { offline_msg.clone() }}</p>
             <p class="toast" class:hidden=move || w.toast.with(String::is_empty) role="status">{w.toast}</p>

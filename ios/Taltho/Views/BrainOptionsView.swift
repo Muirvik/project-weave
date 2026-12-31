@@ -139,7 +139,7 @@ struct BrainOptionsSection: View {
                     }
                 }
             }
-            .tint(TalthoPalette.copper)
+            .tint(TalthoPalette.accentFill)
         } else {
             let currentStr = currentValue.stringValue ?? ""
             let known = setting.choices.contains { $0.value == currentStr }
@@ -195,7 +195,7 @@ struct ChatModelSheet: View {
                                 dismiss()
                             }
                         }
-                        .foregroundStyle(TalthoPalette.copper)
+                        .foregroundStyle(TalthoPalette.accent)
                     }
                     .listRowBackground(TalthoPalette.raised)
                 }

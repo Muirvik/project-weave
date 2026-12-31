@@ -24,7 +24,7 @@ cat > "$assets/LaunchBackground.colorset/Contents.json" <<'JSON'
       "idiom": "universal",
       "color": {
         "color-space": "srgb",
-        "components": { "red": "0.969", "green": "0.953", "blue": "0.925", "alpha": "1.000" }
+        "components": { "red": "0.961", "green": "0.961", "blue": "0.965", "alpha": "1.000" }
       }
     },
     {
@@ -32,7 +32,7 @@ cat > "$assets/LaunchBackground.colorset/Contents.json" <<'JSON'
       "appearances": [{ "appearance": "luminosity", "value": "dark" }],
       "color": {
         "color-space": "srgb",
-        "components": { "red": "0.075", "green": "0.067", "blue": "0.086", "alpha": "1.000" }
+        "components": { "red": "0.078", "green": "0.078", "blue": "0.078", "alpha": "1.000" }
       }
     }
   ],

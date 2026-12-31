@@ -69,7 +69,7 @@ struct FilePreviewSheet: View {
                             Label(l.t("Deel / Bewaar", "Share / Save"), systemImage: "square.and.arrow.up")
                                 .font(.subheadline.weight(.medium))
                         }
-                        .foregroundStyle(TalthoPalette.copper)
+                        .foregroundStyle(TalthoPalette.accent)
                     }
                     if let chatId, let onOpenChat {
                         Button {
@@ -190,7 +190,7 @@ struct FilePreviewSheet: View {
         VStack(spacing: 12) {
             Image(systemName: "doc.fill")
                 .font(.system(size: 40))
-                .foregroundStyle(TalthoPalette.copper)
+                .foregroundStyle(TalthoPalette.accent)
             Text(file.name)
                 .font(.headline)
                 .foregroundStyle(TalthoPalette.ink)

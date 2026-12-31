@@ -61,7 +61,7 @@ struct RoutinesView: View {
                                 }
                             ))
                             .labelsHidden()
-                            .tint(TalthoPalette.copper)
+                            .tint(TalthoPalette.accentFill)
                         }
                         .padding(.vertical, 4)
                         .listRowBackground(TalthoPalette.raised)
@@ -79,7 +79,7 @@ struct RoutinesView: View {
                         creatingNew = true
                     } label: {
                         Image(systemName: "plus")
-                            .foregroundStyle(TalthoPalette.copper)
+                            .foregroundStyle(TalthoPalette.accent)
                     }
                 }
             }
@@ -135,7 +135,7 @@ struct RoutineEditorView: View {
                         }
                     }
                     Toggle(l.t("Aan", "On"), isOn: $routine.on)
-                        .tint(TalthoPalette.copper)
+                        .tint(TalthoPalette.accentFill)
                     VStack(alignment: .leading, spacing: 8) {
                         Text(l.t("Opdracht", "Task"))
                             .font(.caption)
@@ -174,8 +174,8 @@ struct RoutineEditorView: View {
                                             .font(.caption.weight(.semibold))
                                             .frame(maxWidth: .infinity)
                                             .padding(.vertical, 8)
-                                            .background(active ? TalthoPalette.copper : TalthoPalette.surface2)
-                                            .foregroundStyle(active ? TalthoPalette.onAccent : TalthoPalette.soft)
+                                            .background(active ? TalthoPalette.main : TalthoPalette.surface2)
+                                            .foregroundStyle(active ? TalthoPalette.onMain : TalthoPalette.soft)
                                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                                     }
                                     .buttonStyle(.plain)
@@ -211,7 +211,7 @@ struct RoutineEditorView: View {
                                         UIPasteboard.general.string = url
                                         store.showToast(l.t("Gekopieerd", "Copied"))
                                     }
-                                    .foregroundStyle(TalthoPalette.copper)
+                                    .foregroundStyle(TalthoPalette.accent)
                                     Spacer()
                                     Button(l.t("Nieuw adres", "New address"), role: .destructive) {
                                         confirmRenewHook = true
@@ -253,7 +253,7 @@ struct RoutineEditorView: View {
                             }
                         } label: {
                             Label(l.t("Start nu", "Start now"), systemImage: "play.fill")
-                                .foregroundStyle(TalthoPalette.copper)
+                                .foregroundStyle(TalthoPalette.accent)
                         }
                         .disabled(saving)
 

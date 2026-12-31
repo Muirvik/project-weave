@@ -151,7 +151,7 @@ struct SettingsView: View {
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
                             .background(TalthoPalette.surface2)
-                            .foregroundStyle(TalthoPalette.copper)
+                            .foregroundStyle(TalthoPalette.accent)
                             .clipShape(Capsule())
                     }
                     .padding(.vertical, 2)
@@ -167,7 +167,7 @@ struct SettingsView: View {
                                     HStack(spacing: 12) {
                                         Image(systemName: route.icon)
                                             .font(.system(size: 15))
-                                            .foregroundStyle(TalthoPalette.copper)
+                                            .foregroundStyle(TalthoPalette.soft)
                                             .frame(width: 24)
                                         Text(route.title(l))
                                             .foregroundStyle(TalthoPalette.ink)
@@ -182,6 +182,7 @@ struct SettingsView: View {
             .scrollContentBackground(.hidden)
             .background(TalthoPalette.bg.ignoresSafeArea())
             .navigationTitle(l.t("Instellingen", "Settings"))
+            .modifier(SheetClose())
             .searchable(text: $search, prompt: l.t("Instellingen zoeken", "Search settings"))
             .navigationDestination(for: SettingsRoute.self) { route in
                 destination(for: route)
@@ -282,7 +283,7 @@ struct MemberDeviceView: View {
                             }
                         }
                     }
-                    .foregroundStyle(TalthoPalette.copper)
+                    .foregroundStyle(TalthoPalette.accent)
                     .disabled(changingPw || oldPassword.isEmpty || newPassword.count < 10)
                 }
                 .listRowBackground(TalthoPalette.raised)
@@ -303,6 +304,7 @@ struct MemberDeviceView: View {
             .scrollContentBackground(.hidden)
             .background(TalthoPalette.bg.ignoresSafeArea())
             .navigationTitle(l.t("Dit apparaat", "This device"))
+            .modifier(SheetClose())
             .confirmationDialog(
                 l.t("Weet je zeker dat je wilt uitloggen?", "Are you sure you want to sign out?"),
                 isPresented: $confirmSignOut,
