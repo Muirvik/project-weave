@@ -1,0 +1,37 @@
+# Taltho iPhone and iPad app
+
+Native SwiftUI client for Taltho (`ios/`), built against the complete Taltho HTTP and WebSocket API (`shared/src/lib.rs`). Browser-only Web Push subscriptions and screen sharing remain in the web app; the related settings can be managed from the app.
+
+## Features
+
+- **Authentication:** pair via `#pair=...` link or QR scan, sign in with password, join with an invitation code (`/api/join`), or run first-time owner setup (`/api/setup`), with full member/viewer role support.
+- **Conversations:** grouped Agents, Channels (rooms), Threads and collapsible Archive, global message search with jump-to-message, `@mention` autocomplete, per-chat model/effort selector, Markdown code blocks with copy, collapsible thinking/tool steps, plan cards, approval cards, voice dictation, read-aloud, Vault references and image/PDF/text previews.
+- **Agents:** create, edit and delete agents, 10 colors with stylized faces, AI + account selection, dynamic brain options, sudo/trust/network controls and shielded own-computer status, restart and clear.
+- **Workspace:** Routines (Daily, Every, Once, Webhook with RenewHook, Run Now), Memory (CRUD + agent review), Skills (proposals, CRUD, SKILL.md/.zip import, bundled library), AI Accounts (all 6 services, OAuth login and API keys), Vault (all 5 kinds, Keep/Replace/Remove secret fields, live TOTP viewer with auto-clear, CSV import), Files (filters + PDF/image/text preview + Share) and SSH (agent keys, pinned host keys, connection test).
+- **Settings:** all 27 personal and server settings sections, including Profile stats and activity heatmap, Preferences, Proactivity, Keyboard, Invitations, Billing, Devices and Security (with native QR generator to pair other devices), Providers and Local ACP, Personality, Agent Defaults and local iOS voices, Browser Profiles, Sites, Members, Roles, MCP Access, Audit Log, Storage cleanup, Google Apps, Updates, Remote Desktop, Import/Transfer and Experimental flags.
+
+## Delegation and backup models
+
+1. Open **Agents**, tap **+**, and choose **Parent agent** under **Delegation**. A parent can have multiple subagents. A subagent cannot be a parent.
+2. Choose the subagent's own AI account, model and permissions. Save, then ask its parent to delegate a specific task to the subagent by name. Its result returns to the parent conversation.
+3. For either kind of agent, choose **Add backup model**. Select the account and model, tap **Done**, and use the menu next to a choice to move or remove it. Save the agent to apply your changes.
+4. The list supports up to eight choices in priority order. A different provider can receive conversation data and bill at different rates. Keep the list empty to disable automatic switching.
+
+Use a server and clients with delegation support. An older server may ignore the new fields. The app warns if the server response differs from the requested parent or backups.
+
+## Building and testing on macOS
+
+Requires Xcode (with iOS Simulator) and `xcodegen` (`brew install xcodegen`):
+
+```sh
+bash ios/build.sh
+```
+
+This generates `ios/Taltho.xcodeproj` and `ios/Taltho/Assets.xcassets`, then runs the unit tests on the iOS Simulator. The generated Xcode project and assets are not committed; run the script before opening the project in Xcode.
+
+## Installing on your own iPhone
+
+1. Run `bash ios/build.sh` once on your Mac to generate `ios/Taltho.xcodeproj` and the app icon assets.
+2. Open `ios/Taltho.xcodeproj` in Xcode, select the **Taltho** target > **Signing & Capabilities**, and choose your Apple ID (Personal Team or Apple Developer Team).
+3. Connect your iPhone over USB (or Wi-Fi debugging), select your iPhone as the run destination and press **Run** (`Cmd+R`).
+4. Note for remote access: if your public domain sits behind a login proxy (such as Authelia), connect over VPN/WireGuard to your local network address or allow `/api/hello`, `/api/pair`, `/api/login`, `/api/join`, `/api/setup`, `/api/logout`, `/ws`, `/files` and `/skills/import` through your proxy.

@@ -606,9 +606,9 @@ async fn talk(app: Arc<App>, device: String, ws: WebSocket) {
             };
             if matches!(call.ask, Ask::Brain { .. }) {
                 let (hub, device) = (app.hub.clone(), device.clone());
-                tokio::spawn(async move { hub.handle(id, &device, call).await });
+                tokio::spawn(async move { hub.handle(id, &device, call, &text).await });
             } else {
-                app.hub.handle(id, &device, call).await;
+                app.hub.handle(id, &device, call, &text).await;
             }
         }
     };

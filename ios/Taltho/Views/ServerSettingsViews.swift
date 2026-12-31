@@ -1,0 +1,1850 @@
+// All 17 Server / Admin Settings screens matching web/static/settings/{admin,actions,connect}.js.
+
+import AVFoundation
+import PhotosUI
+import SwiftUI
+import UniformTypeIdentifiers
+
+// MARK: - 1. Server General & Connection Status
+
+struct ServerGeneralView: View {
+    @EnvironmentObject private var store: AppStore
+
+    @State private var general: ServerGeneral = ServerGeneral()
+    @State private var logoData: Data?
+    @State private var logoItem: PhotosPickerItem?
+    @State private var connStatus: ConnectionsView?
+    @State private var busy: Bool = false
+
+    private var l: L10n { store.l10n }
+
+    var body: some View {
+        Form {
+            Section(l.t("Identiteit", "Identity")) {
+                TextField(l.t("Servernaam", "Server name"), text: $general.server_name)
+                HStack(spacing: 12) {
+                    if let logoData, let img = UIImage(data: logoData) {
+                        Image(uiImage: img).resizable().scaledToFit().frame(width: 40, height: 40)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                    PhotosPicker(selection: $logoItem, matching: .images) {
+                        Text(l.t("Serverlogo kiezen", "Choose server logo"))
+                            .foregroundStyle(TalthoPalette.copper)
+                    }
+                    Spacer()
+                    if !general.server_logo.isEmpty {
+                        Button(l.t("Wissen", "Clear"), role: .destructive) {
+                            general.server_logo = ""
+                            logoData = nil
+                        }
+                        .font(.caption)
+                    }
+                }
+            }
+            .listRowBackground(TalthoPalette.raised)
+
+            Section(l.t("Koppelingen (live status)", "Connections (live status)")) {
+                Button(l.t("Status ophalen", "Get status")) {
+                    Task {
+                        if case .connections(let view) = await store.runAction(.connectionStatus) {
+                            connStatus = view
+                        }
+                    }
+                }
+                .foregroundStyle(TalthoPalette.copper)
+                if let c = connStatus {
+                    LabeledContent(l.t("AI-accounts", "AI accounts"), value: "\(c.accounts_connected) / \(c.accounts_total)")
+                    LabeledContent("SSH", value: "\(c.ssh_servers)")
+                    LabeledContent(l.t("Browserprofielen", "Browser profiles"), value: "\(c.browser_profiles)")
+                    LabeledContent("Sites", value: "\(c.sites)")
+                    LabeledContent(l.t("MCP-regels", "MCP rules"), value: "\(c.mcp_rules)")
+                    if !c.note.isEmpty { Text(c.note).font(.caption).foregroundStyle(TalthoPalette.faint) }
+                }
+            }
+            .listRowBackground(TalthoPalette.raised)
+
+            Section(l.t("Verbinding en privacy", "Connection and privacy")) {
+                Picker("Signal-server", selection: $general.signal_server) {
+                    Text(l.t("Automatisch", "Automatic")).tag("auto")
+                    Text(l.t("Aangepast", "Custom")).tag("custom")
+                    Text(l.t("Uit", "Off")).tag("off")
+                }
+                Toggle(l.t("Externe inhoud in chats", "External content in chats"), isOn: $general.external_content)
+                    .tint(TalthoPalette.copper)
+                Toggle(l.t("E-mailconcepten via mailadres", "Email drafts from mail links"), isOn: $general.email_enabled)
+                    .tint(TalthoPalette.copper)
+
+                Button(l.t("Bewaar", "Save")) {
+                    busy = true
+                    Task {
+                        defer { busy = false }
+                        _ = await store.runAction(.saveServerGeneral(general), successToast: l.t("Bewaard", "Saved"))
+                    }
+                }
+                .fontWeight(.semibold)
+                .foregroundStyle(TalthoPalette.copper)
+                .disabled(busy || general.server_name.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            .listRowBackground(TalthoPalette.raised)
+        }
+        .scrollContentBackground(.hidden)
+        .background(TalthoPalette.bg.ignoresSafeArea())
+        .navigationTitle(l.t("Algemeen", "General"))
+        .task {
+            await store.loadSettings()
+            general = store.settings.server
+            if !general.server_logo.isEmpty {
+                logoData = await store.downloadImageById(general.server_logo)
+            }
+        }
+        .onChange(of: logoItem) { _, item in
+            guard let item else { return }
+            Task {
+                defer { logoItem = nil }
+                if let data = try? await item.loadTransferable(type: Data.self),
+                   let uploaded = try? await store.uploadAttachment(fileName: "logo.png", data: data) {
+                    general.server_logo = uploaded.id
+                    logoData = data
+                }
+            }
+        }
+    }
+}
+
+// MARK: - 2. Providers & Local ACP Registry
+
+struct ProvidersSettingsView: View {
+    @EnvironmentObject private var store: AppStore
+
+    @State private var defaultProvider: String = ""
+    @State private var defaultModel: String = ""
+    @State private var defaultEffort: String = ""
+    @State private var autoDiscover: Bool = false
+    @State private var scanHostsText: String = ""
+    @State private var checkResults: [String: ProviderCheck] = [:]
+    @State private var editingAcp: AcpAgent?
+    @State private var creatingAcp: Bool = false
+    @State private var confirmDeleteAcp: AcpAgent?
+    @State private var busy: Bool = false
+
+    private var l: L10n { store.l10n }
+    private var p: ProviderSettings { store.settings.providers }
+
+    var body: some View {
+        Form {
+            Section(l.t("Standaardmodel", "Default model")) {
+                Picker(l.t("Aanbieder", "Provider"), selection: $defaultProvider) {
+                    Text(l.t("Automatisch", "Automatic")).tag("")
+                    ForEach(p.providers) { pr in Text(pr.name).tag(pr.id) }
+                }
+                TextField(l.t("Model-ID (leeg = automatisch)", "Model ID (blank = auto)"), text: $defaultModel)
+                    .textInputAutocapitalization(.never)
+                TextField(l.t("Inspanning (leeg = automatisch)", "Effort (blank = auto)"), text: $defaultEffort)
+                    .textInputAutocapitalization(.never)
+                Toggle(l.t("Bij openen lokale modellen zoeken", "Discover local models on open"), isOn: $autoDiscover)
+                    .tint(TalthoPalette.copper)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(l.t("Lokale adressen (één host:poort per regel)", "Local addresses (one host:port per line)"))
+                        .font(.caption).foregroundStyle(TalthoPalette.faint)
+                    TextEditor(text: $scanHostsText)
+                        .font(.system(.caption, design: .monospaced))
+                        .frame(minHeight: 68)
+                }
+                Button(l.t("Bewaar", "Save")) {
+                    busy = true
+                    let hosts = scanHostsText.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                    Task {
+                        defer { busy = false }
+                        _ = await store.runAction(.saveProviderSettings(
+                            default_provider: defaultProvider,
+                            default_model: defaultModel.trimmingCharacters(in: .whitespaces),
+                            default_effort: defaultEffort.trimmingCharacters(in: .whitespaces),
+                            auto_discover_local: autoDiscover,
+                            scan_hosts: hosts
+                        ), successToast: l.t("Bewaard", "Saved"))
+                    }
+                }
+                .fontWeight(.semibold)
+                .foregroundStyle(TalthoPalette.copper)
+                .disabled(busy)
+            }
+            .listRowBackground(TalthoPalette.raised)
+
+            Section(l.t("Beschikbaar op deze server", "Available on this server")) {
+                ForEach(p.providers) { pr in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(pr.name).font(.body.weight(.semibold))
+                                Text("\(pr.kind) · \(pr.connected ? l.t("Ingesteld", "Configured") : l.t("Niet ingesteld", "Not configured")) · \(pr.accounts) accounts")
+                                    .font(.caption)
+                                    .foregroundStyle(TalthoPalette.soft)
+                            }
+                            Spacer()
+                            Button(l.t("Controleer", "Check")) {
+                                Task {
+                                    if case .providerCheck(let res) = await store.runAction(.checkProviderUpdates(id: pr.id)) {
+                                        checkResults[pr.id] = res
+                                    }
+                                }
+                            }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(TalthoPalette.copper)
+                        }
+                        if !pr.models.isEmpty {
+                            DisclosureGroup("\(l.t("Modellen", "Models")) (\(pr.models.count))") {
+                                ForEach(pr.models, id: \.self) { m in
+                                    Text(m).font(.system(.caption2, design: .monospaced)).foregroundStyle(TalthoPalette.faint)
+                                }
+                            }
+                            .font(.caption)
+                        }
+                        if let res = checkResults[pr.id] {
+                            Text([res.version, res.status, res.detail].filter { !$0.isEmpty }.joined(separator: " · "))
+                                .font(.caption2)
+                                .foregroundStyle(TalthoPalette.soft)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+            .listRowBackground(TalthoPalette.raised)
+
+            Section(l.t("Lokale modellen", "Local models")) {
+                Button(l.t("Opnieuw scannen", "Rescan")) {
+                    Task { _ = await store.runAction(.refreshProviders, successToast: l.t("Bijgewerkt", "Refreshed")) }
+                }
+                .foregroundStyle(TalthoPalette.copper)
+                .disabled(p.scan_hosts.isEmpty)
+
+                if p.local_models.isEmpty {
+                    Text(p.scan_hosts.isEmpty ? l.t("Vul eerst een lokaal adres in en sla op.", "Save a local address first.") : l.t("Geen lokale modellen gevonden.", "No local models found."))
+                        .font(.caption).foregroundStyle(TalthoPalette.faint)
+                } else {
+                    ForEach(p.local_models) { m in
+                        LabeledContent(m.name, value: "\(m.provider) · \(m.endpoint)")
+                    }
+                }
+            }
+            .listRowBackground(TalthoPalette.raised)
+
+            Section(l.t("Lokaal ACP-register", "Local ACP registry")) {
+                Button {
+                    creatingAcp = true
+                } label: {
+                    Label(l.t("Eigen ACP-agent toevoegen", "Add custom ACP agent"), systemImage: "plus.circle")
+                        .foregroundStyle(TalthoPalette.copper)
+                }
+                ForEach(p.acp_agents) { a in
+                    HStack {
+                        Button {
+                            editingAcp = a
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(a.name).foregroundStyle(TalthoPalette.ink).font(.body.weight(.medium))
+                                Text(a.command).font(.system(.caption, design: .monospaced)).foregroundStyle(TalthoPalette.soft)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        Spacer()
+                        Button(role: .destructive) {
+                            confirmDeleteAcp = a
+                        } label: {
+                            Image(systemName: "trash").font(.caption)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .listRowBackground(TalthoPalette.raised)
+        }
+        .scrollContentBackground(.hidden)
+        .background(TalthoPalette.bg.ignoresSafeArea())
+        .navigationTitle(l.t("Aanbieders", "Providers"))
+        .task {
+            await store.loadSettings()
+            defaultProvider = p.default_provider
+            defaultModel = p.default_model
+            defaultEffort = p.default_effort
+            autoDiscover = p.auto_discover_local
+            scanHostsText = p.scan_hosts.joined(separator: "\n")
+        }
+        .sheet(isPresented: $creatingAcp) { AcpAgentEditorSheet(existing: nil) }
+        .sheet(item: $editingAcp) { a in AcpAgentEditorSheet(existing: a) }
+        .confirmationDialog(
+            l.t("ACP-agent verwijderen?", "Delete this ACP agent?"),
+            isPresented: Binding(get: { confirmDeleteAcp != nil }, set: { if !$0 { confirmDeleteAcp = nil } }),
+            titleVisibility: .visible
+        ) {
+            if let a = confirmDeleteAcp {
+                Button(l.t("Verwijderen", "Delete"), role: .destructive) {
+                    Task {
+                        if await store.runAction(.deleteAcpAgent(id: a.id, confirm: true), successToast: l.t("Verwijderd", "Deleted")) != nil {
+                            await store.refreshStart()
+                        }
+                    }
+                }
+            }
+            Button(l.t("Annuleer", "Cancel"), role: .cancel) {}
+        }
+    }
+}
+
+private struct AcpAgentEditorSheet: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    let existing: AcpAgent?
+    @State private var name: String = ""
+    @State private var description: String = ""
+    @State private var command: String = ""
+    @State private var argsText: String = ""
+    @State private var saving: Bool = false
+
+    private var l: L10n { store.l10n }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField(l.t("Naam", "Name"), text: $name)
+                    TextField(l.t("Beschrijving", "Description"), text: $description)
+                    TextField(l.t("Programma (command)", "Program (command)"), text: $command)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(l.t("Argumenten (één per regel)", "Arguments (one per line)")).font(.caption).foregroundStyle(TalthoPalette.faint)
+                        TextEditor(text: $argsText).font(.system(.caption, design: .monospaced)).frame(minHeight: 80)
+                    }
+                }
+                .listRowBackground(TalthoPalette.raised)
+            }
+            .scrollContentBackground(.hidden)
+            .background(TalthoPalette.bg.ignoresSafeArea())
+            .navigationTitle(existing == nil ? l.t("ACP-agent toevoegen", "Add ACP agent") : l.t("ACP-agent bewerken", "Edit ACP agent"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(l.t("Annuleer", "Cancel")) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(l.t("Bewaar", "Save")) {
+                        saving = true
+                        var a = existing ?? AcpAgent()
+                        a.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                        a.description = description
+                        a.command = command.trimmingCharacters(in: .whitespacesAndNewlines)
+                        a.args = argsText.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                        Task {
+                            defer { saving = false }
+                            if await store.runAction(.saveAcpAgent(a), successToast: l.t("Bewaard", "Saved")) != nil {
+                                await store.refreshStart()
+                                dismiss()
+                            }
+                        }
+                    }
+                    .disabled(saving || name.trimmingCharacters(in: .whitespaces).isEmpty || command.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .onAppear {
+                if let existing {
+                    name = existing.name
+                    description = existing.description
+                    command = existing.command
+                    argsText = existing.args.joined(separator: "\n")
+                }
+            }
+        }
+    }
+}
+
+// MARK: - 3. Personality
+
+struct PersonalitySettingsView: View {
+    @EnvironmentObject private var store: AppStore
+    @State private var p: PersonalitySettings = PersonalitySettings()
+    @State private var saving: Bool = false
+    private var l: L10n { store.l10n }
+
+    var body: some View {
+        Form {
+            Section(l.t("Basisstijl voor alle agents", "Baseline style for all agents")) {
+                Picker(l.t("Antwoordstijl", "Reply style"), selection: $p.answer_style) {
+                    Text(l.t("Natuurlijk", "Natural")).tag(AnswerStyle.natural)
+                    Text(l.t("Klassiek", "Classic")).tag(AnswerStyle.classic)
+                }
+                Toggle(l.t("Eigen gedrag delen met alle agents", "Share custom behaviour with all agents"), isOn: $p.own_behavior)
+                    .tint(TalthoPalette.copper)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(l.t("Over mij", "About me")).font(.caption).foregroundStyle(TalthoPalette.faint)
+                    TextEditor(text: $p.about_me).frame(minHeight: 88)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(l.t("Regels voor elke agent", "Rules for every agent")).font(.caption).foregroundStyle(TalthoPalette.faint)
+                    TextEditor(text: $p.rules).frame(minHeight: 140)
+                }
+                Button(l.t("Bewaar", "Save")) {
+                    saving = true
+                    Task {
+                        defer { saving = false }
+                        _ = await store.runAction(.savePersonality(p), successToast: l.t("Bewaard", "Saved"))
+                    }
+                }
+                .fontWeight(.semibold)
+                .foregroundStyle(TalthoPalette.copper)
+                .disabled(saving)
+            }
+            .listRowBackground(TalthoPalette.raised)
+        }
+        .scrollContentBackground(.hidden)
+        .background(TalthoPalette.bg.ignoresSafeArea())
+        .navigationTitle(l.t("Persoonlijkheid", "Personality"))
+        .task {
+            await store.loadSettings()
+            p = store.settings.personality
+        }
+    }
+}
+
+// MARK: - 4. Agent Defaults & Voices
+
+struct AgentDefaultsView: View {
+    @EnvironmentObject private var store: AppStore
+
+    @State private var d: AgentDefaults = AgentDefaults()
+    @State private var geminiKey: String = ""
+    @State private var speechStatusText: String = ""
+    @State private var confirmClearGemini: Bool = false
+    @State private var saving: Bool = false
+    @StateObject private var voice = VoiceController()
+
+    private var l: L10n { store.l10n }
+    private var localVoices: [AVSpeechSynthesisVoice] { VoiceController.localVoices() }
+
+    var body: some View {
+        Form {
+            Section(l.t("Threads en tijdzone", "Threads and time zone")) {
+                Picker(l.t("Tijdzone", "Time zone"), selection: $d.timezone) {
+                    Text("\(l.t("Automatisch", "Automatic")) (\(store.serverZone))").tag("")
+                    ForEach(TimeZone.knownTimeZoneIdentifiers.sorted(), id: \.self) { tz in
+                        Text(tz).tag(tz)
+                    }
+                }
+                Stepper(l.t("Threads tegelijk (0=auto): \(d.threads_total)", "Concurrent threads (0=auto): \(d.threads_total)"),
+                        value: $d.threads_total, in: 0...256)
+                Stepper(l.t("Parallel per agent: \(d.parallel_per_agent)", "Parallel per agent: \(d.parallel_per_agent)"),
+                        value: $d.parallel_per_agent, in: 1...64)
+                Stepper(l.t("Max. agents: \(d.max_agents)", "Max agents: \(d.max_agents)"),
+                        value: $d.max_agents, in: 1...10000, step: 5)
+                Toggle(l.t("Credits toestaan", "Allow credits"), isOn: $d.credits_enabled).tint(TalthoPalette.copper)
+                Stepper(l.t("Eerst vragen boven: \(d.ask_above_credits)", "Ask first above: \(d.ask_above_credits)"),
+                        value: $d.ask_above_credits, in: 0...1000000, step: 10)
+            }
+            .listRowBackground(TalthoPalette.raised)
+
+            Section(l.t("Gedrag", "Behaviour")) {
+                Toggle(l.t("Lokale scripts", "Local scripts"), isOn: $d.local_scripts).tint(TalthoPalette.copper)
+                Toggle(l.t("Nieuwe chats starten", "Start new chats"), isOn: $d.start_new_chats).tint(TalthoPalette.copper)
+                Toggle(l.t("Plan tonen voor lange taken", "Show a plan for long tasks"), isOn: $d.plan_before_long_tasks).tint(TalthoPalette.copper)
+                Picker(l.t("Tijdens het werk", "While working"), selection: $d.steer_while_working) {
+                    Text(l.t("Bijsturen", "Steer")).tag("steer")
+                    Text(l.t("Wachtrij", "Queue")).tag("queue")
+                    Text(l.t("Uit", "Off")).tag("off")
+                }
+                Toggle(l.t("Taltho vermelden in commits", "Credit Taltho in commits"), isOn: $d.include_in_commits).tint(TalthoPalette.copper)
+            }
+            .listRowBackground(TalthoPalette.raised)
+
+            Section(l.t("Spraak naar tekst", "Speech to text")) {
+                TextField("Model", text: $d.speech_to_text_model)
+                    .textInputAutocapitalization(.never)
+                Button(l.t("Spraakstatus controleren", "Check voice status")) {
+                    Task {
+                        if case .speechStatus(let st) = await store.runAction(.speechStatus) {
+                            speechStatusText = "\(localVoices.count) \(l.t("lokale iOS-stemmen", "local iOS voices")) · \(st.note)"
+                        }
+                    }
+                }
+                .foregroundStyle(TalthoPalette.copper)
+                if !speechStatusText.isEmpty {
+                    Text(speechStatusText).font(.caption).foregroundStyle(TalthoPalette.soft)
+                }
+            }
+            .listRowBackground(TalthoPalette.raised)
+
+            Section("Gemini Live") {
+                LabeledContent(l.t("Status", "Status"), value: d.gemini_key_set ? l.t("Opgeslagen", "Saved") : l.t("Niet ingesteld", "Not set"))
+                SecureField(l.t("Gemini API-sleutel", "Gemini API key"), text: $geminiKey)
+                HStack {
+                    Button(d.gemini_key_set ? l.t("Sleutel vervangen", "Replace key") : l.t("Bewaar sleutel", "Save key")) {
+                        Task {
+                            if await store.runAction(.setGeminiLiveKey(key: geminiKey), successToast: l.t("Sleutel bewaard", "Key saved")) != nil {
+                                geminiKey = ""
+                                d = store.settings.defaults
+                            }
+                        }
+                    }
+                    .foregroundStyle(TalthoPalette.copper)
+                    .disabled(geminiKey.isEmpty)
+                    Spacer()
+                    if d.gemini_key_set {
+                        Button(l.t("Verwijder", "Remove"), role: .destructive) {
+                            confirmClearGemini = true
+                        }
+                    }
+                }
+            }
+            .listRowBackground(TalthoPalette.raised)
+
+            if !store.agents.isEmpty {
+                Section(l.t("Agentstemmen op dit apparaat", "Per-agent voices on this device")) {
+                    if !localVoices.isEmpty {
+                        Button(l.t("Stemmen willekeurig verdelen", "Randomise voices")) {
+                            let shuffled = localVoices.shuffled()
+                            d.voices = store.agents.enumerated().map { idx, a in
+                                let name = shuffled[idx % shuffled.count].name
+                                return AgentVoice(agent: a.id, speech: name, answer: name)
+                            }
+                        }
+                        .foregroundStyle(TalthoPalette.copper)
+                    }
+
+                    ForEach(store.agents) { agent in
+                        let currentVoice = d.voices.first(where: { $0.agent == agent.id })?.answer ?? ""
+                        HStack {
+                            Picker(agent.name, selection: Binding(
+                                get: { currentVoice },
+                                set: { picked in
+                                    d.voices.removeAll { $0.agent == agent.id }
+                                    d.voices.append(AgentVoice(agent: agent.id, speech: picked, answer: picked))
+                                }
+                            )) {
+                                Text(l.t("Standaard", "Default")).tag("")
+                                ForEach(localVoices, id: \.identifier) { v in
+                                    Text("\(v.name) · \(v.language)").tag(v.name)
+                                }
+                            }
+                            if !localVoices.isEmpty {
+                                Button {
+                                    voice.speak(l.t("Welkom bij Taltho.", "Welcome to Taltho."), voiceName: currentVoice, language: store.language)
+                                } label: {
+                                    Image(systemName: "play.circle.fill")
+                                        .foregroundStyle(TalthoPalette.copper)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+                .listRowBackground(TalthoPalette.raised)
+            }
+
+            Section {
+                Button(l.t("Standaarden bewaren", "Save defaults")) {
+                    saving = true
+                    Task {
+                        defer { saving = false }
+                        if await store.runAction(.saveAgentDefaults(d), successToast: l.t("Bewaard", "Saved")) != nil {
+                            await store.refreshStart()
+                        }
+                    }
+                }
+                .fontWeight(.semibold)
+                .foregroundStyle(TalthoPalette.copper)
+                .disabled(saving)
+            }
+            .listRowBackground(TalthoPalette.raised)
+        }
+        .scrollContentBackground(.hidden)
+        .background(TalthoPalette.bg.ignoresSafeArea())
+        .navigationTitle(l.t("Standaarden voor agents", "Agent defaults"))
+        .task {
+            await store.loadSettings()
+            d = store.settings.defaults
+        }
+        .onDisappear { voice.stopSpeaking() }
+        .confirmationDialog(
+            l.t("Gemini-sleutel verwijderen?", "Remove Gemini key?"),
+            isPresented: $confirmClearGemini,
+            titleVisibility: .visible
+        ) {
+            Button(l.t("Verwijderen", "Remove"), role: .destructive) {
+                Task {
+                    if await store.runAction(.clearGeminiLiveKey, successToast: l.t("Verwijderd", "Removed")) != nil {
+                        d = store.settings.defaults
+                    }
+                }
+            }
+            Button(l.t("Annuleer", "Cancel"), role: .cancel) {}
+        }
+    }
+}
+
+// MARK: - 5. Memory Settings
+
+struct MemorySettingsView: View {
+    @EnvironmentObject private var store: AppStore
+    @State private var m: MemorySettings = MemorySettings()
+    @State private var saving: Bool = false
+    private var l: L10n { store.l10n }
+
+    var body: some View {
+        Form {
+            Section(l.t("Herinneringen en leren", "Memories and learning")) {
+                Stepper(l.t("Herinneringen per agent: \(m.memories_per_agent)", "Memories per agent: \(m.memories_per_agent)"),
+                        value: $m.memories_per_agent, in: 1...100000, step: 32)
+                Stepper(l.t("Controle na beurten (0=uit): \(m.review_every_turns)", "Turns between reviews (0=off): \(m.review_every_turns)"),
+                        value: $m.review_every_turns, in: 0...1000)
+                Stepper(l.t("Max. skills per agent: \(m.skills_per_agent)", "Max skills per agent: \(m.skills_per_agent)"),
+                        value: $m.skills_per_agent, in: 1...10000, step: 16)
+                Picker(l.t("Skills leren", "Learn skills"), selection: $m.skill_learning) {
+                    Text(l.t("Eerst vragen", "Ask first")).tag(SkillLearning.ask)
+                    Text(l.t("Automatisch", "Automatic")).tag(SkillLearning.auto)
+                    Text(l.t("Uit", "Off")).tag(SkillLearning.off)
+                }
+                Toggle(l.t("Leren van browsen", "Learn from browsing"), isOn: $m.learn_from_browser)
+                    .tint(TalthoPalette.copper)
+                Button(l.t("Bewaar", "Save")) {
+                    saving = true
+                    Task {
+                        defer { saving = false }
+                        _ = await store.runAction(.saveMemorySettings(m), successToast: l.t("Bewaard", "Saved"))
+                    }
+                }
+                .fontWeight(.semibold)
+                .foregroundStyle(TalthoPalette.copper)
+                .disabled(saving)
+            }
+            .listRowBackground(TalthoPalette.raised)
+
+            Section {
+                NavigationLink(l.t("Herinneringen beheren", "Manage memories")) { MemoryView() }
+                NavigationLink("Skills") { SkillsView() }
+            }
+            .listRowBackground(TalthoPalette.raised)
+        }
+        .scrollContentBackground(.hidden)
+        .background(TalthoPalette.bg.ignoresSafeArea())
+        .navigationTitle(l.t("Geheugen-instellingen", "Memory settings"))
+        .task {
+            await store.loadSettings()
+            m = store.settings.memory
+        }
+    }
+}
+
+// MARK: - 6. Browser Profiles
+
+struct BrowserProfilesView: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.openURL) private var openURL
+    @State private var editing: BrowserProfile?
+    @State private var creating: Bool = false
+    @State private var confirmDelete: BrowserProfile?
+
+    private var l: L10n { store.l10n }
+
+    var body: some View {
+        List {
+            Section(l.t("Browserprofielen", "Browser profiles")) {
+                if store.settings.browser_profiles.isEmpty {
+                    Text(l.t("Nog geen browserprofielen.", "No browser profiles yet.")).foregroundStyle(TalthoPalette.faint)
+                } else {
+                    ForEach(store.settings.browser_profiles) { profile in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(profile.name).font(.body.weight(.semibold))
+                                Spacer()
+                                Text(profile.enabled ? l.t("Actief", "Enabled") : l.t("Uit", "Disabled"))
+                                    .font(.caption2)
+                                    .foregroundStyle(profile.enabled ? TalthoPalette.ok : TalthoPalette.faint)
+                            }
+                            Text(store.agent(for: profile.agent)?.name ?? profile.agent)
+                                .font(.caption).foregroundStyle(TalthoPalette.soft)
+                            if !profile.proxy.isEmpty {
+                                Text("Proxy: \(profile.proxy)").font(.caption2).foregroundStyle(TalthoPalette.faint)
+                            }
+                            let matchingSites = store.settings.sites.filter { $0.agents.isEmpty || $0.agents.contains(profile.agent) }
+                            if profile.enabled && !matchingSites.isEmpty {
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 6) {
+                                        ForEach(matchingSites) { s in
+                                            if let url = TalthoHelpers.isSafeHTTPS(s.url) {
+                                                Button(s.name) { openURL(url) }
+                                                    .font(.caption2)
+                                                    .buttonStyle(.bordered)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            HStack {
+                                Button(l.t("Bewerken", "Edit")) { editing = profile }
+                                    .font(.caption.weight(.semibold)).foregroundStyle(TalthoPalette.copper)
+                                Spacer()
+                                Button(role: .destructive) { confirmDelete = profile } label: {
+                                    Image(systemName: "trash").font(.caption)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.vertical, 3)
+                    }
+                }
+            }
+            .listRowBackground(TalthoPalette.raised)
+        }
+        .scrollContentBackground(.hidden)
+        .background(TalthoPalette.bg.ignoresSafeArea())
+        .navigationTitle(l.t("Browserprofielen", "Browser profiles"))
+        .toolbar {
+            if !store.agents.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { creating = true } label: { Image(systemName: "plus").foregroundStyle(TalthoPalette.copper) }
+                }
+            }
+        }
+        .task { await store.loadSettings() }
+        .sheet(isPresented: $creating) { BrowserProfileEditorSheet(existing: nil) }
+        .sheet(item: $editing) { p in BrowserProfileEditorSheet(existing: p) }
+        .confirmationDialog(
+            l.t("Browserprofiel verwijderen?", "Delete browser profile?"),
+            isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
+            titleVisibility: .visible
+        ) {
+            if let p = confirmDelete {
+                Button(l.t("Verwijderen", "Delete"), role: .destructive) {
+                    Task { _ = await store.runAction(.deleteBrowserProfile(id: p.id, confirm: true), successToast: l.t("Verwijderd", "Deleted")) }
+                }
+            }
+            Button(l.t("Annuleer", "Cancel"), role: .cancel) {}
+        }
+    }
+}
+
+private struct BrowserProfileEditorSheet: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    let existing: BrowserProfile?
+    @State private var p: BrowserProfile = BrowserProfile()
+    @State private var saving: Bool = false
+    private var l: L10n { store.l10n }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField(l.t("Naam", "Name"), text: $p.name)
+                    Picker("Agent", selection: $p.agent) {
+                        Text(l.t("Kies een agent", "Choose an agent")).tag("")
+                        ForEach(store.agents) { a in Text(a.name).tag(a.id) }
+                    }
+                    TextField(l.t("Proxy (zonder wachtwoord)", "Proxy (without password)"), text: $p.proxy)
+                        .textInputAutocapitalization(.never)
+                    TextField("User agent", text: $p.user_agent)
+                        .textInputAutocapitalization(.never)
+                    Toggle(l.t("Actief", "Enabled"), isOn: $p.enabled).tint(TalthoPalette.copper)
+                }
+                .listRowBackground(TalthoPalette.raised)
+            }
+            .scrollContentBackground(.hidden)
+            .background(TalthoPalette.bg.ignoresSafeArea())
+            .navigationTitle(existing == nil ? l.t("Nieuw profiel", "New profile") : l.t("Profiel bewerken", "Edit profile"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(l.t("Annuleer", "Cancel")) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(l.t("Bewaar", "Save")) {
+                        saving = true
+                        Task {
+                            defer { saving = false }
+                            if await store.runAction(.saveBrowserProfile(p), successToast: l.t("Bewaard", "Saved")) != nil {
+                                dismiss()
+                            }
+                        }
+                    }
+                    .disabled(saving || p.name.trimmingCharacters(in: .whitespaces).isEmpty || p.agent.isEmpty)
+                }
+            }
+            .onAppear {
+                p = existing ?? BrowserProfile(agent: store.agents.first?.id ?? "", enabled: true)
+            }
+        }
+    }
+}
+
+// MARK: - 7. Sites
+
+struct SitesSettingsView: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.openURL) private var openURL
+    @State private var editing: Site?
+    @State private var creating: Bool = false
+    @State private var confirmDelete: Site?
+    @State private var matchedLoginsBySite: [String: [VaultItem]] = [:]
+
+    private var l: L10n { store.l10n }
+
+    var body: some View {
+        List {
+            Section {
+                Text(l.t("Websites die agents als vaste verwijzing in hun instructies krijgen.",
+                         "Websites that agents receive as standing references in their instructions."))
+                    .font(.caption).foregroundStyle(TalthoPalette.soft)
+            }
+            .listRowBackground(TalthoPalette.raised)
+
+            Section("Sites") {
+                if store.settings.sites.isEmpty {
+                    Text(l.t("Nog geen sites.", "No sites yet.")).foregroundStyle(TalthoPalette.faint)
+                } else {
+                    ForEach(store.settings.sites) { site in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(site.name).font(.body.weight(.semibold))
+                            Text(site.url).font(.caption).foregroundStyle(TalthoPalette.copper)
+                            if !site.note.isEmpty {
+                                Text(site.note).font(.caption).foregroundStyle(TalthoPalette.soft)
+                            }
+                            if let matches = matchedLoginsBySite[site.id] {
+                                Text(matches.isEmpty
+                                     ? l.t("Geen bijpassende logins in kluis.", "No matching vault logins.")
+                                     : matches.map { "\($0.name) (\($0.username))" }.joined(separator: ", "))
+                                    .font(.caption2).foregroundStyle(TalthoPalette.faint)
+                            }
+                            HStack(spacing: 12) {
+                                if let url = TalthoHelpers.isSafeHTTPS(site.url) {
+                                    Button(l.t("Openen", "Open")) { openURL(url) }
+                                        .foregroundStyle(TalthoPalette.copper)
+                                }
+                                Button(l.t("Logins", "Logins")) { findLogins(for: site) }
+                                Button(l.t("Bewerken", "Edit")) { editing = site }
+                                Spacer()
+                                Button(role: .destructive) { confirmDelete = site } label: {
+                                    Image(systemName: "trash")
+                                }
+                            }
+                            .font(.caption.weight(.semibold))
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+            }
+            .listRowBackground(TalthoPalette.raised)
+        }
+        .scrollContentBackground(.hidden)
+        .background(TalthoPalette.bg.ignoresSafeArea())
+        .navigationTitle("Sites")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { creating = true } label: { Image(systemName: "plus").foregroundStyle(TalthoPalette.copper) }
+            }
+        }
+        .task { await store.loadSettings() }
+        .sheet(isPresented: $creating) { SiteEditorSheet(existing: nil) }
+        .sheet(item: $editing) { s in SiteEditorSheet(existing: s) }
+        .confirmationDialog(
+            l.t("Site verwijderen?", "Delete this site?"),
+            isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
+            titleVisibility: .visible
+        ) {
+            if let s = confirmDelete {
+                Button(l.t("Verwijderen", "Delete"), role: .destructive) {
+                    Task { _ = await store.runAction(.deleteSite(id: s.id, confirm: true), successToast: l.t("Verwijderd", "Deleted")) }
+                }
+            }
+            Button(l.t("Annuleer", "Cancel"), role: .cancel) {}
+        }
+    }
+
+    private func findLogins(for site: Site) {
+        guard let host = URL(string: site.url)?.host?.lowercased() else { return }
+        Task {
+            if case .vaultItems(let items) = try? await store.askRaw(.vaultItems) {
+                matchedLoginsBySite[site.id] = items.filter {
+                    $0.kind == .login && URL(string: $0.url)?.host?.lowercased() == host
+                }
+            }
+        }
+    }
+}
+
+private struct SiteEditorSheet: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    let existing: Site?
+    @State private var s: Site = Site()
+    @State private var saving: Bool = false
+    private var l: L10n { store.l10n }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField(l.t("Naam", "Name"), text: $s.name)
+                    TextField("URL (https://...)", text: $s.url)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(l.t("Notitie", "Note")).font(.caption).foregroundStyle(TalthoPalette.faint)
+                        TextEditor(text: $s.note).frame(minHeight: 72)
+                    }
+                }
+                .listRowBackground(TalthoPalette.raised)
+
+                Section(l.t("Tonen aan (leeg = alle agents)", "Show to (empty = all agents)")) {
+                    ForEach(store.agents) { a in
+                        Toggle(a.name, isOn: Binding(
+                            get: { s.agents.contains(a.id) },
+                            set: { on in
+                                if on { if !s.agents.contains(a.id) { s.agents.append(a.id) } }
+                                else { s.agents.removeAll { $0 == a.id } }
+                            }
+                        ))
+                        .tint(TalthoPalette.copper)
+                    }
+                }
+                .listRowBackground(TalthoPalette.raised)
+            }
+            .scrollContentBackground(.hidden)
+            .background(TalthoPalette.bg.ignoresSafeArea())
+            .navigationTitle(existing == nil ? l.t("Site toevoegen", "Add site") : l.t("Site bewerken", "Edit site"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(l.t("Annuleer", "Cancel")) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(l.t("Bewaar", "Save")) {
+                        saving = true
+                        Task {
+                            defer { saving = false }
+                            if await store.runAction(.saveSite(s), successToast: l.t("Bewaard", "Saved")) != nil { dismiss() }
+                        }
+                    }
+                    .disabled(saving || s.name.trimmingCharacters(in: .whitespaces).isEmpty || s.url.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .onAppear { s = existing ?? Site() }
+        }
+    }
+}
+
+// MARK: - 8. Members
+
+struct MembersSettingsView: View {
+    @EnvironmentObject private var store: AppStore
+    @State private var editing: Member?
+    @State private var confirmDelete: Member?
+    private var l: L10n { store.l10n }
+
+    var body: some View {
+        List {
+            Section(l.t("Leden", "Members")) {
+                ForEach(store.settings.members) { member in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(member.name).font(.body.weight(.semibold))
+                            if member.owner {
+                                Text(l.t("Eigenaar", "Owner")).font(.caption).foregroundStyle(TalthoPalette.copper)
+                            } else {
+                                let roleLabel = member.active
+                                    ? (member.role == "member" ? l.t("Chatten", "Chat") : l.t("Alleen lezen", "Read only"))
+                                    : l.t("Inactief", "Inactive")
+                                Text("\(roleLabel) · \(member.allowed_agents.count) agents")
+                                    .font(.caption).foregroundStyle(TalthoPalette.soft)
+                            }
+                        }
+                        Spacer()
+                        if !member.owner {
+                            Button(l.t("Bewerk", "Edit")) { editing = member }
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(TalthoPalette.copper)
+                                .buttonStyle(.plain)
+                            Button(role: .destructive) { confirmDelete = member } label: {
+                                Image(systemName: "trash").font(.caption)
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.leading, 8)
+                        }
+                    }
+                }
+            }
+            .listRowBackground(TalthoPalette.raised)
+        }
+        .scrollContentBackground(.hidden)
+        .background(TalthoPalette.bg.ignoresSafeArea())
+        .navigationTitle(l.t("Leden", "Members"))
+        .task { await store.loadSettings() }
+        .refreshable { await store.loadSettings() }
+        .sheet(item: $editing) { m in MemberEditorSheet(member: m) }
+        .confirmationDialog(
+            l.t("Lid verwijderen? Het account, sessies en eigen chats verdwijnen.", "Delete member? Their account, sessions and personal chats will be lost."),
+            isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
+            titleVisibility: .visible
+        ) {
+            if let m = confirmDelete {
+                Button(l.t("Verwijderen", "Delete"), role: .destructive) {
+                    Task {
+                        if await store.runAction(.deleteMember(id: m.id, confirm: true), successToast: l.t("Lid verwijderd", "Member deleted")) != nil {
+                            await store.loadSettings()
+                        }
+                    }
+                }
+            }
+            Button(l.t("Annuleer", "Cancel"), role: .cancel) {}
+        }
+    }
+}
+
+private struct MemberEditorSheet: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    let member: Member
+    @State private var name: String = ""
+    @State private var role: String = "viewer"
+    @State private var active: Bool = true
+    @State private var allowedAgents: Set<String> = []
+    @State private var saving: Bool = false
+    private var l: L10n { store.l10n }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField(l.t("Naam", "Name"), text: $name)
+                    Picker(l.t("Rol", "Role"), selection: $role) {
+                        Text(l.t("Alleen lezen", "Read only")).tag("viewer")
+                        Text(l.t("Chatten", "Chat")).tag("member")
+                    }
+                    Toggle(l.t("Actief", "Active"), isOn: $active).tint(TalthoPalette.copper)
+                }
+                .listRowBackground(TalthoPalette.raised)
+
+                Section(l.t("Toegang tot agents", "Agent access")) {
+                    ForEach(store.agents) { a in
+                        Toggle(a.name, isOn: Binding(
+                            get: { allowedAgents.contains(a.id) },
+                            set: { on in if on { allowedAgents.insert(a.id) } else { allowedAgents.remove(a.id) } }
+                        ))
+                        .tint(TalthoPalette.copper)
+                    }
+                }
+                .listRowBackground(TalthoPalette.raised)
+            }
+            .scrollContentBackground(.hidden)
+            .background(TalthoPalette.bg.ignoresSafeArea())
+            .navigationTitle(member.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(l.t("Annuleer", "Cancel")) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(l.t("Bewaar", "Save")) {
+                        saving = true
+                        let edit = MemberEdit(id: member.id, name: name.trimmingCharacters(in: .whitespaces), role: role, active: active, allowed_agents: Array(allowedAgents))
+                        Task {
+                            defer { saving = false }
+                            if await store.runAction(.saveMember(edit), successToast: l.t("Toegang gewijzigd", "Access updated")) != nil {
+                                await store.loadSettings()
+                                dismiss()
+                            }
+                        }
+                    }
+                    .disabled(saving || name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .onAppear {
+                name = member.name
+                role = member.role
+                active = member.active
+                allowedAgents = Set(member.allowed_agents)
+            }
+        }
+    }
+}
+
+// MARK: - 9. Roles & Permissions
+
+struct RolesSettingsView: View {
+    @EnvironmentObject private var store: AppStore
+    @State private var editing: Role?
+    @State private var creating: Bool = false
+    @State private var confirmDelete: Role?
+    private var l: L10n { store.l10n }
+
+    var body: some View {
+        List {
+            Section {
+                Text(l.t("Per agent geldt het hoogste recht uit alle rollen.", "The highest permission across roles wins per agent."))
+                    .font(.caption).foregroundStyle(TalthoPalette.soft)
+            }
+            .listRowBackground(TalthoPalette.raised)
+
+            Section(l.t("Rollen", "Roles")) {
+                ForEach(store.settings.roles) { role in
+                    HStack {
+                        Button { editing = role } label: {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(role.name).font(.body.weight(.semibold)).foregroundStyle(TalthoPalette.ink)
+                                if !role.description.isEmpty {
+                                    Text(role.description).font(.caption).foregroundStyle(TalthoPalette.soft)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        Spacer()
+                        if !role.builtin {
+                            Button(role: .destructive) { confirmDelete = role } label: {
+                                Image(systemName: "trash").font(.caption)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            .listRowBackground(TalthoPalette.raised)
+        }
+        .scrollContentBackground(.hidden)
+        .background(TalthoPalette.bg.ignoresSafeArea())
+        .navigationTitle(l.t("Machtigingen", "Permissions"))
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { creating = true } label: { Image(systemName: "plus").foregroundStyle(TalthoPalette.copper) }
+            }
+        }
+        .task { await store.loadSettings() }
+        .sheet(isPresented: $creating) { RoleEditorSheet(existing: nil) }
+        .sheet(item: $editing) { r in RoleEditorSheet(existing: r) }
+        .confirmationDialog(
+            l.t("Rol verwijderen?", "Delete this role?"),
+            isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
+            titleVisibility: .visible
+        ) {
+            if let r = confirmDelete {
+                Button(l.t("Verwijderen", "Delete"), role: .destructive) {
+                    Task {
+                        if await store.runAction(.deleteRole(id: r.id, confirm: true), successToast: l.t("Verwijderd", "Deleted")) != nil {
+                            await store.loadSettings()
+                        }
+                    }
+                }
+            }
+            Button(l.t("Annuleer", "Cancel"), role: .cancel) {}
+        }
+    }
+}
+
+private struct RoleEditorSheet: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    let existing: Role?
+    @State private var role: Role = Role()
+    @State private var accessByAgent: [String: RoleAccess] = [:]
+    @State private var saving: Bool = false
+    private var l: L10n { store.l10n }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField(l.t("Naam", "Name"), text: $role.name)
+                    TextField(l.t("Beschrijving", "Description"), text: $role.description)
+                }
+                .listRowBackground(TalthoPalette.raised)
+
+                Section(l.t("Rechten per agent", "Permissions per agent")) {
+                    ForEach(store.agents) { a in
+                        Picker(a.name, selection: Binding(
+                            get: { accessByAgent[a.id] ?? RoleAccess.none },
+                            set: { accessByAgent[a.id] = $0 }
+                        )) {
+                            Text(l.t("Geen toegang", "No access")).tag(RoleAccess.none)
+                            Text(l.t("Kan chatten", "Can chat")).tag(RoleAccess.chat)
+                            Text(l.t("Kan beheren", "Can manage")).tag(RoleAccess.manage)
+                        }
+                    }
+                }
+                .listRowBackground(TalthoPalette.raised)
+            }
+            .scrollContentBackground(.hidden)
+            .background(TalthoPalette.bg.ignoresSafeArea())
+            .navigationTitle(existing == nil ? l.t("Rol maken", "Create role") : role.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(l.t("Annuleer", "Cancel")) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(l.t("Bewaar", "Save")) {
+                        saving = true
+                        var toSave = role
+                        toSave.agents = store.agents.map { AgentAccess(agent: $0.id, access: accessByAgent[$0.id] ?? .none) }
+                        Task {
+                            defer { saving = false }
+                            if await store.runAction(.saveRole(toSave), successToast: l.t("Rol bewaard", "Role saved")) != nil {
+                                await store.loadSettings()
+                                dismiss()
+                            }
+                        }
+                    }
+                    .disabled(saving || role.name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .onAppear {
+                role = existing ?? Role()
+                for entry in role.agents { accessByAgent[entry.agent] = entry.access }
+            }
+        }
+    }
+}
+
+// MARK: - 10. MCP Access
+
+struct McpAccessView: View {
+    @EnvironmentObject private var store: AppStore
+    @State private var enabled: Bool = false
+    @State private var rules: [McpRule] = []
+    @State private var editing: McpRule?
+    @State private var creating: Bool = false
+    private var l: L10n { store.l10n }
+
+    var body: some View {
+        List {
+            Section {
+                Toggle(l.t("MCP-toegang inschakelen", "Enable MCP access"), isOn: $enabled)
+                    .tint(TalthoPalette.copper)
+                    .onChange(of: enabled) { _, val in
+                        saveMcp(enabled: val, rules: rules)
+                    }
+            }
+            .listRowBackground(TalthoPalette.raised)
+
+            Section(l.t("MCP-regels", "MCP rules")) {
+                if rules.isEmpty {
+                    Text(l.t("Nog geen MCP-regels.", "No MCP rules yet.")).foregroundStyle(TalthoPalette.faint)
+                } else {
+                    ForEach(rules) { rule in
+                        HStack {
+                            Button { editing = rule } label: {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(rule.name).font(.body.weight(.semibold)).foregroundStyle(TalthoPalette.ink)
+                                    Text("\(rule.server) · \(rule.access.rawValue)").font(.caption).foregroundStyle(TalthoPalette.soft)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            Spacer()
+                            Button(role: .destructive) {
+                                let updated = rules.filter { $0.id != rule.id }
+                                rules = updated
+                                saveMcp(enabled: enabled, rules: updated)
+                            } label: {
+                                Image(systemName: "trash").font(.caption)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            .listRowBackground(TalthoPalette.raised)
+        }
+        .scrollContentBackground(.hidden)
+        .background(TalthoPalette.bg.ignoresSafeArea())
+        .navigationTitle(l.t("MCP-toegang", "MCP access"))
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { creating = true } label: { Image(systemName: "plus").foregroundStyle(TalthoPalette.copper) }
+            }
+        }
+        .task {
+            await store.loadSettings()
+            enabled = store.settings.mcp_access.enabled
+            rules = store.settings.mcp_access.rules
+        }
+        .sheet(isPresented: $creating) {
+            McpRuleEditorSheet(existing: nil) { saved in
+                var updated = rules
+                updated.append(saved)
+                rules = updated
+                saveMcp(enabled: enabled, rules: updated)
+            }
+        }
+        .sheet(item: $editing) { rule in
+            McpRuleEditorSheet(existing: rule) { saved in
+                var updated = rules.filter { $0.id != saved.id }
+                updated.append(saved)
+                rules = updated
+                saveMcp(enabled: enabled, rules: updated)
+            }
+        }
+    }
+
+    private func saveMcp(enabled: Bool, rules: [McpRule]) {
+        Task {
+            let s = McpAccessSettings(enabled: enabled, rules: rules, updated: store.settings.mcp_access.updated)
+            _ = await store.runAction(.saveMcpAccess(s), successToast: l.t("MCP bewaard", "MCP saved"))
+        }
+    }
+}
+
+private struct McpRuleEditorSheet: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    let existing: McpRule?
+    let onSave: (McpRule) -> Void
+    @State private var rule: McpRule = McpRule()
+    private var l: L10n { store.l10n }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField(l.t("Naam", "Name"), text: $rule.name)
+                    TextField("Server", text: $rule.server).textInputAutocapitalization(.never)
+                    Picker(l.t("Toegang", "Access"), selection: $rule.access) {
+                        Text(l.t("Geen toegang", "No access")).tag(RoleAccess.none)
+                        Text(l.t("Kan chatten", "Can chat")).tag(RoleAccess.chat)
+                        Text(l.t("Kan beheren", "Can manage")).tag(RoleAccess.manage)
+                    }
+                }
+                .listRowBackground(TalthoPalette.raised)
+
+                Section(l.t("Agents met toegang", "Allowed agents")) {
+                    ForEach(store.agents) { a in
+                        Toggle(a.name, isOn: Binding(
+                            get: { rule.agents.contains(a.id) },
+                            set: { on in
+                                if on { if !rule.agents.contains(a.id) { rule.agents.append(a.id) } }
+                                else { rule.agents.removeAll { $0 == a.id } }
+                            }
+                        ))
+                        .tint(TalthoPalette.copper)
+                    }
+                }
+                .listRowBackground(TalthoPalette.raised)
+            }
+            .scrollContentBackground(.hidden)
+            .background(TalthoPalette.bg.ignoresSafeArea())
+            .navigationTitle(existing == nil ? l.t("MCP-regel toevoegen", "Add MCP rule") : rule.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(l.t("Annuleer", "Cancel")) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(l.t("Bewaar", "Save")) {
+                        var out = rule
+                        if out.id.isEmpty { out.id = UUID().uuidString }
+                        onSave(out)
+                        dismiss()
+                    }
+                    .disabled(rule.name.trimmingCharacters(in: .whitespaces).isEmpty || rule.server.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .onAppear { rule = existing ?? McpRule() }
+        }
+    }
+}
+
+// MARK: - 11. Audit Log
+
+struct AuditLogView: View {
+    @EnvironmentObject private var store: AppStore
+    @State private var query: String = ""
+    @State private var actionFilter: String = ""
+    @State private var entries: [AuditEntry] = []
+    @State private var knownActions: [String] = []
+    @State private var hasMore: Bool = false
+    @State private var loading: Bool = false
+
+    private var l: L10n { store.l10n }
+
+    var body: some View {
+        List {
+            if !knownActions.isEmpty {
+                Section {
+                    Picker(l.t("Actie", "Action"), selection: $actionFilter) {
+                        Text(l.t("Alle wijzigingen", "All changes")).tag("")
+                        ForEach(knownActions, id: \.self) { act in Text(act).tag(act) }
+                    }
+                    .onChange(of: actionFilter) { _, _ in Task { await load(append: false) } }
+                }
+                .listRowBackground(TalthoPalette.raised)
+            }
+
+            Section {
+                if entries.isEmpty && !loading {
+                    Text(l.t("Geen auditregels gevonden.", "No audit entries found.")).foregroundStyle(TalthoPalette.faint)
+                } else {
+                    ForEach(entries) { entry in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("\(entry.action) · \(entry.target)")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(TalthoPalette.ink)
+                                Spacer()
+                                Text(TalthoFormat.moment(entry.at, locale: l.locale))
+                                    .font(.caption2)
+                                    .foregroundStyle(TalthoPalette.faint)
+                            }
+                            Text("\(entry.actor) · \(entry.before) -> \(entry.after)")
+                                .font(.caption)
+                                .foregroundStyle(TalthoPalette.soft)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+                if hasMore {
+                    Button(l.t("Meer laden", "Load more")) {
+                        Task { await load(append: true) }
+                    }
+                    .foregroundStyle(TalthoPalette.copper)
+                    .disabled(loading)
+                }
+            }
+            .listRowBackground(TalthoPalette.raised)
+        }
+        .scrollContentBackground(.hidden)
+        .background(TalthoPalette.bg.ignoresSafeArea())
+        .navigationTitle(l.t("Auditlog", "Audit log"))
+        .searchable(text: $query, prompt: l.t("Zoeken in auditlog", "Search audit log"))
+        .onSubmit(of: .search) { Task { await load(append: false) } }
+        .task { await load(append: false) }
+        .refreshable { await load(append: false) }
+    }
+
+    private func load(append: Bool) async {
+        loading = true
+        defer { loading = false }
+        let cursor = append ? entries.last?.at : nil
+        if case .audit(let page) = try? await store.askRaw(.audit(query: query, action: actionFilter, before: cursor, limit: 50)) {
+            if append { entries.append(contentsOf: page.entries) }
+            else { entries = page.entries }
+            hasMore = page.more
+            for e in page.entries where !knownActions.contains(e.action) {
+                knownActions.append(e.action)
+            }
+            knownActions.sort()
+        }
+    }
+}
+
+// MARK: - 12. Storage & Cleanup
+
+struct StorageSettingsView: View {
+    @EnvironmentObject private var store: AppStore
+
+    @State private var s: StorageSettings = StorageSettings()
+    @State private var preview: StorageCleanupPreview?
+    @State private var confirmApply: Bool = false
+    @State private var busy: Bool = false
+
+    private var l: L10n { store.l10n }
+    private var view: StorageView { store.settings.storage }
+
+    var body: some View {
+        Form {
+            Section(store.serverDisplayName) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(TalthoFormat.bytes(view.total_bytes)).font(.title3.weight(.bold))
+                        let freeText = view.disk_free_bytes > 0
+                            ? "\(TalthoFormat.bytes(view.disk_free_bytes)) \(l.t("vrij", "free"))"
+                            : l.t("Vrije ruimte onbekend", "Free space unknown")
+                        Text(freeText).font(.caption).foregroundStyle(TalthoPalette.soft)
+                    }
+                    Spacer()
+                    Button(l.t("Opnieuw meten", "Measure again")) {
+                        Task { _ = await store.runAction(.remeasureStorage, successToast: l.t("Gemeten", "Measured")) }
+                    }
+                    .foregroundStyle(TalthoPalette.copper)
+                }
+
+                ForEach(view.categories) { cat in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(cat.name)
+                            Spacer()
+                            Text(TalthoFormat.bytes(cat.bytes)).font(.caption).foregroundStyle(TalthoPalette.soft)
+                        }
+                        ProgressView(value: Double(cat.bytes), total: Double(max(view.total_bytes, cat.bytes, 1)))
+                            .tint(TalthoPalette.copper)
+                    }
+                }
+            }
+            .listRowBackground(TalthoPalette.raised)
+
+            Section(l.t("Opruimbeleid", "Retention policy")) {
+                Stepper(l.t("Ouder dan \(s.cleanup_after_hours) uur", "Older than \(s.cleanup_after_hours) hours"),
+                        value: $s.cleanup_after_hours, in: 1...8760)
+                Toggle(l.t("Automatisch opruimen", "Automatic cleanup"), isOn: $s.auto_cleanup).tint(TalthoPalette.copper)
+                Button(l.t("Beleid bewaren", "Save policy")) {
+                    Task { _ = await store.runAction(.saveStorageSettings(s), successToast: l.t("Bewaard", "Saved")) }
+                }
+                .foregroundStyle(TalthoPalette.copper)
+
+                Button(l.t("Opruimvoorstel bekijken", "Preview cleanup")) {
+                    busy = true
+                    Task {
+                        defer { busy = false }
+                        if case .storagePreview(let p) = await store.runAction(.previewStorageCleanup) {
+                            preview = p
+                        }
+                    }
+                }
+                .foregroundStyle(TalthoPalette.copper)
+                .disabled(busy)
+
+                if let p = preview {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("\(l.t("Mogelijk vrij:", "Potential savings:")) \(TalthoFormat.bytes(p.planned_bytes))")
+                            .font(.subheadline.weight(.semibold))
+                        if !p.note.isEmpty { Text(p.note).font(.caption).foregroundStyle(TalthoPalette.soft) }
+                        if p.candidates.isEmpty {
+                            Text(l.t("Geen kandidaten om op te ruimen.", "Nothing eligible for cleanup.")).font(.caption).foregroundStyle(TalthoPalette.faint)
+                        } else {
+                            ForEach(p.candidates.prefix(20)) { c in
+                                LabeledContent(c.name, value: TalthoFormat.bytes(c.bytes))
+                                    .font(.caption)
+                            }
+                            Button(role: .destructive) {
+                                confirmApply = true
+                            } label: {
+                                Text(l.t("Selectie definitief wissen (\(p.candidates.count) items)", "Delete listed items (\(p.candidates.count))"))
+                                    .fontWeight(.semibold)
+                            }
+                        }
+                    }
+                }
+            }
+            .listRowBackground(TalthoPalette.raised)
+
+            if !view.agents.isEmpty {
+                Section("Agents") {
+                    ForEach(view.agents) { a in
+                        LabeledContent(a.name, value: "\(TalthoFormat.bytes(a.bytes)) · \(a.files) \(l.t("bestanden", "files")) · \(a.chats) chats")
+                    }
+                }
+                .listRowBackground(TalthoPalette.raised)
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(TalthoPalette.bg.ignoresSafeArea())
+        .navigationTitle(l.t("Opslag", "Storage"))
+        .task {
+            await store.loadSettings()
+            s = store.settings.storage.settings
+        }
+        .confirmationDialog(
+            l.t("Definitief wissen? Ook vermelde agentmappen in de prullenbak gaan verloren.", "Delete permanently? Listed agent folders in trash will also be lost."),
+            isPresented: $confirmApply,
+            titleVisibility: .visible
+        ) {
+            if let p = preview {
+                Button(l.t("Definitief wissen", "Delete permanently"), role: .destructive) {
+                    Task {
+                        if case .storageCleanup(let res) = await store.runAction(.applyStorageCleanup(preview_id: p.id, confirm: true)) {
+                            preview = nil
+                            await store.loadSettings()
+                            store.showToast("\(TalthoFormat.bytes(res.freed_bytes)) \(l.t("vrijgemaakt", "freed")) · \(res.removed) \(l.t("gewist", "deleted"))")
+                        }
+                    }
+                }
+            }
+            Button(l.t("Annuleer", "Cancel"), role: .cancel) {}
+        }
+    }
+}
+
+// MARK: - 13. Google Apps
+
+struct GoogleAppsView: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.openURL) private var openURL
+    @State private var enabled: Bool = false
+    private var l: L10n { store.l10n }
+
+    var body: some View {
+        Form {
+            Section("Google") {
+                Text(l.t("Opent je eigen Google-sessie in Safari. Agents krijgen geen toegang.",
+                         "Opens your own Google session in Safari. Agents receive no access."))
+                    .font(.caption).foregroundStyle(TalthoPalette.faint)
+                Toggle(l.t("Google-apps tonen", "Show Google apps"), isOn: $enabled)
+                    .tint(TalthoPalette.copper)
+                    .onChange(of: enabled) { _, val in
+                        Task {
+                            _ = await store.runAction(.saveGoogleApps(GoogleAppsSettings(enabled: val, updated: store.settings.google_apps.updated)), successToast: l.t("Bewaard", "Saved"))
+                        }
+                    }
+            }
+            .listRowBackground(TalthoPalette.raised)
+
+            if enabled {
+                Section(l.t("Openen in browser", "Open in browser")) {
+                    Button("Gmail") { if let u = URL(string: "https://mail.google.com/") { openURL(u) } }.foregroundStyle(TalthoPalette.copper)
+                    Button("Google Calendar") { if let u = URL(string: "https://calendar.google.com/") { openURL(u) } }.foregroundStyle(TalthoPalette.copper)
+                    Button("Google Drive") { if let u = URL(string: "https://drive.google.com/") { openURL(u) } }.foregroundStyle(TalthoPalette.copper)
+                }
+                .listRowBackground(TalthoPalette.raised)
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(TalthoPalette.bg.ignoresSafeArea())
+        .navigationTitle(l.t("Google-apps", "Google apps"))
+        .task {
+            await store.loadSettings()
+            enabled = store.settings.google_apps.enabled
+        }
+    }
+}
+
+// MARK: - 14. Updates
+
+struct UpdatesSettingsView: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.openURL) private var openURL
+    @State private var checkOnStart: Bool = false
+    @State private var checking: Bool = false
+    private var l: L10n { store.l10n }
+    private var u: UpdateView { store.settings.updates }
+
+    var body: some View {
+        Form {
+            Section(store.serverDisplayName) {
+                LabeledContent(l.t("Serverversie", "Server version"), value: u.current_version.isEmpty ? store.serverVersion : u.current_version)
+                if !u.latest_version.isEmpty {
+                    LabeledContent(u.update_available ? l.t("Nieuwe versie", "New version") : l.t("Laatste versie", "Latest version"), value: u.latest_version)
+                }
+                if let checked = u.checked_at {
+                    LabeledContent(l.t("Laatst gecontroleerd", "Last checked"), value: TalthoFormat.moment(checked, locale: l.locale))
+                }
+                if !u.check_error.isEmpty {
+                    Text(u.check_error).font(.caption).foregroundStyle(TalthoPalette.bad)
+                }
+                if !u.detail.isEmpty {
+                    Text(u.detail).font(.caption).foregroundStyle(TalthoPalette.faint)
+                }
+                Button {
+                    checking = true
+                    Task {
+                        defer { checking = false }
+                        _ = await store.runAction(.checkUpdates, successToast: l.t("Versie gecontroleerd", "Version checked"))
+                    }
+                } label: {
+                    HStack {
+                        Text(l.t("Versie controleren", "Check version")).foregroundStyle(TalthoPalette.copper)
+                        Spacer()
+                        if checking { ProgressView().controlSize(.small) }
+                    }
+                }
+                .disabled(checking)
+
+                if u.check_error.isEmpty, let url = TalthoHelpers.isSafeHTTPS(u.release_url) {
+                    Button(l.t("Release-informatie openen", "Open release notes")) { openURL(url) }
+                        .foregroundStyle(TalthoPalette.copper)
+                }
+            }
+            .listRowBackground(TalthoPalette.raised)
+
+            Section(l.t("Voorkeur", "Preference")) {
+                Toggle(l.t("Bij opstarten controleren", "Check at startup"), isOn: $checkOnStart)
+                    .tint(TalthoPalette.copper)
+                    .onChange(of: checkOnStart) { _, val in
+                        Task {
+                            _ = await store.runAction(.saveUpdateSettings(UpdateSettings(check_on_start: val, updated: u.settings.updated)), successToast: l.t("Bewaard", "Saved"))
+                        }
+                    }
+            }
+            .listRowBackground(TalthoPalette.raised)
+        }
+        .scrollContentBackground(.hidden)
+        .background(TalthoPalette.bg.ignoresSafeArea())
+        .navigationTitle("Updates")
+        .task {
+            await store.loadSettings()
+            checkOnStart = store.settings.updates.settings.check_on_start
+        }
+    }
+}
+
+// MARK: - 15. External Desktop
+
+struct ExternalDesktopView: View {
+    @EnvironmentObject private var store: AppStore
+    @State private var access: ExternalDesktop = .nobody
+    private var l: L10n { store.l10n }
+
+    var body: some View {
+        Form {
+            Section(l.t("Scherm delen", "Share screen")) {
+                Text(l.t("Bepaalt of de eigenaar in de web- of desktopapp een venster mag delen in chats. Geen bediening op afstand.",
+                         "Controls whether the owner may share a window in chats from the web or desktop app. No remote control."))
+                    .font(.caption).foregroundStyle(TalthoPalette.soft)
+                Picker(l.t("Toegang", "Access"), selection: $access) {
+                    Text(l.t("Uit", "Off")).tag(ExternalDesktop.nobody)
+                    Text(l.t("Alleen eigenaar (met toestemming)", "Owner only (with consent)")).tag(ExternalDesktop.admins)
+                    if access == .all {
+                        Text(l.t("Alle leden (oud)", "All members (legacy)")).tag(ExternalDesktop.all)
+                    }
+                }
+                .onChange(of: access) { _, val in
+                    Task {
+                        _ = await store.runAction(.saveExternalDesktop(ExternalDesktopSettings(access: val, updated: store.settings.external_desktop.updated)), successToast: l.t("Bewaard", "Saved"))
+                    }
+                }
+            }
+            .listRowBackground(TalthoPalette.raised)
+        }
+        .scrollContentBackground(.hidden)
+        .background(TalthoPalette.bg.ignoresSafeArea())
+        .navigationTitle(l.t("Extern bureaublad", "Remote desktop"))
+        .task {
+            await store.loadSettings()
+            access = store.settings.external_desktop.access
+        }
+    }
+}
+
+// MARK: - 16. Import & Transfer
+
+struct ImportTransferView: View {
+    @EnvironmentObject private var store: AppStore
+    @State private var showJsonImporter: Bool = false
+    @State private var exportURL: URL?
+    @State private var pendingImport: PersonalSettings?
+
+    private var l: L10n { store.l10n }
+
+    private struct PrefsBundle: Codable {
+        let format: String
+        let values: PersonalSettings
+    }
+
+    var body: some View {
+        Form {
+            Section(l.t("Voorkeuren overdragen", "Transfer preferences")) {
+                Text(l.t("Exporteert weergave en chatbediening zonder bestanden, accounts, gesprekken of kluis.",
+                         "Exports appearance and chat controls without files, accounts, chats or vault."))
+                    .font(.caption).foregroundStyle(TalthoPalette.soft)
+                if let exportURL {
+                    ShareLink(item: exportURL) {
+                        Label(l.t("Voorkeuren exporteren (JSON)", "Export preferences (JSON)"), systemImage: "square.and.arrow.up")
+                            .foregroundStyle(TalthoPalette.copper)
+                    }
+                }
+                Button {
+                    showJsonImporter = true
+                } label: {
+                    Label(l.t("Voorkeuren importeren (JSON)", "Import preferences (JSON)"), systemImage: "square.and.arrow.down")
+                        .foregroundStyle(TalthoPalette.copper)
+                }
+            }
+            .listRowBackground(TalthoPalette.raised)
+
+            Section(l.t("Kluis CSV-import", "Vault CSV import")) {
+                NavigationLink(l.t("Open Kluis om CSV te importeren", "Open Vault to import CSV")) {
+                    VaultView()
+                }
+            }
+            .listRowBackground(TalthoPalette.raised)
+        }
+        .scrollContentBackground(.hidden)
+        .background(TalthoPalette.bg.ignoresSafeArea())
+        .navigationTitle(l.t("Importeren & overdracht", "Import & transfer"))
+        .task {
+            await store.loadSettings()
+            prepareExportFile()
+        }
+        .fileImporter(isPresented: $showJsonImporter, allowedContentTypes: [.json]) { result in
+            guard case .success(let url) = result else { return }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard let data = try? Data(contentsOf: url), data.count <= 16384,
+                  let decoded = try? JSONDecoder().decode(PrefsBundle.self, from: data),
+                  decoded.format == "taltho.preferences.1" else {
+                store.showToast(l.t("Ongeldig voorkeurenbestand.", "Invalid preferences file."), isError: true)
+                return
+            }
+            pendingImport = decoded.values
+        }
+        .confirmationDialog(
+            l.t("Voorkeuren vervangen door het gekozen bestand?", "Replace preferences with the selected file?"),
+            isPresented: Binding(get: { pendingImport != nil }, set: { if !$0 { pendingImport = nil } }),
+            titleVisibility: .visible
+        ) {
+            if let imported = pendingImport {
+                Button(l.t("Vervangen", "Replace")) {
+                    Task {
+                        _ = await store.runAction(.savePreferences(imported), successToast: l.t("Voorkeuren geïmporteerd", "Preferences imported"))
+                    }
+                }
+            }
+            Button(l.t("Annuleer", "Cancel"), role: .cancel) {}
+        }
+    }
+
+    private func prepareExportFile() {
+        let bundle = PrefsBundle(format: "taltho.preferences.1", values: store.settings.preferences)
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        if let data = try? enc.encode(bundle) {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("taltho-preferences.json")
+            try? data.write(to: url)
+            exportURL = url
+        }
+    }
+}
+
+// MARK: - 17. Experimental Features
+
+struct ExperimentalSettingsView: View {
+    @EnvironmentObject private var store: AppStore
+    @State private var flags: [FeatureFlag] = []
+    @State private var saving: Bool = false
+    private var l: L10n { store.l10n }
+
+    var body: some View {
+        Form {
+            Section(l.t("Experimentele functies", "Experimental features")) {
+                Text(l.t("Beschikbaarheid hangt af van de server.", "Availability depends on the server."))
+                    .font(.caption).foregroundStyle(TalthoPalette.faint)
+                if flags.isEmpty {
+                    Text(l.t("Geen experimentele opties op deze server.", "No experimental flags on this server."))
+                        .foregroundStyle(TalthoPalette.faint)
+                } else {
+                    ForEach($flags) { $flag in
+                        Toggle(isOn: $flag.enabled) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(title(for: flag))
+                                if !flag.description.isEmpty {
+                                    Text(flag.description).font(.caption).foregroundStyle(TalthoPalette.faint)
+                                }
+                            }
+                        }
+                        .tint(TalthoPalette.copper)
+                    }
+                    Button(l.t("Bewaar", "Save")) {
+                        saving = true
+                        Task {
+                            defer { saving = false }
+                            let exp = ExperimentalSettings(flags: flags, updated: store.settings.experimental.updated)
+                            _ = await store.runAction(.saveExperimental(exp), successToast: l.t("Bewaard", "Saved"))
+                        }
+                    }
+                    .fontWeight(.semibold)
+                    .foregroundStyle(TalthoPalette.copper)
+                    .disabled(saving)
+                }
+            }
+            .listRowBackground(TalthoPalette.raised)
+        }
+        .scrollContentBackground(.hidden)
+        .background(TalthoPalette.bg.ignoresSafeArea())
+        .navigationTitle(l.t("Experimenteel", "Experimental"))
+        .task {
+            await store.loadSettings()
+            flags = store.settings.experimental.flags
+        }
+    }
+
+    private func title(for flag: FeatureFlag) -> String {
+        switch flag.id {
+        case "live_speech": return l.t("Live spraak", "Live speech")
+        case "browser_automation": return l.t("Browserbediening", "Browser automation")
+        case "proactive_sources": return l.t("Proactieve bronnen", "Proactive sources")
+        default: return flag.description.isEmpty ? flag.id : flag.description
+        }
+    }
+}

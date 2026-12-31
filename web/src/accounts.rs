@@ -59,6 +59,14 @@ impl Choice {
         }
     }
 
+    pub fn of_model(m: &AgentModel) -> String {
+        match &m.account {
+            Some(id) => Choice::value(&m.brain, id),
+            None if m.local_login => Choice::value(&m.brain, LOCAL),
+            None => Choice::value(&m.brain, ""),
+        }
+    }
+
     /// The AI program, the account and whether it uses the login of this computer.
     pub fn read(value: &str) -> (String, Option<String>, bool) {
         let (brain, account) = value.rsplit_once('|').unwrap_or((value, ""));

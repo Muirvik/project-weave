@@ -216,6 +216,8 @@ pub struct Taltho {
     pub goal: RwSignal<String>,
     /// The AI account that the next new agent starts with, chosen on the accounts page.
     pub begin_with: RwSignal<String>,
+    /// The main agent that the next new sub-agent belongs to, chosen on the agent page.
+    pub begin_parent: RwSignal<String>,
     /// A short word at the bottom of the screen.
     pub toast: RwSignal<String>,
 }
@@ -272,6 +274,7 @@ impl Taltho {
             letters: RwSignal::default(),
             goal: RwSignal::default(),
             begin_with: RwSignal::default(),
+            begin_parent: RwSignal::default(),
             toast: RwSignal::default(),
         }
     }

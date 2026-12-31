@@ -22,6 +22,13 @@ pub fn known_brain(brains: &[Brain], id: &str) -> bool {
 pub fn AgentPage(id: String) -> impl IntoView {
     let w = taltho();
     let new = id.is_empty();
+    let start_parent = if new {
+        w.begin_parent
+            .try_update(std::mem::take)
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
     let Some(start) = (if new {
         let brain = w
             .brains
@@ -29,6 +36,7 @@ pub fn AgentPage(id: String) -> impl IntoView {
         // The id only picks the face, until the server gives the real one.
         Some(Agent {
             brain,
+            parent: (!start_parent.is_empty()).then_some(start_parent),
             ..Default::default()
         })
     } else {
@@ -117,8 +125,13 @@ pub fn AgentPage(id: String) -> impl IntoView {
             let mut asked = a.get_untracked();
             // The colour on the screen is the one that you get.
             asked.color = shown.with_untracked(color);
-            if let Some(Answer::Agent(a)) = w.ask(Ask::SaveAgent(asked)).await {
-                w.go(chat_of(&a.id));
+            if let Some(Answer::Agent(saved)) = w.ask(Ask::SaveAgent(asked)).await {
+                if let Some(parent_id) = saved.parent {
+                    w.say(t("Sub-agent bewaard", "Sub-agent saved"));
+                    w.go(Place::Agent(parent_id));
+                } else {
+                    w.go(chat_of(&saved.id));
+                }
             }
         });
     };
@@ -202,9 +215,66 @@ pub fn AgentPage(id: String) -> impl IntoView {
             take(&value);
         }
     });
-    let back = if new { Place::Home } else { chat_of(&id) };
+    let has_children = Memo::new(move |_| {
+        !new && w.agents.with(|l| {
+            l.iter()
+                .any(|other| other.parent.as_deref() == Some(aid.get_value().as_str()))
+        })
+    });
+    let parent_options = Memo::new(move |_| {
+        let current = aid.get_value();
+        w.agents.with(|l| {
+            l.iter()
+                .filter(|other| other.parent.is_none() && other.id != current)
+                .cloned()
+                .collect::<Vec<_>>()
+        })
+    });
+    let add_fallback = move |_| {
+        let current_choice = choice.get_untracked();
+        let list = choices.get_untracked();
+        let picked = list
+            .iter()
+            .find(|c| !c.unlinked && c.value != current_choice)
+            .or_else(|| list.iter().find(|c| !c.unlinked))
+            .or_else(|| list.first())
+            .map(|c| c.value.clone())
+            .unwrap_or_default();
+        let (brain, account, local_login) = Choice::read(&picked);
+        a.update(|agent| {
+            if agent.fallbacks.len() < 8 {
+                agent.fallbacks.push(AgentModel {
+                    brain,
+                    options: Options::new(),
+                    account,
+                    local_login,
+                });
+            }
+        });
+    };
+    let back = if let Some(pid) = a.with_untracked(|x| x.parent.clone()) {
+        Place::Agent(pid)
+    } else if new {
+        Place::Home
+    } else {
+        chat_of(&id)
+    };
+    let page_title = Signal::derive(move || {
+        let is_sub = a.with(|x| x.parent.is_some());
+        if new {
+            if is_sub {
+                t("Nieuwe sub-agent", "New sub-agent").to_string()
+            } else {
+                t("Nieuwe agent", "New agent").to_string()
+            }
+        } else if is_sub {
+            t("Sub-agent aanpassen", "Edit sub-agent").to_string()
+        } else {
+            t("Agent aanpassen", "Edit agent").to_string()
+        }
+    });
     view! {
-        <Page title=if new { t("Nieuwe agent", "New agent") } else { t("Agent aanpassen", "Edit agent") } back>
+        <Page title=page_title back>
             <form class="form" on:submit=move |e| { e.prevent_default(); save() }>
                 <div class="portrait">
                     <Face agent=shown />
@@ -221,6 +291,40 @@ pub fn AgentPage(id: String) -> impl IntoView {
                 <label class="field"><span>{t("Waarvoor", "What for")}</span>
                     <input type="text" maxlength="200" autocomplete="off" placeholder=t("Bijvoorbeeld: helpt met de boekhouding", "For example: helps with the books")
                         prop:value=move || a.with(|a| a.role.clone()) on:input=move |e| a.update(|a| a.role = event_target_value(&e)) />
+                </label>
+                <label class="field"><span>{t("Rol in team", "Team role")}</span>
+                    <select
+                        disabled=move || has_children.get()
+                        on:change=move |e| {
+                            let val = event_target_value(&e);
+                            a.update(|a| a.parent = (!val.is_empty()).then_some(val));
+                        }
+                    >
+                        <option value="" prop:selected=move || a.with(|a| a.parent.is_none())>
+                            {t("Hoofdagent (eigen gesprek)", "Main agent (own chat)")}
+                        </option>
+                        {move || {
+                            let current_parent = a.with(|a| a.parent.clone().unwrap_or_default());
+                            parent_options
+                                .get()
+                                .into_iter()
+                                .map(|p| {
+                                    let pid = p.id.clone();
+                                    let label = format!("{} {}", t("Sub-agent van", "Sub-agent of"), p.name);
+                                    view! { <option value=pid.clone() prop:selected=pid == current_parent>{label}</option> }
+                                })
+                                .collect_view()
+                        }}
+                    </select>
+                    <small class="hint">{move || {
+                        if has_children.get() {
+                            t("Deze hoofdagent heeft sub-agents en kan zelf geen sub-agent worden.", "This main agent has sub-agents and cannot become a sub-agent itself.")
+                        } else if a.with(|a| a.parent.is_some()) {
+                            t("Sub-agents draaien op hun eigen (bijv. goedkopere) model en worden aangestuurd door hun hoofdagent.", "Sub-agents run on their own (e.g. cheaper) model and are steered by their main agent.")
+                        } else {
+                            t("Kies een hoofdagent om hier een sub-agent van te maken met een eigen, eventueel goedkoper model.", "Choose a main agent to turn this into a sub-agent with its own, optionally cheaper model.")
+                        }
+                    }}</small>
                 </label>
                 <label class="field"><span>{t("Instructies", "Instructions")}</span>
                     <textarea rows="6" maxlength="60000" placeholder=t("Hoe werkt deze agent, en waar moet die op letten?", "How does this agent work, and what should it watch for?")
@@ -254,6 +358,137 @@ pub fn AgentPage(id: String) -> impl IntoView {
                 >
                     <Settings new_agent=new brain=Memo::new(move |_| a.with(|a| a.brain.clone())) options=Memo::new(move |_| a.with(|a| a.options.clone())) change=move |o| a.update(|a| a.options = o) />
                 </Show>
+                <div class="field">
+                    <span>{t("Reservemodellen (failover)", "Backup models (failover)")}</span>
+                    <small class="hint">{t(
+                        "Valt het hoofdmodel uit door een fout, limiet of storing? Dan probeert Taltho deze modellen op volgorde.",
+                        "If the primary model fails due to an error, limit or outage, Taltho tries these models in order."
+                    )}</small>
+                    <div class="fallback-list">
+                        <For
+                            each=move || 0..a.with(|x| x.fallbacks.len())
+                            key=|idx| *idx
+                            let:idx
+                        >
+                            {
+                                let fb_brain = Memo::new(move |_| {
+                                    a.with(|x| x.fallbacks.get(idx).map(|f| f.brain.clone()).unwrap_or_default())
+                                });
+                                let fb_options = Memo::new(move |_| {
+                                    a.with(|x| x.fallbacks.get(idx).map(|f| f.options.clone()).unwrap_or_default())
+                                });
+                                let fb_choice = Memo::new(move |_| {
+                                    a.with(|x| x.fallbacks.get(idx).map(Choice::of_model).unwrap_or_default())
+                                });
+                                let fb_choices = Memo::new(move |_| {
+                                    w.brains.with(|b| {
+                                        w.accounts.with(|l| {
+                                            ai_choices(b, l, w.rights.get() == RightsMode::Full, &fb_choice.get())
+                                        })
+                                    })
+                                });
+                                let fb_has_brain = Memo::new(move |_| {
+                                    w.brains.with(|l| fb_brain.with(|id| known_brain(l, id)))
+                                });
+                                let is_last = move || idx + 1 >= a.with(|x| x.fallbacks.len());
+                                view! {
+                                    <div class="fallback-card">
+                                        <div class="fallback-head">
+                                            <span class="pill">{format!("{} #{}", t("Reserve", "Backup"), idx + 1)}</span>
+                                            <span class="gap"></span>
+                                            <button
+                                                type="button"
+                                                class="quiet"
+                                                disabled=move || idx == 0
+                                                aria-label=t("Omhoog", "Move up")
+                                                on:click=move |_| a.update(|x| {
+                                                    if idx > 0 && idx < x.fallbacks.len() {
+                                                        x.fallbacks.swap(idx - 1, idx);
+                                                    }
+                                                })
+                                            >"↑"</button>
+                                            <button
+                                                type="button"
+                                                class="quiet"
+                                                disabled=is_last
+                                                aria-label=t("Omlaag", "Move down")
+                                                on:click=move |_| a.update(|x| {
+                                                    if idx + 1 < x.fallbacks.len() {
+                                                        x.fallbacks.swap(idx, idx + 1);
+                                                    }
+                                                })
+                                            >"↓"</button>
+                                            <button
+                                                type="button"
+                                                class="quiet"
+                                                aria-label=t("Verwijder reservemodel", "Remove backup model")
+                                                on:click=move |_| a.update(|x| {
+                                                    if idx < x.fallbacks.len() {
+                                                        x.fallbacks.remove(idx);
+                                                    }
+                                                })
+                                            >"×"</button>
+                                        </div>
+                                        <label class="field">
+                                            <span>{t("AI", "AI")}</span>
+                                            <select on:change=move |e| {
+                                                let (brain, account, local_login) = Choice::read(&event_target_value(&e));
+                                                a.update(|x| {
+                                                    if let Some(f) = x.fallbacks.get_mut(idx) {
+                                                        if f.brain != brain {
+                                                            f.options.clear();
+                                                        }
+                                                        (f.brain, f.account, f.local_login) = (brain, account, local_login);
+                                                    }
+                                                });
+                                            }>
+                                                {move || (!fb_has_brain.get()).then(|| view! {
+                                                    <option value="" selected=true disabled=true>{t("Kies een AI", "Choose an AI")}</option>
+                                                })}
+                                                {move || {
+                                                    let now = fb_choice.get();
+                                                    fb_choices
+                                                        .get()
+                                                        .into_iter()
+                                                        .map(|c| view! { <option value=c.value.clone() prop:selected=c.value == now>{c.label}</option> })
+                                                        .collect_view()
+                                                }}
+                                            </select>
+                                        </label>
+                                        {move || {
+                                            let unlinked = fb_choices.with(|l| {
+                                                l.iter()
+                                                    .find(|c| fb_choice.with(|now| c.value == *now))
+                                                    .is_some_and(|c| c.unlinked)
+                                            });
+                                            unlinked.then(|| view! {
+                                                <p class="hint">{t("Koppel deze AI eerst onder AI-accounts.", "Connect this AI first under AI accounts.")}</p>
+                                            })
+                                        }}
+                                        <Show when=move || fb_has_brain.get()>
+                                            <Settings
+                                                brain=fb_brain
+                                                options=fb_options
+                                                change=move |o| a.update(|x| {
+                                                    if let Some(f) = x.fallbacks.get_mut(idx) {
+                                                        f.options = o;
+                                                    }
+                                                })
+                                            />
+                                        </Show>
+                                    </div>
+                                }
+                            }
+                        </For>
+                    </div>
+                    <Show when=move || a.with(|x| x.fallbacks.len() < 8)>
+                        <div class="row">
+                            <button type="button" on:click=add_fallback>
+                                {t("+ Reservemodel toevoegen", "+ Add backup model")}
+                            </button>
+                        </div>
+                    </Show>
+                </div>
                 <Show when=move || w.rights.get() == RightsMode::Full>
                     <label class="field"><span>{t("Sudo op deze computer", "Sudo on this computer")}</span>
                         <select on:change=move |e| a.update(|a| a.sudo_mode = match event_target_value(&e).as_str() {
@@ -346,6 +581,73 @@ pub fn AgentPage(id: String) -> impl IntoView {
                     </div>
                 }.into_any(),
             }}
+            <Show when=move || !new && a.with(|x| x.parent.is_none())>
+                <div class="form">
+                    <h2>{t("Sub-agents", "Sub-agents")}</h2>
+                    <p class="hint">{t(
+                        "Sub-agents draaien op een eigen (bijv. goedkoper of sneller) model. Deze hoofdagent kan ze zelf aanroepen en aansturen voor deeltaken.",
+                        "Sub-agents run on their own (e.g. cheaper or faster) model. This main agent can call and steer them for subtasks."
+                    )}</p>
+                    {move || {
+                        let parent_id = aid.get_value();
+                        let subs: Vec<Agent> = w.agents.with(|l| {
+                            l.iter()
+                                .filter(|s| s.parent.as_deref() == Some(parent_id.as_str()))
+                                .cloned()
+                                .collect()
+                        });
+                        if subs.is_empty() {
+                            view! { <p class="hint">{t("Nog geen sub-agents voor deze hoofdagent.", "No sub-agents for this main agent yet.")}</p> }.into_any()
+                        } else {
+                            view! {
+                                <div class="list">
+                                    {subs.into_iter().map(|s| {
+                                        let sid = s.id.clone();
+                                        let brain_name = w.brains.with(|bs| {
+                                            bs.iter()
+                                                .find(|b| b.id == s.brain)
+                                                .map(|b| b.name.clone())
+                                                .unwrap_or_else(|| s.brain.clone())
+                                        });
+                                        let model_name = s
+                                            .options
+                                            .get("model")
+                                            .and_then(|v| v.as_str())
+                                            .filter(|m| !m.is_empty())
+                                            .map(|m| format!("{brain_name} / {m}"))
+                                            .unwrap_or(brain_name);
+                                        let fb_count = s.fallbacks.len();
+                                        view! {
+                                            <div class="entry">
+                                                <Face agent=s.clone() />
+                                                <Go to=Place::Agent(sid) class="open">
+                                                    <b>{s.name}</b>
+                                                    {(!s.role.is_empty()).then(|| view! { <small>{s.role}</small> })}
+                                                    <div class="sub-meta">
+                                                        <span class="pill">{model_name}</span>
+                                                        {(fb_count > 0).then(|| view! {
+                                                            <span class="pill">{format!("+{fb_count} {}", t("reserve", "backup"))}</span>
+                                                        })}
+                                                    </div>
+                                                </Go>
+                                            </div>
+                                        }
+                                    }).collect_view()}
+                                </div>
+                            }.into_any()
+                        }
+                    }}
+                    <div class="row">
+                        <button
+                            type="button"
+                            on:click=move |_| {
+                                w.begin_parent.set(aid.get_value());
+                                w.go(Place::Agent(String::new()));
+                            }
+                        >{t("+ Nieuwe sub-agent", "+ New sub-agent")}</button>
+                    </div>
+                </div>
+            </Show>
             <div class="form">
                 <h2>{t("Skills", "Skills")}</h2>
                 <p class="hint">{t("Deze skills heeft deze agent. Alleen namen en korte beschrijvingen gaan mee; de volledige tekst haalt hij op als hij die nodig heeft.", "These are the skills this agent has. Only names and short descriptions go with it; the full text is fetched when the agent needs it.")}</p>
@@ -403,10 +705,24 @@ pub fn RoomPage(id: String) -> impl IntoView {
     let person = move |a: Agent| {
         let id = StoredValue::new(a.id.clone());
         let place = move || c.with(|c| c.members.iter().position(|m| *m == id.get_value()));
+        let parent_note = a
+            .parent
+            .as_deref()
+            .and_then(|pid| untrack(|| w.agent(pid)))
+            .map(|p| format!("{} {}", t("Sub-agent van", "Sub-agent of"), p.name));
+        let role = a.role.clone();
         view! {
             <label class="pick">
                 <Face agent=a.clone() />
-                <span>{a.name}<small>{move || if place() == Some(0) { t("Antwoordt als je niemand noemt", "Answers when you name nobody").to_string() } else { a.role.clone() }}</small></span>
+                <span>{a.name}<small>{move || {
+                    if place() == Some(0) {
+                        t("Antwoordt als je niemand noemt", "Answers when you name nobody").to_string()
+                    } else if let Some(note) = &parent_note {
+                        if role.is_empty() { note.clone() } else { format!("{note} ({role})") }
+                    } else {
+                        role.clone()
+                    }
+                }}</small></span>
                 <input type="checkbox" prop:checked=move || place().is_some() on:change=move |e| c.update(|c| {
                     c.members.retain(|m| *m != id.get_value());
                     if event_target_checked(&e) { c.members.push(id.get_value()) }

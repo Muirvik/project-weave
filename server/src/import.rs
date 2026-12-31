@@ -176,6 +176,8 @@ impl Import<'_> {
                 account: None,
                 local_login: false,
                 sudo_mode: Default::default(),
+                parent: None,
+                fallbacks: Vec::new(),
                 at: old["at"].as_i64().unwrap_or_else(clock::now),
             };
             self.store.put(&agent)?;

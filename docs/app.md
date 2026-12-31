@@ -38,6 +38,8 @@ After a lost connection, open the line again, ask `start`, and ask the open chat
 
 All questions, answers and events are in [`shared/src/lib.rs`](../shared/src/lib.rs) under `Ask`, `Answer` and `Event`.
 
+Each `Agent` also carries optional `parent` (the main agent ID when it is a sub-agent; one level deep) and `fallbacks` (an ordered list of up to 8 `AgentModel` entries `{brain, options, account, local_login}` tried in order when the primary model fails before output). Clients that edit an existing agent must preserve both fields.
+
 ## 3. Files
 
 `POST /files?name=photo.jpg` with the file as the body gives a file that you can put in `files` of `send`. Download it from `/files/ID/NAME`. Both need the `Authorization` header.

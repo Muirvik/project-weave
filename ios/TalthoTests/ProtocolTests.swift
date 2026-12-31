@@ -1,0 +1,430 @@
+// Comprehensive unit tests verifying Swift models, wire encoding/decoding and domain helpers against shared/src/lib.rs.
+
+import XCTest
+@testable import Taltho
+
+final class ProtocolTests: XCTestCase {
+    func testAuthorDecodingAndEncodingMatchesRust() throws {
+        let decoder = JSONDecoder()
+        let encoder = JSONEncoder()
+
+        XCTAssertEqual(try decoder.decode(Author.self, from: Data("\"owner\"".utf8)), .owner)
+        XCTAssertEqual(try decoder.decode(Author.self, from: Data("\"taltho\"".utf8)), .taltho)
+        XCTAssertEqual(try decoder.decode(Author.self, from: Data("\"kobot\"".utf8)), .taltho)
+        XCTAssertEqual(
+            try decoder.decode(Author.self, from: Data("{\"agent\":\"a1\"}".utf8)),
+            .agent("a1")
+        )
+
+        let encodedAgent = String(data: try encoder.encode(Author.agent("a1")), encoding: .utf8)
+        XCTAssertEqual(encodedAgent, "{\"agent\":\"a1\"}")
+    }
+
+    func testFullStartAndEventsDecodeFromRustJSON() throws {
+        let startJSON = """
+        {
+          "answer": {
+            "id": 1,
+            "answer": {
+              "start": {
+                "owner": "Sam",
+                "version": "0.3.2",
+                "zone": "Europe/Dublin",
+                "rights": "full",
+                "container": false,
+                "sudo_set": true,
+                "near": "http://10.20.30.40:8790",
+                "max_upload_mb": 64,
+                "agents": [{
+                  "id":"ag1","name":"Genie","color":"#e39d5c","role":"Assistant",
+                  "instructions":"Be clear","brain":"claude","options":{"model":"opus"},
+                  "trust":"allow","network":true,"account":"acc1","local_login":false,
+                  "sudo_mode":"ask","at":1700000000000
+                }],
+                "chats": [{
+                  "id":"c1","kind":"direct","title":"","members":["ag1"],"parent":null,
+                  "options":{"thought_level":"high"},"at":1700000000000,"unread":2,
+                  "archived":false,"last":"Hallo","people":[]
+                }],
+                "brains": [{
+                  "id":"claude","name":"Claude","problem":"",
+                  "settings":[{"id":"model","name":"Model","description":"","category":"model","value":"opus","choices":[{"value":"opus","name":"Opus","description":"","group":""}]}]
+                }],
+                "routines": [{
+                  "id":"r1","name":"Morning","agent":"ag1","prompt":"Check status",
+                  "when":{"daily":{"hour":8,"minute":30,"days":[1,2,3,4,5]}},
+                  "on":true,"next":1700005000000,"last":null,"chat":"c2","hook":null
+                }],
+                "skills": [{
+                  "id":"s1","name":"deploy","description":"Safe deploy","on":true,
+                  "all_agents":true,"agents":[],"at":1700000000000,"updated":1700000000000
+                }],
+                "skill_proposals": [],
+                "questions": [],
+                "working": [["c1","ag1"]],
+                "member": null
+              }
+            }
+          }
+        }
+        """
+        let said = try JSONDecoder().decode(SaidFrame.self, from: Data(startJSON.utf8))
+        guard case .answer(let id, .start(let start)) = said else {
+            return XCTFail("Expected start answer")
+        }
+        XCTAssertEqual(id, 1)
+        XCTAssertEqual(start.owner, "Sam")
+        XCTAssertEqual(start.rights, .full)
+        XCTAssertTrue(start.sudo_set)
+        XCTAssertEqual(start.agents.first?.trust, .allow)
+        XCTAssertEqual(start.agents.first?.sudo_mode, .ask)
+        XCTAssertEqual(start.agents.first?.options["model"], .string("opus"))
+        XCTAssertEqual(start.chats.first?.options["thought_level"], .string("high"))
+        XCTAssertEqual(start.brains.first?.settings.first?.choices.first?.value, "opus")
+        XCTAssertEqual(start.routines.first?.when, .daily(hour: 8, minute: 30, days: [1, 2, 3, 4, 5]))
+        XCTAssertEqual(start.skills.first?.name, "deploy")
+    }
+
+    func testAllEventKindsDecodeProperly() throws {
+        let decoder = JSONDecoder()
+
+        let rightsEv = try decoder.decode(SaidFrame.self, from: Data("{\"event\":{\"rights\":{\"mode\":\"shielded\"}}}".utf8))
+        XCTAssertEqual(rightsEv, .event(.rights(mode: .shielded)))
+
+        let routineGone = try decoder.decode(SaidFrame.self, from: Data("{\"event\":{\"routine_gone\":{\"id\":\"r9\"}}}".utf8))
+        XCTAssertEqual(routineGone, .event(.routineGone(id: "r9")))
+
+        let accEv = try decoder.decode(SaidFrame.self, from: Data("""
+        {"event":{"account":{"id":"a1","service":"qwen_token_plan","name":"Qwen","kind":"key","status":"connected"}}}
+        """.utf8))
+        guard case .event(.account(let acc)) = accEv else { return XCTFail("Expected account event") }
+        XCTAssertEqual(acc.service, .qwenTokenPlan)
+        XCTAssertEqual(acc.kind, .key)
+        XCTAssertEqual(acc.status, .connected)
+
+        let skillProp = try decoder.decode(SaidFrame.self, from: Data("""
+        {"event":{"skill_proposal":{"id":"p1","agent":"ag1","name":"review","description":"Code review","body":"# Steps","why":"Repeated","target":null,"at":100}}}
+        """.utf8))
+        guard case .event(.skillProposal(let p)) = skillProp else { return XCTFail("Expected proposal event") }
+        XCTAssertEqual(p.name, "review")
+    }
+
+    func testSecretChangeAndRoutineWhenRoundTripMatchesRust() throws {
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+
+        XCTAssertEqual(String(data: try encoder.encode(SecretChange.keep), encoding: .utf8), "\"keep\"")
+        XCTAssertEqual(String(data: try encoder.encode(SecretChange.remove), encoding: .utf8), "\"remove\"")
+        XCTAssertEqual(String(data: try encoder.encode(SecretChange.replace("s3cr3t")), encoding: .utf8), "{\"replace\":\"s3cr3t\"}")
+
+        XCTAssertEqual(try decoder.decode(SecretChange.self, from: Data("\"keep\"".utf8)), .keep)
+        XCTAssertEqual(try decoder.decode(SecretChange.self, from: Data("\"remove\"".utf8)), .remove)
+        XCTAssertEqual(try decoder.decode(SecretChange.self, from: Data("{\"replace\":\"abc\"}".utf8)), .replace("abc"))
+
+        XCTAssertEqual(String(data: try encoder.encode(RoutineWhen.called), encoding: .utf8), "\"called\"")
+        let every = try encoder.encode(RoutineWhen.every(minutes: 30))
+        XCTAssertEqual(try decoder.decode(RoutineWhen.self, from: every), .every(minutes: 30))
+        let once = try encoder.encode(RoutineWhen.once(at: 1700000000000))
+        XCTAssertEqual(try decoder.decode(RoutineWhen.self, from: once), .once(at: 1700000000000))
+    }
+
+    func testCallAskVariantsEncodeInRustWireFormat() throws {
+        let encoder = JSONEncoder()
+
+        let startData = try encoder.encode(CallFrame(id: 1, ask: .start))
+        let startObj = try JSONSerialization.jsonObject(with: startData) as? [String: Any]
+        XCTAssertEqual(startObj?["ask"] as? String, "start")
+
+        let settingsData = try encoder.encode(CallFrame(id: 2, ask: .settings))
+        let settingsObj = try JSONSerialization.jsonObject(with: settingsData) as? [String: Any]
+        XCTAssertEqual(settingsObj?["ask"] as? String, "settings")
+
+        let messagesData = try encoder.encode(CallFrame(id: 3, ask: .messages(chat: "c1", before: nil)))
+        let messagesObj = try JSONSerialization.jsonObject(with: messagesData) as? [String: Any]
+        let messagesBody = (messagesObj?["ask"] as? [String: Any])?["messages"] as? [String: Any]
+        XCTAssertEqual(messagesBody?["chat"] as? String, "c1")
+        XCTAssertTrue(messagesBody?.keys.contains("before") == true)
+
+        let vaultInput = VaultItemInput(
+            id: "",
+            name: "GitHub",
+            kind: .login,
+            username: "sam",
+            url: "https://github.com",
+            env_name: "",
+            agents: ["ag1"],
+            fields: [VaultField(name: "password", change: .replace("pw"))]
+        )
+        let vaultData = try encoder.encode(CallFrame(id: 4, ask: .saveVaultItem(vaultInput)))
+        let vaultObj = try JSONSerialization.jsonObject(with: vaultData) as? [String: Any]
+        let saveVault = (vaultObj?["ask"] as? [String: Any])?["save_vault_item"] as? [String: Any]
+        XCTAssertEqual(saveVault?["kind"] as? String, "login")
+        XCTAssertEqual(saveVault?["name"] as? String, "GitHub")
+
+        let inviteData = try encoder.encode(CallFrame(id: 5, ask: .createInvite(label: "Guest", role: "viewer", hours: 24, max_uses: 1)))
+        let inviteObj = try JSONSerialization.jsonObject(with: inviteData) as? [String: Any]
+        let createInv = (inviteObj?["ask"] as? [String: Any])?["create_invite"] as? [String: Any]
+        XCTAssertEqual(createInv?["hours"] as? Int, 24)
+    }
+
+    func testDomainHelpersMatchWebAppBehavior() {
+        let l = L10n(lang: .en)
+        XCTAssertEqual(TalthoHelpers.handle("Big Bob!"), "bigbob")
+        XCTAssertEqual(TalthoHelpers.loginLink(in: "Open https://example.com/auth and paste")?.absoluteString, "https://example.com/auth")
+        XCTAssertNil(TalthoHelpers.loginLink(in: "Open http://insecure.example/auth"))
+        XCTAssertEqual(TalthoHelpers.loginCode(in: "Enter code: ABCD-1234 now"), "ABCD-1234")
+        XCTAssertNil(TalthoHelpers.loginCode(in: "Paste code here if prompted"))
+
+        let perm = TalthoHelpers.readablePermission("{\"command\":\"ls -la\",\"cwd\":\"/tmp\"}")
+        XCTAssertEqual(perm.main, "ls -la")
+        XCTAssertNotNil(perm.raw)
+
+        let brains = [Brain(id: "claude", name: "Claude"), Brain(id: "codex", name: "Codex")]
+        let accounts = [Account(id: "a1", service: .claude, name: "Work", kind: .login, status: .connected)]
+        let choices = TalthoHelpers.aiChoices(brains: brains, accounts: accounts, fullRights: false, current: "claude|a1", l: l)
+        XCTAssertEqual(choices.map(\.value), ["claude|a1", "codex|"])
+        XCTAssertEqual(choices.first?.label, "Claude (Work)")
+        XCTAssertFalse(choices[0].unlinked)
+        XCTAssertTrue(choices[1].unlinked)
+
+        XCTAssertEqual(TalthoHelpers.fileKind(of: TalthoFile(id: "1", name: "doc.pdf", mime: "application/octet-stream", size: 10)), .pdf)
+        XCTAssertEqual(TalthoHelpers.fileKind(of: TalthoFile(id: "2", name: "notes.md", mime: "text/markdown", size: 10)), .text)
+        XCTAssertEqual(TalthoHelpers.whenDescription(.daily(hour: 9, minute: 5, days: [1, 2, 3, 4, 5]), zone: "UTC", l: l), "Weekdays at 09:05")
+    }
+
+    func testPairingInputParsesLinksAndLocalAddresses() {
+        let full = PairingInput.parse(address: "https://taltho.example.com/#pair=abcd-1234")
+        XCTAssertEqual(full.baseURL, "https://taltho.example.com")
+        XCTAssertEqual(full.code, "ABCD-1234")
+
+        let lan = PairingInput.parse(address: "192.168.1.20:8791", code: "efgh-5678")
+        XCTAssertEqual(lan.baseURL, "http://192.168.1.20:8791")
+        XCTAssertEqual(lan.code, "EFGH-5678")
+
+        let pub = PairingInput.parse(address: "taltho.example.com/")
+        XCTAssertEqual(pub.baseURL, "https://taltho.example.com")
+    }
+
+    func testStreamMergeHandlesUTF8ByteOffsets() {
+        let emoji = "Hoi 🧞‍♂️"
+        let offset = emoji.utf8.count
+        XCTAssertEqual(StreamMerge.append(existing: emoji, from: offset, chunk: "!"), "Hoi 🧞‍♂️!")
+        XCTAssertEqual(StreamMerge.append(existing: "Hello world", from: 6, chunk: "Taltho"), "Hello Taltho")
+        XCTAssertNil(StreamMerge.append(existing: "Hi", from: 99, chunk: "gap"))
+    }
+
+    func testSettingsAndWorkspaceAnswersDecodeFromRustJSON() throws {
+        let decoder = JSONDecoder()
+
+        let settingsJSON = """
+        {
+          "answer": {
+            "id": 10,
+            "answer": {
+              "settings": {
+                "profile": {"id":"owner","name":"Sam","display_name":"Sam","bio":"Hi","avatar_file":"","share_enabled":true,"share_id":"x","updated":1},
+                "stats": {"tokens_total":1200,"tokens_year":1200,"tokens_today":50,"tokens_estimated":true,"busiest_day":"2026-12-30","busiest_day_tokens":300,"messages_total":20,"messages_year":20,"current_streak":3,"longest_streak":5,"longest_from":"2026-12-26","longest_to":"2026-12-30","active_days_year":4,"heatmap":[{"day":"2026-12-30","count":5}],"providers":[{"name":"claude","value":1200}],"models":[{"name":"opus","value":1200}],"teammates":[{"agent":"ag1","name":"Genie","tokens":1200,"messages":20}]},
+                "preferences": {"send_key":"enter","chat_sort":"unread_first","show_steps":false,"show_acp_notices":false,"compact_messages":false,"share_referrer":false,"language":"nl","theme":"dark","bubble_style":"full","chat_background":"default","text_weight":"normal","letter_spacing":"normal","chat_text_size":"normal","chat_line_height":"normal","chat_width":"standard","wallpaper_file":"","glass":true,"moving_faces":true,"pixel_animations":true,"start_animation":true,"push_to_talk":[],"live_codex":false,"live_codex_model":"","live_codex_account":"","live_gemini":false,"notifications":{"questions":true,"approvals":true,"signin_requests":true,"browser_handoffs":true,"answers":true,"failures":true,"routine_results":true,"thread_replies":true,"only_my_agents":false,"exceptions":[],"share_usage_metadata":false,"away_only":false,"away_after_seconds":30,"task_sound":"none","action_sound":"none","proactivity":true}},
+                "shortcuts": [{"action":"search","keys":"Ctrl+K"}],
+                "proactivity": {"enabled":true,"deadlines":true,"answers":true,"next_steps":true,"ideas":false,"ongoing":true,"notifications":true,"sources":[],"servers":[],"primary_agent":"","updated":1,"interval_minutes":60,"last_run":null},
+                "server": {"server_name":"Taltho","server_logo":"","signal_server":"auto","external_content":false,"email_enabled":false,"updated":1},
+                "providers": {"default_provider":"claude","default_model":"","default_effort":"","auto_discover_local":false,"scan_hosts":[],"providers":[{"id":"claude","name":"Claude","kind":"acp","connected":true,"accounts":1,"detail":"","update_state":"","models":["opus"]}],"local_models":[],"acp_agents":[],"refreshed_at":null,"note":""},
+                "personality": {"answer_style":"natural","own_behavior":true,"about_me":"","rules":"","updated":1},
+                "defaults": {"timezone":"Europe/Dublin","threads_total":0,"parallel_per_agent":4,"max_agents":100,"credits_enabled":false,"ask_above_credits":50,"local_scripts":false,"start_new_chats":true,"plan_before_long_tasks":true,"steer_while_working":"steer","include_in_commits":false,"speech_to_text_model":"parakeet-tdt-0.6b-v3","gemini_key_set":false,"agents":[],"voices":[],"updated":1},
+                "memory": {"memories_per_agent":512,"review_every_turns":10,"skills_per_agent":128,"skill_learning":"ask","learn_from_browser":false,"updated":1},
+                "storage": {"total_bytes":4096,"disk_free_bytes":1000000,"measured_at":1,"categories":[{"id":"chat_history","name":"Chat history","bytes":4096}],"agents":[],"settings":{"auto_cleanup":false,"max_total_bytes":0,"cleanup_after_hours":24,"updated":1}},
+                "updates": {"current_version":"0.3.2","host_managed":true,"detail":"","checked_at":null,"settings":{"check_on_start":false,"updated":1},"latest_version":"0.3.2","update_available":false,"check_error":"","release_url":""},
+                "external_desktop": {"access":"nobody","updated":1},
+                "google_apps": {"enabled":false,"updated":1},
+                "browser_profiles": [],
+                "sites": [],
+                "mcp_access": {"enabled":false,"rules":[],"updated":1},
+                "experimental": {"flags":[{"id":"live_speech","enabled":false,"description":"Live speech"}],"updated":1},
+                "invites": [],
+                "billing": {"settings":{"credits_enabled":false,"balance":0,"ask_above":50,"updated":1},"usage":{"tokens_total":1200,"tokens_year":1200,"tokens_today":50,"tokens_estimated":true,"busiest_day":"","busiest_day_tokens":0,"messages_total":20,"messages_year":20,"current_streak":0,"longest_streak":0,"longest_from":"","longest_to":"","active_days_year":0,"heatmap":[],"providers":[],"models":[],"teammates":[]}},
+                "roles": [],
+                "members": [],
+                "vault_count": 2,
+                "audit_count": 5
+              }
+            }
+          }
+        }
+        """
+        let said = try decoder.decode(SaidFrame.self, from: Data(settingsJSON.utf8))
+        guard case .answer(10, .settings(let s)) = said else {
+            return XCTFail("Expected settings answer")
+        }
+        XCTAssertEqual(s.profile.display_name, "Sam")
+        XCTAssertEqual(s.preferences.language, .nl)
+        XCTAssertEqual(s.preferences.theme, .dark)
+        XCTAssertEqual(s.defaults.timezone, "Europe/Dublin")
+        XCTAssertEqual(s.vault_count, 2)
+
+        let totpJSON = """
+        {"answer":{"id":11,"answer":{"totp":{"item_id":"v1","item_name":"GH","code":"123456","seconds_left":22,"period":30,"digits":6,"at":1700000000000}}}}
+        """
+        let totpSaid = try decoder.decode(SaidFrame.self, from: Data(totpJSON.utf8))
+        guard case .answer(11, .totp(let totp)) = totpSaid else {
+            return XCTFail("Expected totp answer")
+        }
+        XCTAssertEqual(totp.code, "123456")
+        XCTAssertEqual(totp.seconds_left, 22)
+
+        let auditJSON = """
+        {"answer":{"id":12,"answer":{"audit":{"entries":[{"id":"e1","at":100,"actor":"Sam","action":"save_site","target":"s1","before":"","after":"ok"}],"more":false}}}}
+        """
+        let auditSaid = try decoder.decode(SaidFrame.self, from: Data(auditJSON.utf8))
+        guard case .answer(12, .audit(let page)) = auditSaid else {
+            return XCTFail("Expected audit answer")
+        }
+        XCTAssertEqual(page.entries.first?.action, "save_site")
+        XCTAssertFalse(page.more)
+    }
+}
+
+private final class AttachmentResponse: URLProtocol {
+    static let contents = Data(repeating: 65, count: 65536) + Data("end of document".utf8)
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+    override func startLoading() {
+        let partial = request.value(forHTTPHeaderField: "Range") == "bytes=0-65535"
+        let bytes = partial ? Self.contents.prefix(65536) : Self.contents
+        let response = HTTPURLResponse(url: request.url!, statusCode: partial ? 206 : 200,
+                                       httpVersion: nil, headerFields: ["Content-Length": String(bytes.count)])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: bytes)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
+final class TransportTests: XCTestCase {
+    func testShareUsesFullFileAfterRangedPreview() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [AttachmentResponse.self]
+        let client = TalthoHTTPClient(config: config)
+        let base = "https://example.invalid"
+        let file = TalthoFile(id: "test", name: "large.txt", mime: "text/plain", size: UInt64(AttachmentResponse.contents.count))
+        let preview = try await client.downloadFile(baseURL: base, key: "", file: file, maxBytes: 65536)
+        XCTAssertEqual(preview.count, 65536)
+        let export = try await client.exportFile(baseURL: base, key: "", file: file, preview: preview)
+        defer { export.cleanup() }
+        XCTAssertEqual(try Data(contentsOf: export.url), AttachmentResponse.contents)
+    }
+
+    func testShareIsolatedAndIncompleteFileRejected() throws {
+        let file = TalthoFile(id: "a", name: "plan.txt", mime: "text/plain", size: 3)
+        let a = try FileExport.stage(file: file) { try Data("ABC".utf8).write(to: $0) }
+        defer { a.cleanup() }
+        let b = try FileExport.stage(file: file) { try Data("XYZ".utf8).write(to: $0) }
+        defer { b.cleanup() }
+        XCTAssertNotEqual(a.url, b.url)
+        XCTAssertEqual(try Data(contentsOf: a.url), Data("ABC".utf8))
+        XCTAssertEqual(try Data(contentsOf: b.url), Data("XYZ".utf8))
+        XCTAssertThrowsError(try FileExport.stage(file: file) { try Data("AB".utf8).write(to: $0) })
+        XCTAssertEqual(FileExport.safeName(".."), "file")
+        XCTAssertFalse(FileExport.safeName("../name").contains("/"))
+    }
+
+    func testUploadNamesWithPlus() throws {
+        let url = try TalthoHTTPClient().uploadURL(baseURL: "https://example.invalid", fileName: "C++ & notes.txt", chatId: "a+b")
+        XCTAssertEqual(url.query, "name=C%2B%2B%20%26%20notes.txt&chat=a%2Bb")
+    }
+
+    func testPublicAddressNeverInferredAsLocalByPrefix() {
+        for host in ["172.15.0.5", "172.32.0.1", "10.example.org", "192.168.1.1.example.org"] {
+            XCTAssertEqual(PairingInput.normalizeAddress(host), "https://" + host)
+        }
+        for host in ["10.20.30.40:8790", "172.16.0.1", "172.31.0.9", "dev.local"] {
+            XCTAssertEqual(PairingInput.normalizeAddress(host), "http://" + host)
+        }
+    }
+
+    func testUnreadableRepliesRetainTheirRequestID() throws {
+        for raw in [#"{"answer":{"id":9,"answer":{"start":42}}}"#,
+                    #"{"answer":{"id":9,"answer":{"new_kind":"x"}}}"#,
+                    #"{"refused":{"id":9}}"#] {
+            XCTAssertEqual(try JSONDecoder().decode(SaidFrame.self, from: Data(raw.utf8)), .invalidReply(id: 9))
+        }
+        let valid = #"{"answer":{"id":10,"answer":"done"}}"#
+        XCTAssertEqual(try JSONDecoder().decode(SaidFrame.self, from: Data(valid.utf8)), .answer(id: 10, answer: .done))
+    }
+}
+
+extension ProtocolTests {
+    func testCreateSubagentUsesServerIDAndKeepsOrderedBackups() throws {
+        let agent = Agent(id: "draft", name: "Scout", brain: "worker", options: ["model": .string("small")],
+            parent: "lead", fallbacks: [
+                AgentModel(brain: "worker", options: ["model": .string("medium"), "fast": .bool(true)], account: "a1"),
+                AgentModel(brain: "other", local_login: true)
+            ])
+        let create = agent.forSaving(existing: nil)
+        let encoded = try JSONEncoder().encode(AskPayload.saveAgent(create))
+        let wire = try JSONDecoder().decode([String: Agent].self, from: encoded)
+        let saved = try XCTUnwrap(wire["save_agent"])
+        XCTAssertEqual(saved.id, "")
+        XCTAssertEqual(saved.parent, "lead")
+        XCTAssertEqual(saved.fallbacks, agent.fallbacks)
+        XCTAssertEqual(saved.options["model"], .string("small"))
+        XCTAssertEqual(saved.forSaving(existing: Agent(id: "server-id")).id, "server-id")
+    }
+
+    func testOldAgentAndIncomingBackupModel() throws {
+        let legacy = try JSONDecoder().decode(Agent.self, from: Data(#"{"id":"old","brain":"custom"}"#.utf8))
+        XCTAssertNil(legacy.parent)
+        XCTAssertTrue(legacy.fallbacks.isEmpty)
+        let raw = #"{"id":"child","parent":"lead","fallbacks":[{"brain":"alt","options":{"model":"lite"},"account":null,"local_login":true}]}"#
+        let update = try JSONDecoder().decode(Agent.self, from: Data(raw.utf8))
+        XCTAssertEqual(update.parent, "lead")
+        XCTAssertEqual(update.fallbacks, [AgentModel(brain: "alt", options: ["model": .string("lite")], local_login: true)])
+    }
+
+    func testParentEligibilityAndUnlink() {
+        let lead = Agent(id: "lead")
+        let child = Agent(id: "child", parent: "lead")
+        let other = Agent(id: "other")
+        let all = [lead, child, other]
+        XCTAssertEqual(child.parentChoices(in: all).map(\.id), ["lead", "other"])
+        XCTAssertTrue(lead.parentChoices(in: all).isEmpty)
+        var draft = other
+        draft.parent = "child"
+        XCTAssertFalse(draft.validRouting(in: all))
+        draft.parent = "other"
+        XCTAssertFalse(draft.validRouting(in: all))
+        draft.parent = nil
+        XCTAssertTrue(draft.validRouting(in: all))
+    }
+
+    func testFailoverNotice() {
+        let nl = L10n(lang: .nl)
+        XCTAssertEqual(TalthoHelpers.routingNotice("#failover test", l: nl), "Reservemodel geprobeerd · test")
+        XCTAssertEqual(TalthoHelpers.routingNotice("#failoverX", l: nl), "#failoverX")
+        XCTAssertEqual(TalthoHelpers.routingNotice("note", l: nl), "note")
+    }
+
+    func testExplicitUnlinkAndRemoveLastBackup() throws {
+        let old = Agent(id: "worker", brain: "engine", parent: "lead", fallbacks: [AgentModel(brain: "alt")])
+        var draft = old
+        draft.parent = nil
+        draft.fallbacks = []
+        let data = try JSONEncoder().encode(AskPayload.saveAgent(draft.forSaving(existing: old)))
+        let frame = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: [String: Any]])
+        XCTAssertTrue(frame["save_agent"]?["parent"] is NSNull)
+        XCTAssertEqual((frame["save_agent"]?["fallbacks"] as? [Any])?.count, 0)
+    }
+
+    func testModelOrderDuplicatesAndLimit() {
+        var a = Agent(brain: "main")
+        a.fallbacks = [a.primaryModel]
+        XCTAssertFalse(a.validRouting(in: []))
+        a.fallbacks = (1...8).map { AgentModel(brain: "main", options: ["model": .string("choice\($0)")]) }
+        a.fallbacks.swapAt(0, 7)
+        XCTAssertEqual(a.fallbacks.first?.options["model"], .string("choice8"))
+        XCTAssertTrue(a.validRouting(in: []))
+        a.fallbacks.append(AgentModel(brain: "ninth"))
+        XCTAssertFalse(a.validRouting(in: []))
+        a.fallbacks = [a.fallbacks[0], a.fallbacks[0]]
+        XCTAssertFalse(a.validRouting(in: []))
+    }
+}

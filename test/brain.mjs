@@ -56,6 +56,7 @@ async function prompt(s, blocks) {
     return 'end_turn';
   }
   if (last.includes('endless')) for (;;) { write('x'.repeat(100000)); await wait(2); }
+  if (last.includes('large-outage') && s.model === 'large') process.exit(3);
   if (last.includes('crash')) process.exit(3);
   if (last.includes('login')) throw { code: -32000, message: 'Authentication required' };
   if (last.includes('stubborn')) { write('no'); await wait(60000); return 'end_turn'; }

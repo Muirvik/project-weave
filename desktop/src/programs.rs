@@ -160,6 +160,70 @@ const WINDOWS_SPECS: &[Spec] = &[
     },
 ];
 
+// macOS instructions: official Apple Silicon / macOS builds and npm commands.
+const MACOS_SPECS: &[Spec] = &[
+    Spec {
+        id: "claude",
+        name: "Claude",
+        command: "claude-agent-acp",
+        hint_nl: "De officiele Claude Agent ACP 0.120.1. Meld je daarna aan met claude auth login.",
+        hint_en: "The official Claude Agent ACP 0.120.1. Then sign in with claude auth login.",
+        command_nl: "Pak de officiele macOS-versie (Apple Silicon) uit in ~/.local/bin:",
+        command_en: "Unpack the official macOS build (Apple Silicon) into ~/.local/bin:",
+        copy_command: "mkdir -p ~/.local/bin && curl -fsSL -o /tmp/claude-agent-acp.zip https://github.com/agentclientprotocol/claude-agent-acp/releases/download/v0.120.1/claude-agent-acp-darwin-arm64.zip && unzip -o /tmp/claude-agent-acp.zip -d ~/.local/bin",
+    },
+    Spec {
+        id: "codex",
+        name: "Codex",
+        command: "codex-acp",
+        hint_nl: "Codex en de ACP-adapter via npm.",
+        hint_en: "Codex and its ACP adapter through npm.",
+        command_nl: "Installeer met npm:",
+        command_en: "Install with npm:",
+        copy_command: "npm install -g @agentclientprotocol/codex-acp@2.18.0 @openai/codex@0.180.0",
+    },
+    Spec {
+        id: "antigravity",
+        name: "Antigravity",
+        command: "antigravity",
+        hint_nl: "De Antigravity CLI 1.6.2 (indien al op je Mac geinstalleerd).",
+        hint_en: "The Antigravity CLI 1.6.2 (if already installed on your Mac).",
+        command_nl: "Installeer de Antigravity CLI via je eigen pakketbron en zorg dat antigravity in PATH staat.",
+        command_en: "Install the Antigravity CLI from its official package source and make sure antigravity is in PATH.",
+        copy_command: "which antigravity",
+    },
+    Spec {
+        id: "opencode",
+        name: "OpenCode",
+        command: "opencode",
+        hint_nl: "De officiele OpenCode 2.6.7 macOS-versie.",
+        hint_en: "The official OpenCode 2.6.7 macOS build.",
+        command_nl: "Pak de officiele macOS-versie (Apple Silicon) uit in ~/.local/bin:",
+        command_en: "Unpack the official macOS build (Apple Silicon) into ~/.local/bin:",
+        copy_command: "mkdir -p ~/.local/bin && curl -fsSL -o /tmp/opencode.zip https://github.com/anomalyco/opencode/releases/download/v2.6.7/opencode-darwin-arm64.zip && unzip -o /tmp/opencode.zip -d ~/.local/bin",
+    },
+    Spec {
+        id: "qwen",
+        name: "Qwen",
+        command: "qwen",
+        hint_nl: "Qwen Code 0.33.1 via npm.",
+        hint_en: "Qwen Code 0.33.1 through npm.",
+        command_nl: "Installeer met npm:",
+        command_en: "Install with npm:",
+        copy_command: "npm install -g @qwen-code/qwen-code@0.33.1",
+    },
+    Spec {
+        id: "qwen_token_plan",
+        name: "Qwen Token Plan",
+        command: "qwen",
+        hint_nl: "Gebruikt Qwen Code 0.33.1 via npm.",
+        hint_en: "Uses Qwen Code 0.33.1 through npm.",
+        command_nl: "Installeer met npm:",
+        command_en: "Install with npm:",
+        copy_command: "npm install -g @qwen-code/qwen-code@0.33.1",
+    },
+];
+
 /// Looks in the usual places where user-installed AI programs and node live.
 pub fn search_dirs() -> Vec<PathBuf> {
     let out = std::env::var_os("PATH").unwrap_or_default();
@@ -322,7 +386,13 @@ pub fn box_programs() -> Vec<ProgramInfo> {
 
 /// All six AI choices with whether their program is present and how to get it.
 pub fn detect() -> Vec<ProgramInfo> {
-    let specs = if cfg!(windows) { WINDOWS_SPECS } else { SPECS };
+    let specs = if cfg!(windows) {
+        WINDOWS_SPECS
+    } else if cfg!(target_os = "macos") {
+        MACOS_SPECS
+    } else {
+        SPECS
+    };
     specs
         .iter()
         .map(|spec| {
@@ -430,7 +500,7 @@ pub struct DockerStatus {
     pub explanation_en: String,
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn docker_command(args: &[&str]) -> Result<String, String> {
     let out = std::process::Command::new("docker")
         .args(args)
@@ -478,7 +548,13 @@ pub fn docker_status() -> DockerStatus {
         status.explanation_nl = "Afgeschermd draaien op Windows is nog niet getest met Docker Desktop en staat daarom uit. Gebruik volledige rechten, of draai Taltho in Docker op een Linux-computer.".into();
         status.explanation_en = "Shielded mode on Windows has not been tested with Docker Desktop, so it is turned off. Use full rights, or run Taltho in Docker on a Linux computer.".into();
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        status.detail = "Docker Desktop".into();
+        status.explanation_nl = "Afgeschermd draaien op macOS is nog niet getest met Docker Desktop en staat daarom uit. Gebruik volledige rechten, of draai Taltho in Docker op een Linux-computer.".into();
+        status.explanation_en = "Shielded mode on macOS has not been tested with Docker Desktop, so it is turned off. Use full rights, or run Taltho in Docker on a Linux computer.".into();
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     match docker_command(&["info", "--format", "{{.ServerVersion}}"]) {
         Ok(version) => {
             status.available = true;
@@ -532,6 +608,15 @@ mod tests {
                 .hint_en
                 .contains("no official Windows build")
         );
+    }
+
+    #[test]
+    fn macos_installation_help_uses_macos_commands() {
+        let find = |id: &str| MACOS_SPECS.iter().find(|s| s.id == id).unwrap();
+        assert!(find("claude").copy_command.contains("darwin-arm64.zip"));
+        assert!(find("opencode").copy_command.contains("darwin-arm64.zip"));
+        assert!(find("codex").copy_command.contains("npm install -g"));
+        assert!(find("qwen").copy_command.contains("npm install -g"));
     }
 
     #[test]

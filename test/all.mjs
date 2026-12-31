@@ -244,7 +244,7 @@ try {
   ], [true, true, true]);
 
   // Making it yours, and signing in
-  is('a new Taltho', await (await fetch(`${base}/api/hello`)).json(), { setup: true, signed_in: false, version: '0.3.2', rights: 'shielded', container: false });
+  is('a new Taltho', await (await fetch(`${base}/api/hello`)).json(), { setup: true, signed_in: false, version: '0.3.3', rights: 'shielded', container: false });
   is('no socket without a device', (await fetch(`${base}/ws`)).status, 401);
   is('no upload without a device', (await post('/files?name=a', 'x')).status, 401);
   const code = readFileSync(`${root}/data/setup-code`, 'utf8');
@@ -383,6 +383,19 @@ try {
   const broken = await agent('Broken', 'broken');
   m = await app.talk(broken.chat, 'hi');
   is('no program', [m.state, notice(m).startsWith('#brain')], ['failed', true]);
+  const backup = await agent('Backup', 'broken', { fallbacks: [{ brain: 'plain', options: { model: 'small' }, account: null, local_login: false }] });
+  m = await app.talk(backup.chat, 'fallback works');
+  is('failed primary uses backup model', [m.state, text(m), notice(m)], ['done', 'You said: fallback works', '#failover plain']);
+  is('backup model stays on the agent', (await app.ask('start')).start.agents.find((a) => a.id === backup.id).fallbacks[0].brain, 'plain');
+  await app.ask({ save_chat: { id: backup.chat, options: { model: 'large' } } });
+  m = await app.talk(backup.chat, 'context');
+  is('direct chat override does not replace backup model', JSON.parse(text(m)).model, 'small');
+  is('chat still uses primary override next turn', (await app.ask('start')).start.chats.find((c) => c.id === backup.chat).options.model, 'large');
+  await app.ask({ save_agent: { ...backup, brain: 'plain', options: { model: 'large' } } });
+  m = await app.talk(backup.chat, 'large-outage context');
+  const recoveredPrompt = JSON.parse(text(m));
+  is('same-provider backup receives failed prompt', [recoveredPrompt.model, recoveredPrompt.text.includes('large-outage context')], ['small', true]);
+  is('next turn returns to primary model', JSON.parse(text(await app.talk(backup.chat, 'context'))).model, 'large');
   const trace = await agent('Trace', 'trace');
   m = await app.talk(trace.chat, 'hi');
   is('program stack trace stays in the raw notice detail', [m.state, notice(m).startsWith('#brain'), notice(m).includes('at run (/opt/taltho')], ['failed', true, true]);
@@ -555,6 +568,38 @@ try {
   const thread = await app.until('the thread', () => app.event('chat', (c) => c.kind === 'thread'));
   const back = await app.until('its report', () => app.events.map((e) => e.message).find((m) => m?.chat === bob.chat && m.author === 'taltho'));
   is('report', [thread.parent, back.parts[0].text.includes('Thread "Side job" of Bob is done.'), back.parts[0].text.includes('You said: plain words')], [bob.chat, true, true]);
+  const leadRes = await app.ask({ save_agent: { name: 'Lead', brain: 'plain', trust: 'ask', options: { model: 'large' } } });
+  const lead = { ...leadRes.agent, chat: (await app.until('lead chat', () => app.event('chat', (c) => c.members[0] === leadRes.agent.id && c.kind === 'direct'))).id };
+  const helperRes = await app.ask({ save_agent: { name: 'Helper', brain: 'plain', trust: 'ask', parent: lead.id, options: { model: 'small' } } });
+  const helper = helperRes.agent;
+  is('subagent belongs to its primary', [helper.parent, helper.fallbacks], [lead.id, []]);
+  is('subagent gets no separate direct chat', (await app.ask('start')).start.chats.some((c) => c.kind === 'direct' && c.members.length === 1 && c.members[0] === helper.id), false);
+  is('primary sees its subagent with parent', (await use('agents', {}, lead.chat)).includes('Helper [subagent of Lead]'), true);
+  app.events.length = 0;
+  is('primary starts its subagent', (await use('start_thread', { title: 'Cheap job', task: 'context', agent: 'Helper' }, lead.chat)).startsWith('right'), true);
+  const helperReport = await app.until('subagent report', () => app.events.map((e) => e.message).find((m) => m?.chat === lead.chat && m.author === 'taltho' && m.parts?.[0]?.text?.includes('Cheap job')));
+  const helperOut = JSON.parse(helperReport.parts[0].text.slice(helperReport.parts[0].text.indexOf('{')));
+  is('subagent runs on its own cheaper model', [helperOut.model, helperReport.parts[0].text.includes('Task from Lead'), helperReport.parts[0].text.includes('of Helper is done')], ['small', true, true]);
+  is('another agent cannot call a foreign subagent', (await use('start_thread', { title: 'No', task: 'x', agent: 'Helper' })).startsWith('wrong'), true);
+  is('an agent with subagents cannot become a subagent', await app.ask({ save_agent: { ...lead, parent: bob.id } }), { refused: { other: 'an agent with subagents cannot become a subagent' } });
+  is('a subagent parent must be a main agent', await app.ask({ save_agent: { ...helper, parent: helper.id } }), { refused: { other: 'an agent cannot be its own subagent' } });
+  const legacyProfile = { id: helper.id, name: helper.name, brain: helper.brain, role: 'Legacy edit', trust: 'ask' };
+  const helperBackups = [{brain: 'broken', options: {}, account: null, local_login: false}];
+  await app.ask({save_agent: {...helper, fallbacks: helperBackups}});
+  const legacyEdit = (await app.ask({save_agent: legacyProfile})).agent;
+  is('legacy client preserves parent and backups', [legacyEdit.role, legacyEdit.parent, legacyEdit.fallbacks], [legacyProfile.role, lead.id, helperBackups]);
+  const clearBackup = (await app.ask({save_agent: {...legacyProfile, fallbacks: []}})).agent;
+  is('explicit empty list clears only backups', [clearBackup.parent, clearBackup.fallbacks], [lead.id, []]);
+  const unlinkHelper = (await app.ask({save_agent: {...legacyProfile, parent: null}})).agent;
+  is('explicit null unlinks a subagent', unlinkHelper.parent, null);
+  is('promoted subagent gets its own direct chat', (await app.ask('start')).start.chats.some((c) => c.kind === 'direct' && c.members.length === 1 && c.members[0] === helper.id), true);
+  await app.ask({save_agent: helper});
+  const lead2 = (await app.ask({ save_agent: { name: 'Lead2', brain: 'plain', trust: 'ask' } })).agent;
+  const child2 = (await app.ask({ save_agent: { name: 'Child2', brain: 'plain', trust: 'ask', parent: lead2.id } })).agent;
+  is('delete parent unlinks child', await app.ask({ delete_agent: { id: lead2.id } }), 'done');
+  const afterDelete = (await app.ask('start')).start;
+  is('deleted parent leaves child as main with direct chat', [afterDelete.agents.find((a) => a.id === child2.id)?.parent ?? null, afterDelete.chats.some((c) => c.kind === 'direct' && c.members.length === 1 && c.members[0] === child2.id)], [null, true]);
+
 
   // Rooms
   const kim = await agent('Kim');

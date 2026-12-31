@@ -43,6 +43,11 @@ pub fn config_dir() -> PathBuf {
         env_path("APPDATA")
             .unwrap_or_else(home_dir)
             .join("taltho-desktop")
+    } else if cfg!(target_os = "macos") {
+        home_dir()
+            .join("Library")
+            .join("Application Support")
+            .join("taltho-desktop")
     } else {
         env_path("XDG_CONFIG_HOME")
             .unwrap_or_else(|| home_dir().join(".config"))
@@ -60,6 +65,11 @@ pub fn data_dir() -> PathBuf {
             .or_else(|| env_path("APPDATA"))
             .unwrap_or_else(home_dir)
             .join("Taltho")
+    } else if cfg!(target_os = "macos") {
+        home_dir()
+            .join("Library")
+            .join("Application Support")
+            .join("Taltho")
     } else {
         env_path("XDG_DATA_HOME")
             .unwrap_or_else(|| home_dir().join(".local").join("share"))
@@ -70,6 +80,21 @@ pub fn data_dir() -> PathBuf {
 pub fn web_dir() -> PathBuf {
     if let Some(given) = env_path("TALTHO_DESKTOP_WEB") {
         return given;
+    }
+    if cfg!(target_os = "macos")
+        && let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        if let Some(contents) = dir.parent() {
+            let bundled = contents.join("Resources").join("web");
+            if bundled.join("index.html").is_file() {
+                return bundled;
+            }
+        }
+        let next = dir.join("web");
+        if next.join("index.html").is_file() {
+            return next;
+        }
     }
     if cfg!(windows)
         && let Ok(exe) = std::env::current_exe()
@@ -86,6 +111,21 @@ pub fn web_dir() -> PathBuf {
 pub fn deploy_dir() -> PathBuf {
     if let Some(given) = env_path("TALTHO_DESKTOP_DEPLOY") {
         return given;
+    }
+    if cfg!(target_os = "macos")
+        && let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        if let Some(contents) = dir.parent() {
+            let bundled = contents.join("Resources").join("deploy");
+            if bundled.is_dir() {
+                return bundled;
+            }
+        }
+        let next = dir.join("deploy");
+        if next.is_dir() {
+            return next;
+        }
     }
     if cfg!(windows)
         && let Ok(exe) = std::env::current_exe()

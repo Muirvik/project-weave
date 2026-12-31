@@ -304,6 +304,22 @@ fn detail(text: &str) -> String {
         }
         "the SSH connection did not answer in time" => "De SSH-verbinding antwoordde niet op tijd.",
         "the SSH server refused the connection" => "De SSH-server weigerde de verbinding.",
+        "an agent cannot be its own subagent" => "Een agent kan geen sub-agent van zichzelf zijn.",
+        "subagents can only belong to a main agent" => {
+            "Een sub-agent kan alleen onder een hoofdagent hangen."
+        }
+        "an agent with subagents cannot become a subagent" => {
+            "Een hoofdagent met sub-agents kan zelf geen sub-agent worden."
+        }
+        "local login is only available with full rights" => {
+            "Lokale aanmelding is alleen beschikbaar bij volledige rechten."
+        }
+        "that agent is a subagent of another agent" => {
+            "Die agent is een sub-agent van een andere agent."
+        }
+        "a subagent cannot start another thread" => {
+            "Een sub-agent kan zelf geen nieuwe thread starten."
+        }
         _ => return text.into(),
     };
     if self::dutch() { dutch } else { text }.into()
@@ -417,6 +433,10 @@ pub fn notice(text: &str) -> (String, String) {
         "#vault" => t(
             "De kluis of het AI-account kon niet worden gebruikt.",
             "The vault or AI account could not be used.",
+        ),
+        "#failover" => t(
+            "Hoofdmodel viel uit; reservemodel nam over.",
+            "Primary model failed; backup model took over.",
         ),
         _ => return (text.into(), String::new()),
     };

@@ -331,7 +331,9 @@ fn emit_update(app: &AppHandle, snapshot: updater::UpdateSnapshot) {
         let mut inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
         inner.update_status = Some(snapshot.clone());
     }
-    let Some(script) = update_script(&snapshot) else { return };
+    let Some(script) = update_script(&snapshot) else {
+        return;
+    };
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         if let Some(window) = handle.get_webview_window("main") {
@@ -942,6 +944,13 @@ async fn prepare_shielded(app: AppHandle) -> Result<(), String> {
         )
         .into());
     }
+    if cfg!(target_os = "macos") {
+        return Err(t(
+            "Afgeschermd draaien op macOS is nog niet getest met Docker Desktop.",
+            "Shielded mode on macOS has not been tested with Docker Desktop.",
+        )
+        .into());
+    }
     let app_for_progress = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         buildbox::prepare_shielded(|text| set_progress(&app_for_progress, text))
@@ -1388,10 +1397,14 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect("Taltho desktop could not start");
-    app.run(|app_handle, event| {
-        if let RunEvent::Exit = event {
-            stop_local(app_handle);
-        }
+    app.run(|app_handle, event| match event {
+        RunEvent::Exit => stop_local(app_handle),
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen {
+            has_visible_windows: false,
+            ..
+        } => show_window(app_handle),
+        _ => {}
     });
 }
 

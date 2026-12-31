@@ -168,6 +168,70 @@ pub fn Side() -> impl IntoView {
                 <Show when=move || !w.agents.with(Vec::is_empty)>
                     {part(t("Kanalen", "Channels"), rooms, Some((Place::Room(String::new()), t("Nieuw kanaal", "New channel"))))}
                 </Show>
+                <Show when=move || w.agents.with(|l| l.iter().any(|a| a.parent.is_some()))>
+                    <section>
+                        <h2>{t("Sub-agents", "Sub-agents")}</h2>
+                        <For
+                            each=move || {
+                                w.agents.with(|l| {
+                                    l.iter()
+                                        .filter(|a| a.parent.is_some())
+                                        .map(|a| a.id.clone())
+                                        .collect::<Vec<_>>()
+                                })
+                            }
+                            key=|id| id.clone()
+                            let:id
+                        >
+                            {
+                                let id_for_place = id.clone();
+                                let id_for_agent = StoredValue::new(id);
+                                let agent = Signal::derive(move || w.agent(&id_for_agent.get_value()).unwrap_or_default());
+                                let busy = Signal::derive(move || {
+                                    w.working.with(|l| l.iter().any(|(_, a)| *a == id_for_agent.get_value()))
+                                });
+                                let subtitle = move || {
+                                    let a = agent.get();
+                                    let parent = a
+                                        .parent
+                                        .as_deref()
+                                        .and_then(|pid| w.agent(pid))
+                                        .map(|p| p.name)
+                                        .unwrap_or_default();
+                                    let model = a
+                                        .options
+                                        .get("model")
+                                        .and_then(|v| v.as_str())
+                                        .map(str::to_string)
+                                        .filter(|m| !m.is_empty())
+                                        .unwrap_or_else(|| {
+                                            w.brains
+                                                .with(|bs| {
+                                                    bs.iter()
+                                                        .find(|b| b.id == a.brain)
+                                                        .map(|b| b.name.clone())
+                                                })
+                                                .unwrap_or_else(|| a.brain.clone())
+                                        });
+                                    if parent.is_empty() {
+                                        model
+                                    } else if model.is_empty() {
+                                        parent
+                                    } else {
+                                        format!("{parent} ({model})")
+                                    }
+                                };
+                                view! {
+                                    <Go to=Place::Agent(id_for_place) class="line">
+                                        <Face agent busy />
+                                        <span class="name">{move || agent.with(|a| a.name.clone())}</span>
+                                        <span class="last">{subtitle}</span>
+                                    </Go>
+                                }
+                            }
+                        </For>
+                    </section>
+                </Show>
                 <Show when=move || !threads.with(Vec::is_empty)>{part("Threads", threads, None)}</Show>
                 <Show when=move || !old.with(Vec::is_empty)>
                     <details class="old">
@@ -213,16 +277,33 @@ pub fn Home() -> impl IntoView {
             >
                 <h1>{t("Met wie wil je praten?", "Who do you want to talk to?")}</h1>
                 <div class="crowd">
-                    <For each=move || w.agents.get() key=|a| a.id.clone() let:a>
+                    <For each=move || w.agents.with(|l| l.iter().filter(|a| a.parent.is_none()).cloned().collect::<Vec<_>>()) key=|a| a.id.clone() let:a>
                         {
                             let id = StoredValue::new(a.id.clone());
                             let agent = Signal::derive(move || w.agent(&id.get_value()).unwrap_or_default());
                             let busy = Signal::derive(move || w.working.with(|l| l.iter().any(|(_, a)| *a == id.get_value())));
+                            let subs_count = move || {
+                                w.agents.with(|l| {
+                                    l.iter()
+                                        .filter(|s| s.parent.as_deref() == Some(id.get_value().as_str()))
+                                        .count()
+                                })
+                            };
                             view! {
                                 <Go to=Signal::derive(move || chat_of(&id.get_value())) class="person">
                                     <Face agent busy />
                                     <b>{move || agent.with(|a| a.name.clone())}</b>
                                     <small>{move || agent.with(|a| a.role.clone())}</small>
+                                    {move || {
+                                        let n = subs_count();
+                                        (n > 0).then(|| view! {
+                                            <span class="pill">{if n == 1 {
+                                                format!("1 {}", t("sub-agent", "sub-agent"))
+                                            } else {
+                                                format!("{n} {}", t("sub-agents", "sub-agents"))
+                                            }}</span>
+                                        })
+                                    }}
                                 </Go>
                             }
                         }

@@ -501,9 +501,16 @@ pub fn stats(hub: &Hub) -> Result<ProfileStats, Fault> {
         }
         match &m.author {
             Author::Agent(id) => {
-                let brain = agent_map
-                    .get(id)
-                    .map(|a| a.brain.clone())
+                let failover_brain = m.parts.iter().find_map(|p| match p {
+                    Part::Notice { text, .. } => text
+                        .strip_prefix("#failover ")
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty()),
+                    _ => None,
+                });
+                let brain = failover_brain
+                    .map(str::to_string)
+                    .or_else(|| agent_map.get(id).map(|a| a.brain.clone()))
                     .unwrap_or_default();
                 let provider = if brain.is_empty() {
                     "taltho".to_string()
@@ -512,17 +519,26 @@ pub fn stats(hub: &Hub) -> Result<ProfileStats, Fault> {
                 };
                 *providers.entry(provider).or_default() += tk;
                 let chat = chat_map.get(&m.chat);
-                let model = chat
-                    .and_then(|c| c.options.get("model"))
-                    .and_then(|v| v.as_str())
-                    .or_else(|| {
-                        agent_map
-                            .get(id)
-                            .and_then(|a| a.options.get("model"))
-                            .and_then(|v| v.as_str())
-                    })
-                    .unwrap_or("default")
-                    .to_string();
+                let model = if let Some(fb_brain) = failover_brain {
+                    agent_map
+                        .get(id)
+                        .and_then(|a| a.fallbacks.iter().find(|f| f.brain == fb_brain))
+                        .and_then(|f| f.options.get("model"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("default")
+                        .to_string()
+                } else {
+                    chat.and_then(|c| c.options.get("model"))
+                        .and_then(|v| v.as_str())
+                        .or_else(|| {
+                            agent_map
+                                .get(id)
+                                .and_then(|a| a.options.get("model"))
+                                .and_then(|v| v.as_str())
+                        })
+                        .unwrap_or("default")
+                        .to_string()
+                };
                 *models.entry(model).or_default() += tk;
                 let name = agent_map
                     .get(id)
@@ -2525,6 +2541,90 @@ mod tests {
         ));
         assert!(notice_allowed(&hub, "phone", "answer", "chat1", Some("a2")));
         hub.test_close_app(app);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn usage_attributes_failover_messages_to_backup_provider_and_model() {
+        let dir = std::env::temp_dir().join(format!("taltho-settings-fb-{}", random(6)));
+        std::fs::create_dir_all(dir.join("files")).unwrap();
+        let text = format!(
+            "listen='127.0.0.1:1'\ndata='{}'\nweb='/w'\nzone='Europe/Amsterdam'\ntrusted_proxy='127.0.0.1'\n[[brain]]\nid='plain'\nname='Plain'\ncommand='true'\n[[brain]]\nid='backup'\nname='Backup'\ncommand='true'\n",
+            dir.display()
+        );
+        let config = Config::parse(&text).unwrap();
+        let store = Store::open(&dir.join("taltho.db")).unwrap();
+        store.claim("Sam", "$argon2id$x").unwrap();
+        store.set("rights_mode", Some("full")).unwrap();
+        let hub = Arc::new(Hub::new(config, store).unwrap());
+        let mut opts = Options::new();
+        opts.insert("model".into(), serde_json::json!("large"));
+        let mut fb_opts = Options::new();
+        fb_opts.insert("model".into(), serde_json::json!("mini"));
+        let a = hub
+            .save_agent(Agent {
+                name: "Lead".into(),
+                brain: "plain".into(),
+                options: opts,
+                fallbacks: vec![AgentModel {
+                    brain: "backup".into(),
+                    options: fb_opts,
+                    account: None,
+                    local_login: false,
+                }],
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let chat = hub
+            .store
+            .all::<Chat>()
+            .unwrap()
+            .into_iter()
+            .find(|c| c.kind == ChatKind::Direct && c.members.first() == Some(&a.id))
+            .unwrap();
+        let now = clock::now();
+        hub.store
+            .add(&Message {
+                id: "m1".into(),
+                chat: chat.id.clone(),
+                author: Author::Agent(a.id.clone()),
+                at: now,
+                parts: vec![Part::Text("Primary answer text here".into())],
+                state: MessageState::Done,
+                ..Default::default()
+            })
+            .unwrap();
+        hub.store
+            .add(&Message {
+                id: "m2".into(),
+                chat: chat.id.clone(),
+                author: Author::Agent(a.id.clone()),
+                at: now,
+                parts: vec![
+                    Part::Text("Fallback answer text here".into()),
+                    Part::Notice {
+                        level: Level::Info,
+                        text: "#failover backup".into(),
+                    },
+                ],
+                state: MessageState::Done,
+                ..Default::default()
+            })
+            .unwrap();
+        let view = stats(&hub).unwrap();
+        assert!(
+            view.providers
+                .iter()
+                .any(|p| p.name == "plain" && p.value > 0)
+        );
+        assert!(
+            view.providers
+                .iter()
+                .any(|p| p.name == "backup" && p.value > 0)
+        );
+        assert!(view.models.iter().any(|m| m.name == "large" && m.value > 0));
+        assert!(view.models.iter().any(|m| m.name == "mini" && m.value > 0));
         let _ = std::fs::remove_dir_all(dir);
     }
 }

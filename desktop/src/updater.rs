@@ -29,7 +29,12 @@ pub struct UpdateSnapshot {
     pub detail: String,
 }
 
-pub fn snapshot(phase: &str, version: impl Into<String>, percent: Option<u8>, detail: impl Into<String>) -> UpdateSnapshot {
+pub fn snapshot(
+    phase: &str,
+    version: impl Into<String>,
+    percent: Option<u8>,
+    detail: impl Into<String>,
+) -> UpdateSnapshot {
     UpdateSnapshot {
         phase: phase.into(),
         version: version.into(),
@@ -49,9 +54,61 @@ pub fn self_update_kind() -> &'static str {
     {
         if arch_eligible() { "arch" } else { "" }
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    {
+        if macos_app_bundle().is_some() {
+            if cfg!(target_arch = "aarch64") {
+                "macos-arm64"
+            } else {
+                "macos-x64"
+            }
+        } else {
+            ""
+        }
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         ""
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn bundle_from_exe(exe: &Path) -> Option<PathBuf> {
+    let macos = exe.parent()?;
+    if macos.file_name()?.to_str()? != "MacOS" {
+        return None;
+    }
+    let contents = macos.parent()?;
+    if contents.file_name()?.to_str()? != "Contents" {
+        return None;
+    }
+    let app = contents.parent()?;
+    let name = app.file_name()?.to_str()?;
+    if !name.ends_with(".app") {
+        return None;
+    }
+    if app.starts_with("/Volumes/") {
+        return None;
+    }
+    Some(app.to_path_buf())
+}
+
+#[cfg(target_os = "macos")]
+fn macos_app_bundle() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let app = bundle_from_exe(&exe)?;
+    let parent = app.parent()?;
+    let probe = parent.join(format!(".taltho-write-check-{}", std::process::id()));
+    let writable = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)
+        .is_ok();
+    if writable {
+        let _ = fs::remove_file(&probe);
+        Some(app)
+    } else {
+        None
     }
 }
 
@@ -237,8 +294,8 @@ fn valid_asset_name(name: &str) -> bool {
 }
 
 fn parse_release(body: &[u8]) -> Result<Release, String> {
-    let value: serde_json::Value =
-        serde_json::from_slice(body).map_err(|_| "update server returned invalid JSON".to_string())?;
+    let value: serde_json::Value = serde_json::from_slice(body)
+        .map_err(|_| "update server returned invalid JSON".to_string())?;
     let tag = value["tag_name"]
         .as_str()
         .map(str::trim)
@@ -246,7 +303,10 @@ fn parse_release(body: &[u8]) -> Result<Release, String> {
         .ok_or("update response has no version")?
         .trim_start_matches('v')
         .to_string();
-    if tag.len() > 60 || !tag.chars().next().is_some_and(|c| c.is_ascii_digit()) || tag.chars().any(char::is_control) {
+    if tag.len() > 60
+        || !tag.chars().next().is_some_and(|c| c.is_ascii_digit())
+        || tag.chars().any(char::is_control)
+    {
         return Err("update version is not valid".into());
     }
     let mut assets = Vec::new();
@@ -279,9 +339,12 @@ fn pick_asset<'a>(release: &'a Release, kind: &str) -> Result<(&'a Asset, &'a As
         .filter(|a| match kind {
             "windows" => a.name == format!("TalthoSetup-{}.exe", release.tag),
             "arch" => {
-                a.name.starts_with(&format!("taltho-desktop-{}-", release.tag))
+                a.name
+                    .starts_with(&format!("taltho-desktop-{}-", release.tag))
                     && a.name.ends_with(".pkg.tar.zst")
             }
+            "macos-arm64" => a.name == format!("Taltho-{}-arm64.dmg", release.tag),
+            "macos-x64" => a.name == format!("Taltho-{}-x64.dmg", release.tag),
             _ => false,
         })
         .collect();
@@ -311,13 +374,21 @@ fn http_agent(api: bool) -> Result<ureq::Agent, String> {
     })
 }
 
-fn open_url(agent: &ureq::Agent, raw: &str, accept: &str, what: &str) -> Result<ureq::Response, String> {
+fn open_url(
+    agent: &ureq::Agent,
+    raw: &str,
+    accept: &str,
+    what: &str,
+) -> Result<ureq::Response, String> {
     let mut current = safe_url(raw)?;
     for hop in 0..=5 {
         let response = agent
             .get(&current)
             .set("Accept", accept)
-            .set("User-Agent", concat!("taltho-desktop/", env!("CARGO_PKG_VERSION")))
+            .set(
+                "User-Agent",
+                concat!("taltho-desktop/", env!("CARGO_PKG_VERSION")),
+            )
             .call()
             .map_err(|e| format!("{what} failed: {e}"))?;
         let status = response.status();
@@ -328,7 +399,8 @@ fn open_url(agent: &ureq::Agent, raw: &str, accept: &str, what: &str) -> Result<
             let location = response
                 .header("location")
                 .ok_or_else(|| format!("{what} redirect has no location"))?;
-            let base = url::Url::parse(&current).map_err(|_| format!("{what} address is not valid"))?;
+            let base =
+                url::Url::parse(&current).map_err(|_| format!("{what} address is not valid"))?;
             let next = base
                 .join(location)
                 .map_err(|_| format!("{what} redirect is not valid"))?;
@@ -358,12 +430,22 @@ fn read_capped(reader: impl Read, max: u64) -> Result<Vec<u8>, String> {
 
 fn fetch_release(source: &str) -> Result<Release, String> {
     let agent = http_agent(true)?;
-    let response = open_url(&agent, source, "application/vnd.github+json", "update check")?;
+    let response = open_url(
+        &agent,
+        source,
+        "application/vnd.github+json",
+        "update check",
+    )?;
     let body = read_capped(response.into_reader(), MAX_MANIFEST)?;
     parse_release(&body)
 }
 
-fn download(url: &str, path: &Path, max: u64, progress: &mut dyn FnMut(u64, Option<u64>)) -> Result<u64, String> {
+fn download(
+    url: &str,
+    path: &Path,
+    max: u64,
+    progress: &mut dyn FnMut(u64, Option<u64>),
+) -> Result<u64, String> {
     let agent = http_agent(false)?;
     let response = open_url(&agent, url, "application/octet-stream", "download")?;
     let total = response
@@ -455,10 +537,7 @@ pub fn expected_hash(sums: &str, name: &str) -> Result<String, String> {
         let Some(hash) = parts.next() else { continue };
         let Some(file) = parts.next() else { continue };
         let file = file.trim_start_matches('*');
-        if file == name
-            && hash.len() == 64
-            && hash.chars().all(|c| c.is_ascii_hexdigit())
-        {
+        if file == name && hash.len() == 64 && hash.chars().all(|c| c.is_ascii_hexdigit()) {
             return Ok(hash.to_ascii_lowercase());
         }
     }
@@ -498,7 +577,12 @@ where
 }
 
 #[cfg(test)]
-fn prepare_with_dir<F>(source: &str, kind: &str, dir: &Path, emit: F) -> Result<Option<Prepared>, String>
+fn prepare_with_dir<F>(
+    source: &str,
+    kind: &str,
+    dir: &Path,
+    emit: F,
+) -> Result<Option<Prepared>, String>
 where
     F: FnMut(UpdateSnapshot),
 {
@@ -535,16 +619,26 @@ where
     emit(snapshot("downloading", &latest, Some(0), &package.name));
     let mut last_percent = u8::MAX;
     let total = package.size;
-    download(&package.url, &package_path, MAX_PACKAGE, &mut |got, http_total| {
-        let total = http_total.or(total).filter(|t| *t > 0);
-        if let Some(total) = total {
-            let percent = ((got.saturating_mul(100) / total).min(99)) as u8;
-            if percent != last_percent {
-                last_percent = percent;
-                emit(snapshot("downloading", &latest, Some(percent), &package.name));
+    download(
+        &package.url,
+        &package_path,
+        MAX_PACKAGE,
+        &mut |got, http_total| {
+            let total = http_total.or(total).filter(|t| *t > 0);
+            if let Some(total) = total {
+                let percent = ((got.saturating_mul(100) / total).min(99)) as u8;
+                if percent != last_percent {
+                    last_percent = percent;
+                    emit(snapshot(
+                        "downloading",
+                        &latest,
+                        Some(percent),
+                        &package.name,
+                    ));
+                }
             }
-        }
-    })?;
+        },
+    )?;
 
     emit(snapshot("verifying", &latest, None, &package.name));
     let actual = sha256_file(&package_path)?;
@@ -582,7 +676,10 @@ fn powershell() -> PathBuf {
 }
 
 #[cfg(windows)]
-fn install_windows(prepared: &Prepared, emit: &mut dyn FnMut(UpdateSnapshot)) -> Result<(), String> {
+fn install_windows(
+    prepared: &Prepared,
+    emit: &mut dyn FnMut(UpdateSnapshot),
+) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     let dir = &prepared.dir;
     let script_path = dir.join("taltho-update.ps1");
@@ -615,7 +712,12 @@ Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction Silent
         restart = ps_quote(&restart),
     );
     write_private_file(&script_path, &script, 0o600)?;
-    emit(snapshot("installing", &prepared.version, None, prepared.package.to_string_lossy().to_string()));
+    emit(snapshot(
+        "installing",
+        &prepared.version,
+        None,
+        prepared.package.to_string_lossy().to_string(),
+    ));
     Command::new(powershell())
         .args([
             "-NoProfile",
@@ -635,7 +737,7 @@ Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction Silent
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn sh_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
@@ -678,7 +780,12 @@ exit \"$rc\"\n",
         script = sh_quote(&script_path.to_string_lossy()),
     );
     write_private_file(&script_path, &script, 0o700)?;
-    emit(snapshot("installing", &prepared.version, None, prepared.package.to_string_lossy().to_string()));
+    emit(snapshot(
+        "installing",
+        &prepared.version,
+        None,
+        prepared.package.to_string_lossy().to_string(),
+    ));
     Command::new("/bin/sh")
         .arg(&script_path)
         .stdin(Stdio::null())
@@ -689,7 +796,90 @@ exit \"$rc\"\n",
     Ok(())
 }
 
-fn install(app: &AppHandle, kind: &str, prepared: &Prepared, emit: &mut dyn FnMut(UpdateSnapshot)) -> Result<(), String> {
+#[cfg(target_os = "macos")]
+fn install_macos(prepared: &Prepared, emit: &mut dyn FnMut(UpdateSnapshot)) -> Result<(), String> {
+    let app_bundle = macos_app_bundle()
+        .ok_or_else(|| "automatic updates require an installed Taltho.app".to_string())?;
+    let dir = &prepared.dir;
+    let script_path = dir.join("taltho-update.sh");
+    let log_path = dir.join("update.log");
+    let mount_path = dir.join("mnt");
+    let pkg = prepared.package.to_string_lossy();
+    let app_str = app_bundle.to_string_lossy();
+    let backup_str = format!("{app_str}.old");
+    let pid = std::process::id();
+    let script = format!(
+        "#!/bin/sh\n\
+log={log}\n\
+pkg={pkg}\n\
+mnt={mnt}\n\
+app={app}\n\
+bak={bak}\n\
+i=0\n\
+while kill -0 {pid} 2>/dev/null; do\n\
+  i=$((i + 1))\n\
+  if [ \"$i\" -ge 300 ]; then\n\
+    echo \"Taltho did not exit within 60 seconds; installer skipped.\" >>\"$log\"\n\
+    exit 1\n\
+  fi\n\
+  sleep 0.2\n\
+done\n\
+sleep 0.5\n\
+mkdir -p \"$mnt\"\n\
+rc=1\n\
+if /usr/bin/hdiutil attach -nobrowse -readonly -mountpoint \"$mnt\" \"$pkg\" >>\"$log\" 2>&1; then\n\
+  if [ -d \"$mnt/Taltho.app\" ]; then\n\
+    rm -rf \"$bak\"\n\
+    if mv \"$app\" \"$bak\" >>\"$log\" 2>&1; then\n\
+      if /usr/bin/ditto \"$mnt/Taltho.app\" \"$app\" >>\"$log\" 2>&1; then\n\
+        rm -rf \"$bak\"\n\
+        rc=0\n\
+      else\n\
+        rm -rf \"$app\"\n\
+        mv \"$bak\" \"$app\" >>\"$log\" 2>&1\n\
+      fi\n\
+    fi\n\
+  else\n\
+    echo \"Taltho.app missing in disk image\" >>\"$log\"\n\
+  fi\n\
+  /usr/bin/hdiutil detach \"$mnt\" -quiet >>\"$log\" 2>&1 || true\n\
+fi\n\
+echo \"macos update exit $rc\" >>\"$log\"\n\
+if [ \"$rc\" -eq 0 ]; then rm -f \"$pkg\"; fi\n\
+/usr/bin/open -a \"$app\" >>\"$log\" 2>&1 || true\n\
+rm -f {script}\n\
+exit \"$rc\"\n",
+        log = sh_quote(&log_path.to_string_lossy()),
+        pkg = sh_quote(&pkg),
+        mnt = sh_quote(&mount_path.to_string_lossy()),
+        app = sh_quote(&app_str),
+        bak = sh_quote(&backup_str),
+        pid = pid,
+        script = sh_quote(&script_path.to_string_lossy()),
+    );
+    write_private_file(&script_path, &script, 0o700)?;
+    emit(snapshot(
+        "installing",
+        &prepared.version,
+        None,
+        prepared.package.to_string_lossy().to_string(),
+    ));
+    Command::new("/bin/sh")
+        .arg(&script_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("could not start the installer: {e}"))?;
+    Ok(())
+}
+
+fn install(
+    app: &AppHandle,
+    kind: &str,
+    prepared: &Prepared,
+    emit: &mut dyn FnMut(UpdateSnapshot),
+) -> Result<(), String> {
     let _ = app;
     #[cfg(windows)]
     if kind == "windows" {
@@ -698,6 +888,10 @@ fn install(app: &AppHandle, kind: &str, prepared: &Prepared, emit: &mut dyn FnMu
     #[cfg(target_os = "linux")]
     if kind == "arch" {
         return install_arch(prepared, emit);
+    }
+    #[cfg(target_os = "macos")]
+    if matches!(kind, "macos-arm64" | "macos-x64") {
+        return install_macos(prepared, emit);
     }
     Err("automatic updates are not available for this installation".into())
 }
@@ -759,9 +953,13 @@ mod tests {
     fn checksum_list_is_parsed_strictly() {
         let a = "aabbccdd".repeat(8);
         let b = "eeff0011".repeat(8);
-        let sums = format!("{a}  TalthoSetup-0.3.2.exe\n{b} *taltho-desktop-0.3.2-1-x86_64.pkg.tar.zst\n");
+        let sums =
+            format!("{a}  TalthoSetup-0.3.2.exe\n{b} *taltho-desktop-0.3.2-1-x86_64.pkg.tar.zst\n");
         assert_eq!(expected_hash(&sums, "TalthoSetup-0.3.2.exe").unwrap(), a);
-        assert_eq!(expected_hash(&sums, "taltho-desktop-0.3.2-1-x86_64.pkg.tar.zst").unwrap(), b);
+        assert_eq!(
+            expected_hash(&sums, "taltho-desktop-0.3.2-1-x86_64.pkg.tar.zst").unwrap(),
+            b
+        );
         assert!(expected_hash(&sums, "other.exe").is_err());
         assert!(expected_hash("zzzz  file\n", "file").is_err());
     }
@@ -773,6 +971,7 @@ mod tests {
             "assets":[
                 {"name":"TalthoSetup-0.3.2.exe","browser_download_url":"https://github.com/Muirvik/taltho/releases/download/v0.3.2/TalthoSetup-0.3.2.exe","size":10},
                 {"name":"taltho-desktop-0.3.2-1-x86_64.pkg.tar.zst","browser_download_url":"https://github.com/Muirvik/taltho/releases/download/v0.3.2/taltho-desktop-0.3.2-1-x86_64.pkg.tar.zst","size":12},
+                {"name":"Taltho-0.3.2-arm64.dmg","browser_download_url":"https://github.com/Muirvik/taltho/releases/download/v0.3.2/Taltho-0.3.2-arm64.dmg","size":14},
                 {"name":"SHA256SUMS","browser_download_url":"https://github.com/Muirvik/taltho/releases/download/v0.3.2/SHA256SUMS","size":2}
             ]
         }"#;
@@ -782,6 +981,21 @@ mod tests {
         assert_eq!(sums.name, "SHA256SUMS");
         let (arch, _) = pick_asset(&release, "arch").unwrap();
         assert_eq!(arch.name, "taltho-desktop-0.3.2-1-x86_64.pkg.tar.zst");
+        let (mac, _) = pick_asset(&release, "macos-arm64").unwrap();
+        assert_eq!(mac.name, "Taltho-0.3.2-arm64.dmg");
+        assert!(pick_asset(&release, "macos-x64").is_err());
+        assert_eq!(
+            bundle_from_exe(Path::new(
+                "/Applications/Taltho.app/Contents/MacOS/taltho-desktop"
+            )),
+            Some(PathBuf::from("/Applications/Taltho.app"))
+        );
+        assert_eq!(
+            bundle_from_exe(Path::new(
+                "/Volumes/Taltho/Taltho.app/Contents/MacOS/taltho-desktop"
+            )),
+            None
+        );
         assert!(parse_release(br#"{"tag_name":"x/y","assets":[]}"#).is_err());
         let wrong = parse_release(
             br#"{"tag_name":"v0.3.3","assets":[
@@ -824,7 +1038,13 @@ mod tests {
                 let mut req = [0u8; 2048];
                 let n = stream.read(&mut req).unwrap_or(0);
                 let text = String::from_utf8_lossy(&req[..n]);
-                let path = text.lines().next().unwrap_or("").split_whitespace().nth(1).unwrap_or("");
+                let path = text
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or("");
                 let (body, ctype): (&[u8], &str) = match path {
                     "/latest.json" => (manifest_clone.as_bytes(), "application/json"),
                     "/SHA256SUMS" => (sums_clone.as_bytes(), "text/plain"),
@@ -916,7 +1136,13 @@ mod tests {
                 let mut req = [0u8; 2048];
                 let n = stream.read(&mut req).unwrap_or(0);
                 let text = String::from_utf8_lossy(&req[..n]);
-                let path = text.lines().next().unwrap_or("").split_whitespace().nth(1).unwrap_or("");
+                let path = text
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or("");
                 let (head, body): (String, &[u8]) = if path == "/start" {
                     (
                         "HTTP/1.1 302 Found\r\nLocation: /file\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into(),
@@ -953,12 +1179,24 @@ mod tests {
         let dir = create_private_dir().unwrap();
         let base = "https://github.com/Muirvik/taltho/releases/download/v0.3.1-r2/";
         let sums = dir.join("SHA256SUMS");
-        download(&format!("{base}SHA256SUMS"), &sums, MAX_SUMS, &mut |_, _| {}).unwrap();
+        download(
+            &format!("{base}SHA256SUMS"),
+            &sums,
+            MAX_SUMS,
+            &mut |_, _| {},
+        )
+        .unwrap();
         let text = fs::read_to_string(&sums).unwrap();
         let name = "TalthoSetup-0.3.1.exe";
         let expected = expected_hash(&text, name).unwrap();
         let package = dir.join(name);
-        download(&format!("{base}{name}"), &package, MAX_PACKAGE, &mut |_, _| {}).unwrap();
+        download(
+            &format!("{base}{name}"),
+            &package,
+            MAX_PACKAGE,
+            &mut |_, _| {},
+        )
+        .unwrap();
         assert_eq!(sha256_file(&package).unwrap(), expected);
         let _ = fs::remove_dir_all(&dir);
     }

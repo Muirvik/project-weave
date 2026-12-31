@@ -82,6 +82,13 @@ pub enum SecretChange {
 }
 
 data! {
+    /// One model choice for an agent: its brain, settings and optional account.
+    AgentModel {
+        brain: String,
+        options: Options,
+        account: Option<String>,
+        local_login: bool,
+    }
     Agent {
         id: String,
         name: String,
@@ -100,6 +107,10 @@ data! {
         local_login: bool,
         /// Sudo on the real computer, only with full rights.
         sudo_mode: SudoMode,
+        /// The main agent this subagent belongs to, when set.
+        parent: Option<String>,
+        /// Ordered backup models tried when the primary model fails.
+        fallbacks: Vec<AgentModel>,
         at: Time,
     }
     Chat {

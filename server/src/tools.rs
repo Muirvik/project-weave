@@ -81,14 +81,14 @@ fn list() -> Value {
         ),
         tool(
             "agents",
-            "Read which agents there are and what they are for.",
+            "Read which agents there are, what they are for and which subagents belong to you.",
             json!({}),
             &[]
         ),
         tool(
             "start_thread",
-            "Give a task to yourself or to another agent, in a thread of its own. You go on here. The result comes to this chat when it is done.",
-            json!({ "title": text("Short title"), "task": text("The whole task. The thread cannot see this chat"), "agent": text("Name of another agent, or leave it out for yourself") }),
+            "Give a task to yourself, to one of your subagents or to another agent, in a thread of its own. You go on here. The result comes to this chat when it is done.",
+            json!({ "title": text("Short title"), "task": text("The whole task. The thread cannot see this chat"), "agent": text("Name of a subagent or another agent, or leave it out for yourself") }),
             &["title", "task"]
         ),
         tool("routines", "Read the routines there are.", json!({}), &[]),
@@ -442,10 +442,26 @@ async fn call(
         }
         "agents" => Ok(agents
             .iter()
-            .map(|a| format!("{}: {}", a.name, a.role))
+            .filter(|a| a.parent.is_none() || a.parent.as_deref() == Some(me))
+            .map(|a| {
+                let parent = a
+                    .parent
+                    .as_deref()
+                    .and_then(|id| agents.iter().find(|p| p.id == id))
+                    .map(|p| format!(" [subagent of {}]", p.name))
+                    .unwrap_or_default();
+                if a.role.trim().is_empty() {
+                    format!("{}{}", a.name, parent)
+                } else {
+                    format!("{}: {}{}", a.name, a.role, parent)
+                }
+            })
             .collect::<Vec<_>>()
             .join("\n")),
         "start_thread" => {
+            if agents.iter().any(|a| a.id == me && a.parent.is_some()) {
+                return Err("a subagent cannot start another thread".into());
+            }
             if db(hub.store.setting(&format!("report:{chat}")))
                 .map_err(say)?
                 .is_some()
@@ -462,6 +478,12 @@ async fn call(
                     .map(|a| a.id.as_str())
             };
             let who = who.ok_or("there is no agent with that name")?.to_string();
+            if let Some(target) = agents.iter().find(|a| a.id == who)
+                && let Some(parent) = target.parent.as_deref()
+                && parent != me
+            {
+                return Err("that agent is a subagent of another agent".into());
+            }
             let (title, task) = (
                 trimmed(&text("title"), 80).map_err(say)?,
                 trimmed(&text("task"), 60_000).map_err(say)?,
@@ -988,7 +1010,17 @@ mod tests {
             let pid = pid.trim().to_string();
             let mut alive = true;
             for _ in 0..10 {
-                if !std::path::Path::new(&format!("/proc/{pid}")).exists() {
+                let running = if cfg!(target_os = "linux") {
+                    std::path::Path::new(&format!("/proc/{pid}")).exists()
+                } else {
+                    std::process::Command::new("kill")
+                        .args(["-0", &pid])
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null())
+                        .status()
+                        .is_ok_and(|s| s.success())
+                };
+                if !running {
                     alive = false;
                     break;
                 }

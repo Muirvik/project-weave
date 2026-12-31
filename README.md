@@ -2,7 +2,7 @@
 
 ![A ship sails into a harbour at sunrise, with the winged T of Taltho above it](docs/taltho.svg)
 
-Your own team of AI agents, on your own computer. You make agents, give each one an AI (Claude, ChatGPT/Codex, Antigravity, Qwen or OpenCode), and talk to them in the browser, in the desktop app or on your phone. They can work with files, run programs, keep a memory, use skills, follow routines and work together in groups.
+Your own team of AI agents, on your own computer. You make agents, give each one an AI (Claude, ChatGPT/Codex, Antigravity, Qwen or OpenCode) plus optional backup models for automatic failover, and talk to them in the browser, in the desktop app or on your phone. Main agents can have sub-agents on separate or cheaper models and steer them on subtasks. They can also work with files, run programs, keep a memory, use skills, follow routines and work together in groups.
 
 Taltho is written in Rust: one server program, a web app and a desktop app. Your chats and keys stay on the computer where you install it.
 
@@ -64,13 +64,18 @@ Zie [Taltho op Windows](docs/windows.md). Taltho werkt daar rechtstreeks op je c
 
 Ga in Taltho naar **Instellingen > Apparaat koppelen** en maak een koppelcode. Die werkt één keer, tien minuten lang.
 
-- **Telefoon:** scan de QR-code met de camera. Op een iPhone kies je daarna in Safari *Deel > Zet op beginscherm*, dan opent Taltho als een app.
-- **Desktop-app (Linux en Windows):** kies *Verbind met een bestaande Taltho* en plak de koppellink.
+- **Telefoon:** scan de QR-code met de camera. Op een iPhone kun je de eigen Taltho-app uit `ios/` gebruiken, of in Safari *Deel > Zet op beginscherm* kiezen.
+- **Desktop-app (Linux, Windows en macOS):** kies *Verbind met een bestaande Taltho* en plak de koppellink.
 - **Andere browser:** open het adres, kies *Koppelcode gebruiken* en typ de code.
 
 Je kunt ook gewoon inloggen met je naam en wachtwoord. Gekoppelde apparaten zie je in Instellingen, en je kunt ze daar weer afmelden.
 
-Een eigen iPhone-app is er nog niet. De serverkant is er klaar voor, zie [een eigen app verbinden](docs/app.md).
+### Sub-agents en reservemodellen (failover)
+
+- **Sub-agents:** maak onder een hoofdagent een of meer sub-agents aan (elk met een eigen, eventueel goedkoper of sneller AI-model). De hoofdagent ziet zijn sub-agents automatisch en kan ze via `start_thread` aansturen voor deeltaken; het resultaat komt terug in het gesprek.
+- **Reservemodellen:** stel per agent (en per sub-agent) een volgorde van maximaal 8 reservemodellen in (AI, account en model/denkniveau). Valt het hoofdmodel uit door een fout, limiet of storing voordat er uitvoer is, dan schakelt Taltho automatisch over naar het volgende reservemodel.
+
+Een eigen iPhone- en iPad-app staat in `ios/`, zie [Taltho op iPhone en iPad](docs/ios.md). Wil je zelf een andere app verbinden, kijk dan bij [een eigen app verbinden](docs/app.md).
 
 ### Veiligheid
 
@@ -134,13 +139,18 @@ See [Taltho on Windows](docs/windows.md). There Taltho works directly on your co
 
 In Taltho, go to **Settings > Pair a device** and make a pairing code. It works once, for ten minutes.
 
-- **Phone:** scan the QR code with the camera. On an iPhone, then choose *Share > Add to Home Screen* in Safari, and Taltho opens like an app.
-- **Desktop app (Linux and Windows):** choose *Connect to an existing Taltho* and paste the pairing link.
+- **Phone:** scan the QR code with the camera. On an iPhone you can use the native Taltho app in `ios/`, or choose *Share > Add to Home Screen* in Safari.
+- **Desktop app (Linux, Windows and macOS):** choose *Connect to an existing Taltho* and paste the pairing link.
 - **Another browser:** open the address, choose *Use a pairing code* and type the code.
 
 You can also sign in with your name and password. Settings lists the paired devices, and you can sign them out there.
 
-There is no iPhone app of its own yet. The server is ready for one, see [connecting your own app](docs/app.md).
+### Sub-agents and backup models (failover)
+
+- **Sub-agents:** create one or more sub-agents under a main agent, each with its own (optionally cheaper or faster) AI model. The main agent sees its sub-agents automatically and can steer them on subtasks via `start_thread`, receiving the result back in the chat.
+- **Backup models:** configure an ordered list of up to 8 backup models (AI, account, model and effort) per agent or sub-agent. If the primary model fails before producing output due to an error, rate limit or outage, Taltho automatically fails over to the next backup model.
+
+A native iPhone and iPad app lives in `ios/`, see [Taltho on iPhone and iPad](docs/ios.md). To connect an app of your own instead, see [connecting your own app](docs/app.md).
 
 ### Safety
 

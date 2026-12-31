@@ -270,6 +270,17 @@ enum End {
     Failed(String),
 }
 
+impl End {
+    // Only switch for model availability. Local failures (including access checks,
+    // the vault, storage and sandbox setup) must never route work to another account.
+    fn can_try_backup(&self) -> bool {
+        matches!(self, Self::Failed(why) if matches!(
+            why.split_ascii_whitespace().next(),
+            Some("#brain" | "#no_brain" | "#sign_in" | "#silent")
+        ))
+    }
+}
+
 impl From<Problem> for End {
     fn from(p: Problem) -> End {
         End::Failed(if p.code == -32000 {
@@ -297,17 +308,17 @@ async fn turn(
     brain: &mut Option<Running>,
     stopped: &mut watch::Receiver<u32>,
 ) {
-    let (Ok(Some(chat)), Ok(Some(agent))) = (hub.store.chat(chat), hub.store.get::<Agent>(agent))
+    let (Ok(Some(chat)), Ok(Some(primary))) = (hub.store.chat(chat), hub.store.get::<Agent>(agent))
     else {
         *brain = None;
         return;
     };
     let seen = hub
         .store
-        .session(&chat.id, &agent.id)
+        .session(&chat.id, &primary.id)
         .map(|s| s.seen)
         .unwrap_or(0);
-    let me = Author::Agent(agent.id.clone());
+    let me = Author::Agent(primary.id.clone());
     let waiting = hub
         .store
         .fresh(&chat.id, seen, 50)
@@ -332,25 +343,60 @@ async fn turn(
         live.writing.insert(m.id.clone(), m.clone());
         live.publish(Event::Message(m.clone()));
     }
-    working(hub, &chat.id, &agent.id, true);
+    working(hub, &chat.id, &primary.id, true);
 
-    let mut pen = Pen {
-        hub: hub.clone(),
-        m,
-        sent: None,
-        kept: Instant::now(),
-        changed: false,
-        voice: String::new(),
-        size: 0,
-        pending: String::new(),
-        pending_thought: false,
-        pending_voice: String::new(),
-    };
-    let account_started = accounts::account_stamp(hub, &agent);
-    let end = go(hub, &chat, &agent, brain, stopped, &mut pen).await;
-    pen.finish();
-    pen.flush();
-    let mut m = pen.m;
+    let mut choices = vec![primary.clone()];
+    for fallback in &primary.fallbacks {
+        if hub.find_brain(&fallback.brain).is_some() {
+            let mut attempt = primary.clone();
+            attempt.brain = fallback.brain.clone();
+            attempt.options = fallback.options.clone();
+            attempt.account = fallback.account.clone();
+            attempt.local_login = fallback.local_login;
+            choices.push(attempt);
+        }
+    }
+    let mut used = primary.clone();
+    let mut account_started = accounts::account_stamp(hub, &primary);
+    let mut end = Err(End::Failed("#no_brain".into()));
+    // This is a local copy. Keep the saved per-chat options for the next primary turn.
+    let mut chat = chat;
+    let mut failover_used = false;
+    for (index, attempt) in choices.iter().enumerate() {
+        let mut pen = Pen {
+            hub: hub.clone(),
+            m: m.clone(),
+            sent: None,
+            kept: Instant::now(),
+            changed: false,
+            voice: String::new(),
+            size: 0,
+            pending: String::new(),
+            pending_thought: false,
+            pending_voice: String::new(),
+        };
+        let started = accounts::account_stamp(hub, attempt);
+        let result = go(hub, &chat, attempt, brain, stopped, &mut pen, failover_used).await;
+        let retryable = matches!(&result, Err(e) if e.can_try_backup());
+        let retry = retryable
+            && index + 1 < choices.len()
+            && pen.m.parts.is_empty()
+            && pen.pending.is_empty();
+        if retry {
+            *brain = None;
+            // A chat's model and effort belong to the primary provider only.
+            chat.options.clear();
+            failover_used = true;
+            continue;
+        }
+        pen.finish();
+        pen.flush();
+        m = pen.m;
+        used = attempt.clone();
+        account_started = started;
+        end = result;
+        break;
+    }
     if end.is_err() {
         // After a problem, a new process is the safe choice. Its session is still there.
         if matches!(end, Err(End::Failed(_))) {
@@ -365,6 +411,21 @@ async fn turn(
             ToolState::Failed
         },
     );
+    if failover_used {
+        if end.is_ok() {
+            let _ = crate::settings::audit(
+                hub,
+                "agent.failover",
+                &used.name,
+                &primary.brain,
+                &used.brain,
+            );
+        }
+        m.parts.push(Part::Notice {
+            level: Level::Info,
+            text: format!("#failover {}", used.brain),
+        });
+    }
     let note = match &end {
         Ok(reason) => match reason.as_str() {
             "refusal" => Some((Level::Warning, "#refused".to_string())),
@@ -407,19 +468,23 @@ async fn turn(
         live.writing.remove(&m.id);
         live.publish(Event::Message(m.clone()));
     }
-    working(hub, &chat.id, &agent.id, false);
+    working(hub, &chat.id, &primary.id, false);
     let _ = hub.tell_chat(&chat.id);
-    push::turn_finished(hub, &agent, &chat, &m);
+    push::turn_finished(hub, &used, &chat, &m);
     if chat.people.is_empty() {
-        accounts::sync_back(hub, &agent.id, account_started).await;
+        if failover_used {
+            accounts::keep_login(hub, &used, account_started).await;
+        } else {
+            accounts::sync_back(hub, &used.id, account_started).await;
+        }
     }
     if m.state == MessageState::Done {
         if chat.people.is_empty() {
-            crate::activity::note_turn_finished(hub, &agent.id);
+            crate::activity::note_turn_finished(hub, &used.id);
         }
-        pass_on(hub, &chat, &agent, &m);
+        pass_on(hub, &chat, &used, &m);
     }
-    report(hub, &chat, &agent, &m);
+    report(hub, &chat, &used, &m);
 }
 
 /// In a room an agent can call another by name. That stops after some turns without the
@@ -518,9 +583,12 @@ async fn go(
     brain: &mut Option<Running>,
     stopped: &mut watch::Receiver<u32>,
     pen: &mut Pen,
+    fallback: bool,
 ) -> Result<String, End> {
     let mut session = db(hub.store.session(&chat.id, &agent.id))?;
-    if session.brain != agent.brain {
+    // The failed prompt may already have advanced seen. Replay the current request
+    // in a fresh session even when only the model or account changes.
+    if fallback || session.brain != agent.brain {
         session = Session {
             brain: agent.brain.clone(),
             ..Default::default()
@@ -564,6 +632,10 @@ async fn go(
             start(hub, chat, agent, &mut session, &system, &mark)
         );
         *brain = Some(started?);
+        if fallback {
+            // Keep the delivery cursor but never resume this session on the primary account.
+            session.brain.clear();
+        }
         db(hub.store.set_session(&chat.id, &agent.id, &session))?;
     }
     let running = brain.as_mut().expect("started above");
@@ -1188,6 +1260,31 @@ fn instructions(hub: &Hub, chat: &Chat, agent: &Agent) -> Result<String, Fault> 
         s.push_str("\nIn a shielded computer use ssh <alias>. With full rights use ssh -F \"$AGENT_SSH_CONFIG\" <alias>. Never ask for or reveal passwords.");
     }
     s.push_str(&skills::prompt(hub, &agent.id)?);
+    let subagents: Vec<Agent> = db(hub.store.all::<Agent>())?
+        .into_iter()
+        .filter(|a| a.parent.as_deref() == Some(agent.id.as_str()))
+        .collect();
+    if !subagents.is_empty() {
+        s.push_str("\n\nSubagents you can call with start_thread by name (use them for separate or cheaper work):");
+        for sub in subagents {
+            let role = if sub.role.is_empty() {
+                &sub.name
+            } else {
+                &sub.role
+            };
+            let model = sub
+                .options
+                .get("model")
+                .and_then(serde_json::Value::as_str)
+                .filter(|m| !m.is_empty())
+                .map(|m| format!("{}/{}", sub.brain, m))
+                .unwrap_or_else(|| sub.brain.clone());
+            s.push_str(&format!("\n- {}: {} (model {})", sub.name, role, model));
+        }
+        s.push_str(
+            "\nGive a subagent a clear task with start_thread; the result comes back to this chat.",
+        );
+    }
     s.push_str(&crate::settings::instruction_extras(hub, agent));
     if !agent.instructions.trim().is_empty() {
         s.push_str(&format!("\n\n{}", agent.instructions.trim()));
@@ -1829,6 +1926,24 @@ pub fn forget_brain(hub: &Hub, id: &str) {
 mod tests {
     use super::*;
     use crate::{config::Config, store::Store};
+
+    #[test]
+    fn backup_only_on_provider_failure() {
+        for reason in ["#brain offline", "#no_brain", "#sign_in needed", "#silent"] {
+            assert!(End::Failed(reason.into()).can_try_backup());
+        }
+        for reason in [
+            "#rights",
+            "#box launch",
+            "#vault locked",
+            "member chats are blocked",
+            "disk full",
+            "#brain_other",
+        ] {
+            assert!(!End::Failed(reason.into()).can_try_backup());
+        }
+        assert!(!End::Stopped.can_try_backup());
+    }
 
     fn pen() -> Pen {
         let hub = Arc::new(

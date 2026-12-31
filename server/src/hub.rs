@@ -771,7 +771,7 @@ impl Hub {
     }
 
     /// Does what the app asks, and answers it over the same line as the events.
-    pub async fn handle(self: &Arc<Self>, app: u64, device: &str, call: Call) {
+    pub async fn handle(self: &Arc<Self>, app: u64, device: &str, mut call: Call, raw: &str) {
         if !self.live().apps.contains_key(&app) {
             return;
         }
@@ -784,6 +784,44 @@ impl Hub {
                 return;
             }
         };
+        // A client from before delegation omits both fields when editing a profile.
+        // Explicit null and [] are meaningful: they unlink and clear respectively.
+        if member.is_none()
+            && let Ask::SaveAgent(agent) = &mut call.ask
+            && !agent.id.is_empty()
+        {
+            let Ok(body) = serde_json::from_str::<serde_json::Value>(raw) else {
+                self.live().send(
+                    app,
+                    &Said::Refused {
+                        id,
+                        why: Fault::Other("invalid agent update".into()),
+                    },
+                );
+                return;
+            };
+            let fields = &body["ask"]["save_agent"];
+            let keep_parent = fields.get("parent").is_none();
+            let keep_backups = fields.get("fallbacks").is_none();
+            if keep_parent || keep_backups {
+                let previous =
+                    db(self.store.get::<Agent>(&agent.id)).and_then(|v| v.ok_or(Fault::Gone));
+                match previous {
+                    Ok(old) => {
+                        if keep_parent {
+                            agent.parent = old.parent;
+                        }
+                        if keep_backups {
+                            agent.fallbacks = old.fallbacks;
+                        }
+                    }
+                    Err(why) => {
+                        self.live().send(app, &Said::Refused { id, why });
+                        return;
+                    }
+                }
+            }
+        }
         // A page of messages is read under the lock. Otherwise an event could slip in
         // between reading it and sending it.
         match call.ask {
@@ -1949,6 +1987,24 @@ impl Hub {
         }
     }
 
+    fn ensure_direct_chat(&self, a: &Agent) -> Result<(), Fault> {
+        let exists = db(self.store.all::<Chat>())?
+            .iter()
+            .any(|c| c.kind == ChatKind::Direct && c.members.len() == 1 && c.members[0] == a.id);
+        if !exists {
+            let chat = Chat {
+                id: random(8),
+                members: vec![a.id.clone()],
+                at: a.at,
+                ..Default::default()
+            };
+            db(self.store.put(&chat))?;
+            self.chat_cache_put(&chat);
+            self.tell_chat(&chat.id)?;
+        }
+        Ok(())
+    }
+
     pub async fn save_agent(self: &Arc<Self>, mut a: Agent) -> Result<Agent, Fault> {
         let new = a.id.is_empty();
         if a.brain.trim().is_empty() {
@@ -1984,6 +2040,53 @@ impl Hub {
         }
         if self.find_brain(&a.brain).is_none() {
             return Err(Fault::NoBrain);
+        }
+        a.fallbacks.truncate(8);
+        for fallback in &mut a.fallbacks {
+            fallback.brain = fallback.brain.trim().to_string();
+            if fallback.brain.is_empty() || self.find_brain(&fallback.brain).is_none() {
+                return Err(Fault::NoBrain);
+            }
+            if fallback.local_login && self.rights()? != RightsMode::Full {
+                return Err(Fault::Other(
+                    "local login is only available with full rights".into(),
+                ));
+            }
+            if let Some(id) = &fallback.account {
+                let acc: Account = db(self.store.get(id))?.ok_or(Fault::Gone)?;
+                if acc.status != taltho_shared::AccountStatus::Connected {
+                    return Err(Fault::Other("this AI account is not connected".into()));
+                }
+                if let Some(svc) = Service::of_brain(&fallback.brain)
+                    && svc != acc.service
+                {
+                    return Err(Fault::Other(
+                        "this AI account does not fit this brain".into(),
+                    ));
+                }
+            }
+        }
+        if a.parent.as_deref().is_some_and(|p| !p.is_empty()) {
+            let parent_id = a.parent.as_deref().unwrap_or("");
+            if parent_id == a.id {
+                return Err(Fault::Other("an agent cannot be its own subagent".into()));
+            }
+            let parent: Agent = db(self.store.get(parent_id))?.ok_or(Fault::Gone)?;
+            if parent.parent.is_some() {
+                return Err(Fault::Other(
+                    "subagents can only belong to a main agent".into(),
+                ));
+            }
+            if db(self.store.all::<Agent>())?
+                .iter()
+                .any(|other| other.parent.as_deref() == Some(a.id.as_str()))
+            {
+                return Err(Fault::Other(
+                    "an agent with subagents cannot become a subagent".into(),
+                ));
+            }
+        } else {
+            a.parent = None;
         }
         if a.sudo_mode != SudoMode::Never && self.rights()? != RightsMode::Full {
             return Err(Fault::Other(
@@ -2032,10 +2135,22 @@ impl Hub {
                 )));
             }
             (a.id, a.at) = (random(8), clock::now());
+            if let Some(parent_id) = &a.parent
+                && parent_id == &a.id
+            {
+                return Err(Fault::Other("an agent cannot be its own subagent".into()));
+            }
         } else if let Some(old) = &previous {
             a.at = old.at;
         }
         db(self.store.put(&a))?;
+        if !new
+            && previous
+                .as_ref()
+                .is_some_and(|old| old.parent.is_some() && a.parent.is_none())
+        {
+            self.ensure_direct_chat(&a)?;
+        }
         if new {
             crate::settings::ensure_agent_in_everyone(self, &a.id, RoleAccess::Manage)?;
         }
@@ -2050,7 +2165,8 @@ impl Hub {
         if let Some(old) = previous
             && (old.account != a.account
                 || old.brain != a.brain
-                || old.local_login != a.local_login)
+                || old.local_login != a.local_login
+                || old.fallbacks != a.fallbacks)
         {
             let mut services: Vec<Service> = Vec::new();
             let mut add = |service: Service| {
@@ -2070,12 +2186,22 @@ impl Hub {
                     add(service);
                 }
             }
+            for fallback in old.fallbacks.iter().chain(a.fallbacks.iter()) {
+                if let Some(service) = Service::of_brain(&fallback.brain) {
+                    add(service);
+                }
+                if let Some(id) = &fallback.account
+                    && let Ok(Some(account)) = db(self.store.get::<Account>(id))
+                {
+                    add(account.service);
+                }
+            }
             for service in services {
                 accounts::clear_agent_login(self, &a.id, service).await;
             }
             run::reset_agent(self, &a.id);
         }
-        if new {
+        if new && a.parent.is_none() {
             let chat = Chat {
                 id: random(8),
                 members: vec![a.id.clone()],
@@ -2145,6 +2271,15 @@ impl Hub {
             .filter(|m| m.agent.as_deref() == Some(id))
         {
             db(self.store.drop_one::<Memory>(&m.id))?;
+        }
+        for mut child in db(self.store.all::<Agent>())?
+            .into_iter()
+            .filter(|a| a.parent.as_deref() == Some(id))
+        {
+            child.parent = None;
+            db(self.store.put(&child))?;
+            self.ensure_direct_chat(&child)?;
+            self.live().publish(Event::Agent(child));
         }
         let gone_agent: Option<Agent> = db(self.store.get(id))?;
         db(self.store.drop_one::<Agent>(id))?;

@@ -1,9 +1,9 @@
 //! Starts the desktop app when the user signs in, off by default.
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::path::PathBuf;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::config;
 
 fn exe_string() -> Result<String, String> {
@@ -102,17 +102,100 @@ pub fn is_enabled() -> bool {
     reg(&["query", key, "/v", "Taltho"]).is_ok_and(|o| o.status.success())
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
-pub fn set(_enabled: bool) -> Result<(), String> {
-    Err("Start with the computer is supported on Linux and Windows.".into())
+#[cfg(any(target_os = "macos", test))]
+fn xml_escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(any(target_os = "macos", test))]
+fn launch_agent_plist(exe: &str) -> String {
+    let escaped = xml_escape(exe);
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+<plist version=\"1.0\">\n\
+<dict>\n\
+  <key>Label</key>\n\
+  <string>io.taltho.desktop</string>\n\
+  <key>ProgramArguments</key>\n\
+  <array>\n\
+    <string>{escaped}</string>\n\
+    <string>--minimized</string>\n\
+  </array>\n\
+  <key>RunAtLoad</key>\n\
+  <true/>\n\
+</dict>\n\
+</plist>\n"
+    )
+}
+
+#[cfg(target_os = "macos")]
+fn plist_file() -> PathBuf {
+    config::home_dir()
+        .join("Library")
+        .join("LaunchAgents")
+        .join("io.taltho.desktop.plist")
+}
+
+#[cfg(target_os = "macos")]
+pub fn set(enabled: bool) -> Result<(), String> {
+    let path = plist_file();
+    if !enabled {
+        return match std::fs::remove_file(&path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(format!("{}: {e}", path.display())),
+        };
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    let exe = exe_string()?;
+    let text = launch_agent_plist(&exe);
+    std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+#[cfg(target_os = "macos")]
+pub fn remove_named(_title: &str, program: &str) -> bool {
+    let prefix = program.trim_end_matches("-desktop");
+    std::fs::remove_file(plist_file().with_file_name(format!("io.{prefix}.desktop.plist"))).is_ok()
+}
+
+#[cfg(target_os = "macos")]
+pub fn is_enabled() -> bool {
+    plist_file().exists()
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+pub fn set(_enabled: bool) -> Result<(), String> {
+    Err("Start with the computer is supported on Linux, macOS and Windows.".into())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 pub fn remove_named(_title: &str, _program: &str) -> bool {
     false
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 pub fn is_enabled() -> bool {
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn macos_launch_agent_plist_escapes_xml() {
+        let plist =
+            launch_agent_plist("/Applications/Taltho & Co.app/Contents/MacOS/taltho-desktop");
+        assert!(plist.contains("<string>io.taltho.desktop</string>"));
+        assert!(plist.contains("Taltho &amp; Co.app"));
+        assert!(plist.contains("<string>--minimized</string>"));
+        assert!(plist.contains("<true/>"));
+    }
 }
