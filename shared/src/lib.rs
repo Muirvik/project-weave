@@ -731,6 +731,97 @@ pub struct Start {
     pub people: u32,
     /// The signed-in member when this is a member view; None for the owner.
     pub member: Option<Member>,
+    /// How the owner arranged the menu.
+    pub menu: Menu,
+}
+
+/// The parts of the menu in their usual order. `line` is the line between two groups, and
+/// `agents` is a part only where the agents have no list of their own (the phone).
+pub const MENU: [&str; 18] = [
+    "chats",
+    "agents",
+    "threads",
+    "email",
+    "planning",
+    "workflows",
+    "dashboard",
+    "marketplace",
+    "usage",
+    "library",
+    "computers",
+    "members",
+    "line",
+    "memory",
+    "skills",
+    "accounts",
+    "vault",
+    "ssh",
+];
+
+/// The menu of the owner, the same on every device. Empty is the usual menu.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Menu {
+    pub order: Vec<String>,
+    pub hidden: Vec<String>,
+}
+
+impl Menu {
+    /// Every part once. A part that the order does not know, because it is newer, comes
+    /// after the part it usually follows.
+    pub fn parts(&self) -> Vec<&'static str> {
+        let mut list: Vec<&'static str> = Vec::with_capacity(MENU.len());
+        for id in &self.order {
+            if let Some(known) = MENU.iter().find(|m| *m == id)
+                && !list.contains(known)
+            {
+                list.push(known);
+            }
+        }
+        for (n, id) in MENU.iter().enumerate() {
+            if !list.contains(id) {
+                let at = MENU[..n]
+                    .iter()
+                    .rev()
+                    .find_map(|before| list.iter().position(|l| l == before))
+                    .map_or(0, |p| p + 1);
+                list.insert(at, id);
+            }
+        }
+        list
+    }
+
+    /// The conversations are always there.
+    pub fn shows(&self, id: &str) -> bool {
+        id == "chats" || !self.hidden.iter().any(|h| h == id)
+    }
+
+    /// Only known parts, each once, and nothing at all for the usual menu.
+    pub fn tidy(&self) -> Menu {
+        let parts = self.parts();
+        Menu {
+            hidden: parts
+                .iter()
+                .filter(|p| !self.shows(p))
+                .map(|p| p.to_string())
+                .collect(),
+            order: if parts == MENU {
+                Vec::new()
+            } else {
+                parts.iter().map(|p| p.to_string()).collect()
+            },
+        }
+    }
+
+    /// Puts a part at a place among all parts.
+    pub fn place(&mut self, id: &str, at: usize) {
+        let mut parts = self.parts();
+        if let Some(from) = parts.iter().position(|p| *p == id) {
+            let part = parts.remove(from);
+            parts.insert(at.min(parts.len()), part);
+            self.order = parts.iter().map(|p| p.to_string()).collect();
+        }
+    }
 }
 
 /// The only agent fields a member may see. Instructions, brains, options, accounts
@@ -753,7 +844,7 @@ impl Serialize for Start {
     where
         S: serde::Serializer,
     {
-        let mut st = serializer.serialize_struct("Start", 19)?;
+        let mut st = serializer.serialize_struct("Start", 20)?;
         st.serialize_field("owner", &self.owner)?;
         st.serialize_field("version", &self.version)?;
         st.serialize_field("zone", &self.zone)?;
@@ -792,6 +883,7 @@ impl Serialize for Start {
         st.serialize_field("costs", &self.costs)?;
         st.serialize_field("people", &self.people)?;
         st.serialize_field("member", &self.member)?;
+        st.serialize_field("menu", &self.menu)?;
         st.end()
     }
 }
@@ -1426,6 +1518,8 @@ pub enum Ask {
     Settings,
     SaveProfile(ProfileEdit),
     SavePreferences(PersonalSettings),
+    /// The order of the menu and what it hides, for every device of the owner.
+    SaveMenu(Menu),
     SaveShortcuts {
         shortcuts: Vec<Shortcut>,
     },
@@ -1712,6 +1806,7 @@ pub enum Event {
     Rights {
         mode: RightsMode,
     },
+    Menu(Menu),
     Account(Account),
     AccountGone {
         id: String,
@@ -1923,5 +2018,22 @@ mod tests {
             serde_json::from_str::<SecretChange>("\"keep\"").unwrap(),
             SecretChange::Keep
         );
+    }
+
+    #[test]
+    fn a_new_part_of_the_menu_finds_its_place() {
+        let mut m = Menu::default();
+        assert_eq!(m.parts(), MENU);
+        assert_eq!(m.tidy(), Menu::default());
+        m.place("vault", 1);
+        assert_eq!(&m.parts()[..3], ["chats", "vault", "agents"]);
+        // A menu of an older version: without the part it did not know yet.
+        m.order.retain(|p| p != "threads");
+        assert_eq!(&m.parts()[..4], ["chats", "vault", "agents", "threads"]);
+        m.place("vault", 99);
+        assert_eq!(m.parts().last(), Some(&"vault"));
+        m.hidden = vec!["chats".into(), "line".into()];
+        assert!(m.shows("chats") && !m.shows("line"));
+        assert_eq!(m.tidy().hidden, ["line"]);
     }
 }

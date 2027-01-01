@@ -1942,6 +1942,7 @@ struct StartPayload: Codable, Equatable, Sendable {
     let questions: [Question]
     let working: [[String]]
     let costs: [CostSlice]
+    let menu: SidebarMenu
     let people: UInt32
     let member: Member?
 
@@ -1964,6 +1965,7 @@ struct StartPayload: Codable, Equatable, Sendable {
         questions = try c.decodeIfPresent([Question].self, forKey: .questions) ?? []
         working = try c.decodeIfPresent([[String]].self, forKey: .working) ?? []
         costs = try c.decodeIfPresent([CostSlice].self, forKey: .costs) ?? []
+        menu = try c.decodeIfPresent(SidebarMenu.self, forKey: .menu) ?? SidebarMenu()
         people = try c.decodeIfPresent(UInt32.self, forKey: .people) ?? 0
         member = try c.decodeIfPresent(Member.self, forKey: .member)
     }

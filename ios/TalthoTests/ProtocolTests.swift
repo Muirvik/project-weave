@@ -646,3 +646,18 @@ extension ProtocolTests {
         for n in 0..<text.count { _ = TextBlock.all(String(text.prefix(n))) }
     }
 }
+
+extension ProtocolTests {
+    func testSharedMenu() throws {
+        let m = SidebarMenu(order: ["library","library","chats","agents","unknown"], hidden: ["chats","email"])
+        XCTAssertEqual(m.visible.first, "library")
+        XCTAssertTrue(m.visible.contains("chats"))
+        XCTAssertFalse(m.visible.contains("email"))
+        XCTAssertEqual(m.parts.count, 18)
+        let encoded = try JSONEncoder().encode(AskPayload.saveMenu(m))
+        XCTAssertEqual(try JSONDecoder().decode([String:SidebarMenu].self, from: encoded)["save_menu"], m)
+        let data = try JSONEncoder().encode(["menu":m])
+        XCTAssertEqual(try JSONDecoder().decode(ServerEvent.self, from: data), .menu(m))
+        XCTAssertEqual(try JSONDecoder().decode(StartPayload.self, from: data).menu, m)
+    }
+}

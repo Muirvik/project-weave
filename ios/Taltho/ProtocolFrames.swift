@@ -267,6 +267,7 @@ enum ServerEvent: Decodable, Equatable, Sendable {
     case routine(Routine)
     case routineGone(id: String)
     case brain(Brain)
+    case menu(SidebarMenu)
     case rights(mode: RightsMode)
     case account(Account)
     case accountGone(id: String)
@@ -282,7 +283,7 @@ enum ServerEvent: Decodable, Equatable, Sendable {
     case unknown
 
     private enum CodingKeys: String, CodingKey {
-        case agent, chat, message, part, more, working, question, routine, brain, rights, account, secret, skill
+        case agent, chat, message, part, more, working, question, routine, brain, menu, rights, account, secret, skill
         case agentGone = "agent_gone"
         case chatGone = "chat_gone"
         case questionGone = "question_gone"
@@ -318,6 +319,7 @@ enum ServerEvent: Decodable, Equatable, Sendable {
         else if let v = try c.decodeIfPresent(Routine.self, forKey: .routine) { self = .routine(v) }
         else if let v = try c.decodeIfPresent(IdOnly.self, forKey: .routineGone) { self = .routineGone(id: v.id) }
         else if let v = try c.decodeIfPresent(Brain.self, forKey: .brain) { self = .brain(v) }
+        else if let v = try c.decodeIfPresent(SidebarMenu.self, forKey: .menu) { self = .menu(v) }
         else if let v = try c.decodeIfPresent(RightsBody.self, forKey: .rights) { self = .rights(mode: v.mode) }
         else if let v = try c.decodeIfPresent(Account.self, forKey: .account) { self = .account(v) }
         else if let v = try c.decodeIfPresent(IdOnly.self, forKey: .accountGone) { self = .accountGone(id: v.id) }
@@ -442,6 +444,7 @@ enum AskPayload: Encodable, Sendable {
     case viewing(chat: String?)
     case settings
     case saveProfile(ProfileEdit)
+    case saveMenu(SidebarMenu)
     case savePreferences(PersonalSettings)
     case saveShortcuts(shortcuts: [Shortcut])
     case saveNotificationPrefs(NotificationPrefs)
@@ -536,6 +539,7 @@ enum AskPayload: Encodable, Sendable {
         case setNotifyText = "set_notify_text"
         case muteChat = "mute_chat"
         case saveProfile = "save_profile"
+        case saveMenu = "save_menu"
         case savePreferences = "save_preferences"
         case saveShortcuts = "save_shortcuts"
         case saveNotificationPrefs = "save_notification_prefs"
@@ -792,6 +796,8 @@ enum AskPayload: Encodable, Sendable {
             var c = encoder.container(keyedBy: CodingKeys.self); try c.encode(ViewingBody(chat: chat), forKey: .viewing)
         case .saveProfile(let v):
             var c = encoder.container(keyedBy: CodingKeys.self); try c.encode(v, forKey: .saveProfile)
+        case .saveMenu(let v):
+            var c = encoder.container(keyedBy: CodingKeys.self); try c.encode(v, forKey: .saveMenu)
         case .savePreferences(let v):
             var c = encoder.container(keyedBy: CodingKeys.self); try c.encode(v, forKey: .savePreferences)
         case .saveShortcuts(let shortcuts):

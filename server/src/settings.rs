@@ -368,6 +368,22 @@ pub fn save_preferences(
     settings_view(hub, device)
 }
 
+/// The menu of the owner. One that cannot be read never keeps the app closed.
+pub fn menu(hub: &Hub) -> Menu {
+    load::<Menu>(hub, "menu").unwrap_or_default().tidy()
+}
+
+/// Keeps the menu for every device of the owner, and shows it in the open apps at once.
+pub fn save_menu(hub: &Hub, menu: Menu) -> Result<(), Fault> {
+    if menu.order.len() > 100 || menu.hidden.len() > 100 {
+        return Err(Fault::TooMany);
+    }
+    let menu = menu.tidy();
+    save(hub, "menu", &menu)?;
+    hub.live().publish(Event::Menu(menu));
+    Ok(())
+}
+
 pub fn save_notifications(
     hub: &Hub,
     device: &str,
@@ -2143,6 +2159,43 @@ mod tests {
         assert_eq!(v.audit_count, 0);
         assert_eq!(v.vault_count, 0);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_menu_is_kept_and_tidied() {
+        let (hub, _dir) = temp_hub();
+        assert_eq!(menu(&hub), Menu::default());
+        let of = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        save_menu(
+            &hub,
+            Menu {
+                order: of(&["ssh", "chats", "ssh", "nonsense"]),
+                hidden: of(&["chats", "email", "email", "nonsense"]),
+            },
+        )
+        .unwrap();
+        let m = menu(&hub);
+        assert_eq!(m.order.len(), MENU.len());
+        assert_eq!(&m.order[..3], ["ssh", "chats", "agents"]);
+        assert_eq!(m.hidden, ["email"]);
+        let many = Menu {
+            order: vec!["x".into(); 101],
+            ..Menu::default()
+        };
+        assert!(matches!(save_menu(&hub, many), Err(Fault::TooMany)));
+        assert_eq!(menu(&hub), m);
+        // The usual order is stored as nothing, so later versions can still improve it.
+        save_menu(
+            &hub,
+            Menu {
+                order: of(&MENU),
+                hidden: Vec::new(),
+            },
+        )
+        .unwrap();
+        assert_eq!(menu(&hub), Menu::default());
+        hub.store.set("menu", Some("{broken")).unwrap();
+        assert_eq!(menu(&hub), Menu::default());
     }
 
     #[test]

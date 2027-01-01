@@ -241,6 +241,9 @@ pub struct Taltho {
     pub begin_parent: RwSignal<String>,
     /// A short word at the bottom of the screen.
     pub toast: RwSignal<String>,
+    /// The menu of the owner, and how many changes to it are still on their way.
+    pub menu: RwSignal<Menu>,
+    menu_waits: RwSignal<u32>,
 }
 
 pub fn taltho() -> Taltho {
@@ -297,6 +300,8 @@ impl Taltho {
             begin_with: RwSignal::default(),
             begin_parent: RwSignal::default(),
             toast: RwSignal::default(),
+            menu: RwSignal::default(),
+            menu_waits: RwSignal::default(),
         }
     }
 
@@ -332,6 +337,32 @@ impl Taltho {
             .history()
             .and_then(|h| h.push_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(path)));
         self.place.set(self.allowed_page(Place::read(path)));
+    }
+
+    /// What the server knows, unless this screen is already further.
+    fn take_menu(self, menu: Menu) {
+        if self.menu_waits.get_untracked() == 0 && self.menu.with_untracked(|m| *m != menu) {
+            self.menu.set(menu);
+        }
+    }
+
+    /// Changes the menu here at once, and then on every device.
+    pub fn keep_menu(self, menu: Menu) {
+        let menu = menu.tidy();
+        let old = self.menu.get_untracked();
+        if menu == old {
+            return;
+        }
+        self.menu.set(menu.clone());
+        self.menu_waits.update(|n| *n += 1);
+        spawn_local(async move {
+            let kept = self.ask(Ask::SaveMenu(menu.clone())).await.is_some();
+            self.menu_waits.update(|n| *n -= 1);
+            // Not kept: back to how it was, unless there is a newer change.
+            if !kept && self.menu.with_untracked(|m| *m == menu) {
+                self.menu.set(old);
+            }
+        });
     }
 
     pub fn say(self, text: impl Into<String>) {
@@ -419,6 +450,7 @@ impl Taltho {
         self.questions.set(std::mem::take(&mut s.questions));
         self.working.set(std::mem::take(&mut s.working));
         self.rights.set(s.rights);
+        self.take_menu(std::mem::take(&mut s.menu));
         self.about.set(s);
         self.place
             .set(self.allowed_page(self.place.get_untracked()));
@@ -763,6 +795,7 @@ impl Taltho {
                 put(self.brains, b, |o| o.id == id);
             }
             Event::Rights { mode } => self.rights.set(mode),
+            Event::Menu(menu) => self.take_menu(menu),
             Event::Account(a) => {
                 let id = a.id.clone();
                 put(self.accounts, a, |o| o.id == id);

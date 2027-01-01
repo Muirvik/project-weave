@@ -11,6 +11,31 @@ enum AppSection: String, Identifiable, CaseIterable {
     static let main: [AppSection] = [.chats, .agents, .threads, .email, .planning, .workflows, .dashboard, .marketplace, .usage, .library, .computers, .members]
     static let tools: [AppSection] = [.memory, .skills, .accounts, .vault, .ssh]
 
+    func hint(_ l: L10n) -> String {
+        switch self {
+        case .chats: return l.t("Praat met je agents en kanalen.", "Talk with your agents and channels.")
+        case .threads: return l.t("Losse onderwerpen, elk met een eigen gesprek.", "Single topics, each with its own conversation.")
+        case .email: return l.t("Lees en beantwoord je mail, met hulp van een agent.", "Read and answer your mail, with help from an agent.")
+        case .planning: return l.t("Taken die vanzelf starten, op een vast moment.", "Tasks that start by themselves, at a set time.")
+        case .workflows: return l.t("Laat agents na elkaar aan één klus werken.", "Let agents work on one job in turn.")
+        case .dashboard: return l.t("Je belangrijkste cijfers en kaarten bij elkaar.", "Your most important numbers and cards together.")
+        case .marketplace: return l.t("Skills en koppelingen om toe te voegen.", "Skills and connections to add.")
+        case .usage: return l.t("Limieten en kosten per AI.", "Limits and costs for each AI.")
+        case .library: return l.t("Alle bestanden uit je gesprekken.", "All files from your conversations.")
+        case .computers: return l.t("Kijk mee op de computer van een agent.", "Watch the computer of an agent.")
+        case .members: return l.t("Wie mag inloggen, en met welke agents.", "Who can sign in, and with which agents.")
+        case .memory: return l.t("Wat je agents over jou onthouden.", "What your agents remember about you.")
+        case .skills: return l.t("Werkwijzen die je agents kennen.", "Ways of working that your agents know.")
+        case .accounts: return l.t("De AI-abonnementen waar je agents op draaien.", "The AI plans that your agents run on.")
+        case .vault: return l.t("Wachtwoorden en sleutels, versleuteld bewaard.", "Passwords and keys, stored encrypted.")
+        case .ssh: return l.t("Servers waar je agents bij mogen.", "Servers that your agents may reach.")
+        case .settings: return l.t("Uiterlijk, meldingen, server en updates.", "Appearance, notifications, server and updates.")
+        case .device: return l.t("Dit apparaat en je wachtwoord.", "This device and your password.")
+        case .agents: return l.t("Maak agents en pas ze aan.", "Create and edit agents.")
+        default: return title(l)
+        }
+    }
+
     var icon: String {
         switch self {
         case .chats: return "bubble.left.and.bubble.right"
@@ -79,6 +104,9 @@ extension EnvironmentValues {
 
 struct DrawerView: View {
     @EnvironmentObject private var store: AppStore
+    @State private var editing = false
+    @State private var preview: AppSection?
+    @Environment(\.accessibilityReduceMotion) private var reduced
     let current: AppSection
     let choose: (AppSection) -> Void
     let search: () -> Void
@@ -110,15 +138,22 @@ struct DrawerView: View {
                         row(.device)
                     } else {
                         Button(action: search) { line("magnifyingglass", l.t("Zoeken", "Search"), "", on: false) }.buttonStyle(.press)
-                        ForEach(AppSection.main) { row($0) }
-                        Rectangle().fill(TalthoPalette.line).frame(height: 1).padding(.horizontal, 12).padding(.vertical, 8)
-                        ForEach(AppSection.tools) { row($0) }
+                        ForEach(store.sidebar.visible, id: \.self) { id in
+                            if let section = AppSection(rawValue: id) { row(section) }
+                            else { Divider().padding(8) }
+                        }
                     }
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 12)
             }
             .scrollIndicators(.hidden)
+            if !store.isMember {
+                Button { editing = true } label: {
+                    line("slider.horizontal.3", l.t("Menu aanpassen", "Edit menu"), "", on: false)
+                }.padding(.horizontal, 12).buttonStyle(.press)
+                .sheet(isPresented: $editing) { SidebarEditor(draft: store.sidebar) }
+            }
             foot
         }
         .background(TalthoPalette.side.ignoresSafeArea())
@@ -154,15 +189,32 @@ struct DrawerView: View {
     private func row(_ section: AppSection) -> some View {
         let on = section == current
         let side = value(section)
-        return Button { choose(section) } label: { line(section.icon, section.title(l), side, on: on) }
+        let hint = section.hint(l)
+        return Button { choose(section) } label: {
+            line(section.icon, section.title(l), side, on: on, hovering: preview == section)
+        }
             .buttonStyle(.press)
+            .onHover { inside in
+                if inside { preview = section } else if preview == section { preview = nil }
+            }
+            .contextMenu { Button(section.title(l)) { choose(section) } } preview: {
+                Label(hint + (side.isEmpty ? "" : " · " + side), systemImage: section.icon)
+                    .padding().frame(width: 260)
+            }
+            .accessibilityHint(hint)
             .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    private func line(_ icon: String, _ name: String, _ side: String, on: Bool) -> some View {
+    private func line(_ icon: String, _ name: String, _ side: String, on: Bool, hovering: Bool = false) -> some View {
         HStack(spacing: 14) {
             Image(systemName: icon).font(.system(size: 18)).frame(width: 26)
-            Text(name).font(.body.weight(.medium)).lineLimit(1)
+                .symbolEffect(.bounce, value: hovering && !reduced)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name).font(.body.weight(.medium)).lineLimit(1)
+                if hovering, let preview {
+                    Text(preview.hint(l)).font(.caption).foregroundStyle(TalthoPalette.faint).fixedSize(horizontal: false, vertical: true)
+                }
+            }.padding(.vertical, 5)
             Spacer(minLength: 8)
             Text(side).font(.footnote).monospacedDigit().foregroundStyle(TalthoPalette.faint).lineLimit(1)
         }
@@ -267,5 +319,81 @@ struct RingView: View {
             Text(ring.service.title.prefix(1)).font(.system(size: 11, weight: .semibold)).foregroundStyle(TalthoPalette.ink)
         }
         .frame(width: 26, height: 26)
+    }
+}
+
+struct SidebarMenu: Codable, Equatable, Sendable {
+    var order: [String] = []
+    var hidden: [String] = []
+    static let keys = AppSection.main.map(\.rawValue) + ["line"] + AppSection.tools.map(\.rawValue)
+
+    var parts: [String] {
+        var seen = Set<String>()
+        var items = order.filter { Self.keys.contains($0) && seen.insert($0).inserted }
+        for (index, key) in Self.keys.enumerated() where !seen.contains(key) {
+            let at = index == 0 ? 0 : (items.firstIndex(of: Self.keys[index - 1]) ?? -1) + 1
+            items.insert(key, at: at)
+        }
+        return items
+    }
+
+    var visible: [String] {
+        var items = parts.filter { $0 == "chats" || !hidden.contains($0) }
+        if items.first == "line" || items.last == "line" { items.removeAll { $0 == "line" } }
+        return items
+    }
+}
+
+private struct SidebarEditor: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    @State var draft: SidebarMenu
+    @State private var saving = false
+    @State private var failed = false
+    private var l: L10n { store.l10n }
+
+    private func enabled(_ key: String) -> Binding<Bool> {
+        Binding(get: { !draft.hidden.contains(key) }, set: { show in
+            draft.hidden.removeAll { $0 == key }
+            if !show { draft.hidden.append(key) }
+        })
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(draft.parts, id: \.self) { key in
+                    let section = AppSection(rawValue: key)
+                    let name = section?.title(l) ?? l.t("Scheidingslijn", "Divider")
+                    let label = Label(name, systemImage: section?.icon ?? "minus")
+                    if key == "chats" { label } else { Toggle(isOn: enabled(key)) { label } }
+                }
+                .onMove { from, to in
+                    var items = draft.parts
+                    items.move(fromOffsets: from, toOffset: to)
+                    draft.order = items
+                }
+                Button(l.t("Standaard herstellen", "Restore defaults")) { draft = SidebarMenu() }
+            }
+            .environment(\.editMode, .constant(.active))
+            .navigationTitle(l.t("Menu aanpassen", "Edit menu"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(l.t("Annuleren", "Cancel")) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(l.t("Bewaar", "Save")) {
+                        saving = true
+                        Task {
+                            if await store.runAction(.saveMenu(draft)) != nil { dismiss() }
+                            else { failed = true }
+                            saving = false
+                        }
+                    }
+                }
+            }
+            .disabled(saving)
+            .interactiveDismissDisabled(saving)
+            .alert(l.t("Menu niet opgeslagen", "Menu not saved"), isPresented: $failed) { Button("OK") {} }
+        }
     }
 }

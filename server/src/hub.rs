@@ -1620,6 +1620,7 @@ impl Hub {
                     self, device, edit,
                 )?)));
             }
+            Ask::SaveMenu(menu) => crate::settings::save_menu(self, menu)?,
             Ask::SavePreferences(prefs) => {
                 return Ok(Answer::Settings(Box::new(
                     crate::settings::save_preferences(self, device, prefs)?,
@@ -2054,6 +2055,11 @@ impl Hub {
                 .cloned()
                 .collect(),
             member: member.cloned(),
+            menu: if member.is_none() {
+                crate::settings::menu(self)
+            } else {
+                Menu::default()
+            },
         })
     }
 

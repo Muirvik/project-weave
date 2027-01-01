@@ -63,6 +63,7 @@ final class AppStore: ObservableObject {
     @Published var maxUploadMB: UInt64 = 64
     @Published var currentMember: Member? = nil
     @Published var costs: [CostSlice] = []
+    @Published var sidebar = SidebarMenu()
     @Published var people: UInt32 = 0
     /// Messages that wait for a connection, oldest first.
     @Published var outbox: [Letter] = [] {
@@ -333,6 +334,7 @@ final class AppStore: ObservableObject {
 
     private func clearLocalState() {
         costs = []
+        sidebar = SidebarMenu()
         people = 0
         outbox = []
         keychain.clear()
@@ -489,6 +491,7 @@ final class AppStore: ObservableObject {
         maxUploadMB = start.max_upload_mb
         currentMember = start.member
         costs = start.costs
+        sidebar = start.menu
         people = start.people
         agents = start.agents
         chats = start.chats
@@ -973,6 +976,7 @@ final class AppStore: ObservableObject {
             routines.removeAll { $0.id == id }
         case .brain(let b):
             upsertBrain(b)
+        case .menu(let menu): sidebar = menu
         case .rights(let mode):
             serverRights = mode
         case .account(let a):

@@ -107,7 +107,7 @@ async function preferences(c){
       yes('share_referrer','Taltho als bron vermelden','Identify Taltho as source',t('Voegt utm_source=taltho toe aan externe chatlinks.','Adds utm_source=taltho to external chat links.')),
       ['language',t('Taal','Language'),[['system',system],['nl','Nederlands'],['en','English']],t('Taal van de hele interface. Geldt voor deze browser en wordt bewaard op je account.','Language of the interface. Applies in this browser and is saved to your account.')],
       ['theme',t('Thema','Theme'),[['system',system],['dark',t('Donker','Dark')],['light',t('Licht','Light')]],t('Kies licht, donker of volg de instelling van je besturingssysteem.','Choose light, dark or follow your operating system setting.')]
-    ],savePrefs),manualOrder(c),
+    ],savePrefs),section('Menu',row(t('Knoppen naast je gesprekken: volgorde en wat je ziet. Geldt op al je apparaten.','Buttons beside your conversations: order and what you see. Applies to all your devices.'),button(t('Menu aanpassen','Arrange the menu'),()=>dispatchEvent(new Event('taltho-menu'))))),manualOrder(c),
     editor(t('Tekst en kleur','Text and colour'),p,[
       ['bubble_style',t('Jouw ballonnen','Your bubbles'),[['full',t('Vol','Full')],['tint','Tint'],['off',off]],t('Hoe je eigen berichten in de chat worden omlijnd of ingekleurd.','How your own messages are shaded or outlined in the chat.')],
       ['chat_background',t('Chatachtergrond','Chat background'),[['default',t('Standaard','Default')],['sea',t('Zee','Sea')],['amber',t('Koper','Copper')]],t('Subtiele achtergrondtint achter het gesprek.','Subtle background tint behind the conversation.')],

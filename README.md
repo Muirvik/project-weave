@@ -88,6 +88,7 @@ Een pool werkt voor Claude, Codex, Antigravity, OpenCode en Qwen. Een eigen ACP-
 
 - **Workflows:** laat agents na elkaar werken in één gesprek. Bij een stap kun je eerst om akkoord vragen.
 - **Email:** koppel een postvak (IMAP en SMTP met een app-wachtwoord) om te lezen, te antwoorden en een bericht aan een agent te geven. Agents lezen niet vanzelf mee en kunnen niets versturen. Outlook en Microsoft 365 laten geen wachtwoord meer toe en werken hier niet.
+- **Menu aanpassen** staat bij het potlood onderaan de zijbalk. Sleep een knop of gebruik de pijltjestoetsen op de greep. Verberg knoppen met de schakelaars. Aanwijzen of toetsenbordfocus toont uitleg. Op iPhone en iPad houd je een knop ingedrukt voor uitleg en kies je Bewaar na het aanpassen. De indeling volgt je eigenaarsaccount op deze server. Gesprekken blijft bereikbaar.
 - **Planning, Dashboard, Marktplaats en Gebruik** staan in het menu, op het web en in de app.
 
 ### Veiligheid
@@ -176,6 +177,7 @@ A pool works for Claude, Codex, Antigravity, OpenCode and Qwen. Your own ACP pro
 
 - **Workflows:** let agents work one after the other in one chat. A step can ask for your approval first.
 - **Email:** connect a mailbox (IMAP and SMTP with an app password) to read, to answer and to hand a message to an agent. Agents do not read along and cannot send anything. Outlook and Microsoft 365 no longer accept a password and do not work here.
+- **Arrange the menu** using the pencil at the foot of the sidebar. Drag a button or focus its handle and use the arrow keys. Use the switches to hide buttons. Hover or focus to see details. On iPhone and iPad, press and hold for details and tap Save after editing. Your layout follows your owner account on this server. Chats stays available.
 - **Schedule, Dashboard, Marketplace and Usage** are in the menu, on the web and in the app.
 
 ### Safety

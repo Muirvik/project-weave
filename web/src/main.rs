@@ -14,6 +14,7 @@ mod pages;
 mod pair;
 mod parts;
 mod push_ui;
+mod rail;
 mod side;
 mod skills_page;
 mod ssh_page;
@@ -330,7 +331,7 @@ fn Main() -> impl IntoView {
     );
     view! {
         <div class="app" class:shut=shut class:menu-open=menu class:at-home=move || w.place.with(|p| *p == Place::Home)>
-            <side::Rail menu shut />
+            <rail::Rail menu shut />
             <side::Side menu />
             <main>{page}</main>
             <p class="offline" class:hidden=move || w.online.get() role="status">{move || if w.online.get() { String::new() } else { offline_msg.clone() }}</p>

@@ -24,7 +24,9 @@ pub fn Icon(name: &'static str) -> impl IntoView {
         "board" => "M4 4h7v9H4ZM13 4h7v5h-7ZM13 11h7v9h-7ZM4 15h7v5H4Z",
         "shop" => "M5 9.500V20h14V9.500M3.500 9.500L5.500 4h13l2 5.500ZM10 20v-6h4v6",
         "chart" => "M5 20v-7M10 20V9M15 20v-5M20 20V5M3 20h18.500",
-        "library" => "M5 4h4v16H5ZM9 4h4v16H9ZM13.500 5l3.800-1 4 15-3.800 1Z",
+        "library" => {
+            "M3.5 10.5V6a1 1 0 0 1 1-1h4.2l2 2.5h8.8a1 1 0 0 1 1 1v2M3.5 10.5h17V18a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1Z"
+        }
         "screen" => "M3.500 5h17v11h-17ZM9 20h6M12 16v4",
         "people" => {
             "M9 5a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7ZM2.500 19a6.500 6.500 0 0 1 13 0M16 5.500a3.500 3.500 0 0 1 0 6M18 14.500a6.500 6.500 0 0 1 3.500 4.500"
@@ -81,6 +83,9 @@ pub fn Go(
     #[prop(into)] to: Signal<Place>,
     #[prop(into, optional)] class: Signal<String>,
     #[prop(optional)] label: &'static str,
+    /// The name is shown in another way than by the browser.
+    #[prop(optional)]
+    quiet: bool,
     children: Children,
 ) -> impl IntoView {
     let w = taltho();
@@ -98,7 +103,7 @@ pub fn Go(
                 class.with(|c| if here { format!("{c} here") } else { c.clone() })
             }
             aria-label=(!label.is_empty()).then_some(label)
-            title=(!label.is_empty()).then_some(label)
+            title=(!label.is_empty() && !quiet).then_some(label)
             on:click=go
         >
             {children()}
