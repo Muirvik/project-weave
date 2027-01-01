@@ -1,6 +1,7 @@
 //! Talking to a brain: a program that speaks ACP (Agent Client Protocol) as lines of
 //! JSON over its stdin and stdout.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::Path;
 use std::process::Stdio;
@@ -83,6 +84,27 @@ pub struct Client {
     pub told: HashMap<String, Session>,
 }
 
+/// Antigravity only looks for its login in the home of the user, unless an argument names
+/// another folder. So the login of an account goes along as an argument too.
+fn with_login_folder<'a>(
+    brain: &'a config::Brain,
+    env: &[(String, String)],
+) -> Cow<'a, config::Brain> {
+    let folder = env
+        .iter()
+        .find(|(name, _)| name == "ANTIGRAVITY_GEMINI_DIR");
+    let (Some((_, folder)), true) = (folder, brain.args.first().is_some_and(|a| a == "acp")) else {
+        return Cow::Borrowed(brain);
+    };
+    let named = |a: &String| a.starts_with("--gemini-dir") || a.starts_with("--gemini_dir");
+    if brain.args.iter().any(named) {
+        return Cow::Borrowed(brain);
+    }
+    let mut brain = brain.clone();
+    brain.args.extend(["--gemini-dir".into(), folder.clone()]);
+    Cow::Owned(brain)
+}
+
 fn base_command(brain: &config::Brain) -> Command {
     let mut command = Command::new(&brain.command);
     command.args(&brain.args);
@@ -124,6 +146,7 @@ impl Client {
             until: None,
             text,
         };
+        let brain = &*with_login_folder(brain, extra_env);
         #[cfg(windows)]
         let mut command = if is_script(&brain.command) {
             script_command(brain)
@@ -241,6 +264,7 @@ impl Client {
             until: None,
             text,
         };
+        let brain = &*with_login_folder(brain, extra_env);
         let mut env: Vec<(String, String)> = vec![
             (
                 "PATH".into(),
@@ -641,5 +665,38 @@ fn problem(e: &Value) -> String {
     {
         Some(more) if more != text => format!("{text}: {more}"),
         _ => text.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn antigravity_is_told_where_its_login_is() {
+        let brain = |args: &[&str]| config::Brain {
+            id: "antigravity".into(),
+            name: "Antigravity".into(),
+            command: "antigravity".into(),
+            args: args.iter().map(|a| a.to_string()).collect(),
+            env: HashMap::new(),
+            env_file: None,
+            member_safe: false,
+            suggest: false,
+        };
+        let env = [(
+            "ANTIGRAVITY_GEMINI_DIR".to_string(),
+            "/a/.gemini".to_string(),
+        )];
+        let args =
+            |b: &config::Brain, env: &[(String, String)]| with_login_folder(b, env).args.join(" ");
+        assert_eq!(args(&brain(&["acp"]), &env), "acp --gemini-dir /a/.gemini");
+        // The login of this computer stays where it is, and an own choice wins.
+        assert_eq!(args(&brain(&["acp"]), &[]), "acp");
+        assert_eq!(
+            args(&brain(&["acp", "--gemini-dir=/b"]), &env),
+            "acp --gemini-dir=/b"
+        );
+        assert_eq!(args(&brain(&["brain.mjs"]), &env), "brain.mjs");
     }
 }
