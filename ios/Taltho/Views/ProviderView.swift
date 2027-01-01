@@ -67,7 +67,7 @@ struct ProviderView: View {
             Section {
                 HStack(spacing: 12) {
                     Text(x.name.prefix(1)).font(.title2.weight(.semibold)).frame(width: 48, height: 48)
-                        .background(TalthoPalette.surface2, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .background(TalthoPalette.surface2, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(x.name).font(.title3.weight(.semibold))

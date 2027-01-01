@@ -97,7 +97,7 @@ struct VaultView: View {
                                             .font(.caption.weight(.semibold))
                                             .foregroundStyle(TalthoPalette.accent)
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(.press)
                                 }
                                 Button {
                                     Task {
@@ -110,14 +110,14 @@ struct VaultView: View {
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(TalthoPalette.ink)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.press)
                                 Spacer()
                                 Button(role: .destructive) {
                                     confirmDelete = item
                                 } label: {
                                     Image(systemName: "trash").font(.caption)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.press)
                             }
                             .padding(.top, 2)
                         }
@@ -242,7 +242,7 @@ struct VaultView: View {
                 .foregroundStyle(active ? TalthoPalette.onMain : TalthoPalette.soft)
                 .clipShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
     }
 
     private func reload() async {
@@ -478,7 +478,7 @@ private struct VaultTotpSheet: View {
                         .padding(.vertical, 12)
                         .padding(.horizontal, 24)
                         .background(TalthoPalette.surface2)
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     Text(l.t("Geldig voor \(secondsLeft) s", "Valid for \(secondsLeft) s"))
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(secondsLeft <= 5 ? TalthoPalette.warn : TalthoPalette.ok)
@@ -497,7 +497,7 @@ private struct VaultTotpSheet: View {
                     .padding(.vertical, 12)
                     .background(TalthoPalette.main)
                     .foregroundStyle(TalthoPalette.onMain)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
                 .disabled(loading || !code.isEmpty)
 

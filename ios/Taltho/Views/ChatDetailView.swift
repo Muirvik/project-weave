@@ -78,6 +78,7 @@ struct ChatDetailView: View {
                                 highlighted: highlightedMessageId == message.id,
                                 onTapFile: { file in previewFile = file }
                             )
+                            .modifier(Arrives(at: message.at, fromRight: message.author == .owner))
                             .id(message.id)
                         }
 
@@ -92,14 +93,14 @@ struct ChatDetailView: View {
                         if isWorking && messages.last?.state != .working {
                             Text(l.t("Denkt na", "Thinking"))
                                 .foregroundStyle(TalthoPalette.faint)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 9)
-                                .background(TalthoPalette.bubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 10)
+                                .background(TalthoPalette.bubble, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                                 .id("working-indicator")
                         }
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 12)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 16)
                     Color.clear.frame(height: 1).id(Self.end)
                 }
                 .scrollDismissesKeyboard(.interactively)
@@ -228,10 +229,16 @@ struct ChatDetailView: View {
         }
     }
 
+    private var roomAgents: [Agent] {
+        chat?.kind == .room ? chat?.members.compactMap { store.agent(for: $0) } ?? [] : []
+    }
+
     /// The face, the name and what it is for.
     private var who: some View {
         HStack(spacing: 8) {
-            if let agent = primaryAgent {
+            if !roomAgents.isEmpty {
+                RoomFaces(agents: roomAgents, size: 30, busy: isWorking)
+            } else if let agent = primaryAgent {
                 AgentFaceView(agent: agent, size: 30, busy: isWorking)
             }
             VStack(alignment: .leading, spacing: 0) {
@@ -245,8 +252,8 @@ struct ChatDetailView: View {
             .lineLimit(1)
         }
         .padding(.leading, 6)
-        .padding(.trailing, 14)
-        .frame(height: 40)
+        .padding(.trailing, 16)
+        .frame(height: 44)
         .background(TalthoPalette.surface2, in: Capsule())
         .frame(maxWidth: 240)
         .accessibilityElement(children: .combine)
@@ -333,8 +340,10 @@ struct ChatDetailView: View {
 
     private func emptyChatHint(for chat: Chat) -> some View {
         VStack(spacing: 12) {
-            if let agent = primaryAgent {
-                AgentFaceView(agent: agent, size: 52)
+            if !roomAgents.isEmpty {
+                RoomFaces(agents: roomAgents, size: 96).padding(.bottom, 8)
+            } else if let agent = primaryAgent {
+                AgentFaceView(agent: agent, size: 96).padding(.bottom, 8)
             }
             Text(chat.kind == .room
                  ? l.t("Zet @ en een naam in je bericht om iemand aan te spreken. Zonder naam antwoordt de eerste agent.",
@@ -423,9 +432,9 @@ struct ChatDetailView: View {
     private func waiting(_ letter: Letter) -> some View {
         VStack(alignment: .trailing, spacing: 4) {
             Text(([letter.text] + letter.files.map(\.name)).filter { !$0.isEmpty }.joined(separator: "\n"))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .background(TalthoPalette.bubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(TalthoPalette.bubble, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .opacity(0.7)
             HStack(spacing: 12) {
                 if let problem = letter.problem {
@@ -835,7 +844,7 @@ private struct MessageBubble: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(TalthoPalette.surface2.opacity(0.75))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     private var standardBubble: some View {
@@ -858,7 +867,7 @@ private struct MessageBubble: View {
                     Text(authorLabel)
                         .font(.caption.weight(.medium))
                         .foregroundStyle(TalthoPalette.soft)
-                        .padding(.horizontal, 14)
+                        .padding(.horizontal, 16)
                 }
                 GroupedPartsView(
                     parts: message.parts,
@@ -870,7 +879,7 @@ private struct MessageBubble: View {
             }
             .overlay {
                 if highlighted {
-                    RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(TalthoPalette.accent, lineWidth: 2).padding(-4)
+                    RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(TalthoPalette.accent, lineWidth: 2).padding(-4)
                 }
             }
             .contextMenu {
@@ -907,7 +916,7 @@ private struct MessageBubble: View {
             }
             .font(.caption2)
             .foregroundStyle(TalthoPalette.faint)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 16)
         }
     }
 }
@@ -931,11 +940,11 @@ private struct Bubble: ViewModifier {
     @Environment(\.bubble) private var look
     func body(content: Content) -> some View {
         content
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
-            .background(look.fill, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(look.fill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             .overlay {
-                if look.outline { RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(TalthoPalette.edge, lineWidth: 1) }
+                if look.outline { RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(TalthoPalette.edge, lineWidth: 1) }
             }
     }
 }
@@ -1020,7 +1029,7 @@ private struct StepsClusterView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button { withAnimation(.easeOut(duration: 0.15)) { expanded.toggle() } } label: { line }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .accessibilityValue(expanded ? l.t("Open", "Open") : l.t("Dicht", "Closed"))
             if expanded { list }
         }
@@ -1066,7 +1075,7 @@ private struct StepsClusterView: View {
                     .padding(8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(TalthoPalette.surface2)
-                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 default: EmptyView()
                 }
             }
@@ -1135,7 +1144,7 @@ private struct SinglePartView: View {
             .padding(8)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(TalthoPalette.surface2)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         case .notice(let level, let text):
             let isAcpNote = level == .info && !text.hasPrefix("#")
             if !isAcpNote || store.settings.preferences.show_acp_notices {
@@ -1145,7 +1154,7 @@ private struct SinglePartView: View {
                     .padding(8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background((level == .error ? TalthoPalette.bad : TalthoPalette.warn).opacity(0.12))
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
         case .thought, .tool:
             EmptyView()
@@ -1167,7 +1176,7 @@ private struct AttachmentView: View {
                         .resizable()
                         .scaledToFit()
                         .frame(maxHeight: 240)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
                 HStack(spacing: 8) {
                     Image(systemName: file.isImage ? "photo" : (file.isPdf ? "doc.richtext" : "doc.fill"))
@@ -1188,10 +1197,10 @@ private struct AttachmentView: View {
                 }
                 .padding(8)
                 .background(TalthoPalette.surface2)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .task {
             if file.isImage && imageData == nil {
                 imageData = try? await store.downloadAttachment(file)
@@ -1232,7 +1241,7 @@ private struct QuestionCard: View {
                     .padding(8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(TalthoPalette.surface2)
-                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             if let raw = parsed.raw {
                 DisclosureGroup(isExpanded: $showRaw) {
@@ -1281,9 +1290,9 @@ private struct QuestionCard: View {
         }
         .padding(16)
         .frame(maxWidth: 520, alignment: .leading)
-        .background(TalthoPalette.bubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(TalthoPalette.bubble, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .stroke(question.kind == .confirm ? TalthoPalette.warn.opacity(0.55) : TalthoPalette.line, lineWidth: 1)
         )
     }

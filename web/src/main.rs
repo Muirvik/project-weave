@@ -1,6 +1,7 @@
 //! The web app of Taltho.
 
 mod accounts;
+mod art;
 mod brand;
 mod charts;
 mod chat;

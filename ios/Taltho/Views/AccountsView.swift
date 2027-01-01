@@ -241,7 +241,7 @@ private struct AccountRowView: View {
                     }
                     .padding(12)
                     .background(TalthoPalette.surface2)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 if isPendingLogin && account.service.wantsCode {
                     VStack(alignment: .leading, spacing: 8) {

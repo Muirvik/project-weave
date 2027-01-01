@@ -50,7 +50,7 @@ struct RoutinesView: View {
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.press)
 
                             Toggle("", isOn: Binding(
                                 get: { routine.on },
@@ -176,9 +176,9 @@ struct RoutineEditorView: View {
                                             .padding(.vertical, 8)
                                             .background(active ? TalthoPalette.main : TalthoPalette.surface2)
                                             .foregroundStyle(active ? TalthoPalette.onMain : TalthoPalette.soft)
-                                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(.press)
                                 }
                             }
                         }

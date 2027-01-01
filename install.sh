@@ -674,7 +674,7 @@ move_in() (
     "Move your $OLD_TITLE to Taltho? Your agents, chats, logins and address stay. The old data stays as a copy." || die "Er is niets veranderd." "Nothing has changed."
   PROJECT=${TALTHO_PROJECT:-taltho} OLD_TAG="" NET=""
   check_project
-  NEW_TAG=0.5.0-$(date +%Y%m%d%H%M%S%N)
+  NEW_TAG=0.6.0-$(date +%Y%m%d%H%M%S%N)
   if [ "$RIGHTS" = shielded ] || [ "$REACH" = domain ]; then need_docker; fi
   [ "${DOCKER[0]:-}" != sudo ] || lift=(sudo)
   if [ "$RIGHTS" = shielded ] && [ -n "$({ "${DOCKER[@]}" ps -aq --filter "label=com.docker.compose.project=$PROJECT"
@@ -812,7 +812,7 @@ install() {
     pick proceed "$(t "Klopt dit?" "Does this look right?")" "stop|$(t "Stop en start opnieuw om iets te wijzigen" "Stop and rerun to change a choice")" "go|$(t "Installeer Taltho" "Install Taltho")"
     [ "$proceed" = go ] || { say "Gestopt voor de installatie." "Stopped before installation."; return 0; }
   fi
-  NEW_TAG=0.5.0-$(date +%Y%m%d%H%M%S%N)
+  NEW_TAG=0.6.0-$(date +%Y%m%d%H%M%S%N)
   if [ "$RIGHTS" = shielded ] || [ "$REACH" = domain ]; then need_docker; fi
   if [ "$RIGHTS" = shielded ] || [ "$REACH" = domain ]; then
     local existing volumes
@@ -888,7 +888,7 @@ recover_update() {
 
 update() (
   local before=$TAG older=$OLD_TAG swapping=0 started=0 copies
-  NEW_TAG=0.5.0-$(date +%Y%m%d%H%M%S%N)
+  NEW_TAG=0.6.0-$(date +%Y%m%d%H%M%S%N)
   fetch
   if [ "$RIGHTS" = shielded ]; then images; fi
   head_ "Bijwerken" "Updating"

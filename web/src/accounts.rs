@@ -111,7 +111,7 @@ fn limits(w: Taltho, a: &Account) -> impl IntoView + use<> {
                     <span>{name}</span>
                     <meter min="0" max="100" value=used.to_string()></meter>
                     <span>{format!("{used}%")}</span>
-                    {until.map(|u| view! { <small>{u}</small> })}
+                    {until.map(|u| view! { <small>" " {u}</small> })}
                 </span>
             })
         })

@@ -38,7 +38,7 @@ struct AgentsView: View {
                                 .padding(.vertical, 12)
                                 .background(TalthoPalette.main)
                                 .foregroundStyle(TalthoPalette.onMain)
-                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                         }
                     }
                     .padding(24)
@@ -96,7 +96,7 @@ struct AgentsView: View {
                                         Spacer()
                                     }
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.press)
 
                                 Button {
                                     editingAgent = agent
@@ -105,7 +105,7 @@ struct AgentsView: View {
                                         .foregroundStyle(TalthoPalette.accent)
                                         .padding(8)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.press)
                                 .accessibilityLabel(l.t("Agent aanpassen", "Edit agent"))
                             }
                             .padding(.vertical, 4)
@@ -193,11 +193,48 @@ struct AgentEditorView: View {
         aiChoices.first(where: { $0.value == selectedAIChoice })?.unlinked ?? false
     }
 
-    private func sample(_ accessory: Accessory) -> Agent {
+    private func sample(_ figure: Figure, _ worn: Worn) -> Agent {
         var copy = agent
-        copy.accessory = accessory
+        copy.figure = figure
+        copy.worn = worn
         copy.glow = false
         return copy
+    }
+
+    /// One line of faces to choose from.
+    private func choices<Choice: Hashable>(
+        _ title: String, _ all: [Choice], current: Choice,
+        name: @escaping (Choice) -> (String, String), face: @escaping (Choice) -> Agent, choose: @escaping (Choice) -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Text(title)
+                Text(l.t(name(current).0, name(current).1))
+                    .font(.subheadline)
+                    .foregroundStyle(TalthoPalette.faint)
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 56), spacing: 8)], spacing: 8) {
+                ForEach(all, id: \.self) { choice in
+                    let active = current == choice
+                    Button {
+                        withAnimation(.spring(duration: 0.35, bounce: 0.4)) { choose(choice) }
+                    } label: {
+                        AgentFaceView(agent: face(choice), size: 38, still: true)
+                            .frame(maxWidth: .infinity, minHeight: 60)
+                            .background(active ? TalthoPalette.accent.opacity(0.14) : TalthoPalette.bg)
+                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                    .strokeBorder(active ? TalthoPalette.accent : .clear, lineWidth: 2)
+                            )
+                    }
+                    .buttonStyle(.press)
+                    .accessibilityLabel(l.t(name(choice).0, name(choice).1))
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                }
+            }
+        }
+        .padding(.vertical, 8)
     }
 
     private var agentSkills: [SkillInfo] {
@@ -208,9 +245,12 @@ struct AgentEditorView: View {
     var body: some View {
         Form {
             Section(l.t("Uiterlijk", "Appearance")) {
-                AgentFaceView(agent: agent, size: 96)
+                AgentFaceView(agent: agent, size: 120)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 24)
+                    .padding(.vertical, 32)
+
+                choices(l.t("Figuur", "Figure"), Figure.allCases, current: agent.figure,
+                        name: { $0.names }, face: { sample($0, agent.worn) }, choose: { agent.figure = $0 })
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text(l.t("Kleur", "Colour"))
@@ -221,8 +261,8 @@ struct AgentEditorView: View {
                                 agent.color = choice.hex
                             } label: {
                                 Circle()
-                                    .fill(TalthoPalette.fromHex(choice.hex))
-                                    .frame(width: 32, height: 32)
+                                    .fill(FaceTint(hex: choice.hex).fill)
+                                    .frame(width: 36, height: 36)
                                     .overlay(
                                         Circle()
                                             .stroke(TalthoPalette.accent, lineWidth: active ? 2 : 0)
@@ -231,7 +271,7 @@ struct AgentEditorView: View {
                                     .frame(maxWidth: .infinity, minHeight: 44)
                                     .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.press)
                             .accessibilityLabel(l.t(choice.nl, choice.en))
                             .accessibilityAddTraits(active ? .isSelected : [])
                         }
@@ -239,35 +279,8 @@ struct AgentEditorView: View {
                 }
                 .padding(.vertical, 4)
 
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) {
-                        Text(l.t("Accessoire", "Accessory"))
-                        Text(l.t(agent.accessory.names.0, agent.accessory.names.1))
-                            .font(.subheadline)
-                            .foregroundStyle(TalthoPalette.faint)
-                    }
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 8)], spacing: 8) {
-                        ForEach(Accessory.allCases, id: \.self) { choice in
-                            let active = agent.accessory == choice
-                            Button {
-                                agent.accessory = choice
-                            } label: {
-                                AgentFaceView(agent: sample(choice), size: 32, still: true)
-                                    .frame(maxWidth: .infinity, minHeight: 52)
-                                    .background(TalthoPalette.bg)
-                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                            .stroke(active ? TalthoPalette.accent : TalthoPalette.line, lineWidth: active ? 2 : 1)
-                                    )
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(l.t(choice.names.0, choice.names.1))
-                            .accessibilityAddTraits(active ? .isSelected : [])
-                        }
-                    }
-                }
-                .padding(.vertical, 4)
+                choices(l.t("Accessoire", "Accessory"), Worn.allCases, current: agent.worn,
+                        name: { $0.names }, face: { sample(agent.figure, $0) }, choose: { agent.worn = $0 })
 
                 Toggle(isOn: $agent.glow) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -604,11 +617,11 @@ private struct CharacterSection: View {
             .padding(12)
             .frame(width: 190, alignment: .topLeading)
             .frame(maxHeight: .infinity)
-            .background(on ? TalthoPalette.accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(on ? TalthoPalette.accent : TalthoPalette.edge, lineWidth: on ? 2 : 1))
+            .background(on ? TalthoPalette.accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(on ? TalthoPalette.accent : TalthoPalette.edge, lineWidth: on ? 2 : 1))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 

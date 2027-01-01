@@ -69,10 +69,10 @@ struct SignInView: View {
     private var header: some View {
         HStack(spacing: 12) {
             ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .fill(TalthoPalette.raised)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
                             .stroke(TalthoPalette.line, lineWidth: 1)
                     )
                     .frame(width: 48, height: 48)
@@ -125,10 +125,10 @@ struct SignInView: View {
                     .padding(12)
                     .background(TalthoPalette.surface2)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
                             .stroke(TalthoPalette.edge.opacity(0.6), lineWidth: 1)
                     )
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .foregroundStyle(TalthoPalette.ink)
                     .onChange(of: address) { _, val in
                         if val.contains("#pair=") {
@@ -189,7 +189,7 @@ struct SignInView: View {
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(TalthoPalette.bad.opacity(0.12))
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
 
             Button {
@@ -206,7 +206,7 @@ struct SignInView: View {
                 .padding(.vertical, 12)
                 .background(TalthoPalette.main)
                 .foregroundStyle(TalthoPalette.onMain)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
             .disabled(busy || address.trimmingCharacters(in: .whitespaces).isEmpty)
             .opacity(busy || address.trimmingCharacters(in: .whitespaces).isEmpty ? 0.55 : 1)
@@ -234,10 +234,10 @@ struct SignInView: View {
         .padding(16)
         .background(TalthoPalette.raised)
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .stroke(TalthoPalette.line, lineWidth: 1)
         )
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     private var pairFields: some View {
@@ -262,10 +262,10 @@ struct SignInView: View {
                 .padding(12)
                 .background(TalthoPalette.surface2)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
                         .stroke(TalthoPalette.edge.opacity(0.6), lineWidth: 1)
                 )
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .foregroundStyle(TalthoPalette.ink)
             Text(l.t(
                 "Open Taltho op je computer en ga naar Instellingen > Apparaten en beveiliging > Apparaat koppelen.",
@@ -288,10 +288,10 @@ struct SignInView: View {
                     .padding(12)
                     .background(TalthoPalette.surface2)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
                             .stroke(TalthoPalette.edge.opacity(0.6), lineWidth: 1)
                     )
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .foregroundStyle(TalthoPalette.ink)
             }
             VStack(alignment: .leading, spacing: 8) {
@@ -302,10 +302,10 @@ struct SignInView: View {
                     .padding(12)
                     .background(TalthoPalette.surface2)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
                             .stroke(TalthoPalette.edge.opacity(0.6), lineWidth: 1)
                     )
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .foregroundStyle(TalthoPalette.ink)
             }
         }
@@ -328,10 +328,10 @@ struct SignInView: View {
             .padding(12)
             .background(TalthoPalette.surface2)
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .stroke(TalthoPalette.edge.opacity(0.6), lineWidth: 1)
             )
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .foregroundStyle(TalthoPalette.ink)
         }
     }

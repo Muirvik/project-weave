@@ -789,7 +789,7 @@ struct InvitationsSettingsView: View {
                         .padding(16)
                         .frame(maxWidth: .infinity)
                         .background(TalthoPalette.surface2)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                     HStack(spacing: 12) {
                         Button(revealCode ? l.t("Verbergen", "Hide") : l.t("Tonen", "Show")) {
                             revealCode.toggle()
@@ -1208,7 +1208,7 @@ private struct PairDeviceSheet: View {
                         .padding(.vertical, 12)
                         .background(pairing == nil ? TalthoPalette.main : TalthoPalette.surface2)
                         .foregroundStyle(pairing == nil ? TalthoPalette.onMain : TalthoPalette.ink)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                     }
                     .disabled(busy)
                 }

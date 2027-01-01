@@ -23,10 +23,10 @@ html:has(.boot:not([hidden],.out)){overflow:hidden;background:var(--boot-bg)}
 .boot.show .boot-stage{transform:translateY(-16vh)}
 @media (max-height:400px){.boot.show .boot-stage{transform:translateY(-8vh)}.boot-mark{width:3.25rem}.boot-name{font-size:2rem}}
 .boot.show .boot-name{text-shadow:0 2px 6px var(--boot-shadow)}
-.boot.show .boot-status{background:var(--boot-bg);padding:.25rem .75rem;border-radius:.5rem}
+.boot.show .boot-status{background:var(--boot-bg);padding:.25rem .75rem;border-radius:1rem}
 .boot-error{display:grid;justify-items:center;gap:.75rem;margin-top:.25rem}
 .boot-error p{margin:0;font-size:.9375rem;color:var(--boot-bad);text-wrap:pretty}
-.boot-error button{min-height:2.5rem;padding:.5rem 1.125rem;border-radius:8px;border:0;background:var(--brand,var(--boot-brand));color:var(--boot-bg);font:600 .9rem/1.2 Inter,system-ui,sans-serif;cursor:pointer}
+.boot-error button{min-height:2.5rem;padding:.5rem 1.125rem;border-radius:999px;border:0;background:var(--brand,var(--boot-brand));color:var(--boot-bg);font:600 .9rem/1.2 Inter,system-ui,sans-serif;cursor:pointer}
 .boot-error button:focus-visible{outline:2px solid var(--boot-ink);outline-offset:3px}
 .boot[data-state=error]{overflow-y:auto}
 @media (prefers-reduced-motion:reduce){.boot,.boot *{animation:none!important;transition:none!important}}

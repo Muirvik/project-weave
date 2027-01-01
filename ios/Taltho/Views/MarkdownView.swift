@@ -65,8 +65,8 @@ private struct CodeBlock: View {
             }
         }
         .padding(12)
-        .background(TalthoPalette.bg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(TalthoPalette.line, lineWidth: 1))
+        .background(TalthoPalette.bg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(TalthoPalette.line, lineWidth: 1))
     }
 }
 
@@ -133,15 +133,15 @@ private struct ChartBlock: View {
         .foregroundStyle(TalthoPalette.ink)
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(TalthoPalette.bg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(TalthoPalette.line, lineWidth: 1))
+        .background(TalthoPalette.bg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(TalthoPalette.line, lineWidth: 1))
     }
 
     private var steps: some View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(Array(chart.steps.enumerated()), id: \.offset) { i, s in
                 if i > 0 { Image(systemName: "arrow.down").font(.caption2).foregroundStyle(TalthoPalette.faint).padding(.leading, 12).accessibilityHidden(true) }
-                Text(s).font(.footnote).padding(.horizontal, 12).padding(.vertical, 8).background(TalthoPalette.raised, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                Text(s).font(.footnote).padding(.horizontal, 12).padding(.vertical, 8).background(TalthoPalette.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
         }
     }

@@ -25,7 +25,7 @@ struct ServerGeneralView: View {
                 HStack(spacing: 12) {
                     if let logoData, let img = UIImage(data: logoData) {
                         Image(uiImage: img).resizable().scaledToFit().frame(width: 40, height: 40)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
                     PhotosPicker(selection: $logoItem, matching: .images) {
                         Text(l.t("Serverlogo kiezen", "Choose server logo"))
@@ -250,14 +250,14 @@ struct ProvidersSettingsView: View {
                                 Text(a.command).font(.system(.caption, design: .monospaced)).foregroundStyle(TalthoPalette.soft)
                             }
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                         Spacer()
                         Button(role: .destructive) {
                             confirmDeleteAcp = a
                         } label: {
                             Image(systemName: "trash").font(.caption)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                     }
                 }
             }
@@ -533,7 +533,7 @@ struct AgentDefaultsView: View {
                                     Image(systemName: "play.circle.fill")
                                         .foregroundStyle(TalthoPalette.accent)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.press)
                             }
                         }
                     }
@@ -688,7 +688,7 @@ struct BrowserProfilesView: View {
                                     Image(systemName: "trash").font(.caption)
                                 }
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.press)
                         }
                         .padding(.vertical, 4)
                     }
@@ -826,7 +826,7 @@ struct SitesSettingsView: View {
                                 }
                             }
                             .font(.caption.weight(.semibold))
-                            .buttonStyle(.plain)
+                            .buttonStyle(.press)
                         }
                         .padding(.vertical, 4)
                     }
@@ -961,11 +961,11 @@ struct MembersSettingsView: View {
                             Button(l.t("Bewerk", "Edit")) { editing = member }
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(TalthoPalette.accent)
-                                .buttonStyle(.plain)
+                                .buttonStyle(.press)
                             Button(role: .destructive) { confirmDelete = member } label: {
                                 Image(systemName: "trash").font(.caption)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.press)
                             .padding(.leading, 8)
                         }
                     }
@@ -1092,13 +1092,13 @@ struct RolesSettingsView: View {
                                 }
                             }
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.press)
                         Spacer()
                         if !role.builtin {
                             Button(role: .destructive) { confirmDelete = role } label: {
                                 Image(systemName: "trash").font(.caption)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.press)
                         }
                     }
                 }
@@ -1230,7 +1230,7 @@ struct McpAccessView: View {
                                     Text("\(rule.server) · \(rule.access.rawValue)").font(.caption).foregroundStyle(TalthoPalette.soft)
                                 }
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.press)
                             Spacer()
                             Button(role: .destructive) {
                                 let updated = rules.filter { $0.id != rule.id }
@@ -1239,7 +1239,7 @@ struct McpAccessView: View {
                             } label: {
                                 Image(systemName: "trash").font(.caption)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.press)
                         }
                     }
                 }

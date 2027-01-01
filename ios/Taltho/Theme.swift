@@ -226,6 +226,47 @@ enum TalthoFormat {
     }
 }
 
+/// Gives way a little under the finger.
+struct PressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.5)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
+            .animation(.spring(duration: 0.3, bounce: 0.35), value: configuration.isPressed)
+    }
+}
+
+extension ButtonStyle where Self == PressStyle {
+    static var press: PressStyle { PressStyle() }
+}
+
+/// A message that was just sent rises into view. Older ones are simply there.
+struct Arrives: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let fromRight: Bool
+    @State private var here: Bool
+
+    init(at: Int64, fromRight: Bool) {
+        self.fromRight = fromRight
+        let age = Date().timeIntervalSince1970 * 1000 - Double(at)
+        _here = State(initialValue: at <= 0 || abs(age) > 4000)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(here ? 1 : 0)
+            .scaleEffect(here || reduceMotion ? 1 : 0.94, anchor: fromRight ? .bottomTrailing : .bottomLeading)
+            .offset(y: here || reduceMotion ? 0 : 12)
+            .onAppear {
+                guard !here else { return }
+                withAnimation(.spring(duration: 0.38, bounce: 0.25)) { here = true }
+            }
+    }
+}
+
 struct ToastBanner: View {
     let message: String
     let isError: Bool
@@ -252,10 +293,10 @@ struct ToastBanner: View {
         .padding(.vertical, 12)
         .background(TalthoPalette.raised)
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .stroke((isError ? TalthoPalette.bad : TalthoPalette.ok).opacity(0.5), lineWidth: 1)
         )
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .shadow(color: Color.black.opacity(0.22), radius: 8, y: 4)
         .padding(.horizontal, 16)
     }

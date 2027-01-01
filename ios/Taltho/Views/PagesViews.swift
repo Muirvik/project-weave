@@ -169,7 +169,7 @@ struct PlanningView: View {
                                               TalthoHelpers.whenDescription(r.when, zone: store.serverZone, l: l)].joined(separator: " · "),
                         side: r.on ? r.next.map { TalthoFormat.clock($0, timeZoneId: store.serverZone) } ?? "" : "")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             Toggle(r.name, isOn: Binding(get: { r.on }, set: { on in
                 var changed = r
                 changed.on = on
@@ -196,7 +196,7 @@ private struct Fact: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(TalthoPalette.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(TalthoPalette.raised, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }

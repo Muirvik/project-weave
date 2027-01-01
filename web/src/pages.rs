@@ -7,7 +7,7 @@ use taltho_shared::*;
 
 use crate::accounts::{Choice, ai_choices, first_choice};
 use crate::chat::new_id;
-use crate::face::{ACCESSORIES, COLORS, Face, color};
+use crate::face::{COLORS, Face, SHAPES, WARDROBE, color, tint, worn};
 use crate::line;
 use crate::parts::{Go, Icon, Page, Settings, Sure};
 use crate::push_ui::{PushSettings, push_unsubscribe_browser};
@@ -234,11 +234,26 @@ pub fn AgentPage(id: String) -> impl IntoView {
         }
     };
     let dress = move |e: leptos::ev::KeyboardEvent| {
-        let now = a.with_untracked(|a| a.accessory);
-        let at = ACCESSORIES.iter().position(|c| c.0 == now).unwrap_or(0);
-        if let Some(next) = walk(&e, at, ACCESSORIES.len()) {
-            a.update(|a| a.accessory = ACCESSORIES[next].0);
+        let now = a.with_untracked(worn);
+        let at = WARDROBE.iter().position(|c| (c.0, c.1) == now).unwrap_or(0);
+        if let Some(next) = walk(&e, at, WARDROBE.len()) {
+            a.update(|a| (a.accessory, a.hat) = (WARDROBE[next].0, WARDROBE[next].1));
         }
+    };
+    // Automatic first, then every figure by name.
+    let figures: Vec<(Figure, &str, &str)> =
+        std::iter::once((Figure::Auto, "Automatisch", "Automatic"))
+            .chain(SHAPES.iter().map(|s| (s.figure, s.nl, s.en)))
+            .collect();
+    let figures = StoredValue::new(figures);
+    let shape_it = move |e: leptos::ev::KeyboardEvent| {
+        let now = a.with_untracked(|a| a.figure);
+        figures.with_value(|all| {
+            let at = all.iter().position(|c| c.0 == now).unwrap_or(0);
+            if let Some(next) = walk(&e, at, all.len()) {
+                a.update(|a| a.figure = all[next].0);
+            }
+        });
     };
     let has_brain = Memo::new(move |_| w.brains.with(|l| a.with(|a| known_brain(l, &a.brain))));
     // One choice for the AI and the login it uses, so nobody has to pick the same thing twice.
@@ -364,28 +379,51 @@ pub fn AgentPage(id: String) -> impl IntoView {
                         <div class="field">
                             <span id="look-color">{t("Kleur", "Colour")}</span>
                             <div class="colors" role="radiogroup" aria-labelledby="look-color" on:keydown=turn>
-                                {COLORS.iter().map(|(c, nl, en)| view! {
-                                    <button type="button" role="radio" tabindex=move || if shown.with(color) == *c { "0" } else { "-1" } style:background=*c aria-checked=move || (shown.with(color) == *c).to_string() aria-label=t(nl, en) title=t(nl, en)
+                                {COLORS.iter().map(|(c, nl, en, _)| view! {
+                                    <button type="button" role="radio" tabindex=move || if shown.with(color) == *c { "0" } else { "-1" } style=tint(c) aria-checked=move || (shown.with(color) == *c).to_string() aria-label=t(nl, en) title=t(nl, en)
                                         on:click=move |_| a.update(|a| a.color = c.to_string())></button>
                                 }).collect_view()}
                             </div>
                         </div>
                         <div class="field">
+                            <span id="look-figure">{t("Figuur", "Figure")}<small>{move || {
+                                let now = a.with(|a| a.figure);
+                                figures.with_value(|l| l.iter().find(|x| x.0 == now).map(|x| t(x.1, x.2)))
+                            }}</small></span>
+                            <div class="wardrobe" role="radiogroup" aria-labelledby="look-figure" on:keydown=shape_it>
+                                {figures.get_value().into_iter().map(|(what, nl, en)| {
+                                    let on = Memo::new(move |_| a.with(|a| a.figure == what));
+                                    let sample = Signal::derive(move || Agent {
+                                        figure: what,
+                                        accessory: Accessory::None,
+                                        hat: Hat::None,
+                                        glow: false,
+                                        ..shown.get()
+                                    });
+                                    view! {
+                                        <button type="button" role="radio" class:auto=what == Figure::Auto tabindex=move || if on.get() { "0" } else { "-1" } aria-checked=move || on.get().to_string() aria-label=t(nl, en) title=t(nl, en)
+                                            on:click=move |_| a.update(|a| a.figure = what)><Face agent=sample /></button>
+                                    }
+                                }).collect_view()}
+                            </div>
+                        </div>
+                        <div class="field">
                             <span id="look-worn">{t("Accessoire", "Accessory")}<small>{move || {
-                                let now = a.with(|a| a.accessory);
-                                ACCESSORIES.iter().find(|x| x.0 == now).map(|x| t(x.1, x.2))
+                                let now = a.with(worn);
+                                WARDROBE.iter().find(|x| (x.0, x.1) == now).map(|x| t(x.2, x.3))
                             }}</small></span>
                             <div class="wardrobe" role="radiogroup" aria-labelledby="look-worn" on:keydown=dress>
-                                {ACCESSORIES.into_iter().map(|(what, nl, en)| {
-                                    let on = Memo::new(move |_| a.with(|a| a.accessory == what));
+                                {WARDROBE.into_iter().map(|(what, hat, nl, en)| {
+                                    let on = Memo::new(move |_| a.with(|a| worn(a) == (what, hat)));
                                     let sample = Signal::derive(move || Agent {
                                         accessory: what,
+                                        hat,
                                         glow: false,
                                         ..shown.get()
                                     });
                                     view! {
                                         <button type="button" role="radio" tabindex=move || if on.get() { "0" } else { "-1" } aria-checked=move || on.get().to_string() aria-label=t(nl, en) title=t(nl, en)
-                                            on:click=move |_| a.update(|a| a.accessory = what)><Face agent=sample /></button>
+                                            on:click=move |_| a.update(|a| (a.accessory, a.hat) = (what, hat))><Face agent=sample /></button>
                                     }
                                 }).collect_view()}
                             </div>

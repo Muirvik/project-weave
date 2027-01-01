@@ -1,7 +1,7 @@
 /* Taltho settings: outlined groups with thin lines between the rows. */
 taltho-settings h1:focus { outline: 0; }
 taltho-settings .set-group:not([open]) > summary { margin-bottom: 0; }
-taltho-settings fieldset { min-width: 0; padding: var(--sp-4); border-radius: var(--r-md); border: 1px solid var(--line); }
+taltho-settings fieldset { min-width: 0; padding: var(--sp-4); border-radius: var(--r-lg); border: 1px solid var(--line); }
 taltho-settings legend { padding: 0 var(--sp-2); font-size: .8125rem; font-weight: 600; color: var(--soft); }
 taltho-settings .set-check input { height: 1.0625rem; width: 1.0625rem; flex: none; accent-color: var(--accent); }
 taltho-settings .set-row meter { width: 100%; min-width: 8rem; }
@@ -15,8 +15,8 @@ taltho-settings .set-content input[type=file] { max-width: 100%; }
 .set-guide-step {
   counter-increment: guide-step;
   display: grid; grid-template-columns: 2.125rem minmax(0, 1fr) auto; align-items: center;
-  gap: var(--sp-2) var(--sp-4); padding: var(--sp-4) var(--sp-5);
-  border: 1px solid var(--line); border-radius: var(--r-lg);
+  gap: var(--sp-2) var(--sp-4); padding: var(--sp-5);
+  border: 1px solid var(--line); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--lift);
 }
 .set-guide-step::before {
   content: counter(guide-step);
@@ -34,7 +34,7 @@ taltho-settings .set-content input[type=file] { max-width: 100%; }
 .set-guide-card {
   margin: 0;
   display: grid; grid-template-rows: auto 1fr auto; align-content: stretch; gap: var(--sp-2);
-  padding: var(--sp-5); border: 1px solid var(--line); border-radius: var(--r-lg);
+  padding: var(--sp-5); border: 1px solid var(--line); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--lift);
 }
 .set-guide-card h3 { margin: 0; font: 600 .975rem/1.3 var(--display); color: var(--ink); }
 .set-guide-card p { margin: 0; color: var(--soft); font-size: .875rem; line-height: 1.55; }
@@ -49,7 +49,7 @@ taltho-settings .set-content input[type=file] { max-width: 100%; }
 /* Pages beside the chats, and what they share with the settings */
 taltho-page { display: block; min-width: 0; overflow-wrap: anywhere; }
 taltho-page .set-content { margin: 0; max-width: none; }
-taltho-page .set-status:not(:empty) { max-height: none; position: sticky; top: 0; z-index: 2; margin-bottom: var(--sp-4); border: 1px solid var(--line); border-radius: var(--r-md); }
+taltho-page .set-status:not(:empty) { max-height: none; position: sticky; top: 0; z-index: 2; margin-bottom: var(--sp-4); border: 1px solid var(--line); border-radius: var(--r-lg); }
 .badge { flex: none; padding: var(--sp-05) var(--sp-2); border-radius: 999px; background: var(--chip); color: var(--soft); font-size: .75rem; font-weight: 500; }
 .badge.good { background: color-mix(in srgb, var(--ok) 14%, transparent); color: color-mix(in srgb, var(--ok) 80%, var(--ink)); }
 .set-account { display: grid; gap: var(--sp-2); min-width: 0; padding: var(--sp-2) 0; }
@@ -64,11 +64,11 @@ taltho-page .set-status:not(:empty) { max-height: none; position: sticky; top: 0
 .set-provider .hint { margin: 0; }
 .set-models { max-height: 20rem; overflow-y: auto; overscroll-behavior: contain; }
 .page-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: var(--sp-3); }
-.page-fact { display: grid; gap: var(--sp-05); padding: var(--sp-4); border: 1px solid var(--line); border-radius: var(--r-lg); }
-.page-fact b { font-size: 1.5rem; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.page-fact { display: grid; gap: var(--sp-1); padding: var(--sp-5); border: 1px solid var(--line); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--lift); }
+.page-fact b { font-size: 2rem; letter-spacing: -.02em; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .page-fact span { color: var(--faint); font-size: .8125rem; }
 .page-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: var(--sp-4); }
-.page-card { display: grid; align-content: start; gap: var(--sp-1); min-width: 0; padding: var(--sp-4); border: 1px solid var(--line); border-radius: var(--r-lg); }
+.page-card { display: grid; align-content: start; gap: var(--sp-1); min-width: 0; padding: var(--sp-5); border: 1px solid var(--line); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--lift); }
 .page-card h2 a { display: inline-flex; align-items: center; min-height: 1.75rem; color: inherit; text-decoration: none; }
 .page-card h2 a:hover { text-decoration: underline; }
 .page-line > .page-item { padding-inline: 0; }
@@ -85,16 +85,16 @@ taltho-page .set-status:not(:empty) { max-height: none; position: sticky; top: 0
 .page-line > .page-item { flex: 1; }
 .page-line > button { flex: none; }
 .page-bar { display: grid; gap: var(--sp-1); flex: none; width: 46%; text-align: right; font-size: .8125rem; font-variant-numeric: tabular-nums; }
-.flow-steps { display: grid; gap: var(--sp-4); margin: 0; padding: 0; list-style: none; }
-.flow-steps > li { display: grid; gap: var(--sp-3); min-width: 0; padding: var(--sp-4); border: 1px solid var(--line); border-radius: var(--r-md); }
+taltho-page .flow-steps { display: grid; gap: var(--sp-4); margin: 0; padding: 0; list-style: none; }
+taltho-page .flow-steps > li { display: grid; gap: var(--sp-3); min-width: 0; padding: var(--sp-4); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--bg); }
 .mail-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3); }
 .mail-bar > b { min-width: 0; font-weight: 600; }
 .mail-bar > select { width: auto; max-width: 100%; }
 .mail-find { grid-template-columns: minmax(0, 1fr) auto; }
 .mail-find > .set-actions { margin: 0; padding: 0; border: 0; }
-.mail-list { display: grid; border: 1px solid var(--line); border-radius: var(--r-lg); overflow: clip; }
+.mail-list { display: grid; border: 1px solid var(--line); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--lift); overflow: clip; }
 .mail-list > .hint { padding: var(--sp-4); margin: 0; }
-button.mail-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-05) var(--sp-3); justify-content: stretch; padding: var(--sp-3) var(--sp-4); border: 0; border-radius: 0; background: none; color: var(--soft); text-align: left; font-weight: 425; }
+button.mail-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-05) var(--sp-3); justify-content: stretch; padding: var(--sp-3) var(--sp-5); border: 0; border-radius: 0; background: none; color: var(--soft); text-align: left; font-weight: 425; }
 .mail-line + .mail-line { border-top: 1px solid var(--line) !important; }
 .mail-line:hover { background: var(--hover) !important; }
 .mail-line b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
@@ -102,7 +102,7 @@ button.mail-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; ga
 .mail-line span { grid-column: span 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .875rem; }
 .mail-line.fresh { color: var(--ink); }
 .mail-line.fresh b { font-weight: 650; }
-.mail-open { display: grid; gap: var(--sp-2); min-width: 0; padding: var(--sp-5); border: 1px solid var(--line); border-radius: var(--r-lg); }
+.mail-open { display: grid; gap: var(--sp-2); min-width: 0; padding: var(--sp-6); border: 1px solid var(--line); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--lift); }
 .mail-open h2 { font-size: 1.125rem; }
 .mail-text { margin-top: var(--sp-3); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; user-select: text; }
 @media (max-width: 38rem) {
@@ -117,6 +117,7 @@ button.mail-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; ga
 .app:has(taltho-settings) > .side { display: none; }
 taltho-settings {
   display: grid; grid-template: "head head" auto "nav body" minmax(0, 1fr) / var(--list) minmax(0, 1fr);
+  column-gap: var(--rim);
   min-height: 0; overflow-wrap: anywhere; background: var(--frame);
 }
 taltho-settings :is(nav, .set-main, .set-scroll, .set-row > *, .set-group, .set-content, .set-actions > *, form, section) { min-width: 0; min-height: 0; }
@@ -125,49 +126,51 @@ taltho-settings > header .icon { width: 1rem; height: 1rem; }
 .set-menu { display: none !important; }
 taltho-settings > nav {
   grid-area: nav; display: flex; flex-direction: column; gap: var(--sp-3); overflow: auto;
-  background: var(--side); border: 1px solid var(--line); border-width: 1px 1px 0 1px; border-radius: var(--r-lg) 0 0 var(--r-lg);
-  padding: var(--sp-4) var(--sp-2) 0;
+  background: var(--side); border: 1px solid var(--line); border-radius: var(--r-xl);
+  padding: var(--sp-5) var(--sp-3) 0;
 }
-taltho-settings nav strong { font-weight: 600; font-size: 1.0625rem; line-height: 1.3; padding: 0 var(--sp-2); color: var(--ink); }
+taltho-settings nav strong { font-weight: 600; font-size: 1.25rem; line-height: 1.3; letter-spacing: -.01em; padding: 0 var(--sp-3); color: var(--ink); }
 taltho-settings nav > input { flex: none; min-height: 2rem !important; }
 .set-links::-webkit-scrollbar { display: none; }
 .set-links { scrollbar-width: none; overflow: auto; flex: 1; padding: var(--sp-05) 0 var(--sp-4); min-height: 6rem; display: grid; align-content: start; gap: var(--sp-05); }
 taltho-settings nav a {
-  display: flex; align-items: center; gap: var(--sp-2); text-decoration: none;
-  min-height: 1.875rem; padding: var(--sp-05) var(--sp-2); border-radius: var(--r-md);
+  display: flex; align-items: center; gap: var(--sp-3); text-decoration: none;
+  min-height: 2.25rem; padding: var(--sp-1) var(--sp-3); border-radius: var(--r-md);
   color: var(--ink); font-size: .8125rem;
   transition: background-color .12s var(--out);
 }
 taltho-settings nav a .icon { width: 1rem; height: 1rem; color: var(--soft); }
 taltho-settings nav a:hover { background: var(--hover); }
 taltho-settings nav a[aria-current] { background: var(--here); }
-taltho-settings nav > a { border-top: 1px solid var(--line); border-radius: 0; min-height: 3rem; margin-inline: calc(-1 * var(--sp-2)); padding-inline: var(--sp-4); }
+taltho-settings nav > a { border-top: 1px solid var(--line); border-radius: 0; min-height: 3rem; margin-inline: calc(-1 * var(--sp-3)); padding-inline: var(--sp-6); }
 taltho-settings nav > a::after { content: "\203a"; margin-left: auto; font-size: 1.25rem; color: var(--faint); }
-.set-links h2 { margin: var(--sp-4) var(--sp-2) var(--sp-1); font-size: .75rem; font-weight: 425; color: var(--faint); }
+.set-links h2 { margin: var(--sp-4) var(--sp-3) var(--sp-1); font-size: .75rem; font-weight: 425; color: var(--faint); }
 
-taltho-settings h1 { font-size: 1.5rem; line-height: 1.25; max-width: 47.5rem; margin: 0 auto var(--sp-6); }
-.set-main { grid-area: body; display: flex; flex-direction: column; position: relative; background: var(--bg); border-top: 1px solid var(--line); border-top-right-radius: var(--r-lg); }
-.set-scroll { overflow: auto; overscroll-behavior: contain; padding: var(--sp-6) var(--gutter) calc(var(--sp-16) + env(safe-area-inset-bottom)); }
-.set-content { margin: auto; max-width: 47.5rem; }
+taltho-settings h1 { font-size: 1.75rem; line-height: 1.2; letter-spacing: -.015em; max-width: 48rem; margin: 0 auto var(--sp-6); }
+.set-main { grid-area: body; display: flex; flex-direction: column; position: relative; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-xl); overflow: clip; }
+.set-scroll { overflow: auto; overscroll-behavior: contain; padding: var(--sp-8) var(--gutter) calc(var(--sp-16) + env(safe-area-inset-bottom)); }
+.set-content { margin: auto; max-width: 48rem; }
 .set-content, .set-form, .set-list, .set-group, .set-confirm[open] { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); align-content: start; }
 .set-content { gap: var(--sp-6); }
 .set-content > section { display: grid; gap: var(--sp-3); min-width: 0; }
 .set-content h2 { margin: 0; font-size: .875rem; }
 
 .set-group {
-  padding: var(--sp-4);
-  border: 1px solid var(--line); border-radius: var(--r-lg);
-  gap: var(--sp-3);
+  padding: var(--sp-5);
+  border: 1px solid var(--line); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--lift);
+  gap: var(--sp-4);
 }
-.set-group .set-group { padding: var(--sp-3) var(--sp-4); }
+.set-group .set-group { padding: var(--sp-4); border-radius: var(--r-lg); background: var(--bg); box-shadow: none; }
 .set-group > :is(button, .button), .set-content > :is(button, .button), .set-list > :is(button, .button) { justify-self: start; }
 /* A closed group keeps no room for what it hides. */
 details.set-group:not([open]) { gap: 0; }
-.set-group summary { font-weight: 600; cursor: pointer; padding: var(--sp-05) 0; }
+.set-group summary { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); font-weight: 600; cursor: pointer; padding: var(--sp-05) 0; list-style: none; }
+.set-group summary::after { content: ""; flex: none; width: .5rem; height: .5rem; margin: 0 var(--sp-1); border: solid var(--faint); border-width: 0 2px 2px 0; border-radius: 1px; rotate: -45deg; transition: rotate .28s var(--spring); }
+.set-group[open] > summary::after { rotate: 45deg; }
 .set-group[open] > summary { margin-bottom: var(--sp-3); }
 
 .set-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-5); padding: var(--sp-05) 0; }
-.set-row + .set-row { border-top: 1px solid var(--line); padding-top: var(--sp-3); }
+.set-row + .set-row { border-top: 1px solid var(--line); padding-top: var(--sp-4); }
 .set-row > input:not([type=checkbox]) { max-width: 46%; flex: 1; }
 .set-row > select { width: auto; max-width: 46%; min-width: 10.5rem; flex: none; font-size: .8125rem; }
 .set-row > :is(button, .button) { flex: none; }
@@ -189,13 +192,16 @@ taltho-settings :is(button, .button) { white-space: normal; min-height: var(--co
 .set-confirm {
   margin: auto; color: var(--ink); background: var(--raised);
   max-width: min(28rem, 95%); border: 1px solid var(--edge);
-  border-radius: var(--r-xl); padding: var(--sp-6); box-shadow: var(--shadow-lg);
+  border-radius: 1.75rem; padding: var(--sp-6); box-shadow: var(--shadow-lg);
 }
+.set-confirm[open] { animation: open .28s var(--spring); }
+.set-confirm[open]::backdrop { animation: veil .2s var(--out); }
+@keyframes veil { 0% { opacity: 0; } }
 .set-confirm::backdrop { background: var(--backdrop); }
 .set-portrait { width: 4.5rem; height: 4.5rem; object-fit: cover; border-radius: 50%; border: 1px solid var(--line); }
 .set-heat { display: grid; grid-template-rows: repeat(7, .6875rem); grid-auto-columns: .6875rem; grid-auto-flow: column; gap: 3px; overflow: auto; }
-.set-heat span { background: var(--line); border-radius: 2px; }
-.set-content meter::-webkit-meter-optimum-value { background: var(--ok); }
+.set-heat span { background: var(--line); border-radius: 4px; }
+.set-content meter::-webkit-meter-optimum-value { background: var(--ok); border-radius: 999px; }
 .set-content meter::-webkit-meter-bar { height: .5rem; background: var(--line); border: 0; border-radius: 999px; }
 .set-content meter { accent-color: var(--accent); width: 100%; display: block; }
 .set-content [aria-pressed=true] { border-color: var(--accent); background: var(--here); }
@@ -208,12 +214,12 @@ taltho-settings :is(button, .button) { white-space: normal; min-height: var(--co
   taltho-settings > header .tool { width: 2.75rem; min-height: 2.75rem; border-radius: 50%; background: var(--surface-2); color: var(--ink); }
   .set-scroll > h1 { font-size: 1.75rem; }
   taltho-settings nav a { font-size: .9375rem; }
-  .set-main { border-top-right-radius: 0; border-top-color: transparent; }
+  .set-main { border: 0; border-radius: 0; }
   taltho-settings:not(.show-nav) > nav, .show-nav .set-main { display: none; }
   taltho-settings.show-nav > nav { grid-area: body; border: 0; border-radius: 0; }
   taltho-settings nav a, taltho-settings :is(button, .button) { min-height: 2.75rem; }
   .set-scroll { padding: var(--sp-6) var(--gutter) calc(var(--sp-12) + env(safe-area-inset-bottom)); }
-  .set-group { padding: var(--sp-4); }
+  .set-group { padding: var(--sp-5) var(--sp-4); }
 }
 @media (max-width: 38rem) {
   .set-row:not(:has(> :is(input[type=checkbox], button, .button))) { flex-direction: column; align-items: stretch; gap: var(--sp-2); }

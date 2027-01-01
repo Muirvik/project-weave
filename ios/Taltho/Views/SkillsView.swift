@@ -134,7 +134,7 @@ struct SkillsView: View {
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.press)
 
                             Toggle("", isOn: Binding(
                                 get: { info.on },

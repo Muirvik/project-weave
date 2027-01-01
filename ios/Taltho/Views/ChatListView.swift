@@ -69,6 +69,7 @@ struct ChatListView: View {
                     HStack(alignment: .top, spacing: 4) {
                         ForEach(pinned) { chat in PinnedFace(chat: chat) { path = [chat.id] } }
                     }
+                    .padding(.horizontal, 4)
                     .padding(.vertical, 8)
                 }
 
@@ -92,7 +93,7 @@ struct ChatListView: View {
                 if !helpers.isEmpty {
                     title("Sub-agents")
                     ForEach(helpers) { a in
-                        Button { editing = a } label: { helper(a).padding(8).contentShape(Rectangle()) }.buttonStyle(.plain)
+                        Button { editing = a } label: { helper(a).padding(8).contentShape(Rectangle()) }.buttonStyle(.press)
                     }
                 }
                 if !threads.isEmpty {
@@ -117,7 +118,7 @@ struct ChatListView: View {
                         .padding(.top, 12)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                     if showArchive {
                         ForEach(archived) { chat in row(chat).swipeActions(edge: .trailing) { threadActions(chat) } }
                     }
@@ -219,29 +220,31 @@ struct ChatListView: View {
                     .accessibilityLabel(l.t("Nieuw", "New"))
                 }
             }
-            HStack(spacing: 20) {
+            HStack(spacing: 4) {
                 tab(l.t("Alles", "All"), unread: false)
                 tab(l.t("Ongelezen", "Unread"), unread: true)
                 Spacer()
             }
-            .padding(.horizontal, 4)
-            .overlay(alignment: .bottom) { Rectangle().fill(TalthoPalette.line).frame(height: 1) }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 16)
         .padding(.top, 4)
+        .padding(.bottom, 8)
         .background(TalthoPalette.bg)
     }
 
     private func tab(_ name: String, unread: Bool) -> some View {
         let on = unreadOnly == unread
-        return Button { unreadOnly = unread } label: {
+        return Button { withAnimation(.snappy(duration: 0.25)) { unreadOnly = unread } } label: {
             Text(name)
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(on ? TalthoPalette.ink : TalthoPalette.faint)
-                .frame(minHeight: 40)
-                .overlay(alignment: .bottom) { Rectangle().fill(on ? TalthoPalette.ink : .clear).frame(height: 2) }
+                .padding(.horizontal, 16)
+                .frame(minHeight: 36)
+                .background(on ? TalthoPalette.surface2 : .clear, in: Capsule())
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
@@ -298,11 +301,12 @@ struct ChatListView: View {
     private func row(_ chat: Chat) -> some View {
         Button { path = [chat.id] } label: {
             ChatRow(chat: chat)
-                .padding(8)
-                .background(beside && path.last == chat.id ? TalthoPalette.here : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 10)
+                .background(beside && path.last == chat.id ? TalthoPalette.here : .clear, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
     }
 
     @ViewBuilder
@@ -345,13 +349,15 @@ private struct PinnedFace: View {
     @EnvironmentObject private var store: AppStore
     let chat: Chat
     let open: () -> Void
+    /// Beside a conversation the list is narrow.
+    private let size: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 52 : 68
 
     var body: some View {
         let agent = chat.members.first.flatMap { store.agent(for: $0) } ?? Agent()
         let asks = !store.questions(for: chat.id).isEmpty
         Button(action: open) {
             VStack(spacing: 2) {
-                AgentFaceView(agent: agent, size: 60, busy: store.isWorking(chatId: chat.id))
+                AgentFaceView(agent: agent, size: size, busy: store.isWorking(chatId: chat.id))
                     .overlay(alignment: .topTrailing) {
                         if chat.unread > 0 { Badge(count: chat.unread) }
                         else if asks { Circle().fill(TalthoPalette.warn).frame(width: 12, height: 12) }
@@ -361,10 +367,11 @@ private struct PinnedFace: View {
                 Text(agent.role).font(.caption2).foregroundStyle(TalthoPalette.faint)
             }
             .lineLimit(1)
+            .padding(.horizontal, 4)
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .accessibilityElement(children: .combine)
     }
 }
@@ -385,9 +392,9 @@ private struct ChatRow: View {
             Text(role)
                 .font(.caption)
                 .foregroundStyle(TalthoPalette.faint)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 1)
-                .overlay(RoundedRectangle(cornerRadius: 5).stroke(TalthoPalette.line, lineWidth: 1))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 2)
+                .background(TalthoPalette.surface2, in: Capsule())
         }
     }
 
@@ -413,11 +420,7 @@ private struct ChatRow: View {
                     .background(TalthoPalette.surface2, in: Circle())
                     .frame(width: 52)
             } else if agents.count > 1 {
-                ZStack {
-                    AgentFaceView(agent: agents[0], size: 35, busy: working).offset(x: -8, y: -8)
-                    AgentFaceView(agent: agents[1], size: 35, busy: working).offset(x: 8, y: 8)
-                }
-                .frame(width: 52, height: 52)
+                RoomFaces(agents: agents, size: 52, busy: working)
             } else {
                 AgentFaceView(agent: agents.first ?? Agent(), size: 52, busy: working)
             }
@@ -481,7 +484,7 @@ private struct FirstStepsCard: View {
                     .padding(.vertical, 12)
                     .background(TalthoPalette.main)
                     .foregroundStyle(TalthoPalette.onMain)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
         }
         .padding(.vertical, 8)

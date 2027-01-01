@@ -63,7 +63,7 @@ struct SshView: View {
                                     .textSelection(.enabled)
                                     .padding(8)
                                     .background(TalthoPalette.surface2)
-                                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                 Button {
                                     UIPasteboard.general.string = key.public
                                     store.showToast(l.t("Sleutel gekopieerd", "Key copied"))
@@ -132,7 +132,7 @@ struct SshView: View {
                                             .foregroundStyle(TalthoPalette.accent)
                                     }
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.press)
                                 .disabled(testingServer.contains(server.id))
 
                                 Button {
@@ -142,7 +142,7 @@ struct SshView: View {
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(TalthoPalette.ink)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.press)
 
                                 Spacer()
 
@@ -151,7 +151,7 @@ struct SshView: View {
                                 } label: {
                                     Image(systemName: "trash").font(.caption)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.press)
                             }
                             .padding(.top, 2)
                         }

@@ -58,7 +58,7 @@ struct RootView: View {
         }
         .background(TalthoPalette.side.ignoresSafeArea())
         .tint(TalthoPalette.accent)
-        .animation(.easeInOut(duration: 0.2), value: store.toastMessage)
+        .animation(.spring(duration: 0.4, bounce: 0.3), value: store.toastMessage)
         .onChange(of: store.requestedChatId) { _, chatId in
             guard let chatId, !chatId.isEmpty else { return }
             store.requestedChatId = nil

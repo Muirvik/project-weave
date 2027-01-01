@@ -259,7 +259,7 @@ try {
   ], [true, true, true]);
 
   // Making it yours, and signing in
-  is('a new Taltho', await (await fetch(`${base}/api/hello`)).json(), { setup: true, signed_in: false, version: '0.5.0', rights: 'shielded', container: false });
+  is('a new Taltho', await (await fetch(`${base}/api/hello`)).json(), { setup: true, signed_in: false, version: '0.6.0', rights: 'shielded', container: false });
   is('no socket without a device', (await fetch(`${base}/ws`)).status, 401);
   is('no upload without a device', (await post('/files?name=a', 'x')).status, 401);
   const code = readFileSync(`${root}/data/setup-code`, 'utf8');
@@ -323,13 +323,19 @@ try {
   const bob = await agent('Bob', 'plain', { role: 'Tests things', instructions: 'Always be kind.' });
   is('unknown brain', await app.ask({ save_agent: { name: 'X', brain: 'nope' } }), { refused: 'no_brain' });
   is('same name', (await agent('bob')).name, 'bob 2');
-  const { glow: _, accessory: __, ...plainBob } = bob;
-  is('a face starts plain', [_, __], [false, 'none']);
-  const dressed = (await app.ask({ save_agent: { ...plainBob, glow: true, accessory: 'top_hat' } })).agent;
-  is('glow and accessory are kept', [dressed.glow, dressed.accessory], [true, 'top_hat']);
+  const { glow: _, accessory: __, figure: ___, hat: ____, ...plainBob } = bob;
+  is('a face starts plain', [_, __, ___, ____], [false, 'none', 'auto', 'none']);
+  const dressed = (await app.ask({ save_agent: { ...plainBob, glow: true, accessory: 'top_hat', figure: 'ice_cream' } })).agent;
+  is('glow, accessory and figure are kept', [dressed.glow, dressed.accessory, dressed.figure], [true, 'top_hat', 'ice_cream']);
   // An older app does not send the new fields.
   const older = (await app.ask({ save_agent: plainBob })).agent;
-  is('an older app keeps them', [older.glow, older.accessory], [true, 'top_hat']);
+  is('an older app keeps them', [older.glow, older.accessory, older.figure, older.hat], [true, 'top_hat', 'ice_cream', 'none']);
+  const cowboy = (await app.ask({ save_agent: { ...plainBob, accessory: 'none', hat: 'cowboy' } })).agent;
+  is('a cowboy hat is kept', [cowboy.accessory, cowboy.hat], ['none', 'cowboy']);
+  // 0.6.0 knows accessories but no hats: the same accessory keeps the hat, another one takes its place.
+  const hatOn = (await app.ask({ save_agent: { ...plainBob, accessory: 'none' } })).agent;
+  const hatOff = (await app.ask({ save_agent: { ...plainBob, accessory: 'crown' } })).agent;
+  is('an older app keeps or replaces the hat', [hatOn.hat, hatOff.hat, hatOff.accessory], ['cowboy', 'none', 'crown']);
   // A character reaches the brain, also after an edit from an older app, and a member never sees it.
   const persona = { voice: 'Calm as a harbour.', candid: true, humor: 'some', grow: true };
   const lively = (await app.ask({ save_agent: { ...plainBob, persona } })).agent;

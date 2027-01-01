@@ -109,7 +109,7 @@ struct DrawerView: View {
                         row(.chats)
                         row(.device)
                     } else {
-                        Button(action: search) { line("magnifyingglass", l.t("Zoeken", "Search"), "", on: false) }.buttonStyle(.plain)
+                        Button(action: search) { line("magnifyingglass", l.t("Zoeken", "Search"), "", on: false) }.buttonStyle(.press)
                         ForEach(AppSection.main) { row($0) }
                         Rectangle().fill(TalthoPalette.line).frame(height: 1).padding(.horizontal, 12).padding(.vertical, 8)
                         ForEach(AppSection.tools) { row($0) }
@@ -155,7 +155,7 @@ struct DrawerView: View {
         let on = section == current
         let side = value(section)
         return Button { choose(section) } label: { line(section.icon, section.title(l), side, on: on) }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             .accessibilityAddTraits(on ? .isSelected : [])
     }
 
@@ -169,7 +169,7 @@ struct DrawerView: View {
         .foregroundStyle(TalthoPalette.ink)
         .padding(.horizontal, 12)
         .frame(minHeight: 46)
-        .background(on ? TalthoPalette.here : .clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(on ? TalthoPalette.here : .clear, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .contentShape(Rectangle())
     }
 
@@ -194,7 +194,7 @@ struct DrawerView: View {
                 .foregroundStyle(TalthoPalette.ink)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
@@ -245,7 +245,7 @@ struct RingsKey: View {
                     .background(TalthoPalette.surface2, in: Capsule())
                     .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.press)
             .accessibilityElement(children: .ignore)
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel(store.l10n.t("Gebruik per AI", "Usage by AI"))

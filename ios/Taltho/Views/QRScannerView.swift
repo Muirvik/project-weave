@@ -21,7 +21,7 @@ struct QRCodeImageView: View {
                 .frame(width: size, height: size)
                 .padding(16)
                 .background(Color.white)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
     }
 

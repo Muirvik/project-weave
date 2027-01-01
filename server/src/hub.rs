@@ -832,8 +832,17 @@ impl Hub {
             let keep_backups = fields.get("fallbacks").is_none();
             let keep_glow = fields.get("glow").is_none();
             let keep_accessory = fields.get("accessory").is_none();
+            let keep_figure = fields.get("figure").is_none();
+            let keep_hat = fields.get("hat").is_none();
             let keep_persona = fields.get("persona").is_none();
-            if keep_parent || keep_backups || keep_glow || keep_accessory || keep_persona {
+            if keep_parent
+                || keep_backups
+                || keep_glow
+                || keep_accessory
+                || keep_figure
+                || keep_hat
+                || keep_persona
+            {
                 let previous =
                     db(self.store.get::<Agent>(&agent.id)).and_then(|v| v.ok_or(Fault::Gone));
                 match previous {
@@ -852,6 +861,13 @@ impl Hub {
                         }
                         if keep_accessory {
                             agent.accessory = old.accessory;
+                        }
+                        if keep_figure {
+                            agent.figure = old.figure;
+                        }
+                        // An app that knows no hats but picks something else takes it off.
+                        if keep_hat && (keep_accessory || agent.accessory == old.accessory) {
+                            agent.hat = old.hat;
                         }
                     }
                     Err(why) => {
@@ -1951,7 +1967,9 @@ impl Hub {
                         name: a.name,
                         color: a.color,
                         glow: a.glow,
+                        figure: a.figure,
                         accessory: a.accessory,
+                        hat: a.hat,
                         role: a.role,
                         at: a.at,
                         ..Default::default()

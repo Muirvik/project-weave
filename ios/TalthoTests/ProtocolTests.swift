@@ -508,24 +508,43 @@ extension ProtocolTests {
         let old = try JSONDecoder().decode(Agent.self, from: Data(##"{"id":"a","name":"A","color":"#e5675c"}"##.utf8))
         XCTAssertEqual(old.accessory, Accessory.none)
         XCTAssertFalse(old.glow)
-        let new = try JSONDecoder().decode(Agent.self, from: Data(#"{"id":"a","glow":true,"accessory":"top_hat"}"#.utf8))
+        XCTAssertEqual(old.figure, .auto)
+        XCTAssertEqual(old.worn, .none)
+        let new = try JSONDecoder().decode(Agent.self, from: Data(#"{"id":"a","glow":true,"accessory":"top_hat","figure":"ice_cream"}"#.utf8))
         XCTAssertEqual(new.accessory, .topHat)
+        XCTAssertEqual(new.figure, .iceCream)
         let sent = try JSONSerialization.jsonObject(with: JSONEncoder().encode(new)) as? [String: Any]
         XCTAssertEqual(sent?["accessory"] as? String, "top_hat")
         XCTAssertEqual(sent?["glow"] as? Bool, true)
-        let later = try JSONDecoder().decode(Agent.self, from: Data(#"{"id":"a","accessory":"jetpack"}"#.utf8))
-        XCTAssertEqual(later.accessory, Accessory.none)
-
-        for shape in FaceArt.bodies {
-            let box = shape.boundingRect
-            XCTAssertTrue(box.minX >= 2 && box.maxX <= 38 && box.minY >= 1 && box.maxY <= 39, "\(box)")
+        XCTAssertEqual(sent?["figure"] as? String, "ice_cream")
+        XCTAssertEqual(sent?["hat"] as? String, "none")
+        for worn in Worn.allCases {
+            var dressed = new
+            dressed.worn = worn
+            XCTAssertEqual(dressed.worn, worn)
+            XCTAssertTrue(dressed.hat == Hat.none || dressed.accessory == Accessory.none)
         }
-        for accessory in Accessory.allCases {
+        let later = try JSONDecoder().decode(Agent.self, from: Data(#"{"id":"a","accessory":"jetpack","figure":"dragon","hat":"fez"}"#.utf8))
+        XCTAssertEqual(later.accessory, Accessory.none)
+        XCTAssertEqual(later.figure, .auto)
+        XCTAssertEqual(later.hat, Hat.none)
+
+        XCTAssertEqual(Set(FaceArt.shapes.map(\.figure)), Set(Figure.allCases).subtracting([.auto]))
+        for shape in FaceArt.shapes {
+            let box = shape.body.boundingRect
+            XCTAssertTrue(box.minX >= 0 && box.maxX <= 40 && box.minY >= 0 && box.maxY <= 40, "\(shape.figure) \(box)")
+            for layer in shape.behind + shape.over + shape.crest {
+                let box = layer.box
+                XCTAssertTrue(box.minX >= -6 && box.maxX <= 46 && box.minY >= -8 && box.maxY <= 44, "\(shape.figure) \(box)")
+            }
+        }
+        XCTAssertEqual(Set(TalthoPalette.agentColors.map(\.hex)), Set(FaceArt.tints.keys))
+        for accessory in Worn.allCases {
             let layers = FaceArt.drawings[accessory] ?? []
-            XCTAssertEqual(layers.isEmpty, accessory == Accessory.none)
+            XCTAssertEqual(layers.isEmpty, accessory == .none)
             for layer in layers {
                 let box = layer.path.boundingRect
-                XCTAssertTrue(box.minX >= 0 && box.maxX <= 40 && box.minY >= -10 && box.maxY <= 40, "\(accessory) \(box)")
+                XCTAssertTrue(box.minX >= -4 && box.maxX <= 44 && box.minY >= -12 && box.maxY <= 42, "\(accessory) \(box)")
             }
         }
         let traits = FaceTraits(id: "5ef8962cc7902568")

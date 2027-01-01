@@ -74,13 +74,13 @@ struct MemoryView: View {
                                     Image(systemName: "pencil")
                                         .foregroundStyle(TalthoPalette.accent)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.press)
                                 Button(role: .destructive) {
                                     confirmDelete = item
                                 } label: {
                                     Image(systemName: "trash")
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.press)
                                 .padding(.leading, 8)
                             }
                         }

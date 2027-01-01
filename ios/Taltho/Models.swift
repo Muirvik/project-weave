@@ -108,6 +108,26 @@ enum Accessory: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
     }
 }
 
+/// Which figure the face is. Automatic follows from the id, as does one from a newer server.
+enum Figure: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
+    case auto, bot, cloud, mushroom, sprout, jelly, crystal, cat, ghost, star, flame
+    case iceCream = "ice_cream"
+    case planet
+
+    init(from decoder: Decoder) throws {
+        self = Figure(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .auto
+    }
+}
+
+/// Hats that came after the accessories. They replace the accessory.
+enum Hat: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
+    case none, cowboy
+
+    init(from decoder: Decoder) throws {
+        self = Hat(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? Hat.none
+    }
+}
+
 enum TrustMode: String, Codable, Equatable, Sendable {
     case ask
     case allow
@@ -344,7 +364,7 @@ struct AgentModel: Codable, Equatable, Sendable {
 
 struct Agent: Codable, Identifiable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
-        case id, name, color, glow, accessory, role, persona, instructions, brain, options, trust, network
+        case id, name, color, glow, accessory, figure, hat, role, persona, instructions, brain, options, trust, network
         case account, local_login, sudo_mode, parent, fallbacks, at
     }
 
@@ -353,6 +373,8 @@ struct Agent: Codable, Identifiable, Equatable, Sendable {
     var color: String
     var glow: Bool
     var accessory: Accessory
+    var figure: Figure
+    var hat: Hat
     var role: String
     var persona: Persona
     var instructions: String
@@ -373,6 +395,8 @@ struct Agent: Codable, Identifiable, Equatable, Sendable {
         color: String = "",
         glow: Bool = false,
         accessory: Accessory = .none,
+        figure: Figure = .auto,
+        hat: Hat = .none,
         role: String = "",
         persona: Persona = Persona(),
         instructions: String = "",
@@ -392,6 +416,8 @@ struct Agent: Codable, Identifiable, Equatable, Sendable {
         self.color = color
         self.glow = glow
         self.accessory = accessory
+        self.figure = figure
+        self.hat = hat
         self.role = role
         self.persona = persona
         self.instructions = instructions
@@ -414,6 +440,8 @@ struct Agent: Codable, Identifiable, Equatable, Sendable {
         color = try c.decodeIfPresent(String.self, forKey: .color) ?? ""
         glow = try c.decodeIfPresent(Bool.self, forKey: .glow) ?? false
         accessory = try c.decodeIfPresent(Accessory.self, forKey: .accessory) ?? Accessory.none
+        figure = try c.decodeIfPresent(Figure.self, forKey: .figure) ?? .auto
+        hat = try c.decodeIfPresent(Hat.self, forKey: .hat) ?? Hat.none
         role = try c.decodeIfPresent(String.self, forKey: .role) ?? ""
         persona = try c.decodeIfPresent(Persona.self, forKey: .persona) ?? Persona()
         instructions = try c.decodeIfPresent(String.self, forKey: .instructions) ?? ""
@@ -437,6 +465,8 @@ struct Agent: Codable, Identifiable, Equatable, Sendable {
         try c.encode(color, forKey: .color)
         try c.encode(glow, forKey: .glow)
         try c.encode(accessory, forKey: .accessory)
+        try c.encode(figure, forKey: .figure)
+        try c.encode(hat, forKey: .hat)
         try c.encode(role, forKey: .role)
         try c.encode(persona, forKey: .persona)
         try c.encode(instructions, forKey: .instructions)

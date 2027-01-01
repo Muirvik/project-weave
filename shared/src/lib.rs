@@ -50,7 +50,12 @@ choice! {
     QuestionKind { Choice, Confirm }
     /// How much sudo an agent may use on the real computer.
     SudoMode { Never, Ask, Always }
-    /// What the face of an agent wears. The drawings are in web/src/face.rs.
+    /// What an agent looks like. Auto follows from its id. The drawings are in web/src/art.rs.
+    Figure { Auto, Bot, Cloud, Mushroom, Sprout, Jelly, Crystal, Cat, Ghost, Star, Flame, IceCream, Planet }
+    /// Hats that came later. They have a field of their own, because version 0.5 cannot read
+    /// an agent with an accessory that it does not know.
+    Hat { None, Cowboy }
+    /// What the face of an agent wears. The drawings are in web/src/art.rs.
     Accessory { None, Glasses, Shades, Headphones, Cap, Beanie, TopHat, Crown, Wizard, BowTie, Flower }
     /// What an agent may do without asking first.
     Trust { Ask, Allow }
@@ -124,7 +129,10 @@ data! {
         color: String,
         /// A soft light in its own colour around the face.
         glow: bool,
+        figure: Figure,
         accessory: Accessory,
+        /// Takes the place of the accessory.
+        hat: Hat,
         /// One line about what this agent is for.
         role: String,
         persona: Persona,
@@ -733,7 +741,9 @@ struct PublicAgent<'a> {
     name: &'a str,
     color: &'a str,
     glow: bool,
+    figure: Figure,
     accessory: Accessory,
+    hat: Hat,
     role: &'a str,
     at: Time,
 }
@@ -761,7 +771,9 @@ impl Serialize for Start {
                     name: &a.name,
                     color: &a.color,
                     glow: a.glow,
+                    figure: a.figure,
                     accessory: a.accessory,
+                    hat: a.hat,
                     role: &a.role,
                     at: a.at,
                 })
