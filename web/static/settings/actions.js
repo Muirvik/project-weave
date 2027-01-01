@@ -100,7 +100,8 @@ export function provider(x){
     const {provider_check:r}=await ask({check_provider_updates:{id:x.id}});
     status.textContent=[r.version,r.status,r.detail,date(r.checked_at)].filter(Boolean).join(' · ');
   });
-  return div('set-list',row(x.name,check,[x.kind,x.connected?t('Ingesteld','Configured'):t('Niet ingesteld','Not configured'),x.accounts+' accounts'].join(' · ')),
+  const more=x.kind==='builtin'||x.kind==='acp'?link(t('Instellen','Set up'),'/settings/providers/'+encodeURIComponent(x.id)):null;
+  return div('set-list',row(x.name,more?actions(more,check):check,[x.kind,x.options?.off?t('Uit','Off'):x.connected?t('Ingesteld','Configured'):t('Niet ingesteld','Not configured'),x.accounts+' accounts'].join(' · ')),
     x.models?.length?group(t('Modellen','Models')+' ('+x.models.length+')',x.models.map(v=>el('code',{},v))):null,status);
 }
 export function cleanup(c,bytes){

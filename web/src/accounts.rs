@@ -6,8 +6,8 @@ use leptos::task::spawn_local;
 use taltho_shared::*;
 
 use crate::parts::{Go, Page, Sure};
-use crate::state::{Place, taltho};
-use crate::words::t;
+use crate::state::{Place, Taltho, taltho};
+use crate::words::{self, t};
 
 const PROVIDERS: [(&str, &str); 13] = [
     ("opencode", "OpenCode Zen"),
@@ -77,6 +77,57 @@ impl Choice {
     }
 }
 
+/// How much of each limit is used, and whether the pool leaves the account alone.
+fn limits(w: Taltho, a: &Account) -> impl IntoView + use<> {
+    let id = StoredValue::new(a.id.clone());
+    let rest = a.resting.map(|until| {
+        let why = match a.rest_why.as_str() {
+            "limit" => t("Limiet bereikt", "Limit reached"),
+            "sign_in" => t("Opnieuw inloggen nodig", "Needs to sign in again"),
+            _ => t("Werkte net niet", "Did not work just now"),
+        };
+        format!(
+            "{why}, {} {}",
+            t("rust tot", "rests until"),
+            words::moment(until)
+        )
+    });
+    let paused = a.paused;
+    let bars = a
+        .meters
+        .iter()
+        .filter_map(|m| {
+            let used = m.used?.clamp(0.0, 100.0).round();
+            let name = match m.window.as_str() {
+                "PT5H" if !m.id.contains('/') => t("5 uur", "5 hours").to_string(),
+                "P7D" if !m.id.contains('/') => t("Week", "Week").to_string(),
+                _ => m.label.clone(),
+            };
+            let until = m
+                .resets
+                .map(|r| format!("{} {}", t("nieuw", "resets"), words::moment(r)));
+            Some(view! {
+                <span class="limit" class:full=m.full>
+                    <span>{name}</span>
+                    <meter min="0" max="100" value=used.to_string()></meter>
+                    <span>{format!("{used}%")}</span>
+                    {until.map(|u| view! { <small>{u}</small> })}
+                </span>
+            })
+        })
+        .collect_view();
+    view! {
+        {rest.map(|text| view! {
+            <span class="row rests">
+                <small class="bad">{text}</small>
+                <button type="button" class="quiet" on:click=move |_| w.tell(Ask::WakeAccount { id: id.get_value() })>{t("Nu weer gebruiken", "Use it again now")}</button>
+            </span>
+        })}
+        {paused.then(|| view! { <small>{t("De pool slaat dit account over.", "The pool skips this account.")}</small> })}
+        {bars}
+    }
+}
+
 /// "Claude (Werk)", but not "Claude (Claude 2)" or "Antigravity (Google Antigravity)".
 fn choice_label(brain: &str, account: &str) -> String {
     if account.to_lowercase().contains(&brain.to_lowercase()) {
@@ -120,6 +171,18 @@ pub fn ai_choices(brains: &[Brain], accounts: &[Account], full: bool, now: &str)
                     unlinked: true,
                 });
             }
+        }
+        let pool = Choice::value(&b.id, POOL);
+        if linked || pool == now {
+            list.push(Choice {
+                value: pool,
+                label: format!(
+                    "{} ({})",
+                    b.name,
+                    t("pool: alle accounts", "pool: all accounts")
+                ),
+                unlinked: !linked,
+            });
         }
         let local = Choice::value(&b.id, LOCAL);
         let show_local = service.is_some() && (local == now || (full && !linked));
@@ -666,6 +729,7 @@ fn account_row(w: crate::state::Taltho, a: Account) -> impl IntoView {
     let note = plain_note(&a.note);
     let connected = a.status == AccountStatus::Connected;
     let service = a.service;
+    let paused = a.paused;
     let first_name = StoredValue::new(a.name.clone());
     let editing = RwSignal::new(false);
     let new_name = RwSignal::new(a.name.clone());
@@ -701,7 +765,12 @@ fn account_row(w: crate::state::Taltho, a: Account) -> impl IntoView {
     let users = Memo::new(move |_| {
         w.agents.with(|l| {
             l.iter()
-                .filter(|a| a.account.as_deref() == Some(id.get_value().as_str()))
+                .filter(|a| {
+                    a.account.as_deref() == Some(id.get_value().as_str())
+                        || (!paused
+                            && a.account.as_deref() == Some(POOL)
+                            && Service::of_brain(&a.brain) == Some(service))
+                })
                 .map(|a| a.name.clone())
                 .collect::<Vec<_>>()
         })
@@ -863,6 +932,7 @@ fn account_row(w: crate::state::Taltho, a: Account) -> impl IntoView {
                 })}
                 {(!problem.is_empty()).then(|| view! { <small class="bad">{problem.clone()}</small> })}
                 {(!note.is_empty()).then(|| view! { <small>{note.clone()}</small> })}
+                {connected.then(|| limits(w, &a))}
                 {connected.then(|| view! {
                     <small>{move || users.with(|l| if l.is_empty() {
                         t("Nog geen agent gebruikt dit account.", "No agent uses this account yet.").to_string()
@@ -1281,10 +1351,13 @@ mod tests {
             account("a3", "Stuk", Service::Claude, AccountStatus::Problem),
         ];
         let list = ai_choices(&brains, &accounts, false, "claude|a1");
-        assert_eq!(values(&list), ["claude|a1", "claude|a2", "codex|"]);
+        assert_eq!(
+            values(&list),
+            ["claude|a1", "claude|a2", "claude|pool", "codex|"]
+        );
         assert_eq!(list[0].label, "Claude (Werk)");
         assert_eq!(list[1].label, "Claude 2");
-        assert!(list[2].unlinked && !list[0].unlinked);
+        assert!(list[3].unlinked && !list[2].unlinked && !list[0].unlinked);
         // Connected accounts stay clean: no extra local login for the same AI.
         let full = ai_choices(&brains, &accounts, true, "claude|a1");
         assert!(!values(&full).contains(&"claude|local"));
@@ -1317,7 +1390,10 @@ mod tests {
             AccountStatus::Connected,
         )];
         let list = ai_choices(&brains, &accounts, true, "antigravity|g1");
-        assert_eq!(values(&list), ["qwen|local", "antigravity|g1"]);
+        assert_eq!(
+            values(&list),
+            ["qwen|local", "antigravity|g1", "antigravity|pool"]
+        );
         assert_eq!(list[1].label, "Google Antigravity");
     }
 

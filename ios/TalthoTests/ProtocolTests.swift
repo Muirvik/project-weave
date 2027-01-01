@@ -182,13 +182,14 @@ final class ProtocolTests: XCTestCase {
         let brains = [Brain(id: "claude", name: "Claude"), Brain(id: "codex", name: "Codex")]
         let accounts = [Account(id: "a1", service: .claude, name: "Work", kind: .login, status: .connected)]
         let choices = TalthoHelpers.aiChoices(brains: brains, accounts: accounts, fullRights: false, current: "claude|a1", l: l)
-        XCTAssertEqual(choices.map(\.value), ["claude|a1", "codex|"])
+        XCTAssertEqual(choices.map(\.value), ["claude|a1", "claude|pool", "codex|"])
         XCTAssertEqual(choices.first?.label, "Claude (Work)")
         XCTAssertFalse(choices[0].unlinked)
-        XCTAssertTrue(choices[1].unlinked)
+        XCTAssertFalse(choices[1].unlinked)
+        XCTAssertTrue(choices[2].unlinked)
 
         let fullChoices = TalthoHelpers.aiChoices(brains: brains, accounts: accounts, fullRights: true, current: "claude|a1", l: l)
-        XCTAssertEqual(fullChoices.map(\.value), ["claude|a1", "codex|local"])
+        XCTAssertEqual(fullChoices.map(\.value), ["claude|a1", "claude|pool", "codex|local"])
         let emptyFull = TalthoHelpers.aiChoices(brains: brains, accounts: [], fullRights: true, current: "", l: l)
         XCTAssertEqual(emptyFull.map(\.value), ["claude|local", "codex|local"])
         let legacyBrains = [Brain(id: "qwen", name: "Qwen"), Brain(id: "qwen_token_plan", name: "Qwen Token Plan")]
@@ -535,5 +536,94 @@ extension ProtocolTests {
                 XCTAssertTrue(pose.left > 0 && pose.left <= 1 && pose.lift >= 0 && pose.lift < 4)
             }
         }
+    }
+
+    private func json(_ ask: AskPayload) throws -> NSDictionary {
+        try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(ask), options: .fragmentsAllowed) as? NSDictionary)
+    }
+
+    func testAsksByName() throws {
+        XCTAssertEqual(String(decoding: try JSONEncoder().encode(AskPayload.word("workflows")), as: UTF8.self), "\"workflows\"")
+        XCTAssertEqual(try json(.named("wake_account", Asks.Id(id: "a"))), ["wake_account": ["id": "a"]])
+        XCTAssertEqual(try json(.named("continue_workflow", Asks.GoOn(run: "r", go: false))), ["continue_workflow": ["run": "r", "go": false]])
+        XCTAssertEqual(try json(.named("mail", Asks.Inbox(account: "m", query: "", before: nil))), ["mail": ["account": "m", "query": ""]])
+        let options = try json(.named("save_provider_options", ProviderOptions(id: "codex")))["save_provider_options"] as? NSDictionary
+        XCTAssertEqual(options?["cache"] as? String, "default")
+        XCTAssertEqual((options?["pool"] as? NSDictionary)?["order"] as? String, "spread")
+    }
+
+    func testLimitsRingsAndRest() throws {
+        func account(_ id: String, _ more: String) throws -> Account {
+            try JSONDecoder().decode(Account.self, from: Data("{\"id\":\"\(id)\",\"service\":\"codex\",\"name\":\"\(id)\",\"status\":\"connected\"\(more)}".utf8))
+        }
+        let meter = { (used: Int, id: String) in "{\"id\":\"\(id)\",\"label\":\"x\",\"used\":\(used),\"window\":\"PT5H\",\"resets\":null,\"full\":false}" }
+        let full = try account("a", ",\"meters\":[\(meter(80, "5h"))],\"resting\":2000,\"rest_why\":\"limit\"")
+        let busy = try account("b", ",\"meters\":[\(meter(40, "5h")),\(meter(95, "week/model"))]")
+        let old = try account("c", "")
+        XCTAssertTrue(full.isResting(at: 1000))
+        XCTAssertFalse(full.isResting(at: 3000))
+        XCTAssertFalse(old.paused || old.isResting(at: 1000))
+        XCTAssertEqual(UsageRing.all([full, old], now: 1000).map(\.used), [100])
+        XCTAssertEqual(UsageRing.all([full, busy, old], now: 1000).map(\.used), [40])
+        XCTAssertEqual(UsageRing.all([old]), [])
+    }
+
+    func testVariablesAndPoolOrder() throws {
+        XCTAssertEqual(ProviderOptions.variables(" A = b=c \n\nX="), [EnvVar(name: "A", value: "b=c"), EnvVar(name: "X", value: "")])
+        XCTAssertNil(ProviderOptions.variables("A=b\nwrong"))
+        XCTAssertNil(ProviderOptions.variables("=b"))
+        var o = ProviderOptions(id: "codex")
+        o.pool.accounts = ["b", "gone"]
+        let list = try ["a", "b"].map { try JSONDecoder().decode(Account.self, from: Data("{\"id\":\"\($0)\",\"service\":\"codex\"}".utf8)) }
+        XCTAssertEqual(o.sorted(list).map(\.id), ["b", "a"])
+    }
+
+    func testWaitingMessagesSurviveAClosedApp() throws {
+        let file = OutboxFile(url: FileManager.default.temporaryDirectory.appending(path: "outbox-\(UUID().uuidString)/outbox.json"))
+        let letters = [Letter(id: "1", chat: "c", text: "Hoi", files: [TalthoFile(id: "f", name: "a.txt", mime: "text/plain", size: 3)]), Letter(id: "2", chat: "c", text: "Nog iets", files: [], problem: "Vol")]
+        file.save(letters, server: "https://one.test")
+        XCTAssertEqual(file.load(server: "https://one.test"), letters)
+        // Never to another server.
+        XCTAssertEqual(file.load(server: "https://two.test"), [])
+        file.save([], server: "https://one.test")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.url.path))
+    }
+
+    func testAccountNotesAreWords() {
+        let l = L10n(lang: .nl)
+        XCTAssertEqual(TalthoHelpers.accountNote("Codex confirmed the login with `codex login status`.", l: l), "Inloggen werkt.")
+        XCTAssertEqual(TalthoHelpers.accountNote("Something else", l: l), "Something else")
+    }
+
+    func testNotesOfTheServerAreAlwaysWords() {
+        for lang in AppLanguage.allCases {
+            for note in ["#quota codex", "#pool_empty", "#workflow_wait 2", "#workflow_agent", "#restarted", "#failover a\tb\tpool"] {
+                XCTAssertFalse(TalthoHelpers.routingNotice(note, l: L10n(lang: lang)).contains("#"), note)
+            }
+        }
+    }
+
+    func testChartsFollowTheRulesOfTheWeb() {
+        let line = ChatChart.parse("type: lijn\ntitel: Warmte\nlabels: ma, di\nreeks: Dublin: 3, -4.5")
+        XCTAssertEqual(line, ChatChart(kind: .line, title: "Warmte", labels: ["ma", "di"], series: [.init(name: "Dublin", values: [3, -4.5])]))
+        XCTAssertEqual(ChatChart.parse("type: stappen\nstappen: Plan -> Bouw\nstap: Test")?.steps, ["Plan", "Bouw", "Test"])
+        for bad in ["", "labels: a, b\nseries: x: 1, 2", "type: bar\nlabels: a, b\nseries: x: 1", "type: pie\nlabels: a, b\nseries: x: 0, 0", "type: pie\nlabels: a, b\nseries: x: 1, -2",
+                    "type: bar\nlabels: a, b\nseries: x: 1, nan", "type: bar\nlabels: a, b\nseries: x: 1, 2\nsteps: a -> b", "type: steps\nsteps: a", "type: cube", "type: bar\nonclick: x"] {
+            XCTAssertNil(ChatChart.parse(bad), bad)
+        }
+    }
+
+    func testMarkdownBlocks() {
+        let text = "# Kop\ntekst\n\n- een\n  - [x] twee\n3. drie\n\n> zo\n> is het\n\n| A | B |\n|---|:-:|\n| 1 | a \\| b |\n| 2 |\n\n---\n```grafiek\ntype: bar\nlabels: a, b\nseries: x: 1, 2\n```\n```swift\n# geen kop\n```"
+        XCTAssertEqual(TextBlock.all(text), [
+            .heading(1, "Kop"), .prose("tekst"), .item("•", 0, "een"), .item("☑", 1, "twee"), .item("3.", 0, "drie"), .quote("zo\nis het"),
+            .table([["A", "B"], ["1", "a | b"], ["2", ""]]), .rule,
+            .chart(ChatChart(kind: .bar, labels: ["a", "b"], series: [.init(name: "x", values: [1, 2])])), .code(lang: "swift", "# geen kop")
+        ])
+        // An answer that still comes in never breaks, and no text gets lost.
+        XCTAssertEqual(TextBlock.all("```chart\ntype: bar"), [.code(lang: "chart", "type: bar")])
+        XCTAssertEqual(TextBlock.all("a | b"), [.prose("a | b")])
+        XCTAssertEqual(TextBlock.all("#geen kop\n-geen punt\n2026 jaar"), [.prose("#geen kop\n-geen punt\n2026 jaar")])
+        for n in 0..<text.count { _ = TextBlock.all(String(text.prefix(n))) }
     }
 }

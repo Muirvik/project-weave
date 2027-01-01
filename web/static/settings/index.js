@@ -1,8 +1,9 @@
-import {t,el,ask,div,input,note,button,report,failure,saved} from './ui.js';
+import {t,el,ask,div,input,note,button,report,failure,saved,go,inside} from './ui.js';
 import {personal} from './personal.js';
 import {admin} from './admin.js';
 import {vault} from './vault.js';
 import {apply,install} from './effects.js';
+import './pages.js';
 
 const yours=t('Jouw instellingen','Your settings'),server=t('Serverinstellingen','Server settings');
 const menus=[
@@ -59,22 +60,12 @@ function icon(d){
 }
 export const path=k=>k==='vault'?'/vault':'/settings/'+k;
 function navlink(key,title,cls=''){
-  const a=el('a',{href:path(key),class:cls||null},marks[key]&&!cls?icon(marks[key]):null,title);
-  a.onclick=e=>{
-    if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
-    e.preventDefault();
-    go(path(key));
-  };
-  return a;
-}
-function go(url){
-  if(location.pathname!==url)history.pushState(null,'',url);
-  dispatchEvent(new PopStateEvent('popstate'));
+  return inside(path(key),{class:cls||null},marks[key]&&!cls?icon(marks[key]):null,title);
 }
 class Settings extends HTMLElement {
   connectedCallback(){
     if(!this.isConnected)return;
-    const slug=location.pathname.split('/')[2],id=location.pathname==='/vault'?'vault':slug;
+    const slug=location.pathname.split('/')[2],sub=decodeURIComponent(location.pathname.split('/')[3]||''),id=location.pathname==='/vault'?'vault':slug;
     const [key,nl,en]=routes.find(([k])=>id===k)||routes[0];
     const mine=menus[0][1].some(([k])=>k===key);
     const search=t('Instellingen zoeken','Search settings');
@@ -110,7 +101,7 @@ class Settings extends HTMLElement {
     this.replaceChildren(el('header',{},menu,close),nav,div('set-main',status,scroll));
     list.querySelector('[aria-current]')?.scrollIntoView({block:'nearest'});
     title.focus({preventScroll:true});
-    const ctx={go,navlink:(k,label)=>navlink(k,label,'button'),key,alive:()=>this.isConnected};
+    const ctx={go,navlink:(k,label)=>navlink(k,label,'button'),key,sub,title,alive:()=>this.isConnected};
     let epoch=0;
     ctx.render=async(reset=false)=>{
       if(!this.isConnected)return;

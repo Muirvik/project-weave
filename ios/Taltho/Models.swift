@@ -467,6 +467,8 @@ struct Chat: Codable, Identifiable, Equatable, Sendable {
     var archived: Bool
     var last: String
     var people: [String]
+    /// What the person may want to say next, as the AI guesses it.
+    var suggestion = ""
 
     init(
         id: String = "",
@@ -507,6 +509,7 @@ struct Chat: Codable, Identifiable, Equatable, Sendable {
         archived = try c.decodeIfPresent(Bool.self, forKey: .archived) ?? false
         last = try c.decodeIfPresent(String.self, forKey: .last) ?? ""
         people = try c.decodeIfPresent([String].self, forKey: .people) ?? []
+        suggestion = try c.decodeIfPresent(String.self, forKey: .suggestion) ?? ""
     }
 }
 
@@ -1140,6 +1143,13 @@ struct Account: Codable, Identifiable, Equatable, Sendable {
     let model: String
     let models: [String]
     let provider: String
+    var meters: [Meter] = []
+    var metered: Int64?
+    var resting: Int64?
+    var rest_why = ""
+    var paused = false
+
+    func isResting(at now: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) -> Bool { (resting ?? 0) > now }
 
     init(
         id: String = "",
@@ -1192,6 +1202,11 @@ struct Account: Codable, Identifiable, Equatable, Sendable {
         model = try c.decodeIfPresent(String.self, forKey: .model) ?? ""
         models = try c.decodeIfPresent([String].self, forKey: .models) ?? []
         provider = try c.decodeIfPresent(String.self, forKey: .provider) ?? ""
+        meters = try c.decodeIfPresent([Meter].self, forKey: .meters) ?? []
+        metered = try c.decodeIfPresent(Int64.self, forKey: .metered)
+        resting = try c.decodeIfPresent(Int64.self, forKey: .resting)
+        rest_why = try c.decodeIfPresent(String.self, forKey: .rest_why) ?? ""
+        paused = try c.decodeIfPresent(Bool.self, forKey: .paused) ?? false
     }
 }
 
@@ -1374,6 +1389,7 @@ struct ProfileStats: Codable, Equatable, Sendable {
     var providers: [UsageSlice] = []
     var models: [UsageSlice] = []
     var teammates: [TeammateUsage] = []
+    var costs: [CostSlice]?
 }
 
 struct ProactivitySettings: Codable, Equatable, Sendable {
@@ -1401,6 +1417,11 @@ struct ProviderInfo: Codable, Identifiable, Equatable, Sendable {
     let detail: String
     let update_state: String
     let models: [String]
+    var version: String?
+    var agents: UInt32?
+    var options: ProviderOptions?
+    var can: ProviderCan?
+    var choices: [BrainSettingChoice]?
 }
 
 struct ProviderCheck: Codable, Equatable, Sendable {
@@ -1890,6 +1911,8 @@ struct StartPayload: Codable, Equatable, Sendable {
     let skill_proposals: [SkillProposal]
     let questions: [Question]
     let working: [[String]]
+    let costs: [CostSlice]
+    let people: UInt32
     let member: Member?
 
     init(from decoder: Decoder) throws {
@@ -1910,6 +1933,8 @@ struct StartPayload: Codable, Equatable, Sendable {
         skill_proposals = try c.decodeIfPresent([SkillProposal].self, forKey: .skill_proposals) ?? []
         questions = try c.decodeIfPresent([Question].self, forKey: .questions) ?? []
         working = try c.decodeIfPresent([[String]].self, forKey: .working) ?? []
+        costs = try c.decodeIfPresent([CostSlice].self, forKey: .costs) ?? []
+        people = try c.decodeIfPresent(UInt32.self, forKey: .people) ?? 0
         member = try c.decodeIfPresent(Member.self, forKey: .member)
     }
 }

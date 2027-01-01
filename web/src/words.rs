@@ -4,7 +4,7 @@ use std::cell::Cell;
 
 use js_sys::{Date, Object, Reflect};
 use leptos::prelude::window;
-use taltho_shared::{Fault, Time};
+use taltho_shared::{Fault, Service, Time};
 
 thread_local! {
     static DUTCH: Cell<bool> = const { Cell::new(false) };
@@ -447,7 +447,43 @@ pub fn notice(text: &str) -> (String, String) {
             "De kluis of het AI-account kon niet worden gebruikt.",
             "The vault or AI account could not be used.",
         ),
+        "#quota" => {
+            let (until, text) = detail.split_once('\t').unwrap_or((detail, ""));
+            let limit = t(
+                "De limiet van dit AI-account is bereikt.",
+                "This AI account reached its limit.",
+            );
+            let means = match until.parse::<Time>() {
+                Ok(at) if at > 0 => {
+                    format!("{limit} {} {}.", t("Weer vrij", "Free again"), moment(at))
+                }
+                _ => limit.to_string(),
+            };
+            return (means, self::detail(text));
+        }
+        "#pool_empty" => t(
+            "Deze agent gebruikt een pool, maar er is geen vrij account. Koppel er een onder AI-accounts.",
+            "This agent uses a pool, but there is no free account. Connect one under AI accounts.",
+        ),
+        "#workflow_wait" => {
+            return (
+                format!(
+                    "{} {detail} {}",
+                    t("Stap", "Step"),
+                    t(
+                        "wacht op je akkoord, bij Workflows.",
+                        "waits for your approval, under Workflows."
+                    )
+                ),
+                String::new(),
+            );
+        }
+        "#workflow_agent" => t(
+            "De agent van deze stap bestaat niet meer.",
+            "The agent of this step no longer exists.",
+        ),
         "#failover" => {
+            let pool = detail.ends_with("\tpool");
             let mut fields = detail.split('\t');
             let brain = fields.next().unwrap_or("").trim();
             let model = fields.next().unwrap_or("").trim();
@@ -465,10 +501,17 @@ pub fn notice(text: &str) -> (String, String) {
                 }
                 who.push_str(account);
             }
-            let title = t(
-                "Hoofdmodel viel uit; reservemodel nam over.",
-                "Primary model failed; backup model took over.",
-            );
+            let title = if pool {
+                t(
+                    "Een ander account uit de pool nam over.",
+                    "Another account of the pool took over.",
+                )
+            } else {
+                t(
+                    "Hoofdmodel viel uit; reservemodel nam over.",
+                    "Primary model failed; backup model took over.",
+                )
+            };
             if who.is_empty() {
                 return (title.into(), String::new());
             }
@@ -522,6 +565,27 @@ pub fn day_name(at: Time) -> String {
     }
 }
 
+/// An amount with its currency, as this language writes it.
+pub fn money(amount: f64, currency: &str) -> String {
+    let cents = (amount.max(0.0) * 100.0).round() as u64;
+    let (group, point) = (t(".", ","), t(",", "."));
+    let whole = (cents / 100).to_string();
+    let mut text = String::new();
+    for (i, c) in whole.chars().enumerate() {
+        if i > 0 && (whole.len() - i).is_multiple_of(3) {
+            text.push_str(group);
+        }
+        text.push(c);
+    }
+    let sign = match currency {
+        "USD" => "US$",
+        "EUR" => "€",
+        "GBP" => "£",
+        other => other,
+    };
+    format!("{sign} {text}{point}{:02}", cents % 100)
+}
+
 pub fn same_day(a: Time, b: Time) -> bool {
     day(a) == day(b)
 }
@@ -532,6 +596,33 @@ pub fn short(at: Time) -> String {
         0 => clock(at),
         1..=6 => say(at, &[("weekday", "short")]),
         _ => say(at, &[("day", "numeric"), ("month", "short")]),
+    }
+}
+
+/// A moment that is still to come: the day when it is not today, and the time.
+pub fn short_ahead(at: Time) -> String {
+    match day(at) - day(now()) {
+        0 => clock(at),
+        1 => format!("{} {}", t("Morgen", "Tomorrow"), clock(at)),
+        2..=6 => say(
+            at,
+            &[
+                ("weekday", "short"),
+                ("hour", "2-digit"),
+                ("minute", "2-digit"),
+            ],
+        ),
+        _ => say(at, &[("day", "numeric"), ("month", "short")]),
+    }
+}
+
+pub fn service(s: Service) -> &'static str {
+    match s {
+        Service::Claude => "Claude",
+        Service::Codex => "Codex",
+        Service::Antigravity => "Antigravity",
+        Service::Opencode => "OpenCode",
+        Service::Qwen | Service::QwenTokenPlan => "Qwen",
     }
 }
 

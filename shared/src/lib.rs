@@ -10,6 +10,9 @@ use serde_json::Value;
 mod persona;
 pub use persona::{STARTERS, Starter};
 
+/// The account of an agent that takes any free account of its service.
+pub const POOL: &str = "pool";
+
 /// The longest text of a character, in bytes.
 pub const VOICE_MOST: usize = 8_000;
 
@@ -52,6 +55,12 @@ choice! {
     /// What an agent may do without asking first.
     Trust { Ask, Allow }
     ChatKind { Direct, Room, Thread }
+    /// Which account of a pool a new chat starts with.
+    PoolOrder { Spread, InOrder }
+    /// How long an AI keeps the start of a conversation ready for the next turn.
+    PromptCache { Default, Short, Long }
+    RunState { Working, Waiting, Done, Failed, Stopped }
+    MailAction { Read, Unread, Trash }
     MessageState { Done, Working, Stopped, Failed }
     ToolState { Pending, Working, Done, Failed }
     Level { Info, Warning, Error }
@@ -153,6 +162,8 @@ data! {
         last: String,
         /// Member accounts that may see this chat. Empty means the owner only.
         people: Vec<String>,
+        /// What the person may want to say next, as the AI guesses it.
+        suggestion: String,
     }
     Message {
         id: String,
@@ -360,7 +371,135 @@ data! {
         models: Vec<String>,
         /// Optional provider name for an OpenCode key.
         provider: String,
+        /// How much of its limits is used, as the service itself reports it.
+        meters: Vec<Meter>,
+        /// When those limits were read.
+        metered: Option<Time>,
+        /// Until when the pool leaves this account alone.
+        resting: Option<Time>,
+        /// Why it rests: `limit`, `sign_in` or `problem`.
+        rest_why: String,
+        /// The pool never picks it.
+        paused: bool,
     }
+    /// One limit of an account, such as the one of five hours.
+    Meter {
+        id: String,
+        label: String,
+        /// Percent, when the service tells it.
+        used: Option<f64>,
+        /// The length of its window, such as PT5H or P7D.
+        window: String,
+        resets: Option<Time>,
+        full: bool,
+    }
+    /// One environment variable of an AI program. Not for secrets.
+    EnvVar { name: String, value: String }
+    /// How the accounts of one service work together.
+    PoolSettings {
+        order: PoolOrder,
+        /// Account ids in the chosen order. Others come after these.
+        accounts: Vec<String>,
+        paused: Vec<String>,
+    }
+    /// Everything the owner can choose for one AI, by the id of its brain.
+    ProviderOptions {
+        id: String,
+        off: bool,
+        /// The models to choose from. Empty shows all.
+        models: Vec<String>,
+        env: Vec<EnvVar>,
+        cache: PromptCache,
+        /// Compacts a large idle chat before its cache of one hour ends.
+        compact_before_expiry: bool,
+        /// Compacts a nearly full chat right after an answer instead of during the next one.
+        compact_background: bool,
+        /// Guesses the next message, with one short extra request for each answer.
+        suggest: bool,
+        /// Compacts at this many tokens. 0 leaves it to the model.
+        compact_at: u64,
+        pool: PoolSettings,
+        updated: Time,
+    }
+    /// What this AI can do with the options above.
+    ProviderCan { cache: bool, compact_at: bool, compact: bool, pool: bool }
+    WorkflowStep {
+        agent: String,
+        prompt: String,
+        /// Waits for the owner before this step.
+        ask_first: bool,
+    }
+    /// Steps that agents do one after the other in one thread.
+    Workflow {
+        id: String,
+        name: String,
+        description: String,
+        steps: Vec<WorkflowStep>,
+        at: Time,
+        updated: Time,
+        last: Option<Time>,
+    }
+    /// One time that a workflow runs, with the steps as they were at its start.
+    WorkflowRun {
+        id: String,
+        workflow: String,
+        name: String,
+        chat: String,
+        steps: Vec<WorkflowStep>,
+        /// The step it is at, from 0.
+        step: u32,
+        state: RunState,
+        problem: String,
+        at: Time,
+        ended: Option<Time>,
+    }
+    WorkflowsView { list: Vec<Workflow>, runs: Vec<WorkflowRun> }
+    /// A mailbox, never with its password.
+    MailAccount {
+        id: String,
+        name: String,
+        address: String,
+        user: String,
+        imap_host: String,
+        imap_port: u16,
+        smtp_host: String,
+        smtp_port: u16,
+        at: Time,
+        updated: Time,
+    }
+    MailHead {
+        uid: u32,
+        from: String,
+        subject: String,
+        at: Time,
+        seen: bool,
+        answered: bool,
+    }
+    MailList { heads: Vec<MailHead>, total: u32, unread: u32, more: bool }
+    MailMessage {
+        uid: u32,
+        from: String,
+        reply_to: String,
+        to: String,
+        cc: String,
+        subject: String,
+        at: Time,
+        text: String,
+        /// Names and sizes. Taltho does not open attachments.
+        files: Vec<File>,
+        cut: bool,
+    }
+    MailDraft {
+        account: String,
+        to: String,
+        cc: String,
+        subject: String,
+        text: String,
+        /// The message this one answers.
+        answers: Option<u32>,
+    }
+    /// What an AI reported as cost.
+    CostSlice { provider: String, currency: String, month: f64, total: f64 }
     /// One secret in the vault, without its value.
     Secret {
         id: String,
@@ -426,6 +565,8 @@ data! {
         current_streak: u32, longest_streak: u32, longest_from: String, longest_to: String,
         active_days_year: u32, heatmap: Vec<ActivityDay>, providers: Vec<UsageSlice>,
         models: Vec<UsageSlice>, teammates: Vec<TeammateUsage>,
+        /// Only what an AI itself reported. Subscriptions often report a worth, not a bill.
+        costs: Vec<CostSlice>,
     }
     ProfileView { profile: Profile, stats: ProfileStats }
     ProactivitySettings {
@@ -438,6 +579,9 @@ data! {
     ProviderInfo {
         id: String, name: String, kind: String, connected: bool, accounts: u32,
         detail: String, update_state: String, models: Vec<String>,
+        version: String, agents: u32, options: ProviderOptions, can: ProviderCan,
+        /// Every model the AI itself named, also those the owner hides.
+        choices: Vec<SettingChoice>,
     }
     ProviderCheck {
         id: String, name: String, version: String, status: String,
@@ -573,6 +717,10 @@ pub struct Start {
     pub questions: Vec<Question>,
     /// Who is at work: chat and agent.
     pub working: Vec<(String, String)>,
+    /// What the AIs reported as cost, for the menu of the owner.
+    pub costs: Vec<CostSlice>,
+    /// How many people can sign in.
+    pub people: u32,
     /// The signed-in member when this is a member view; None for the owner.
     pub member: Option<Member>,
 }
@@ -595,7 +743,7 @@ impl Serialize for Start {
     where
         S: serde::Serializer,
     {
-        let mut st = serializer.serialize_struct("Start", 17)?;
+        let mut st = serializer.serialize_struct("Start", 19)?;
         st.serialize_field("owner", &self.owner)?;
         st.serialize_field("version", &self.version)?;
         st.serialize_field("zone", &self.zone)?;
@@ -629,6 +777,8 @@ impl Serialize for Start {
         st.serialize_field("skill_proposals", &self.skill_proposals)?;
         st.serialize_field("questions", &self.questions)?;
         st.serialize_field("working", &self.working)?;
+        st.serialize_field("costs", &self.costs)?;
+        st.serialize_field("people", &self.people)?;
         st.serialize_field("member", &self.member)?;
         st.end()
     }
@@ -1366,6 +1516,70 @@ pub enum Ask {
     },
     SpeechStatus,
     ConnectionStatus,
+    SaveProviderOptions(ProviderOptions),
+    /// Starts the AI for a moment to read the limits of one account. It asks the model nothing.
+    AccountLimits {
+        id: String,
+    },
+    /// Ends the rest of an account, for example after its limit was raised.
+    WakeAccount {
+        id: String,
+    },
+    /// Lets every agent of this AI use its pool.
+    PoolAgents {
+        provider: String,
+    },
+    Workflows,
+    SaveWorkflow(Workflow),
+    DeleteWorkflow {
+        id: String,
+    },
+    RunWorkflow {
+        id: String,
+        #[serde(default)]
+        input: String,
+    },
+    /// Goes on with a run that waits or failed, or ends it.
+    ContinueWorkflow {
+        run: String,
+        go: bool,
+    },
+    MailAccounts,
+    SaveMailAccount {
+        account: MailAccount,
+        /// Empty keeps the stored one.
+        #[serde(default)]
+        password: String,
+    },
+    DeleteMailAccount {
+        id: String,
+        confirm: bool,
+    },
+    Mail {
+        account: String,
+        #[serde(default)]
+        query: String,
+        /// Only messages with a lower number in the mailbox.
+        #[serde(default)]
+        before: Option<u32>,
+    },
+    MailMessage {
+        account: String,
+        uid: u32,
+    },
+    MarkMail {
+        account: String,
+        uid: u32,
+        action: MailAction,
+    },
+    SendMail(MailDraft),
+    /// Gives one message to an agent, with what to do with it. The answer comes in its chat.
+    MailToAgent {
+        account: String,
+        uid: u32,
+        agent: String,
+        task: String,
+    },
 }
 
 /// From the server to the app.
@@ -1433,6 +1647,12 @@ pub enum Answer {
     Proactive(ProactiveRun),
     SpeechStatus(SpeechStatus),
     Connections(ConnectionsView),
+    Workflows(WorkflowsView),
+    Workflow(Workflow),
+    WorkflowRun(WorkflowRun),
+    MailAccounts(Vec<MailAccount>),
+    Mail(MailList),
+    MailMessage(MailMessage),
 }
 
 /// Something changed. Every open app hears it.

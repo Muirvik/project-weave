@@ -207,6 +207,18 @@ enum TalthoFormat {
         return df.string(from: date)
     }
 
+    /// A moment that is still to come: the day when it is not today, and the time.
+    static func ahead(_ ms: Int64, l: L10n, zone: String = "") -> String {
+        let date = Date(timeIntervalSince1970: Double(ms) / 1000)
+        let cal = Calendar.current
+        if cal.isDateInToday(date) { return clock(ms, timeZoneId: zone) }
+        if cal.isDateInTomorrow(date) { return l.t("Morgen", "Tomorrow") + " " + clock(ms, timeZoneId: zone) }
+        let df = DateFormatter()
+        df.locale = l.locale
+        df.setLocalizedDateFormatFromTemplate(date.timeIntervalSinceNow < 6 * 86_400 ? "EEEHHmm" : "dMMM")
+        return df.string(from: date)
+    }
+
     static func sameDay(_ lhsMs: Int64, _ rhsMs: Int64) -> Bool {
         let a = Date(timeIntervalSince1970: Double(lhsMs) / 1000.0)
         let b = Date(timeIntervalSince1970: Double(rhsMs) / 1000.0)

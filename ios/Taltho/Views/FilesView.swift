@@ -126,7 +126,7 @@ struct FilesView: View {
         }
         .scrollContentBackground(.hidden)
         .background(TalthoPalette.bg.ignoresSafeArea())
-        .navigationTitle(l.t("Bestanden", "Files"))
+        .navigationTitle(l.t("Bibliotheek", "Library"))
         .searchable(text: $search, prompt: l.t("Zoek op bestandsnaam", "Search by file name"))
         .task { await reload() }
         .refreshable { await reload() }

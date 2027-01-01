@@ -20,8 +20,10 @@ mod http;
 mod hub;
 mod import;
 mod limits;
+mod mail;
 mod members;
 mod persona;
+mod pool;
 mod push;
 mod reply;
 mod run;
@@ -36,6 +38,7 @@ mod vault;
 mod vault_items;
 mod visitor;
 mod web;
+mod workflows;
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -151,6 +154,7 @@ async fn serve(path: &Path) -> Result<(), String> {
         taltho_shared::Fault::Other(t) => t,
         other => format!("{other:?}"),
     })?);
+    workflows::recover(&hub).map_err(|e| format!("workflows: {e:?}"))?;
     accounts::recover_startup(&hub).map_err(|e| match e {
         taltho_shared::Fault::Other(t) => t,
         other => format!("{other:?}"),

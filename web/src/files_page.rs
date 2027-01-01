@@ -271,7 +271,7 @@ pub fn FilesPage() -> impl IntoView {
             .collect::<Vec<_>>()
     };
     view! {
-        <Page title=t("Bestanden", "Files")>
+        <Page title=t("Bibliotheek", "Library")>
             <div class="files-page">
                 <p class="lead">{t("Alle bestanden uit je gesprekken. Zoek op naam, kies een soort, gesprek of agent, bekijk een voorbeeld en download of verwijder het bestand.", "All files from your chats. Search by name, choose a kind, chat or agent, preview a file and download or delete it.")}</p>
                 <div class="files-filters">

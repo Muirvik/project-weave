@@ -191,6 +191,15 @@ impl Store {
         )
     }
 
+    /// The keys that start with `from` and have this value.
+    pub fn settings_with(&self, from: &str, value: &str) -> R<Vec<String>> {
+        let db = self.db();
+        let mut q = db.prepare(
+            "SELECT key FROM setting WHERE substr(key, 1, length(?1)) = ?1 AND value = ?2",
+        )?;
+        q.query_map([from, value], |r| r.get(0))?.collect()
+    }
+
     pub fn setting(&self, key: &str) -> R<Option<String>> {
         self.db()
             .query_row("SELECT value FROM setting WHERE key = ?1", [key], |r| {
@@ -352,6 +361,13 @@ impl Store {
         )?;
         t.execute("DELETE FROM message WHERE chat = ?1", [id])?;
         t.execute("DELETE FROM session WHERE chat = ?1", [id])?;
+        for what in ["pool_seat", "cost_at"] {
+            let from = format!("{what}:{id}:");
+            t.execute(
+                "DELETE FROM setting WHERE substr(key, 1, length(?1)) = ?1",
+                [from],
+            )?;
+        }
         t.execute("DELETE FROM chat WHERE id = ?1", [id])?;
         t.commit()
     }
@@ -406,13 +422,24 @@ impl Store {
 
     /// Finished messages that came after `seen`, and the number to pass the next time.
     pub fn fresh(&self, chat: &str, seen: i64, most: usize) -> R<(Vec<Message>, i64)> {
+        self.fresh_until(chat, seen, i64::MAX, most)
+    }
+
+    /// The same, but without what came after `until`.
+    pub fn fresh_until(
+        &self,
+        chat: &str,
+        seen: i64,
+        until: i64,
+        most: usize,
+    ) -> R<(Vec<Message>, i64)> {
         let db = self.db();
         let mut q = db.prepare_cached(
-            "SELECT seq, id, chat, author, at, state, parts, ready FROM message WHERE chat = ?1 AND ready > ?2 ORDER BY ready DESC LIMIT ?3",
+            "SELECT seq, id, chat, author, at, state, parts, ready FROM message WHERE chat = ?1 AND ready > ?2 AND ready <= ?4 ORDER BY ready DESC LIMIT ?3",
         )?;
         let mut last = seen;
         let mut list: Vec<Message> = q
-            .query_map(params![chat, seen, most as i64], |r| {
+            .query_map(params![chat, seen, most as i64, until], |r| {
                 last = last.max(r.get(7)?);
                 message(r)
             })?
@@ -776,6 +803,15 @@ impl Store {
                 "INSERT INTO item_data (kind, id, value) VALUES (?1, ?2, ?3)
                  ON CONFLICT (kind, id) DO UPDATE SET value = ?3",
                 params![kind, id, value],
+            )
+            .map(drop)
+    }
+
+    pub fn item_data_drop(&self, kind: &str, id: &str) -> R<()> {
+        self.db()
+            .execute(
+                "DELETE FROM item_data WHERE kind = ?1 AND id = ?2",
+                params![kind, id],
             )
             .map(drop)
     }
@@ -1331,6 +1367,9 @@ mod tests {
         slow.parts = vec![Part::Text("Dag Zoë".into())];
         s.keep(&slow).unwrap();
         assert_eq!(s.fresh("c", seen, 99).unwrap().0[0].id, "2");
+        // What came later waits for the next turn.
+        let (early, upto) = s.fresh_until("c", 0, seen, 99).unwrap();
+        assert!(upto == seen && early.iter().all(|m| m.id != "2"));
         assert_eq!(s.chat("c").unwrap().unwrap().unread, 1);
         s.read("c").unwrap();
         assert_eq!(s.chat("c").unwrap().unwrap().unread, 0);

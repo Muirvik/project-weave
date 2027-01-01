@@ -24,7 +24,17 @@ export const note=text=>el('p',{class:'hint'},text);
 export const section=(title,...items)=>el('section',{},el('h2',{},title),div('set-group',...items));
 export const actions=(...items)=>div('set-actions',...items);
 export const row=(title,control,help)=>div('set-row',div('set-label',el('b',{},title),help?note(help):null),control);
-export const link=(title,href)=>el('a',{href,class:'button'},title);
+// Another page of this app opens without loading the app again.
+export function go(url){
+  if(location.pathname!==url)history.pushState(null,'',url);
+  dispatchEvent(new PopStateEvent('popstate'));
+}
+export const inside=(href,props,...items)=>el('a',{href,...props,onclick:e=>{
+  if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
+  e.preventDefault();go(href);
+}},...items);
+export const link=(title,href)=>inside(href,{class:'button'},title);
+export const host=()=>document.querySelector('taltho-settings,taltho-page');
 export const date=v=>v?new Date(v).toLocaleString(document.documentElement.lang,{dateStyle:'medium',timeStyle:'short'}):'';
 export const input=(title,value='',opts={})=>el('input',{'aria-label':title,value,autocomplete:'off',...opts});
 export const field=(title,value='',opts={})=>el('label',{class:'field'},title,input(title,value,opts));
@@ -41,7 +51,7 @@ export function toggle(title,on,change,opts={}){
   return c;
 }
 export function report(message,error=false){
-  const status=document.querySelector('taltho-settings .set-status');
+  const status=host()?.querySelector('.set-status');
   if(!status)return;
   status.textContent=message;
   status.classList.toggle('bad',error);
@@ -90,7 +100,7 @@ export function confirmChange(title,description,fn){
   const cancel=button(t('Annuleren','Cancel'),close);
   dialog.append(el('h2',{id:'set-confirm-title'},title),el('p',{},description),actions(cancel,
     button(title,async()=>{close();await fn()},'danger')));
-  document.querySelector('taltho-settings').append(dialog);
+  host().append(dialog);
   dialog.onclose=()=>dialog.remove();dialog.showModal();cancel.focus();
 }
 export const empty=()=>note(t('Nog geen items.','No items yet.'));

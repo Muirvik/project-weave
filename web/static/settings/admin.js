@@ -2,6 +2,7 @@ import {t,el,ask,div,note,section,actions,row,link,date,input,button,form,group,
 import {members,provider,review,cleanup} from './actions.js';
 import {connectionStatus,profiles,siteTools,google,speechInfo,updates} from './connect.js';
 import {csvImport} from './vault.js';
+import {providerPage} from './provider.js';
 
 const add=t('Toevoegen','Add'),name=t('Naam','Name'),description=t('Beschrijving','Description');
 const nameField=['name',name,'text',null,{required:true,maxLength:80}];
@@ -45,6 +46,7 @@ function collection(c,list,key,defs,options={}){
   return [change({id:''}),filtered(t('Zoeken','Search'),list.map(x=>[[x.name,x.description,x.url,x.server].join(' '),x]),change)];
 }
 function providers(c){
+  if(c.sub)return providerPage(c,c.sub);
   const p=c.s.providers;
   const items=p.providers.map(x=>[[x.name,x.kind,...(x.models||[])].join(' '),x]);
   const rescan=button(t('Opnieuw scannen','Rescan'),()=>c.write('refresh_providers',true));

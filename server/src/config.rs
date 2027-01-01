@@ -117,6 +117,9 @@ pub struct Brain {
     /// Host declaration that this brain has no own shell or filesystem access.
     #[serde(default)]
     pub member_safe: bool,
+    /// Asks for guesses of the next message. The owner chooses this in the app.
+    #[serde(skip)]
+    pub suggest: bool,
 }
 
 impl Default for Work {

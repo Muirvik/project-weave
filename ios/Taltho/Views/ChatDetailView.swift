@@ -81,6 +81,8 @@ struct ChatDetailView: View {
                             .id(message.id)
                         }
 
+                        ForEach(store.outbox.filter { $0.chat == chatId }) { letter in waiting(letter) }
+
                         if !store.isViewer {
                             ForEach(chatQuestions) { question in
                                 QuestionCard(question: question)
@@ -417,6 +419,30 @@ struct ChatDetailView: View {
         return agent.brain.isEmpty ? l.t("Kies een AI", "Choose an AI") : agent.brain
     }
 
+    /// A message that was written without a line. It goes out by itself later.
+    private func waiting(_ letter: Letter) -> some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            Text(([letter.text] + letter.files.map(\.name)).filter { !$0.isEmpty }.joined(separator: "\n"))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(TalthoPalette.bubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .opacity(0.7)
+            HStack(spacing: 12) {
+                if let problem = letter.problem {
+                    Label(problem, systemImage: "exclamationmark.circle").foregroundStyle(TalthoPalette.bad)
+                    Button(l.t("Opnieuw", "Try again")) { store.retryLetter(letter.id) }.foregroundStyle(TalthoPalette.accent)
+                } else {
+                    Label(store.connection == .connected ? l.t("Wordt verstuurd", "Being sent") : l.t("Wacht op verbinding", "Waiting for a connection"), systemImage: "clock")
+                }
+                Button(l.t("Verwijderen", "Delete")) { store.outbox.removeAll { $0.id == letter.id } }.foregroundStyle(TalthoPalette.bad)
+            }
+            .font(.caption2)
+            .foregroundStyle(TalthoPalette.faint)
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.leading, 48)
+    }
+
     // MARK: - Composer
 
     private var composer: some View {
@@ -453,6 +479,21 @@ struct ChatDetailView: View {
                         }
                     }
                 }
+            }
+
+            if let chat, !chat.suggestion.isEmpty, draft.isEmpty, pendingFiles.isEmpty, !isWorking {
+                Button { draft = chat.suggestion } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "text.bubble").foregroundStyle(TalthoPalette.faint)
+                        Text(chat.suggestion).lineLimit(2).multilineTextAlignment(.leading)
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(TalthoPalette.soft)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
+                    .background(TalthoPalette.surface2, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                }
+                .accessibilityLabel(l.t("Voorstel overnemen: ", "Use suggestion: ") + chat.suggestion)
             }
 
             if !pendingFiles.isEmpty {
@@ -1060,6 +1101,7 @@ private struct SinglePartView: View {
     @EnvironmentObject private var store: AppStore
     let part: Part
     let onTapFile: (TalthoFile) -> Void
+    @Environment(\.bubble) private var look
 
     private var textFont: Font {
         switch store.settings.preferences.chat_text_size {
@@ -1073,7 +1115,7 @@ private struct SinglePartView: View {
         switch part {
         case .text(let raw):
             if !raw.isEmpty {
-                MarkdownContentView(text: raw, bodyFont: textFont).modifier(Bubble())
+                MarkdownView(text: raw, font: textFont, ink: look.ink).modifier(Bubble())
             }
         case .file(let file):
             AttachmentView(file: file, onTap: { onTapFile(file) })
@@ -1107,127 +1149,6 @@ private struct SinglePartView: View {
             }
         case .thought, .tool:
             EmptyView()
-        }
-    }
-}
-
-/// Renders Markdown splitting fenced code blocks into copyable monospace cards.
-private struct MarkdownContentView: View {
-    @EnvironmentObject private var store: AppStore
-    let text: String
-    let bodyFont: Font
-    @Environment(\.bubble) private var look
-
-    private enum Block: Identifiable {
-        case prose(Int, String)
-        case code(Int, lang: String, content: String)
-        var id: Int {
-            switch self {
-            case .prose(let i, _): return i
-            case .code(let i, _, _): return i
-            }
-        }
-    }
-
-    private var blocks: [Block] {
-        var result: [Block] = []
-        let lines = text.components(separatedBy: "\n")
-        var proseBuf: [String] = []
-        var codeBuf: [String] = []
-        var inCode = false
-        var codeLang = ""
-        var counter = 0
-
-        func flushProse() {
-            let joined = proseBuf.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-            if !joined.isEmpty {
-                result.append(.prose(counter, joined))
-                counter += 1
-            }
-            proseBuf.removeAll()
-        }
-
-        for line in lines {
-            if line.hasPrefix("```") {
-                if inCode {
-                    result.append(.code(counter, lang: codeLang, content: codeBuf.joined(separator: "\n")))
-                    counter += 1
-                    codeBuf.removeAll()
-                    codeLang = ""
-                    inCode = false
-                } else {
-                    flushProse()
-                    codeLang = String(line.dropFirst(3)).trimmingCharacters(in: .whitespaces)
-                    inCode = true
-                }
-            } else if inCode {
-                codeBuf.append(line)
-            } else {
-                // A list gets a real bullet.
-                let lead = line.prefix { $0 == " " }
-                let rest = line.dropFirst(lead.count)
-                proseBuf.append(rest.hasPrefix("- ") || rest.hasPrefix("* ") ? lead + "•  " + rest.dropFirst(2) : line)
-            }
-        }
-        if inCode {
-            result.append(.code(counter, lang: codeLang, content: codeBuf.joined(separator: "\n")))
-        } else {
-            flushProse()
-        }
-        return result
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(blocks) { block in
-                switch block {
-                case .prose(_, let content):
-                    if let attributed = try? AttributedString(
-                        markdown: content,
-                        options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-                    ) {
-                        Text(attributed)
-                            .font(bodyFont)
-                            .foregroundStyle(look.ink)
-                            .textSelection(.enabled)
-                    } else {
-                        Text(content)
-                            .font(bodyFont)
-                            .foregroundStyle(look.ink)
-                            .textSelection(.enabled)
-                    }
-                case .code(_, let lang, let content):
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(lang.isEmpty ? "code" : lang)
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(TalthoPalette.faint)
-                            Spacer()
-                            Button {
-                                UIPasteboard.general.string = content
-                                store.showToast(store.l10n.t("Gekopieerd", "Copied"))
-                            } label: {
-                                Label(store.l10n.t("Kopieer", "Copy"), systemImage: "doc.on.doc")
-                                    .font(.caption2)
-                                    .foregroundStyle(TalthoPalette.accent)
-                            }
-                        }
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            Text(content)
-                                .font(.system(.caption, design: .monospaced))
-                                .foregroundStyle(TalthoPalette.ink)
-                                .textSelection(.enabled)
-                        }
-                    }
-                    .padding(12)
-                    .background(TalthoPalette.bg)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .stroke(TalthoPalette.line, lineWidth: 1)
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                }
-            }
         }
     }
 }

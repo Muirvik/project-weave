@@ -46,6 +46,72 @@ taltho-settings .set-content input[type=file] { max-width: 100%; }
   .set-guide-step-act .button { min-width: 0; }
 }
 
+/* Pages beside the chats, and what they share with the settings */
+taltho-page { display: block; min-width: 0; overflow-wrap: anywhere; }
+taltho-page .set-content { margin: 0; max-width: none; }
+taltho-page .set-status:not(:empty) { max-height: none; position: sticky; top: 0; z-index: 2; margin-bottom: var(--sp-4); border: 1px solid var(--line); border-radius: var(--r-md); }
+.badge { flex: none; padding: var(--sp-05) var(--sp-2); border-radius: 999px; background: var(--chip); color: var(--soft); font-size: .75rem; font-weight: 500; }
+.badge.good { background: color-mix(in srgb, var(--ok) 14%, transparent); color: color-mix(in srgb, var(--ok) 80%, var(--ink)); }
+.set-account { display: grid; gap: var(--sp-2); min-width: 0; padding: var(--sp-2) 0; }
+.set-group > * + .set-account { border-top: 1px solid var(--line); padding-top: var(--sp-4); }
+.set-account > header { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.set-account > header b { min-width: 0; font-weight: 600; }
+.set-account .set-actions { margin-top: var(--sp-1); }
+.set-account blockquote { margin: 0; padding-left: var(--sp-3); border-left: 2px solid var(--edge); color: var(--soft); white-space: pre-wrap; }
+.set-provider { display: grid; grid-template-columns: 3rem minmax(0, 1fr) auto; align-items: center; gap: var(--sp-3); }
+.set-provider i { display: grid; place-items: center; width: 3rem; height: 3rem; border-radius: var(--r-lg); background: var(--surface-2); border: 1px solid var(--line); font: 600 1.25rem/1 var(--display); }
+.set-provider b { font-size: 1.125rem; font-weight: 600; }
+.set-provider .hint { margin: 0; }
+.set-models { max-height: 20rem; overflow-y: auto; overscroll-behavior: contain; }
+.page-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: var(--sp-3); }
+.page-fact { display: grid; gap: var(--sp-05); padding: var(--sp-4); border: 1px solid var(--line); border-radius: var(--r-lg); }
+.page-fact b { font-size: 1.5rem; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.page-fact span { color: var(--faint); font-size: .8125rem; }
+.page-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: var(--sp-4); }
+.page-card { display: grid; align-content: start; gap: var(--sp-1); min-width: 0; padding: var(--sp-4); border: 1px solid var(--line); border-radius: var(--r-lg); }
+.page-card h2 a { display: inline-flex; align-items: center; min-height: 1.75rem; color: inherit; text-decoration: none; }
+.page-card h2 a:hover { text-decoration: underline; }
+.page-line > .page-item { padding-inline: 0; }
+.page-line > .page-item:hover { background: none; }
+.page-line > .page-item:hover b { text-decoration: underline; }
+.page-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--sp-3); min-width: 0; padding: var(--sp-2); border-radius: var(--r-md); color: var(--ink); text-decoration: none; }
+.page-item:hover { background: var(--hover); }
+.page-card > .page-item { margin-inline: calc(-1 * var(--sp-2)); }
+.page-item b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .875rem; font-weight: 500; }
+.page-item small { grid-column: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: .8125rem; }
+.page-item span { grid-area: 1 / 2; align-self: center; color: var(--soft); font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.page-group { display: grid; gap: var(--sp-3); }
+.page-line { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; }
+.page-line > .page-item { flex: 1; }
+.page-line > button { flex: none; }
+.page-bar { display: grid; gap: var(--sp-1); flex: none; width: 46%; text-align: right; font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.flow-steps { display: grid; gap: var(--sp-4); margin: 0; padding: 0; list-style: none; }
+.flow-steps > li { display: grid; gap: var(--sp-3); min-width: 0; padding: var(--sp-4); border: 1px solid var(--line); border-radius: var(--r-md); }
+.mail-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.mail-bar > b { min-width: 0; font-weight: 600; }
+.mail-bar > select { width: auto; max-width: 100%; }
+.mail-find { grid-template-columns: minmax(0, 1fr) auto; }
+.mail-find > .set-actions { margin: 0; padding: 0; border: 0; }
+.mail-list { display: grid; border: 1px solid var(--line); border-radius: var(--r-lg); overflow: clip; }
+.mail-list > .hint { padding: var(--sp-4); margin: 0; }
+button.mail-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-05) var(--sp-3); justify-content: stretch; padding: var(--sp-3) var(--sp-4); border: 0; border-radius: 0; background: none; color: var(--soft); text-align: left; font-weight: 425; }
+.mail-line + .mail-line { border-top: 1px solid var(--line) !important; }
+.mail-line:hover { background: var(--hover) !important; }
+.mail-line b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.mail-line time { color: var(--faint); font-size: .75rem; }
+.mail-line span { grid-column: span 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .875rem; }
+.mail-line.fresh { color: var(--ink); }
+.mail-line.fresh b { font-weight: 650; }
+.mail-open { display: grid; gap: var(--sp-2); min-width: 0; padding: var(--sp-5); border: 1px solid var(--line); border-radius: var(--r-lg); }
+.mail-open h2 { font-size: 1.125rem; }
+.mail-text { margin-top: var(--sp-3); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; user-select: text; }
+@media (max-width: 38rem) {
+  .limit { grid-template-columns: minmax(3.5rem, auto) minmax(0, 1fr) 2.75rem; }
+  .limit small { grid-column: 2 / -1; }
+  .page-bar { width: 100%; text-align: left; }
+  .page-line { gap: var(--sp-2); }
+}
+
 /* Settings shell: the rail stays, the list of settings takes the place of the chats. */
 .app:has(taltho-settings), .app.shut:has(taltho-settings) { grid-template-columns: var(--rail) minmax(0, 1fr); }
 .app:has(taltho-settings) > .side { display: none; }
@@ -104,6 +170,7 @@ details.set-group:not([open]) { gap: 0; }
 .set-row + .set-row { border-top: 1px solid var(--line); padding-top: var(--sp-3); }
 .set-row > input:not([type=checkbox]) { max-width: 46%; flex: 1; }
 .set-row > select { width: auto; max-width: 46%; min-width: 10.5rem; flex: none; font-size: .8125rem; }
+.set-row > :is(button, .button) { flex: none; }
 .set-row .set-label { flex: 1; display: grid; gap: var(--sp-05); }
 .set-label b { font-weight: 500; font-size: .875rem; color: var(--ink); }
 .set-label .hint { margin-top: 0; }
@@ -114,6 +181,7 @@ details.set-group:not([open]) { gap: 0; }
 taltho-settings :is(button, .button) { white-space: normal; min-height: var(--control); }
 .set-check { display: flex; gap: var(--sp-3); align-items: center; min-height: 2.5rem; cursor: pointer; }
 .set-status:not(:empty) {
+  flex: none;
   padding: var(--sp-2) var(--sp-4); text-align: center;
   background: var(--raised); border-bottom: 1px solid var(--line);
   font-size: .875rem; font-weight: 500; color: var(--ok); max-height: 25%; overflow: auto;
@@ -148,9 +216,9 @@ taltho-settings :is(button, .button) { white-space: normal; min-height: var(--co
   .set-group { padding: var(--sp-4); }
 }
 @media (max-width: 38rem) {
-  .set-row:not(:has(> input[type=checkbox])) { flex-direction: column; align-items: stretch; gap: var(--sp-2); }
+  .set-row:not(:has(> :is(input[type=checkbox], button, .button))) { flex-direction: column; align-items: stretch; gap: var(--sp-2); }
   .set-row > :is(input:not([type=checkbox]), select) { max-width: 100%; flex: auto; }
-  .set-row:not(:has(> input[type=checkbox])) > * { flex: none; min-height: auto; }
+  .set-row:not(:has(> :is(input[type=checkbox], button, .button))) > * { flex: none; min-height: auto; }
 }
 
 /* Optional user appearance preferences */

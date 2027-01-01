@@ -24,7 +24,7 @@ struct GettingStartedGuideView: View {
 
             Section(l.t("In vier stappen aan de slag", "Get started in four steps")) {
                 guideStep(1, l.t("Koppel je AI", "Connect your AI"),
-                          l.t("Voeg je Claude-, Codex- of andere account toe onder Werkplek > AI-accounts.", "Add your Claude, Codex or other account under Workspace > AI accounts."))
+                          l.t("Voeg je Claude-, Codex- of andere account toe onder Menu > AI-accounts.", "Add your Claude, Codex or other account under Menu > AI accounts."))
                 guideStep(2, l.t("Maak een agent", "Make an agent"),
                           l.t("Kies een naam, rol en AI onder Agents. Daarna kun je direct chatten.", "Choose a name, role and AI under Agents. Then start chatting right away."))
                 guideStep(3, l.t("Stel je voorkeuren in", "Set your preferences"),

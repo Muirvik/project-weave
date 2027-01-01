@@ -510,6 +510,7 @@ pub async fn start_login(hub: &Arc<Hub>, service: Service, name: &str) -> Result
                 .unwrap_or(false)
                 {
                     hub2.refresh_redactions();
+                    let _ = crate::pool::wake(&hub2, &id);
                     hub2.live().publish(taltho_shared::Event::Account(a));
                 }
             }
@@ -1048,6 +1049,7 @@ pub async fn update_key(
         }
     }
     hub.refresh_redactions();
+    let _ = crate::pool::wake(hub, id);
     hub.live()
         .publish(taltho_shared::Event::Account(account.clone()));
     Ok(account)
@@ -1139,6 +1141,7 @@ pub async fn retry(hub: &Arc<Hub>, id: &str) -> Result<Account, Fault> {
     }
     let _ = std::fs::remove_dir_all(workspace(hub, id));
     db(hub.store.drop_account(id))?;
+    crate::pool::forget(hub, id);
     hub.refresh_redactions();
     hub.live()
         .publish(taltho_shared::Event::AccountGone { id: id.into() });
@@ -1192,6 +1195,9 @@ async fn check_once(hub: &Arc<Hub>, id: &str) -> Result<Option<Account>, Fault> 
         } else {
             Ok(None)
         };
+    }
+    if a.status == AccountStatus::Connected {
+        crate::pool::signed_in(hub, id);
     }
     hub.live().publish(taltho_shared::Event::Account(a.clone()));
     Ok(Some(a))
@@ -1510,18 +1516,42 @@ pub async fn delete(hub: &Arc<Hub>, id: &str) -> Result<(), Fault> {
     let _ = std::fs::remove_dir_all(workspace(hub, id));
     let mut used = Vec::new();
     for mut agent in db(hub.store.all::<Agent>())? {
+        let before = agent.clone();
         if agent.account.as_deref() == Some(id) {
             agent.account = None;
+        }
+        // A fallback that names this account would fail each time it is needed.
+        agent.fallbacks.retain(|f| f.account.as_deref() != Some(id));
+        if agent != before {
             db(hub.store.put(&agent))?;
             hub.live()
                 .publish(taltho_shared::Event::Agent(agent.clone()));
-            used.push(agent.id);
+        }
+        used.push((
+            agent.id.clone(),
+            before.account.as_deref() == Some(id),
+            agent != before,
+        ));
+    }
+    // Agents of the pool go on with their other accounts. Only the chats that are with
+    // this account right now stop.
+    for (chat, agent) in crate::pool::seats_of(hub, id) {
+        crate::run::reset_one(hub, &chat, &agent);
+        if crate::pool::seat(hub, &chat, &agent).as_deref() == Some(id) {
+            crate::pool::take_seat(hub, &chat, &agent, None);
         }
     }
-    for agent in used {
-        clear_agent_login(hub, &agent, account.service).await;
-        crate::run::reset_agent(hub, &agent);
+    for (agent, chosen, changed) in used {
+        if changed {
+            crate::run::reset_agent(hub, &agent);
+        }
+        if chosen {
+            clear_agent_login(hub, &agent, account.service).await;
+        } else {
+            clear_account_login(hub, &agent, &account).await;
+        }
     }
+    crate::pool::forget(hub, id);
     hub.refresh_redactions();
     hub.live()
         .publish(taltho_shared::Event::AccountGone { id: id.into() });
@@ -1553,8 +1583,18 @@ fn key_env(service: Service, provider: &str) -> &'static str {
     env_name(service)
 }
 
-fn full_ai_dir(hub: &Hub, agent_id: &str, service: Service) -> PathBuf {
-    hub.folder(agent_id).join("ai").join(service.as_str())
+/// The name of the folder with the login of one account for one agent. The chosen account
+/// of an agent has the plain folder. Accounts of a pool and of fallbacks each have their
+/// own, since two chats can use two accounts at the same time, and a program that renews
+/// its login would otherwise write over the other one.
+fn login_slot(hub: &Hub, agent_id: &str, account: &Account) -> String {
+    let service = account.service.as_str();
+    match hub.store.get::<Agent>(agent_id) {
+        Ok(Some(a)) if a.account.as_deref() != Some(account.id.as_str()) => {
+            format!("{service}@{}", account.id)
+        }
+        _ => service.into(),
+    }
 }
 
 fn service_env_dirs(root: &Path, service: Service) -> Vec<(String, String)> {
@@ -1621,16 +1661,10 @@ fn write_full_at(
     Ok(env)
 }
 
-fn read_full(
-    hub: &Hub,
-    agent_id: &str,
-    service: Service,
-    keys: &[String],
-) -> BTreeMap<String, String> {
-    let root = full_ai_dir(hub, agent_id, service);
+fn read_full(root: &Path, service: Service, keys: &[String]) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     for key in keys {
-        if let Ok(path) = full_file_path(&root, service, key)
+        if let Ok(path) = full_file_path(root, service, key)
             && let Some(data) = read_auth_file(&path)
         {
             out.insert(key.clone(), data);
@@ -1647,15 +1681,25 @@ fn remove_dir_tree(path: &Path) -> Result<(), Fault> {
     }
 }
 
-/// Removes the login files of one service from an agent's own folders, all member copies
-/// and the matching shielded computers.
-pub async fn clear_agent_login(hub: &Hub, agent_id: &str, service: Service) {
-    let paths = [full_ai_dir(hub, agent_id, service)];
-    for path in &paths {
-        if let Err(e) = remove_dir_tree(path) {
+/// The plain folder of a service and those of single accounts.
+fn remove_logins(folder: &Path, service: Service) {
+    let ai = folder.join("ai");
+    let more = format!("{}@", service.as_str());
+    for entry in std::fs::read_dir(&ai).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if (name == service.as_str() || name.starts_with(&more))
+            && let Err(e) = remove_dir_tree(&entry.path())
+        {
             eprintln!("taltho: account login cleanup: {e:?}");
         }
     }
+}
+
+/// Removes the login files of one service from an agent's own folders, all member copies
+/// and the matching shielded computers.
+pub async fn clear_agent_login(hub: &Hub, agent_id: &str, service: Service) {
+    remove_logins(&hub.folder(agent_id), service);
     if matches!(service, Service::Qwen | Service::QwenTokenPlan) {
         let _ = std::fs::remove_file(hub.folder(agent_id).join(".qwen/settings.json"));
     }
@@ -1666,15 +1710,32 @@ pub async fn clear_agent_login(hub: &Hub, agent_id: &str, service: Service) {
         .filter(|m| !m.owner)
     {
         let folder = hub.member_folder(&member.id, agent_id);
-        let path = folder.join("ai").join(service.as_str());
-        if let Err(e) = remove_dir_tree(&path) {
-            eprintln!("taltho: member login cleanup: {e:?}");
-        }
+        remove_logins(&folder, service);
         if matches!(service, Service::Qwen | Service::QwenTokenPlan) {
             let _ = std::fs::remove_file(folder.join(".qwen/settings.json"));
         }
         let key = hub.member_box_key(&member.id, agent_id);
         let _ = boxes::clear_login(&hub.config, &key, service.as_str()).await;
+    }
+}
+
+/// Removes the folders that one account has with an agent because of a pool or a fallback.
+async fn clear_account_login(hub: &Hub, agent_id: &str, account: &Account) {
+    let slot = format!("{}@{}", account.service.as_str(), account.id);
+    let mut places = vec![(hub.folder(agent_id), agent_id.to_string())];
+    for m in crate::members::all(hub).unwrap_or_default() {
+        if !m.owner {
+            places.push((
+                hub.member_folder(&m.id, agent_id),
+                hub.member_box_key(&m.id, agent_id),
+            ));
+        }
+    }
+    for (folder, key) in places {
+        if let Err(e) = remove_dir_tree(&folder.join("ai").join(&slot)) {
+            eprintln!("taltho: account login cleanup: {e:?}");
+        }
+        let _ = boxes::clear_login(&hub.config, &key, &slot).await;
     }
 }
 
@@ -1869,6 +1930,7 @@ pub async fn prepare(
     let service = Service::of_brain(&agent.brain);
     if let Some(id) = &agent.account {
         let account: Account = db(hub.store.get(id))?.ok_or(Fault::Gone)?;
+        let slot = login_slot(hub, &agent.id, &account);
         if account.status != AccountStatus::Connected {
             return Err(Fault::Other("this AI account is not connected".into()));
         }
@@ -1932,11 +1994,11 @@ pub async fn prepare(
         }
         if !files.is_empty() {
             if boxed {
-                boxes::put_login(&hub.config, run_key, account.service.as_str(), &files)
+                boxes::put_login(&hub.config, run_key, &slot, &files)
                     .await
                     .map_err(|e| Fault::Other(format!("#box {e}")))?;
-                let root = Path::new(boxes::BOX_HOME);
-                let svc_dirs = service_env_dirs(root, account.service);
+                let root = boxes::login_root(&slot);
+                let svc_dirs = service_env_dirs(&root, account.service);
                 for (name, value) in &svc_dirs {
                     env.push((name.clone(), value.clone()));
                 }
@@ -1981,7 +2043,7 @@ pub async fn prepare(
                     ));
                 }
             } else {
-                let ai = folder.join("ai").join(account.service.as_str());
+                let ai = folder.join("ai").join(&slot);
                 let dirs = write_full_at(&ai, account.service, &files)?;
                 env.extend(dirs);
                 if account.service == Service::Opencode && files.contains_key("auth-export.json") {
@@ -2063,6 +2125,10 @@ pub fn mark_for(hub: &Hub, agent: &Agent) -> String {
         && let Ok(Some(a)) = hub.store.get::<Account>(id)
     {
         parts.push(format!("{}:{}", id, a.generation));
+    }
+    let options = crate::pool::options(hub, &agent.brain);
+    if options.updated > 0 {
+        parts.push(format!("options:{}", options.updated));
     }
     parts.push(format!("local:{}", agent.local_login));
     parts.sort();
@@ -2174,13 +2240,6 @@ pub fn secret_values(store: &Store, vault: &Vault) -> Vec<String> {
 
 /// After a turn, a program may have refreshed its login. Keep the new login in the
 /// encrypted account only while the generation is still the one this turn started with.
-pub async fn sync_back(hub: &Arc<Hub>, agent_id: &str, started: Option<(String, u64)>) {
-    if let Ok(Some(agent)) = hub.store.get::<Agent>(agent_id) {
-        keep_login(hub, &agent, started).await;
-    }
-}
-
-/// The same for an agent that is not stored, such as the one that asks for the models.
 pub async fn keep_login(hub: &Arc<Hub>, agent: &Agent, started: Option<(String, u64)>) {
     let agent_id = agent.id.as_str();
     let Some(id) = &agent.account else {
@@ -2199,14 +2258,16 @@ pub async fn keep_login(hub: &Arc<Hub>, agent: &Agent, started: Option<(String, 
         return;
     };
     let boxed = hub.rights().ok() == Some(RightsMode::Shielded);
+    let slot = login_slot(hub, agent_id, &account);
     let now_files = if boxed {
-        match boxes::get_login(&hub.config, agent_id, account.service.as_str()).await {
+        match boxes::get_login(&hub.config, agent_id, &slot).await {
             Ok(map) => map,
             Err(_) => return,
         }
     } else {
         let keys: Vec<String> = files.keys().cloned().collect();
-        read_full(hub, agent_id, account.service, &keys)
+        let root = hub.folder(agent_id).join("ai").join(&slot);
+        read_full(&root, account.service, &keys)
     };
     if now_files.is_empty() || now_files == files {
         return;

@@ -147,6 +147,12 @@ enum AnswerPayload: Decodable, Equatable, Sendable {
     case proactive(ProactiveRun)
     case speechStatus(SpeechStatus)
     case connections(ConnectionsView)
+    case workflows(WorkflowsPage)
+    case workflow(Workflow)
+    case workflowRun(WorkflowRun)
+    case mailAccounts([MailAccount])
+    case mail(MailPage)
+    case mailMessage(MailLetter)
     case unknown
 
     private enum CodingKeys: String, CodingKey {
@@ -176,7 +182,10 @@ enum AnswerPayload: Decodable, Equatable, Sendable {
         case memoryReview = "memory_review"
         case proactive
         case speechStatus = "speech_status"
-        case connections
+        case connections, workflows, workflow, mail
+        case workflowRun = "workflow_run"
+        case mailAccounts = "mail_accounts"
+        case mailMessage = "mail_message"
     }
 
     init(from decoder: Decoder) throws {
@@ -232,6 +241,12 @@ enum AnswerPayload: Decodable, Equatable, Sendable {
         else if let v = try c.decodeIfPresent(ProactiveRun.self, forKey: .proactive) { self = .proactive(v) }
         else if let v = try c.decodeIfPresent(SpeechStatus.self, forKey: .speechStatus) { self = .speechStatus(v) }
         else if let v = try c.decodeIfPresent(ConnectionsView.self, forKey: .connections) { self = .connections(v) }
+        else if let v = try c.decodeIfPresent(WorkflowsPage.self, forKey: .workflows) { self = .workflows(v) }
+        else if let v = try c.decodeIfPresent(Workflow.self, forKey: .workflow) { self = .workflow(v) }
+        else if let v = try c.decodeIfPresent(WorkflowRun.self, forKey: .workflowRun) { self = .workflowRun(v) }
+        else if let v = try c.decodeIfPresent([MailAccount].self, forKey: .mailAccounts) { self = .mailAccounts(v) }
+        else if let v = try c.decodeIfPresent(MailPage.self, forKey: .mail) { self = .mail(v) }
+        else if let v = try c.decodeIfPresent(MailLetter.self, forKey: .mailMessage) { self = .mailMessage(v) }
         else { self = .unknown }
     }
 }
@@ -359,6 +374,9 @@ enum SaidFrame: Decodable, Equatable, Sendable {
 // MARK: - Complete AskPayload (All ~95 Ask variants from shared/src/lib.rs)
 
 enum AskPayload: Encodable, Sendable {
+    /// An ask by its name, with the fields it carries.
+    case named(String, any Encodable & Sendable)
+    case word(String)
     case start
     case messages(chat: String, before: Int64?)
     case send(id: String, chat: String, text: String, files: [TalthoFile])
@@ -640,6 +658,10 @@ enum AskPayload: Encodable, Sendable {
     func encode(to encoder: Encoder) throws {
         func unit(_ s: String) throws { var c = encoder.singleValueContainer(); try c.encode(s) }
         switch self {
+        case .word(let name): try unit(name)
+        case .named(let name, let body):
+            var c = encoder.container(keyedBy: AnyKey.self)
+            try body.encode(to: c.superEncoder(forKey: AnyKey(name)))
         case .start: try unit("start")
         case .memories: try unit("memories")
         case .devices: try unit("devices")
@@ -850,6 +872,14 @@ enum AskPayload: Encodable, Sendable {
     }
 }
 
+struct AnyKey: CodingKey {
+    let stringValue: String
+    var intValue: Int? { nil }
+    init(_ name: String) { stringValue = name }
+    init?(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue: Int) { nil }
+}
+
 struct CallFrame: Encodable, Sendable {
     let id: UInt32
     let ask: AskPayload
@@ -930,6 +960,8 @@ struct AIChoice: Identifiable, Equatable {
     var id: String { value }
 
     static let localToken = "local"
+    /// Any free account of the service.
+    static let poolToken = "pool"
 
     static func encode(brain: String, account: String) -> String { "\(brain)|\(account)" }
 
@@ -951,20 +983,61 @@ struct AIChoice: Identifiable, Equatable {
 }
 
 enum TalthoHelpers {
+    /// A note of the server that starts with #, in words. The same texts as notice() in web/src/words.rs.
     static func routingNotice(_ text: String, l: L10n) -> String {
-        let fields = text.split(separator: " ", maxSplits: 1)
-        guard fields.first == "#failover" else { return text }
-        let title = l.t("Reservemodel nam over", "Backup model took over")
-        guard fields.count > 1 else { return title }
-        let parts = fields[1].split(separator: "\t", omittingEmptySubsequences: false).map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
-        var who = parts.first ?? ""
-        if parts.count > 1, !parts[1].isEmpty, parts[1] != "-", parts[1] != "default" {
-            who = who.isEmpty ? parts[1] : who + " · " + parts[1]
+        let fields = text.split(separator: " ", maxSplits: 1).map(String.init)
+        let detail = fields.count > 1 ? fields[1] : ""
+        let plain: String
+        switch fields.first ?? "" {
+        case "#failover": return failover(detail, l: l)
+        case "#quota":
+            let parts = detail.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            var line = l.t("De limiet van dit AI-account is bereikt.", "This AI account reached its limit.")
+            if let until = parts.first.flatMap({ Int64($0) }), until > 0 {
+                line += " " + l.t("Weer vrij", "Free again") + " " + TalthoFormat.moment(until, locale: l.locale) + "."
+            }
+            return parts.count > 1 && !parts[1].isEmpty ? line + "\n" + parts[1] : line
+        case "#workflow_wait":
+            return l.t("Stap \(detail) wacht op je akkoord, bij Workflows.", "Step \(detail) waits for your approval, under Workflows.")
+        case "#pool_empty":
+            plain = l.t("Deze agent gebruikt een pool, maar er is geen vrij account. Koppel er een onder AI-accounts.", "This agent uses a pool, but there is no free account. Connect one under AI accounts.")
+        case "#stopped": plain = l.t("Gestopt", "Stopped")
+        case "#restarted": plain = l.t("Taltho startte opnieuw tijdens dit antwoord. Vraag het gerust nog eens.", "Taltho restarted during this answer. Just ask again.")
+        case "#empty": plain = l.t("Er kwam geen antwoord. Probeer het nog eens.", "There was no answer. Try again.")
+        case "#refused": plain = l.t("Het AI-model wil dit niet beantwoorden.", "The AI does not want to answer this.")
+        case "#limit": plain = l.t("Het antwoord was te lang en is afgebroken. Zeg \"ga verder\" voor de rest.", "The answer was too long and got cut off. Say \"go on\" for the rest.")
+        case "#not_saved": plain = l.t("Dit antwoord kon niet worden bewaard en is weg zodra je de app opnieuw opent.", "This answer could not be saved, and is gone once you open the app again.")
+        case "#silent": plain = l.t("Het AI-model gaf geen teken van leven meer en is gestopt.", "The AI gave no sign of life any more and was stopped.")
+        case "#hops": plain = l.t("De agents wachten op jou, zodat ze elkaar niet eindeloos blijven aanspreken.", "The agents wait for you, so that they do not keep calling each other.")
+        case "#sign_in": plain = l.t("Deze AI is nog niet gekoppeld. Koppel hem onder AI-accounts en kies hem daarna bij Agent aanpassen.", "This AI is not connected yet. Connect it under AI accounts, then choose it under Edit agent.")
+        case "#no_brain": plain = l.t("Deze agent heeft nog geen geldige AI. Open Agent aanpassen en kies een AI.", "This agent has no valid AI yet. Open Edit agent and choose an AI.")
+        case "#brain": plain = l.t("Het AI-programma gaf een fout.", "The AI program gave an error.")
+        case "#box": plain = l.t("De afgeschermde computer kon niet starten.", "The shielded computer could not start.")
+        case "#rights": plain = l.t("De rechten zijn niet ingesteld of niet leesbaar. Er start niets tot de eigenaar dit in de instellingen kiest.", "The rights are not set or cannot be read. Nothing starts until the owner chooses in the settings.")
+        case "#vault": plain = l.t("De kluis of het AI-account kon niet worden gebruikt.", "The vault or AI account could not be used.")
+        case "#workflow_agent": plain = l.t("De agent van deze stap bestaat niet meer.", "The agent of this step no longer exists.")
+        default: return text
         }
-        if parts.count > 2, !parts[2].isEmpty, parts[2] != "-" {
-            who = who.isEmpty ? parts[2] : who + " · " + parts[2]
-        }
-        return who.isEmpty ? title : title + " · " + who
+        return detail.isEmpty ? plain : plain + "\n" + detail
+    }
+
+    /// The result of a check of an account. The same texts as plain_note() in web/src/accounts.rs.
+    static func accountNote(_ note: String, l: L10n) -> String {
+        if note.contains("confirmed the login") { return l.t("Inloggen werkt.", "Signing in works.") }
+        if note.hasPrefix("Only the stored key was checked") { return l.t("De sleutel is bewaard. Of hij werkt, blijkt bij het eerste bericht.", "The key is kept. The first message shows whether it works.") }
+        if note.hasPrefix("Settings saved.") { return l.t("Instellingen opgeslagen. Tik op Controleren om het adres en de modellen te testen.", "Settings saved. Press Check to verify the endpoint and models.") }
+        if note.hasPrefix("Only the stored credential files") { return l.t("De login is bewaard. Of hij werkt, blijkt bij het eerste bericht.", "The login is kept. The first message shows whether it works.") }
+        if note == "The stored login was checked." { return l.t("De login is gecontroleerd.", "The login was checked.") }
+        return note
+    }
+
+    private static func failover(_ detail: String, l: L10n) -> String {
+        let parts = detail.split(separator: "\t", omittingEmptySubsequences: false).map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+        let title = parts.count > 4 && parts[4] == "pool"
+            ? l.t("Een ander account uit de pool nam over", "Another account of the pool took over")
+            : l.t("Reservemodel nam over", "Backup model took over")
+        let who = parts.prefix(3).enumerated().filter { !$1.isEmpty && $1 != "-" && !($0 == 1 && $1 == "default") }.map(\.element)
+        return ([title] + who).joined(separator: " · ")
     }
 
     static let openCodeProviders: [(id: String, name: String)] = [
@@ -1056,6 +1129,10 @@ enum TalthoHelpers {
                 } else if value == current {
                     list.append(AIChoice(value: value, label: "\(label), \(l.t("werkt nu niet", "does not work now"))", unlinked: true))
                 }
+            }
+            let pool = AIChoice.encode(brain: b.id, account: AIChoice.poolToken)
+            if linked || pool == current {
+                list.append(AIChoice(value: pool, label: "\(b.name) (\(l.t("pool: alle accounts", "pool: all accounts")))", unlinked: !linked))
             }
             let local = AIChoice.encode(brain: b.id, account: AIChoice.localToken)
             let showLocal = service != nil && (local == current || (fullRights && !linked))

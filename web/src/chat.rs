@@ -608,6 +608,14 @@ fn Composer(
         }
     };
 
+    // Only while nothing else is going on: a guess never gets in the way of writing.
+    let guess = Memo::new(move |_| {
+        if busy.with(Vec::is_empty) && text.with(String::is_empty) && !w.viewer() {
+            chat.with(|c| c.suggestion.clone())
+        } else {
+            String::new()
+        }
+    });
     let ready = move || {
         files.with(|f| f.iter().all(|f| f.done.is_some()))
             && (!text.with(|t| t.trim().is_empty()) || !files.with(Vec::is_empty))
@@ -753,6 +761,11 @@ fn Composer(
                         }
                     }).collect_view()}
                 </ul>
+            </Show>
+            <Show when=move || !guess.with(String::is_empty)>
+                <button type="button" class="guess" on:click=move |_| { text.set(guess.get_untracked()); if let Some(a) = area.get_untracked() { let _ = a.focus(); } }>
+                    <small>{t("Voorstel", "Suggestion")}</small><span>{guess}</span>
+                </button>
             </Show>
             <Show when=move || !files.with(Vec::is_empty)>
                 <div class="files">

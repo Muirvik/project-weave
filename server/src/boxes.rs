@@ -1358,7 +1358,30 @@ impl Boxes {
     }
 }
 
-fn allowed_service(service: &str) -> bool {
+/// The service and, after an @, the account of a login folder.
+fn split_slot(slot: &str) -> (&str, Option<&str>) {
+    match slot.split_once('@') {
+        Some((service, account)) => (service, Some(account)),
+        None => (slot, None),
+    }
+}
+
+/// Where the login of one slot is in a box.
+pub fn login_root(slot: &str) -> PathBuf {
+    let home = PathBuf::from(BOX_HOME);
+    match split_slot(slot).1 {
+        Some(_) => home.join(".taltho-accounts").join(slot),
+        None => home,
+    }
+}
+
+fn allowed_service(slot: &str) -> bool {
+    let (service, account) = split_slot(slot);
+    if account.is_some_and(|a| {
+        a.is_empty() || a.len() > 64 || !a.bytes().all(|b| b.is_ascii_alphanumeric())
+    }) {
+        return false;
+    }
     matches!(
         service,
         "claude" | "codex" | "antigravity" | "opencode" | "qwen" | "qwen_token_plan"
@@ -2080,7 +2103,8 @@ pub async fn boxput(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn login_target(service: &str, key: &str) -> Result<PathBuf, String> {
+fn login_target(slot: &str, key: &str) -> Result<PathBuf, String> {
+    let service = split_slot(slot).0;
     let ok = match service {
         "claude" => key == ".credentials.json",
         "codex" => key == "auth.json",
@@ -2110,10 +2134,25 @@ fn login_target(service: &str, key: &str) -> Result<PathBuf, String> {
         "opencode" => PathBuf::from(".local/share/opencode").join(key),
         _ => PathBuf::from(key),
     };
-    Ok(PathBuf::from(BOX_HOME).join(path))
+    Ok(login_root(slot).join(path))
 }
 
-fn clear_login_files(service: &str) -> Result<(), String> {
+fn clear_login_files(slot: &str) -> Result<(), String> {
+    let (service, account) = split_slot(slot);
+    if account.is_some() {
+        return match std::fs::remove_dir_all(login_root(slot)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        };
+    }
+    // The plain name of a service clears the folders of its single accounts too.
+    let more = format!("{service}@");
+    let folders = PathBuf::from(BOX_HOME).join(".taltho-accounts");
+    for entry in std::fs::read_dir(folders).into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with(&more) {
+            std::fs::remove_dir_all(entry.path()).map_err(|e| e.to_string())?;
+        }
+    }
     let remove = |key: &str| -> Result<(), String> {
         let path = login_target(service, key)?;
         match std::fs::remove_file(&path) {
@@ -2261,15 +2300,15 @@ pub async fn boxssh(args: &[String]) -> Result<(), String> {
 
 /// Reads or writes only the login files of one service inside a computer.
 pub async fn boxlogin(args: &[String]) -> Result<(), String> {
-    let (mode, service) = (
+    let (mode, slot) = (
         args.first().map(String::as_str).unwrap_or(""),
         args.get(1).map(String::as_str).unwrap_or(""),
     );
-    if !matches!(mode, "put" | "get" | "clear") || !allowed_service(service) {
+    if !matches!(mode, "put" | "get" | "clear") || !allowed_service(slot) {
         return Err("boxlogin put|get|clear service".into());
     }
     if mode == "clear" {
-        return clear_login_files(service);
+        return clear_login_files(slot);
     }
     if mode == "put" {
         let mut input = String::new();
@@ -2282,7 +2321,7 @@ pub async fn boxlogin(args: &[String]) -> Result<(), String> {
             return Err("too many login files".into());
         }
         for (key, b64) in files {
-            let path = login_target(service, &key)?;
+            let path = login_target(slot, &key)?;
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(&b64)
                 .map_err(|_| "the login data is not valid")?;
@@ -2308,7 +2347,7 @@ pub async fn boxlogin(args: &[String]) -> Result<(), String> {
     }
     let mut out = BTreeMap::new();
     let mut read = |key: &str| -> Result<(), String> {
-        let path = login_target(service, key)?;
+        let path = login_target(slot, key)?;
         if let Ok(bytes) = std::fs::read(&path)
             && bytes.len() <= (256 << 10)
         {
@@ -2319,7 +2358,8 @@ pub async fn boxlogin(args: &[String]) -> Result<(), String> {
         }
         Ok(())
     };
-    match service {
+    let home = login_root(slot);
+    match split_slot(slot).0 {
         "claude" => read(".credentials.json")?,
         "codex" => read("auth.json")?,
         "opencode" => {
@@ -2329,9 +2369,9 @@ pub async fn boxlogin(args: &[String]) -> Result<(), String> {
         "qwen" | "qwen_token_plan" => read(".qwen/settings.json")?,
         "antigravity" => {
             for root in [
-                PathBuf::from(BOX_HOME).join(".gemini"),
-                PathBuf::from(BOX_HOME).join(".config/antigravity"),
-                PathBuf::from(BOX_HOME).join(".local/share/antigravity"),
+                home.join(".gemini"),
+                home.join(".config/antigravity"),
+                home.join(".local/share/antigravity"),
             ] {
                 let mut stack = vec![(root, 0usize)];
                 while let Some((dir, depth)) = stack.pop() {
@@ -2348,7 +2388,7 @@ pub async fn boxlogin(args: &[String]) -> Result<(), String> {
                             if !matches!(name.as_str(), "cache" | "conversations" | "logs") {
                                 stack.push((path, depth + 1));
                             }
-                        } else if let Ok(rel) = path.strip_prefix(BOX_HOME) {
+                        } else if let Ok(rel) = path.strip_prefix(&home) {
                             let key = rel.to_string_lossy().replace('\\', "/");
                             let lower = key.to_lowercase();
                             if key == ".gemini/antigravity-cli/settings.json"

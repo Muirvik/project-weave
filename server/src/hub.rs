@@ -64,6 +64,12 @@ pub struct Live {
     pub question_chat: HashMap<String, String>,
     /// Last time a device called or opened a socket.
     pub last_active: HashMap<String, Time>,
+    /// Limits and rest of each account.
+    pub uses: HashMap<String, crate::pool::Use>,
+    /// How many turns each account is busy with.
+    pub seated: HashMap<String, Vec<(String, String)>>,
+    /// The workflow run that is busy in a chat, and since when its step is.
+    pub flows: HashMap<String, (String, Time)>,
 }
 
 pub struct WaitingQuestion {
@@ -90,7 +96,10 @@ const BEHIND_MOST: usize = 2048;
 const PAGE: usize = 50;
 
 impl Live {
-    pub fn publish(&mut self, event: Event) {
+    pub fn publish(&mut self, mut event: Event) {
+        if let Event::Account(a) = &mut event {
+            crate::pool::dress(&self.uses, a);
+        }
         let (people, members): (Vec<String>, Vec<String>) = match &event {
             Event::Chat(c) => {
                 self.chat_people.insert(c.id.clone(), c.people.clone());
@@ -194,6 +203,7 @@ fn load_redactions(store: &Store, vault: &Vault) -> Vec<String> {
         values.push(text);
     }
     values.extend(accounts::secret_values(store, vault));
+    values.extend(crate::mail::secret_values(store, vault));
     values.sort_by_key(|v| std::cmp::Reverse(v.len()));
     values.dedup();
     values
@@ -215,7 +225,10 @@ pub fn db<T>(r: rusqlite::Result<T>) -> Result<T, Fault> {
 
 impl Hub {
     pub fn new(config: Config, store: Store) -> Result<Hub, Fault> {
-        let mut live = Live::default();
+        let mut live = Live {
+            uses: crate::pool::load(&store),
+            ..Default::default()
+        };
         for b in &config.brain {
             let kept = store
                 .setting(&format!("brain:{}", b.id))
@@ -276,7 +289,20 @@ impl Hub {
     }
 
     /// All brains: the ones in taltho.toml plus ACP agents saved in settings.
+    /// The brains in use, with the options of the owner.
     pub fn brain_defs(&self) -> Vec<crate::config::Brain> {
+        self.all_brains()
+            .into_iter()
+            .filter_map(|mut b| {
+                let o = crate::pool::options(self, &b.id);
+                crate::pool::apply(&o, &mut b);
+                (!o.off).then_some(b)
+            })
+            .collect()
+    }
+
+    /// Also those that the owner switched off.
+    pub fn all_brains(&self) -> Vec<crate::config::Brain> {
         let mut list = self.config.brain.clone();
         if let Ok(agents) = crate::settings::acp_agents(self) {
             for a in agents {
@@ -291,6 +317,7 @@ impl Hub {
                     env: Default::default(),
                     env_file: None,
                     member_safe: false,
+                    suggest: false,
                 });
             }
         }
@@ -899,7 +926,18 @@ impl Hub {
             }
             ask => {
                 let said = match self.answer(device, ask).await {
-                    Ok(answer) => Said::Answer { id, answer },
+                    Ok(mut answer) => {
+                        let live = self.live();
+                        match &mut answer {
+                            Answer::Account(a) => crate::pool::dress(&live.uses, a),
+                            Answer::Accounts(list) => list
+                                .iter_mut()
+                                .for_each(|a| crate::pool::dress(&live.uses, a)),
+                            _ => {}
+                        }
+                        drop(live);
+                        Said::Answer { id, answer }
+                    }
                     Err(why) => Said::Refused { id, why },
                 };
                 self.live().send(app, &said);
@@ -1081,9 +1119,9 @@ impl Hub {
                 options,
                 account,
             } => {
-                return Ok(Answer::Brain(
-                    run::probe(self, &id, &options, account.as_deref()).await?,
-                ));
+                let mut brain = run::probe(self, &id, &options, account.as_deref()).await?;
+                crate::pool::trim_models(&crate::pool::options(self, &brain.id), &mut brain);
+                return Ok(Answer::Brain(brain));
             }
             Ask::Memories => return Ok(Answer::Memories(db(self.store.all())?)),
             Ask::SaveMemory(mut m) => {
@@ -1140,6 +1178,87 @@ impl Hub {
             Ask::RunRoutine { id } => {
                 let r = db(self.store.get::<Routine>(&id))?.ok_or(Fault::Gone)?;
                 self.run_routine(r, None)?;
+            }
+            Ask::SaveProviderOptions(o) => {
+                crate::pool::save_options(self, o)?;
+                // A change of the models or a switch has to show everywhere.
+                let start = self.start_for(None)?;
+                let mut live = self.live();
+                for b in start.brains {
+                    live.publish(Event::Brain(b));
+                }
+                drop(live);
+                return Ok(Answer::Settings(Box::new(crate::settings::settings_view(
+                    self, device,
+                )?)));
+            }
+            Ask::AccountLimits { id } => {
+                let account: Account = db(self.store.get(&id))?.ok_or(Fault::Gone)?;
+                run::limits(self, &account).await?;
+                return Ok(Answer::Account(account));
+            }
+            Ask::WakeAccount { id } => {
+                crate::pool::wake(self, &id)?;
+                let account: Account = db(self.store.get(&id))?.ok_or(Fault::Gone)?;
+                return Ok(Answer::Account(account));
+            }
+            Ask::PoolAgents { provider } => crate::pool::use_everywhere(self, &provider).await?,
+            Ask::Workflows => return Ok(Answer::Workflows(crate::workflows::view(self)?)),
+            Ask::SaveWorkflow(w) => {
+                return Ok(Answer::Workflow(crate::workflows::save(self, w)?));
+            }
+            Ask::DeleteWorkflow { id } => crate::workflows::delete(self, &id)?,
+            Ask::RunWorkflow { id, input } => {
+                return Ok(Answer::WorkflowRun(crate::workflows::start(
+                    self, &id, &input,
+                )?));
+            }
+            Ask::ContinueWorkflow { run, go } => {
+                return Ok(Answer::WorkflowRun(crate::workflows::proceed(
+                    self, &run, go,
+                )?));
+            }
+            Ask::MailAccounts => {
+                return Ok(Answer::MailAccounts(crate::mail::accounts(self)?));
+            }
+            Ask::SaveMailAccount { account, password } => {
+                return Ok(Answer::MailAccounts(
+                    crate::mail::save(self, account, &password).await?,
+                ));
+            }
+            Ask::DeleteMailAccount { id, confirm } => {
+                crate::mail::delete(self, &id, confirm)?;
+                return Ok(Answer::MailAccounts(crate::mail::accounts(self)?));
+            }
+            Ask::Mail {
+                account,
+                query,
+                before,
+            } => {
+                return Ok(Answer::Mail(
+                    crate::mail::list(self, &account, &query, before).await?,
+                ));
+            }
+            Ask::MailMessage { account, uid } => {
+                return Ok(Answer::MailMessage(
+                    crate::mail::read(self, &account, uid).await?,
+                ));
+            }
+            Ask::MarkMail {
+                account,
+                uid,
+                action,
+            } => crate::mail::mark(self, &account, uid, action).await?,
+            Ask::SendMail(draft) => crate::mail::send(self, draft).await?,
+            Ask::MailToAgent {
+                account,
+                uid,
+                agent,
+                task,
+            } => {
+                return Ok(Answer::Chat(
+                    crate::mail::to_agent(self, &account, uid, &agent, &task).await?,
+                ));
             }
             Ask::Search { text } => {
                 return Ok(Answer::Found(db(self.store.search(&text, None, 60))?));
@@ -1844,21 +1963,19 @@ impl Hub {
         let (routines, skills, skill_proposals, brains) = if member.is_some() {
             (Vec::new(), Vec::new(), Vec::new(), Vec::new())
         } else {
-            let mut list: Vec<Brain> = self
-                .config
-                .brain
-                .iter()
-                .filter_map(|b| live.brains.get(&b.id).cloned())
-                .collect();
-            for b in self.brain_defs() {
-                if !list.iter().any(|x| x.id == b.id) {
-                    list.push(Brain {
+            let list: Vec<Brain> = self
+                .brain_defs()
+                .into_iter()
+                .map(|b| {
+                    let mut one = live.brains.get(&b.id).cloned().unwrap_or(Brain {
                         id: b.id,
                         name: b.name,
                         ..Default::default()
                     });
-                }
-            }
+                    crate::pool::trim_models(&crate::pool::options(self, &one.id), &mut one);
+                    one
+                })
+                .collect();
             (
                 db(self.store.all::<Routine>())?,
                 skills::list(self)?,
@@ -1876,6 +1993,19 @@ impl Hub {
             zone: crate::settings::zone(self),
             rights: self.rights()?,
             container: self.config.rights.container,
+            costs: if member.is_none() {
+                crate::pool::costs(self)
+            } else {
+                Vec::new()
+            },
+            people: if member.is_none() {
+                1 + crate::members::active_members(self)?
+                    .iter()
+                    .filter(|m| !m.owner)
+                    .count() as u32
+            } else {
+                0
+            },
             sudo_set: member.is_none() && db(self.store.setting("sudo_password"))?.is_some(),
             near: if member.is_none() {
                 self.config.near()
@@ -1979,8 +2109,9 @@ impl Hub {
                 .take(60)
                 .collect();
         }
-        if chat.archived || nameless {
+        if chat.archived || nameless || !chat.suggestion.is_empty() {
             chat.archived = false;
+            chat.suggestion.clear();
             db(self.store.put(&chat))?;
         }
         db(self.store.read(&chat.id))?;
@@ -2003,6 +2134,20 @@ impl Hub {
             }
         }
         Ok(())
+    }
+
+    /// Shows a guess of the next message, unless one was sent meanwhile.
+    pub fn suggest(&self, chat: &str, text: &str) {
+        let Ok(Some(mut chat)) = self.store.get::<Chat>(chat) else {
+            return;
+        };
+        if chat.suggestion == text || self.live().working.iter().any(|(c, _)| *c == chat.id) {
+            return;
+        }
+        chat.suggestion = text.into();
+        if self.store.put(&chat).is_ok() {
+            let _ = self.tell_chat(&chat.id);
+        }
     }
 
     /// Who a message of the owner is for: the ones it names, or else the first member.
@@ -2092,13 +2237,14 @@ impl Hub {
         if a.instructions.len() > 60_000 || a.persona.voice.len() > VOICE_MOST {
             return Err(Fault::TooLong);
         }
-        if self.find_brain(&a.brain).is_none() {
+        let known = |id: &str| self.all_brains().iter().any(|b| b.id == id);
+        if !known(&a.brain) {
             return Err(Fault::NoBrain);
         }
         a.fallbacks.truncate(8);
         for fallback in &mut a.fallbacks {
             fallback.brain = fallback.brain.trim().to_string();
-            if fallback.brain.is_empty() || self.find_brain(&fallback.brain).is_none() {
+            if fallback.brain.is_empty() || !known(&fallback.brain) {
                 return Err(Fault::NoBrain);
             }
             if fallback.local_login && self.rights()? != RightsMode::Full {
@@ -2106,7 +2252,12 @@ impl Hub {
                     "local login is only available with full rights".into(),
                 ));
             }
-            if let Some(id) = &fallback.account {
+            if fallback.account.as_deref() == Some(POOL) {
+                if !crate::pool::can(&fallback.brain).pool {
+                    return Err(Fault::NoBrain);
+                }
+                fallback.local_login = false;
+            } else if let Some(id) = &fallback.account {
                 let acc: Account = db(self.store.get(id))?.ok_or(Fault::Gone)?;
                 if acc.status != taltho_shared::AccountStatus::Connected {
                     return Err(Fault::Other("this AI account is not connected".into()));
@@ -2147,7 +2298,12 @@ impl Hub {
                 "sudo is only available with full rights".into(),
             ));
         }
-        if let Some(id) = &a.account {
+        if a.account.as_deref() == Some(POOL) {
+            if !crate::pool::can(&a.brain).pool {
+                return Err(Fault::NoBrain);
+            }
+            a.local_login = false;
+        } else if let Some(id) = &a.account {
             let acc: Account = db(self.store.get(id))?.ok_or(Fault::Gone)?;
             if acc.status != taltho_shared::AccountStatus::Connected {
                 return Err(Fault::Other("this AI account is not connected".into()));

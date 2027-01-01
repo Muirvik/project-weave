@@ -7,6 +7,11 @@ pub fn now() -> Time {
     Timestamp::now().as_millisecond()
 }
 
+/// An ISO time, as AI services write it.
+pub fn parse(text: &str) -> Option<Time> {
+    Some(text.parse::<Timestamp>().ok()?.as_millisecond())
+}
+
 pub fn local(at: Time, zone: &str) -> Result<Zoned, jiff::Error> {
     Ok(Timestamp::from_millisecond(at)?.to_zoned(TimeZone::get(zone)?))
 }

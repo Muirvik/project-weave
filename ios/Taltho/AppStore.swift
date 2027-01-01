@@ -11,6 +11,44 @@ enum ConnectionStatus: Equatable {
     case reconnecting
 }
 
+/// Something that was written, but not taken by the server yet.
+struct Letter: Codable, Identifiable, Equatable, Sendable {
+    let id: String
+    let chat: String
+    let text: String
+    let files: [TalthoFile]
+    /// Why the server did not want it. It then waits for the person.
+    var problem: String?
+}
+
+/// Keeps what waits when the app closes. Only for the server it was written for.
+struct OutboxFile {
+    private struct Kept: Codable {
+        let server: String
+        let letters: [Letter]
+    }
+    var url = URL.applicationSupportDirectory.appending(path: "outbox.json")
+
+    func load(server: String) -> [Letter] {
+        guard let data = try? Data(contentsOf: url), let kept = try? JSONDecoder().decode(Kept.self, from: data), kept.server == server else { return [] }
+        return kept.letters
+    }
+
+    func save(_ letters: [Letter], server: String) {
+        guard !letters.isEmpty, let data = try? JSONEncoder().encode(Kept(server: server, letters: letters)) else {
+            try? FileManager.default.removeItem(at: url)
+            return
+        }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // Closed while the phone was never unlocked, and never in a backup.
+        try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        var place = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? place.setResourceValues(values)
+    }
+}
+
 @MainActor
 final class AppStore: ObservableObject {
     @Published var connection: ConnectionStatus = .signedOut
@@ -24,6 +62,12 @@ final class AppStore: ObservableObject {
     @Published var nearAddress: String = ""
     @Published var maxUploadMB: UInt64 = 64
     @Published var currentMember: Member? = nil
+    @Published var costs: [CostSlice] = []
+    @Published var people: UInt32 = 0
+    /// Messages that wait for a connection, oldest first.
+    @Published var outbox: [Letter] = [] {
+        didSet { if outbox != oldValue { outboxFile.save(outbox, server: baseURL) } }
+    }
 
     @Published var agents: [Agent] = []
     @Published var chats: [Chat] = []
@@ -70,6 +114,8 @@ final class AppStore: ObservableObject {
     }
 
     private let keychain = KeychainStore()
+    private let outboxFile = OutboxFile()
+    private var sending = false
     private let http = TalthoHTTPClient()
     private let socket = TalthoSocket()
     private var deviceKey: String = ""
@@ -90,6 +136,7 @@ final class AppStore: ObservableObject {
         if let session = keychain.load() {
             self.baseURL = session.baseURL
             self.deviceKey = session.key
+            self.outbox = outboxFile.load(server: session.baseURL)
             Task { await self.connectSocket() }
         }
     }
@@ -285,6 +332,9 @@ final class AppStore: ObservableObject {
     }
 
     private func clearLocalState() {
+        costs = []
+        people = 0
+        outbox = []
         keychain.clear()
         deviceKey = ""
         ownerName = ""
@@ -350,6 +400,7 @@ final class AppStore: ObservableObject {
                     _ = try? await socket.ask(.viewing(chat: openId))
                 }
                 Task { await self.loadInitialOwnerData() }
+                Task { await self.sendWaiting() }
             } else {
                 throw TalthoError.invalidResponse
             }
@@ -437,6 +488,8 @@ final class AppStore: ObservableObject {
         nearAddress = start.near
         maxUploadMB = start.max_upload_mb
         currentMember = start.member
+        costs = start.costs
+        people = start.people
         agents = start.agents
         chats = start.chats
         brains = start.brains
@@ -525,9 +578,63 @@ final class AppStore: ObservableObject {
     func sendMessage(chatId: String, text: String, files: [TalthoFile]) async -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || !files.isEmpty else { return false }
-        let msgId = UUID().uuidString.lowercased()
-        return await runAction(.send(id: msgId, chat: chatId, text: trimmed, files: files)) != nil
+        let letter = Letter(id: UUID().uuidString.lowercased(), chat: chatId, text: trimmed, files: files)
+        // Without a line it waits here. The id stays the same, so it never arrives twice.
+        // Nothing overtakes what was written before it.
+        guard connection == .connected, !outbox.contains(where: { $0.chat == chatId && $0.problem == nil }) else {
+            outbox.append(letter)
+            Task { await sendWaiting() }
+            return true
+        }
+        do {
+            _ = try await socket.ask(.send(id: letter.id, chat: chatId, text: trimmed, files: files))
+            return true
+        } catch TalthoError.serverFault(let fault) {
+            showToast(TalthoError.serverFault(fault).localized(l10n), isError: true)
+            return false
+        } catch {
+            outbox.append(letter)
+            waitAndSend()
+            return true
+        }
     }
+
+    private func sendWaiting() async {
+        guard !sending, connection == .connected else { return }
+        sending = true
+        defer { sending = false }
+        while let letter = outbox.first(where: { $0.problem == nil }) {
+            do {
+                _ = try await socket.ask(.send(id: letter.id, chat: letter.chat, text: letter.text, files: letter.files))
+                outbox.removeAll { $0.id == letter.id }
+            } catch TalthoError.serverFault(let fault) {
+                // It stays, with the reason, so that no text is lost.
+                let why = TalthoError.serverFault(fault).localized(l10n)
+                if let at = outbox.firstIndex(where: { $0.id == letter.id }) { outbox[at].problem = why }
+                showToast(why, isError: true)
+            } catch {
+                waitAndSend()
+                return
+            }
+        }
+    }
+
+    /// The line may look fine while an answer did not come. A new connection also tries.
+    private func waitAndSend() {
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(10))
+            await self?.sendWaiting()
+        }
+    }
+
+    func retryLetter(_ id: String) {
+        guard let at = outbox.firstIndex(where: { $0.id == id }) else { return }
+        outbox[at].problem = nil
+        Task { await sendWaiting() }
+    }
+
+    /// The next moment that a routine starts by itself.
+    var nextRoutine: Int64? { routines.filter(\.on).compactMap(\.next).min() }
 
     func stopChat(_ chatId: String) async {
         _ = try? await socket.ask(.stop(chat: chatId))

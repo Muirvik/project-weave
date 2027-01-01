@@ -305,7 +305,16 @@ fn Main() -> impl IntoView {
         Place::Search => view! { <pages::SearchPage /> }.into_any(),
         Place::Devices if w.member() => view! { <pages::MemberDevice /> }.into_any(),
         Place::Devices => view! { <pages::SettingsPage /> }.into_any(),
-        Place::Settings | Place::Vault => view! { <taltho-settings></taltho-settings> }.into_any(),
+        Place::View(name) => {
+            let (_, nl, en) = state::VIEWS
+                .into_iter()
+                .find(|v| v.0 == name)
+                .unwrap_or_default();
+            view! { <parts::Page title=t(nl, en)><taltho-page data-view=name></taltho-page></parts::Page> }.into_any()
+        }
+        Place::Settings | Place::Members | Place::Vault => {
+            view! { <taltho-settings></taltho-settings> }.into_any()
+        }
         Place::Accounts => view! { <accounts::AccountsPage /> }.into_any(),
         Place::Pair => view! { <pair::PairPage /> }.into_any(),
         Place::Ssh => view! { <ssh_page::SshPage /> }.into_any(),
@@ -319,7 +328,7 @@ fn Main() -> impl IntoView {
         t("probeert het opnieuw.", "keeps trying.")
     );
     view! {
-        <div class="app" class:shut=shut class:at-home=move || w.place.with(|p| *p == Place::Home)>
+        <div class="app" class:shut=shut class:menu-open=menu class:at-home=move || w.place.with(|p| *p == Place::Home)>
             <side::Rail menu shut />
             <side::Side menu />
             <main>{page}</main>

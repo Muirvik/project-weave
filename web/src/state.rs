@@ -50,7 +50,22 @@ pub enum Place {
     Ssh,
     Files,
     Skills,
+    Members,
+    /// A page that is made outside Leptos, by its name in the address.
+    View(&'static str),
 }
+
+/// The pages of `taltho-page`, with their titles.
+pub const VIEWS: [(&str, &str, &str); 8] = [
+    ("threads", "Threads", "Threads"),
+    ("email", "Email", "Email"),
+    ("planning", "Planning", "Schedule"),
+    ("workflows", "Workflows", "Workflows"),
+    ("dashboard", "Dashboard", "Dashboard"),
+    ("marketplace", "Marktplaats", "Marketplace"),
+    ("usage", "Gebruik", "Usage"),
+    ("computers", "Computers", "Computers"),
+];
 
 impl Place {
     pub fn read(path: &str) -> Place {
@@ -69,6 +84,7 @@ impl Place {
             "memory" => Place::Memory,
             "search" => Place::Search,
             "settings" if id == "device" => Place::Devices,
+            "settings" if id == "members" => Place::Members,
             "settings" => Place::Settings,
             "accounts" => Place::Accounts,
             "pair" => Place::Pair,
@@ -76,7 +92,10 @@ impl Place {
             "ssh" => Place::Ssh,
             "files" => Place::Files,
             "skills" => Place::Skills,
-            _ => Place::Home,
+            _ => VIEWS
+                .iter()
+                .find(|v| v.0 == first)
+                .map_or(Place::Home, |v| Place::View(v.0)),
         }
     }
 
@@ -100,6 +119,8 @@ impl Place {
             Place::Ssh => "/ssh".into(),
             Place::Files => "/files".into(),
             Place::Skills => "/skills".into(),
+            Place::Members => "/settings/members".into(),
+            Place::View(name) => format!("/{name}"),
         }
     }
 }
@@ -303,6 +324,14 @@ impl Taltho {
             });
             self.place.set(place);
         }
+    }
+
+    /// Opens a page by its address, for parts that are not a place of their own.
+    pub fn go_path(self, path: &str) {
+        let _ = window()
+            .history()
+            .and_then(|h| h.push_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(path)));
+        self.place.set(self.allowed_page(Place::read(path)));
     }
 
     pub fn say(self, text: impl Into<String>) {

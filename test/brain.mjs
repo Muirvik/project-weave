@@ -18,7 +18,7 @@ const options = (s) => [
   { id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: s.model, options: [{ value: 'small', name: 'Small' }, { value: 'large', name: 'Large' }] },
   ...(s.model === 'large' ? [{ id: 'effort', name: 'Effort', category: 'thought_level', type: 'select', currentValue: s.effort ?? 'low', options: ['low', 'high'].map((v) => ({ value: v, name: v })) }] : []),
 ];
-const save = (s) => writeFileSync(`${kept}/${s.id}.json`, JSON.stringify({ id: s.id, model: s.model, effort: s.effort, heard: s.heard }));
+const save = (s) => writeFileSync(`${kept}/${s.id}.json`, JSON.stringify({ id: s.id, model: s.model, effort: s.effort, heard: s.heard, cost: s.cost }));
 
 async function tool(server, name, args) {
   const env = Object.fromEntries(server.env.map((e) => [e.name, e.value]));
@@ -35,6 +35,38 @@ async function tool(server, name, args) {
   return { count: list.tools.length, text: done.content[0].text, wrong: done.isError };
 }
 
+// With the flag `pool` it has limits, costs and a command to make a chat smaller.
+const loginPath = () => process.env.CODEX_HOME ? `${process.env.CODEX_HOME}/auth.json` : process.env.CLAUDE_CONFIG_DIR ? `${process.env.CLAUDE_CONFIG_DIR}/.credentials.json` : '';
+const loginText = () => (loginPath() && existsSync(loginPath()) ? readFileSync(loginPath(), 'utf8') : process.env.QWEN_TOKEN_PLAN_API_KEY ?? '');
+const inHours = (h) => new Date(Date.now() + h * 3600_000).toISOString();
+let suggests = false;
+
+async function poolPrompt(s, text, last, update, write) {
+  const login = loginText();
+  // Slow enough for a person to add something meanwhile.
+  const slow = last.match(/tired-(\w+)/)?.[1];
+  if (slow) await wait(600);
+  const spent = slow ?? last.match(/spent-(\w+)/)?.[1];
+  if (spent && login.includes(spent)) throw { code: -32003, message: 'Plan limit reached', data: { poolId: 'plan', meterId: 'five_hour', resetsAt: inHours(1) } };
+  const worded = last.match(/worded-(\w+)/)?.[1];
+  if (worded && login.includes(worded)) throw { code: -32603, message: 'You have hit your usage limit. Try again in 2 hours.' };
+  if (last.startsWith('/compact')) { s.used = 900; update({ sessionUpdate: 'usage_update', used: s.used, size: 200000 }); writeFileSync(`${kept}/compacted`, s.id); return 'end_turn'; }
+  if (text.includes('<conversation>')) { write('"Ga door met stap twee"'); return 'end_turn'; }
+  if (last.includes('half-')) { write('first words '); await wait(50); throw { code: -32003, message: 'Plan limit reached', data: { resetsAt: inHours(1) } }; }
+  s.used = Number(last.match(/used-(\d+)/)?.[1] ?? s.used ?? 1000);
+  s.cost = (s.cost ?? 0) + 0.25;
+  save(s);
+  update({ sessionUpdate: 'usage_update', used: s.used, size: 200000, cost: { amount: s.cost, currency: 'USD' } });
+  if (last.includes('whoami')) {
+    // Only the word, since Taltho removes the whole login from an answer. A renewal that arrives late must never land with another account.
+    if (loginPath()) writeFileSync(loginPath(), login.replace('"renewed":0', '"renewed":1'));
+    if (last.includes('linger')) await wait(700);
+    write(JSON.stringify({ login: loginText().match(/alfa|bravo|charlie/)?.[0] ?? '', folder: loginPath(), heard: s.heard.length, text, env: process.env.EXTRA_WORD ?? '', ttl: process.env.CLAUDE_CODE_PROMPT_CACHE_TTL ?? '', config: process.env.CODEX_CONFIG ?? '' }));
+  } else write(`You said: ${last}`);
+  if (suggests) setTimeout(() => update({ sessionUpdate: 'prompt_suggestions_update', suggestions: [{ prompt: [{ type: 'text', text: 'Maak er een tabel van' }] }] }), 100);
+  return 'end_turn';
+}
+
 async function prompt(s, blocks) {
   const text = blocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
   const last = text.trim().split('\n').filter((l) => !l.startsWith('(file:')).pop();
@@ -43,6 +75,7 @@ async function prompt(s, blocks) {
   const update = (u) => say({ method: 'session/update', params: { sessionId: s.id, update: u } });
   const write = (t, id = 'm1') => update({ sessionUpdate: 'agent_message_chunk', messageId: id, content: { type: 'text', text: t } });
   s.stopped = false;
+  if (flags.has('pool')) return poolPrompt(s, text, last, update, write);
   if (text.includes('echo all')) { write(text); return 'end_turn'; }
   if (last.includes('chart-demo')) {
     write('## Verkoop\n\n```chart\ntype: bar\ntitle: Webwinkel vs winkel\nlabels: Q1, Q2, Q3\nseries: Web: 41200, 43900, 49350\nseries: Winkel: 30000, 31000, 32500\n```\n\n```chart\ntype: line\ntitle: Groei\nlabels: Jan, Feb, Mar, Apr\nseries: Bezoekers: 120, 180, 150, 240\n```\n\n```chart\ntype: area\ntitle: Omzet\nlabels: Jan, Feb, Mar\nseries: Omzet: 10, 18, 26\n```\n\n```chart\ntype: pie\ntitle: Verdeling\nlabels: Web, Winkel, Marktplaats\nseries: Aandeel: 55, 30, 15\n```\n\n```chart\ntype: steps\ntitle: Aanvraag\nsteps: Aanvraag -> Controleren -> Goedkeuren -> Verzenden\n```\n\n```chart\ntype: bar\nlabels: alleen een label\n```\n');
@@ -115,12 +148,18 @@ async function prompt(s, blocks) {
 }
 
 const can = {
+  ...(flags.has('pool') ? { quota: {} } : {}),
   loadSession: !flags.has('forgetful'),
   promptCapabilities: { image: true },
   sessionCapabilities: { ...(flags.has('load') || flags.has('forgetful') ? {} : { resume: {} }), ...(flags.has('load') ? {} : { systemPrompt: {} }) },
 };
 const ask = {
-  initialize: () => ({ protocolVersion: 1, agentCapabilities: can }),
+  initialize: (p) => { suggests = p.clientCapabilities?.session?.promptSuggestions != null; return { protocolVersion: 1, agentCapabilities: can }; },
+  'quota/status': () => {
+    if (!flags.has('pool')) throw { code: -32601, message: 'Method not found' };
+    const used = Number(loginText().match(/use(\d+)/)?.[1] ?? 10);
+    return { pools: [{ poolId: 'plan', label: 'Plan usage', meters: [{ meterId: 'five_hour', label: '5-hour limit', usedPercent: used, window: 'PT5H', resetsAt: inHours(2), status: used >= 100 ? 'exceeded' : 'ok' }, { meterId: 'seven_day', label: 'Weekly limit', usedPercent: 20, window: 'P7D', resetsAt: inHours(90), status: 'ok' }] }] };
+  },
   'session/new': (p) => {
     if (flags.has('probe_secret') && (p.mcpServers ?? []).length === 0) {
       const token = process.env.QWEN_TOKEN_PLAN_API_KEY;
@@ -141,6 +180,7 @@ const ask = {
     const s = { id: randomUUID(), model: 'small', heard: [], mcp: p.mcpServers, cwd: p.cwd, system: p.systemPrompt?.content[0].text };
     open.set(s.id, s);
     save(s);
+    if (flags.has('pool')) setTimeout(() => say({ method: 'session/update', params: { sessionId: s.id, update: { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'Smaller' }] } } }), 5);
     return { sessionId: s.id, configOptions: options(s) };
   },
   'session/resume': (p) => again(p),
@@ -173,6 +213,6 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     if (!ask[m.method]) throw { code: -32601, message: 'Method not found' };
     say({ id: m.id, result: await ask[m.method](m.params) });
   } catch (e) {
-    say({ id: m.id, error: { code: e.code ?? -32603, message: e.message } });
+    say({ id: m.id, error: { code: e.code ?? -32603, message: e.message, ...(e.data ? { data: e.data } : {}) } });
   }
 }).on('close', () => process.exit(0));

@@ -78,6 +78,18 @@ Je kunt ook gewoon inloggen met je naam en wachtwoord. Gekoppelde apparaten zie 
 
 Een eigen iPhone- en iPad-app staat in `ios/`, zie [Taltho op iPhone en iPad](docs/ios.md). Wil je zelf een andere app verbinden, kijk dan bij [een eigen app verbinden](docs/app.md). Agents zijn ook bereikbaar via het [AG-UI-protocol](docs/ag-ui.md) (`POST /ag-ui`, HTTP en SSE, versie 1.0).
 
+### Pool van accounts
+
+Koppel meerdere accounts van dezelfde dienst (bijvoorbeeld twee keer Codex) en kies bij een agent **pool: alle accounts**. De agent gebruikt dan steeds een vrij account. Is een limiet bereikt of valt een account uit, dan gaat het gesprek verder op het volgende. Je ziet per account hoeveel van de limiet is gebruikt. De verdeling, een pauze en alle agents tegelijk omzetten regel je bij **Instellingen > Aanbieders**. Lees de voorwaarden van je aanbieder: OpenAI verbiedt het delen van accounts en het omzeilen van limieten.
+
+Een pool werkt voor Claude, Codex, Antigravity, OpenCode en Qwen. Een eigen ACP-programma regelt zijn aanmelding zelf; gebruik daar een reservemodel. Ga je terug naar 0.4.0, geef agents met een pool dan eerst een vast account of zet de back-up terug, want die versie kent geen pool.
+
+### Werken met agents
+
+- **Workflows:** laat agents na elkaar werken in één gesprek. Bij een stap kun je eerst om akkoord vragen.
+- **Email:** koppel een postvak (IMAP en SMTP met een app-wachtwoord) om te lezen, te antwoorden en een bericht aan een agent te geven. Agents lezen niet vanzelf mee en kunnen niets versturen. Outlook en Microsoft 365 laten geen wachtwoord meer toe en werken hier niet.
+- **Planning, Dashboard, Marktplaats en Gebruik** staan in het menu, op het web en in de app.
+
 ### Veiligheid
 
 - Met volledige rechten kan een agent alles wat jij op die computer kunt. Kies dat alleen als je dat wilt.
@@ -153,6 +165,18 @@ You can also sign in with your name and password. Settings lists the paired devi
 - **Character:** give each agent a voice of its own under *Edit agent*. Pick one of six starters or write your own, and set how much humour, disagreement and growing along it has. It does not change permissions or safety.
 
 A native iPhone and iPad app lives in `ios/`, see [Taltho on iPhone and iPad](docs/ios.md). To connect an app of your own instead, see [connecting your own app](docs/app.md). Agents are also available over the [AG-UI protocol](docs/ag-ui.md) (`POST /ag-ui`, HTTP and SSE, version 1.0).
+
+### Pool of accounts
+
+Connect more than one account of the same service (for example two for Codex) and choose **pool: all accounts** for an agent. The agent then always uses a free account. When a limit is reached or an account fails, the chat goes on with the next one. You can see how much of each limit is used. Set the order, pause an account or move all agents at once under **Settings > Providers**. Read the terms of your provider: OpenAI does not allow sharing accounts or getting around limits.
+
+A pool works for Claude, Codex, Antigravity, OpenCode and Qwen. Your own ACP program does its own sign-in; use a backup model there. Before going back to 0.4.0, give agents with a pool a fixed account or restore the backup, because that version has no pools.
+
+### Work with agents
+
+- **Workflows:** let agents work one after the other in one chat. A step can ask for your approval first.
+- **Email:** connect a mailbox (IMAP and SMTP with an app password) to read, to answer and to hand a message to an agent. Agents do not read along and cannot send anything. Outlook and Microsoft 365 no longer accept a password and do not work here.
+- **Schedule, Dashboard, Marketplace and Usage** are in the menu, on the web and in the app.
 
 ### Safety
 

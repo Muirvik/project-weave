@@ -18,8 +18,8 @@ struct AccountsView: View {
         List {
             Section {
                 Text(l.t(
-                    "Hier koppel je de AI's die je agents gebruiken, zoals Claude of Codex. Een account is geen agent: je kiest het daarna bij een agent.",
-                    "Here you connect the AIs that your agents use, such as Claude or Codex. An account is not an agent: you choose it for an agent afterwards."
+                    "Hier koppel je de AI's die je agents gebruiken, zoals Claude of Codex. Koppel je er meer van één dienst, dan kunnen agents ze samen als pool gebruiken.",
+                    "Here you connect the AIs that your agents use, such as Claude or Codex. Connect more than one of a service and agents can use them together as a pool."
                 ))
                 .font(.footnote)
                 .foregroundStyle(TalthoPalette.soft)
@@ -130,7 +130,7 @@ private struct AccountRowView: View {
     private var isPendingLogin: Bool { account.status == .pending && account.kind == .login }
     private var isLoginProblem: Bool { account.status == .problem && account.kind == .login }
     private var usedByAgents: [String] {
-        store.agents.filter { $0.account == account.id }.map(\.name)
+        store.agents.filter { $0.account == account.id || ($0.account == AIChoice.poolToken && !account.paused && AIService.ofBrain($0.brain) == account.service) }.map(\.name)
     }
 
     private var statusColor: Color {
@@ -199,7 +199,7 @@ private struct AccountRowView: View {
                 Text(account.problem).font(.caption).foregroundStyle(TalthoPalette.bad)
             }
             if !account.note.isEmpty {
-                Text(account.note).font(.caption).foregroundStyle(TalthoPalette.soft)
+                Text(TalthoHelpers.accountNote(account.note, l: l)).font(.caption).foregroundStyle(TalthoPalette.soft)
             }
             if account.status == .connected {
                 Text(usedByAgents.isEmpty
@@ -207,6 +207,12 @@ private struct AccountRowView: View {
                      : "\(l.t("Gebruikt door", "Used by")) \(usedByAgents.joined(separator: ", "))")
                     .font(.caption)
                     .foregroundStyle(TalthoPalette.faint)
+                if account.paused { Text(l.t("Gepauzeerd in de pool", "Paused in the pool")).font(.caption).foregroundStyle(TalthoPalette.warn) }
+                else if account.isResting(), let until = account.resting {
+                    Text((account.rest_why == "limit" ? l.t("Limiet bereikt, weer te gebruiken vanaf ", "Limit reached, available again from ") : l.t("De pool slaat dit account over tot ", "The pool skips this account until ")) + TalthoFormat.moment(until, timeZoneId: store.serverZone, locale: l.locale))
+                        .font(.caption).foregroundStyle(TalthoPalette.warn)
+                }
+                if !account.meters.isEmpty { MetersView(account: account) }
             }
 
             if !account.detail.isEmpty {
@@ -301,30 +307,43 @@ private struct AccountRowView: View {
                         Button(l.t("Maak agent", "Make agent")) { onMakeAgent() }
                             .foregroundStyle(TalthoPalette.accent)
                     }
-                    if account.kind == .key {
-                        Button(l.t("Bewerken", "Edit")) { onEdit() }
+                    Button(l.t("Controleer", "Check")) { act(.checkAccount(id: account.id), l.t("Gecontroleerd", "Checked")) }
+                        .disabled(busy)
+                    if account.isResting() {
+                        Button(l.t("Nu weer gebruiken", "Use it again now")) { act(.named("wake_account", Asks.Id(id: account.id))) }
+                            .disabled(busy)
                     }
-                    Button(l.t("Naam", "Rename")) {
-                        newName = account.name
-                        renaming = true
-                    }
-                    Button(l.t("Controleer", "Check")) {
-                        Task {
-                            busy = true
-                            defer { busy = false }
-                            _ = await store.runAction(.checkAccount(id: account.id), successToast: l.t("Gecontroleerd", "Checked"))
+                    Spacer(minLength: 0)
+                    if busy { ProgressView().controlSize(.small) }
+                    Menu {
+                        if account.status == .connected {
+                            Button(l.t("Limieten lezen", "Read limits"), systemImage: "gauge") { act(.named("account_limits", Asks.Id(id: account.id))) }
                         }
+                        if account.kind == .key { Button(l.t("Bewerken", "Edit"), systemImage: "slider.horizontal.3") { onEdit() } }
+                        Button(l.t("Naam wijzigen", "Rename"), systemImage: "pencil") {
+                            newName = account.name
+                            renaming = true
+                        }
+                        Button(l.t("Loskoppelen", "Disconnect"), systemImage: "trash", role: .destructive) { onDisconnect() }
+                    } label: {
+                        Image(systemName: "ellipsis").font(.body).foregroundStyle(TalthoPalette.soft).frame(width: 44, height: 36).contentShape(Rectangle())
                     }
-                    .disabled(busy)
-                    Spacer()
-                    Button(l.t("Loskoppelen", "Disconnect"), role: .destructive) {
-                        onDisconnect()
-                    }
+                    .accessibilityLabel(l.t("Meer voor ", "More for ") + account.name)
                 }
             }
-            .font(.caption.weight(.semibold))
+            .buttonStyle(.borderless)
+            .font(.subheadline.weight(.medium))
         }
         .padding(.vertical, 8)
+    }
+
+    private func act(_ ask: AskPayload, _ done: String? = nil) {
+        busy = true
+        Task {
+            _ = await store.runAction(ask, successToast: done)
+            await store.loadAccounts()
+            busy = false
+        }
     }
 }
 

@@ -629,7 +629,16 @@ async fn talk(app: Arc<App>, device: String, ws: WebSocket) {
             };
             if matches!(
                 call.ask,
-                Ask::Brain { .. } | Ask::AccountModels { .. } | Ask::CheckAccount { .. }
+                Ask::Brain { .. }
+                    | Ask::AccountModels { .. }
+                    | Ask::CheckAccount { .. }
+                    | Ask::AccountLimits { .. }
+                    | Ask::SaveMailAccount { .. }
+                    | Ask::Mail { .. }
+                    | Ask::MailMessage { .. }
+                    | Ask::MarkMail { .. }
+                    | Ask::SendMail(..)
+                    | Ask::MailToAgent { .. }
             ) {
                 let (hub, device) = (app.hub.clone(), device.clone());
                 tokio::spawn(async move { hub.handle(id, &device, call, &text).await });

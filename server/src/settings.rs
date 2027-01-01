@@ -650,6 +650,7 @@ pub fn stats(hub: &Hub) -> Result<ProfileStats, Fault> {
         longest_from,
         longest_to,
         active_days_year,
+        costs: crate::pool::costs(hub),
         heatmap,
         providers: slices(providers),
         models: slices(models),
@@ -985,12 +986,12 @@ pub fn provider_settings(hub: &Hub) -> Result<ProviderSettings, Fault> {
     p.acp_agents = acp_agents(hub)?;
     let accounts: Vec<Account> = db(hub.store.all::<Account>())?;
     let mut providers = Vec::new();
-    for b in hub.brain_defs() {
+    let agents: Vec<Agent> = db(hub.store.all())?;
+    for b in hub.all_brains() {
         let accounts_for = accounts
             .iter()
             .filter(|a| {
-                Service::of_brain(&b.id) == Some(a.service)
-                    || Service::of_brain(&b.id).is_none() && false
+                Service::of_brain(&b.id).map(Service::canonical) == Some(a.service.canonical())
             })
             .count() as u32;
         let connected = accounts_for > 0 || !b.command.is_empty();
@@ -1007,6 +1008,17 @@ pub fn provider_settings(hub: &Hub) -> Result<ProviderSettings, Fault> {
             detail: String::new(),
             update_state: "unknown".into(),
             models: Vec::new(),
+            agents: agents.iter().filter(|a| a.brain == b.id).count() as u32,
+            options: crate::pool::options(hub, &b.id),
+            can: crate::pool::can(&b.id),
+            choices: hub
+                .live()
+                .brains
+                .get(&b.id)
+                .and_then(|known| known.settings.iter().find(|s| s.category == "model"))
+                .map(|s| s.choices.clone())
+                .unwrap_or_default(),
+            ..Default::default()
         });
     }
     for svc in [
@@ -1034,6 +1046,7 @@ pub fn provider_settings(hub: &Hub) -> Result<ProviderSettings, Fault> {
                 detail: String::new(),
                 update_state: "unknown".into(),
                 models: Vec::new(),
+                ..Default::default()
             });
         }
     }
@@ -1064,6 +1077,7 @@ pub fn provider_settings(hub: &Hub) -> Result<ProviderSettings, Fault> {
             detail: format!("{} local model(s)", models.len()),
             update_state: "local".into(),
             models,
+            ..Default::default()
         });
     }
     for provider in &mut providers {
@@ -1089,6 +1103,7 @@ pub fn provider_settings(hub: &Hub) -> Result<ProviderSettings, Fault> {
             .setting(&format!("provider_check:{}", provider.id)))?
             && let Ok(check) = serde_json::from_str::<ProviderCheck>(&text)
         {
+            provider.version = check.version.clone();
             provider.update_state = check.status;
             provider.detail = if check.version.is_empty() {
                 check.detail

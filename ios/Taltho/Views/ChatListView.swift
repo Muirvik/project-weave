@@ -5,9 +5,10 @@ import SwiftUI
 struct ChatListView: View {
     @EnvironmentObject private var store: AppStore
     @Binding var path: [String]
-    @Binding var section: AppSection?
     /// The list stands beside the open chat.
     var beside = false
+    let onMenu: () -> Void
+    let onUsage: () -> Void
 
     @State private var filterText: String = ""
     @State private var unreadOnly: Bool = false
@@ -16,6 +17,7 @@ struct ChatListView: View {
     @State private var showNewAgent: Bool = false
     @State private var showGlobalSearch: Bool = false
     @State private var confirmDeleteChat: Chat?
+    @State private var editing: Agent?
     @FocusState private var searching: Bool
 
     private var l: L10n { store.l10n }
@@ -86,6 +88,13 @@ struct ChatListView: View {
                     title(l.t("Kanalen", "Channels"))
                     ForEach(rooms) { row($0) }
                 }
+                let helpers = helpers
+                if !helpers.isEmpty {
+                    title("Sub-agents")
+                    ForEach(helpers) { a in
+                        Button { editing = a } label: { helper(a).padding(8).contentShape(Rectangle()) }.buttonStyle(.plain)
+                    }
+                }
                 if !threads.isEmpty {
                     title("Threads")
                     ForEach(threads) { chat in row(chat).swipeActions(edge: .trailing) { threadActions(chat) } }
@@ -150,6 +159,9 @@ struct ChatListView: View {
                 }
             }
         }
+        .sheet(item: $editing) { a in
+            NavigationStack { AgentEditorView(existing: a) { _ in editing = nil } }
+        }
         .sheet(isPresented: $showGlobalSearch) {
             GlobalSearchSheet(query: filterText) { chatId, msgId in
                 showGlobalSearch = false
@@ -178,18 +190,7 @@ struct ChatListView: View {
     private var head: some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
-                Menu {
-                    if store.isMember {
-                        Button { section = .device } label: { Label(l.t("Apparaat en uitloggen", "Device and sign out"), systemImage: "iphone") }
-                    } else {
-                        Button { section = .agents } label: { Label("Agents", systemImage: "face.smiling") }
-                        Button { section = .workspace } label: {
-                            Label(l.t("Werkplek", "Workspace") + (store.skillProposals.isEmpty ? "" : " (\(store.skillProposals.count))"),
-                                  systemImage: "square.grid.2x2")
-                        }
-                        Button { section = .settings } label: { Label(l.t("Instellingen", "Settings"), systemImage: "gearshape") }
-                    }
-                } label: {
+                Button(action: onMenu) {
                     RoundKey(icon: "line.3.horizontal.decrease")
                         .overlay(alignment: .topTrailing) {
                             if !store.isMember && !store.skillProposals.isEmpty {
@@ -206,6 +207,7 @@ struct ChatListView: View {
                 if store.isMember {
                     Color.clear.frame(width: 44, height: 44)
                 } else {
+                    RingsKey(open: onUsage)
                     Menu {
                         Button { showNewAgent = true } label: { Label(l.t("Nieuwe agent", "New agent"), systemImage: "face.smiling") }
                         if !store.agents.isEmpty {
@@ -275,6 +277,22 @@ struct ChatListView: View {
             .padding(.top, 12)
             .padding(.bottom, 4)
             .accessibilityAddTraits(.isHeader)
+    }
+
+    /// Agents that work for another agent. They have no chat of their own.
+    private var helpers: [Agent] {
+        guard !store.isMember, !unreadOnly else { return [] }
+        return store.agents.filter { $0.parent != nil && (filterText.isEmpty || $0.name.localizedCaseInsensitiveContains(filterText)) }
+    }
+
+    private func helper(_ a: Agent) -> some View {
+        let lead = a.parent.flatMap { store.agent(for: $0)?.name } ?? ""
+        let model = a.options["model"]?.stringValue ?? ""
+        let ai = model.isEmpty ? store.brain(for: a.brain)?.name ?? a.brain : model
+        return HStack(spacing: 12) {
+            AgentFaceView(agent: a, size: 36, busy: store.workingByChat.values.contains { $0.contains(a.id) })
+            PageRow(name: a.name, below: lead.isEmpty ? ai : ai.isEmpty ? lead : "\(lead) (\(ai))")
+        }
     }
 
     private func row(_ chat: Chat) -> some View {

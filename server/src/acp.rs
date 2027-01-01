@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use taltho_shared::Time;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
@@ -28,6 +29,23 @@ type Waiting = Arc<Mutex<Option<HashMap<i64, oneshot::Sender<Result<Value, Probl
 pub struct Problem {
     pub code: i64,
     pub text: String,
+    /// With `LIMIT`: when the limit ends, if the service told it.
+    pub until: Option<Time>,
+}
+
+/// The code with which an AI says that a limit of its account is reached.
+pub const LIMIT: i64 = -32003;
+
+/// What a brain told about its session, kept for the work after an answer.
+#[derive(Default)]
+pub struct Session {
+    /// Slash commands without the slash.
+    pub commands: Vec<String>,
+    pub used: u64,
+    pub size: u64,
+    /// Currency and amount of the whole session.
+    pub cost: Option<(String, f64)>,
+    pub suggestion: String,
 }
 
 /// What a brain says without being asked, in the order in which it said it.
@@ -61,6 +79,8 @@ pub struct Client {
     errors: Arc<Mutex<String>>,
     /// The `agentCapabilities` it answered with.
     pub can: Value,
+    /// What it told about each of its sessions.
+    pub told: HashMap<String, Session>,
 }
 
 fn base_command(brain: &config::Brain) -> Command {
@@ -99,7 +119,11 @@ impl Client {
         extra_env: &[(String, String)],
         restricted_env: bool,
     ) -> Result<Client, Problem> {
-        let trouble = |text: String| Problem { code: 0, text };
+        let trouble = |text: String| Problem {
+            code: 0,
+            until: None,
+            text,
+        };
         #[cfg(windows)]
         let mut command = if is_script(&brain.command) {
             script_command(brain)
@@ -187,15 +211,19 @@ impl Client {
             stderr_done,
             stderr_wake,
         ));
-        ready(Client {
-            kill: Kill::Local(child),
-            lines,
-            waiting,
-            next: 0,
-            heard,
-            errors,
-            can: Value::Null,
-        })
+        ready(
+            Client {
+                kill: Kill::Local(child),
+                lines,
+                waiting,
+                next: 0,
+                heard,
+                errors,
+                can: Value::Null,
+                told: HashMap::new(),
+            },
+            brain.suggest,
+        )
         .await
     }
 
@@ -208,7 +236,11 @@ impl Client {
         agent: &str,
         extra_env: &[(String, String)],
     ) -> Result<Client, Problem> {
-        let trouble = |text: String| Problem { code: 0, text };
+        let trouble = |text: String| Problem {
+            code: 0,
+            until: None,
+            text,
+        };
         let mut env: Vec<(String, String)> = vec![
             (
                 "PATH".into(),
@@ -265,15 +297,19 @@ impl Client {
             stderr_done,
             stderr_wake,
         ));
-        ready(Client {
-            kill: Kill::Box(guard),
-            lines,
-            waiting,
-            next: 0,
-            heard,
-            errors,
-            can: Value::Null,
-        })
+        ready(
+            Client {
+                kill: Kill::Box(guard),
+                lines,
+                waiting,
+                next: 0,
+                heard,
+                errors,
+                can: Value::Null,
+                told: HashMap::new(),
+            },
+            brain.suggest,
+        )
         .await
     }
 
@@ -289,6 +325,7 @@ impl Client {
         let (say, answer) = oneshot::channel();
         let gone = || Problem {
             code: 0,
+            until: None,
             text: "the program stopped".into(),
         };
         let open = match self
@@ -317,6 +354,52 @@ impl Client {
                 &json!({ "jsonrpc": "2.0", "method": method, "params": params }),
             ))
             .await;
+    }
+
+    /// Remembers what an update says about its session.
+    pub fn note(&mut self, session: &str, u: &Value) {
+        let kind = u["sessionUpdate"].as_str().unwrap_or("");
+        if !matches!(
+            kind,
+            "available_commands_update" | "usage_update" | "prompt_suggestions_update"
+        ) {
+            return;
+        }
+        let told = self.told.entry(session.to_string()).or_default();
+        match kind {
+            "available_commands_update" => {
+                told.commands = u["availableCommands"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|c| c["name"].as_str())
+                    .map(|n| n.trim_start_matches('/').to_string())
+                    .take(500)
+                    .collect();
+            }
+            "usage_update" => {
+                told.used = u["used"].as_u64().unwrap_or(told.used);
+                told.size = u["size"].as_u64().unwrap_or(told.size);
+                if let (Some(c), Some(n)) =
+                    (u["cost"]["currency"].as_str(), u["cost"]["amount"].as_f64())
+                {
+                    told.cost = Some((c.into(), n));
+                }
+            }
+            _ => {
+                let first = u["suggestions"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find_map(|s| {
+                        s["prompt"]
+                            .as_array()?
+                            .iter()
+                            .find_map(|p| p["text"].as_str())
+                    });
+                told.suggestion = first.unwrap_or("").into();
+            }
+        }
     }
 
     /// Answers a question of the brain. `None` means that the turn was stopped.
@@ -367,13 +450,21 @@ impl Client {
     }
 }
 
-async fn ready(mut client: Client) -> Result<Client, Problem> {
-    let trouble = |text: String| Problem { code: 0, text };
+async fn ready(mut client: Client, suggest: bool) -> Result<Client, Problem> {
+    let trouble = |text: String| Problem {
+        code: 0,
+        until: None,
+        text,
+    };
+    let mut session = json!({ "configOptions": { "boolean": {} }, "notices": {} });
+    if suggest {
+        session["promptSuggestions"] = json!({});
+    }
     let hello = client.ask(
         "initialize",
         json!({
             "protocolVersion": 1,
-            "clientCapabilities": { "session": { "configOptions": { "boolean": {} }, "notices": {} } },
+            "clientCapabilities": { "session": session },
             "clientInfo": { "name": "taltho", "title": "Taltho", "version": env!("CARGO_PKG_VERSION") },
         }),
     );
@@ -521,6 +612,7 @@ async fn listen(
                         Some(e) => Err(Problem {
                             code: e["code"].as_i64().unwrap_or(-32603),
                             text: problem(e),
+                            until: e["data"]["resetsAt"].as_str().and_then(crate::clock::parse),
                         }),
                         None => Ok(m["result"].take()),
                     };

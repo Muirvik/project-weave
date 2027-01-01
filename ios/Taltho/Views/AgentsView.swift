@@ -319,8 +319,8 @@ struct AgentEditorView: View {
                 }
 
                 if isUnlinked {
-                    Text(l.t("Deze AI moet je eerst koppelen onder Werkplek > AI-accounts.",
-                             "Connect this AI first under Workspace > AI accounts."))
+                    Text(l.t("Deze AI moet je eerst koppelen onder Menu > AI-accounts.",
+                             "Connect this AI first under Menu > AI accounts."))
                         .font(.caption)
                         .foregroundStyle(TalthoPalette.warn)
                 }
@@ -736,7 +736,7 @@ private struct BackupModelsSection: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("\(i + 1). " + title(model))
                             if let id = model.account {
-                                Text(store.accounts.first { $0.id == id }?.name ?? l.t("Onbekend account", "Unknown account"))
+                                Text(id == AIChoice.poolToken ? l.t("Pool van accounts", "Pool of accounts") : store.accounts.first { $0.id == id }?.name ?? l.t("Onbekend account", "Unknown account"))
                                     .font(.caption).foregroundStyle(TalthoPalette.soft)
                             } else if model.local_login {
                                 Text(l.t("Lokale login", "Local login")).font(.caption)
@@ -826,8 +826,8 @@ private struct BackupModelEditor: View {
                 if available {
                     BrainOptionsSection(brainId: model.brain, accountId: model.account, options: $model.options)
                 } else {
-                    Text(l.t("Koppel zo nodig een account via Werkplek > AI-accounts.",
-                             "Connect an account under Workspace > AI accounts if needed."))
+                    Text(l.t("Koppel zo nodig een account via Menu > AI-accounts.",
+                             "Connect an account under Menu > AI accounts if needed."))
                         .font(.footnote)
                 }
                 if excluded.contains(model) && available {

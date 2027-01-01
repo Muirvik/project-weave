@@ -14,6 +14,10 @@ pub const TALTHO_IN_BOX: &str = "/usr/local/bin/taltho";
 pub const BOX_HOME: &str = "/home/agent";
 pub const BOX_WORK: &str = "/home/agent/work";
 
+pub fn login_root(_slot: &str) -> std::path::PathBuf {
+    std::path::PathBuf::from(BOX_HOME)
+}
+
 const NO: &str = "shielded computers need Docker and are not available on this system";
 
 pub struct ExecChannels {

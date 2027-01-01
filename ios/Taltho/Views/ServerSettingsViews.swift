@@ -190,6 +190,11 @@ struct ProvidersSettingsView: View {
                             }
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(TalthoPalette.accent)
+                            .buttonStyle(.borderless)
+                        }
+                        if pr.options != nil {
+                            NavigationLink(l.t("Instellingen en pool", "Settings and pool")) { ProviderView(id: pr.id) }
+                                .font(.subheadline)
                         }
                         if !pr.models.isEmpty {
                             DisclosureGroup("\(l.t("Modellen", "Models")) (\(pr.models.count))") {
