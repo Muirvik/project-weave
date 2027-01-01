@@ -312,7 +312,7 @@ legend { font-weight: 600; font-size: .8125rem; padding: 0 0 var(--sp-2); color:
   display: flex; align-items: center; gap: var(--sp-2); flex: none; background: var(--frame);
   height: calc(var(--bar) + env(safe-area-inset-top)); padding: env(safe-area-inset-top) var(--sp-2) 0;
 }
-.rail { display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); min-height: 0; margin-right: calc(-1 * var(--rim)); padding: calc(var(--sp-2) + env(safe-area-inset-top)) 0 var(--sp-2); overflow-y: auto; scrollbar-width: none; }
+.rail { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); min-height: 0; margin-right: calc(-1 * var(--rim)); padding: calc(var(--sp-2) + env(safe-area-inset-top)) 0 var(--sp-2); overflow-y: auto; scrollbar-width: none; }
 .rail::-webkit-scrollbar { display: none; }
 .rail > .tool { margin-bottom: var(--sp-05); }
 .rail > a {

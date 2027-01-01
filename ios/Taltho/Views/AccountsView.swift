@@ -133,7 +133,11 @@ private struct AccountRowView: View {
         store.agents.filter { $0.account == account.id || ($0.account == AIChoice.poolToken && !account.paused && AIService.ofBrain($0.brain) == account.service) }.map(\.name)
     }
 
+    /// The AI itself refused this login, so the word "connected" would be wrong.
+    private var isRefused: Bool { account.status == .connected && account.isResting() && account.rest_why == "sign_in" }
+
     private var statusColor: Color {
+        if isRefused { return TalthoPalette.warn }
         switch account.status {
         case .connected: return TalthoPalette.ok
         case .pending: return TalthoPalette.warn
@@ -142,6 +146,7 @@ private struct AccountRowView: View {
     }
 
     private var statusLabel: String {
+        if isRefused { return l.t("Opnieuw inloggen nodig", "Needs to sign in again") }
         switch account.status {
         case .connected: return l.t("Verbonden", "Connected")
         case .pending: return l.t("Bezig met inloggen", "Logging in")

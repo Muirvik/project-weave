@@ -754,6 +754,24 @@ async fn turn(
             let _seated = pool::sit(hub, account, &chat.id, &one.id);
             go(hub, &here, one, brain, stopped, &mut pen, fresh, &mut bound).await
         };
+        let result = match result {
+            // Some programs say that a limit is reached in an ordinary answer.
+            Ok(_) => match pen.take_limit(None) {
+                Some(text) => Err(Problem {
+                    code: crate::acp::LIMIT,
+                    text,
+                    until: None,
+                }
+                .into()),
+                None => result,
+            },
+            Err(End::Failed(why)) => {
+                // And some say it twice: in an answer, and as the problem.
+                pen.take_limit(Some(&why));
+                Err(End::Failed(why))
+            }
+            other => other,
+        };
         if attempt.pooled && attempt.index == 0 && !matches!(result, Err(End::Failed(_))) {
             pool::take_seat(hub, &chat.id, &one.id, account);
         }
@@ -2339,6 +2357,37 @@ impl Pen {
 
     fn finish(&mut self) {
         self.flush_pending();
+    }
+
+    /// Takes the words away when all that was written is that a limit is reached, so that
+    /// another account can still answer. With `why`, they must be the problem itself.
+    fn take_limit(&mut self, why: Option<&str>) -> Option<String> {
+        self.flush_pending();
+        let [Part::Text(text)] = self.m.parts.as_slice() else {
+            return None;
+        };
+        let text = text.trim().to_string();
+        let said = match why {
+            Some(why) => text.len() > 10 && why.starts_with("#quota") && why.contains(&text),
+            None => {
+                let lower = text.to_lowercase();
+                text.starts_with('⚠')
+                    && text.len() < 400
+                    && (lower.contains("reached") || lower.contains("exceeded"))
+            }
+        };
+        if !said || !pool::is_limit(&text) {
+            return None;
+        }
+        self.flush();
+        self.m.parts.clear();
+        self.size = 0;
+        self.changed = true;
+        let mut live = self.hub.live();
+        live.writing.insert(self.m.id.clone(), self.m.clone());
+        live.publish(Event::Message(self.m.clone()));
+        drop(live);
+        Some(text)
     }
 
     fn append(&mut self, thought: bool, voice: &str, text: &str) {

@@ -50,6 +50,11 @@ async function poolPrompt(s, text, last, update, write) {
   if (spent && login.includes(spent)) throw { code: -32003, message: 'Plan limit reached', data: { poolId: 'plan', meterId: 'five_hour', resetsAt: inHours(1) } };
   const worded = last.match(/worded-(\w+)/)?.[1];
   if (worded && login.includes(worded)) throw { code: -32603, message: 'You have hit your usage limit. Try again in 2 hours.' };
+  // Antigravity says it in an ordinary answer, Claude says it in an answer and as the problem.
+  const plain = last.match(/plainly-(\w+)/)?.[1];
+  if (plain && login.includes(plain)) { write('\n⚠ Individual quota reached. Please upgrade your subscription. Resets in 2h0m0s.\n'); return 'end_turn'; }
+  const twice = last.match(/twice-(\w+)/)?.[1];
+  if (twice && login.includes(twice)) { write("You've hit your weekly limit · resets 7am (UTC)"); throw { code: -32003, message: "You've hit your weekly limit · resets 7am (UTC)", data: { resetsAt: inHours(1) } }; }
   if (last.startsWith('/compact')) { s.used = 900; update({ sessionUpdate: 'usage_update', used: s.used, size: 200000 }); writeFileSync(`${kept}/compacted`, s.id); return 'end_turn'; }
   if (text.includes('<conversation>')) { write('"Ga door met stap twee"'); return 'end_turn'; }
   if (last.includes('half-')) { write('first words '); await wait(50); throw { code: -32003, message: 'Plan limit reached', data: { resetsAt: inHours(1) } }; }

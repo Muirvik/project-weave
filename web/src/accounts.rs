@@ -83,7 +83,7 @@ fn limits(w: Taltho, a: &Account) -> impl IntoView + use<> {
     let rest = a.resting.map(|until| {
         let why = match a.rest_why.as_str() {
             "limit" => t("Limiet bereikt", "Limit reached"),
-            "sign_in" => t("Opnieuw inloggen nodig", "Needs to sign in again"),
+            "sign_in" => t("De AI weigerde deze login", "The AI refused this login"),
             _ => t("Werkte net niet", "Did not work just now"),
         };
         format!(
@@ -713,8 +713,13 @@ fn account_row(w: crate::state::Taltho, a: Account) -> impl IntoView {
     let code = RwSignal::new(String::new());
     let busy = RwSignal::new(false);
     let pending = a.status == AccountStatus::Pending && a.kind == AccountKind::Login;
+    // The AI itself refused this login, so the word "connected" would be wrong.
+    let refused = a.status == AccountStatus::Connected && a.rest_why == "sign_in";
     let login_problem = a.status == AccountStatus::Problem && a.kind == AccountKind::Login;
     let status = match a.status {
+        AccountStatus::Connected if refused => {
+            t("Opnieuw inloggen nodig", "Needs to sign in again").to_string()
+        }
         AccountStatus::Connected => t("Verbonden", "Connected").to_string(),
         AccountStatus::Pending => t("Bezig met inloggen", "Logging in").to_string(),
         AccountStatus::Problem => t("Er is een probleem", "There is a problem").to_string(),

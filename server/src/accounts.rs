@@ -1230,7 +1230,21 @@ fn check_command(service: Service) -> Option<(&'static str, Vec<&'static str>)> 
             "opencode",
             vec!["auth", "list", "--format", "json", "--standalone"],
         )),
-        Service::Antigravity | Service::Qwen | Service::QwenTokenPlan => None,
+        Service::Antigravity => Some(("antigravity", vec!["login", "--status"])),
+        Service::Qwen | Service::QwenTokenPlan => None,
+    }
+}
+
+/// Antigravity moved its login to another file. A login from before gets that name too,
+/// and what the program renews later is found under it.
+fn both_names(service: Service, files: &mut BTreeMap<String, String>) {
+    const OLD: &str = ".gemini/antigravity-cli/antigravity-oauth-token-unified";
+    const NEW: &str = ".gemini/antigravity-cli/antigravity-oauth-token";
+    if service == Service::Antigravity
+        && !files.contains_key(NEW)
+        && let Some(data) = files.get(OLD).cloned()
+    {
+        files.insert(NEW.into(), data);
     }
 }
 
@@ -1271,6 +1285,19 @@ async fn run_check_command(service: Service, home: &Path) -> Result<(bool, Strin
     };
     let text = clean_command_output(&output.stdout, &output.stderr);
     Ok((output.status.success(), text))
+}
+
+/// What `antigravity login --status` says. It names the person, so its words stay here.
+fn antigravity_status(ok: bool, output: &str) -> Result<String, String> {
+    let lower = output.to_lowercase();
+    if lower.contains("not signed in") || lower.contains("not logged in") {
+        return Err("Antigravity reports that nobody is logged in".into());
+    }
+    if ok && lower.contains("signed in") {
+        return Ok("Antigravity confirmed the login with `antigravity login --status`.".into());
+    }
+    // An older program does not know the question. The first message shows whether it works.
+    Ok("Only the stored credential files were checked. This version of Antigravity gave no clear status; this does not prove the login works.".into())
 }
 
 fn clean_command_output(stdout: &[u8], stderr: &[u8]) -> String {
@@ -1403,10 +1430,11 @@ async fn check_payload(hub: &Hub, a: &mut Account, payload: Payload) -> Result<S
             }
             Ok("Only the stored key was checked. No service address was set, so the service itself was not asked; this does not prove the key works.".into())
         }
-        Payload::Files { files } => {
+        Payload::Files { mut files } => {
             if files.is_empty() {
                 return Err("the login is empty".into());
             }
+            both_names(a.service, &mut files);
             let mut bytes_map = BTreeMap::new();
             for (name, value) in &files {
                 let bytes = unb64(value)?;
@@ -1414,9 +1442,6 @@ async fn check_payload(hub: &Hub, a: &mut Account, payload: Payload) -> Result<S
                     return Err("the login is empty".into());
                 }
                 bytes_map.insert(name.clone(), bytes);
-            }
-            if a.service == Service::Antigravity {
-                return Ok("Only the stored credential files were checked. Antigravity has no separate status command, so the service itself was not asked; this does not prove the token works.".into());
             }
             let temp = hub.config.data.join("checks").join(random(6));
             make_private_dir(&temp)?;
@@ -1435,6 +1460,9 @@ async fn check_payload(hub: &Hub, a: &mut Account, payload: Payload) -> Result<S
             let _ = std::fs::remove_dir_all(&temp);
             let (ok, output) = result?;
             let trimmed = output.trim();
+            if a.service == Service::Antigravity {
+                return antigravity_status(ok, trimmed);
+            }
             if !ok {
                 let why = trimmed
                     .lines()
@@ -1992,6 +2020,7 @@ pub async fn prepare(
         {
             files.insert(".qwen/settings.json".into(), b64(json.as_bytes()));
         }
+        both_names(account.service, &mut files);
         if !files.is_empty() {
             if boxed {
                 boxes::put_login(&hub.config, run_key, &slot, &files)
@@ -2254,9 +2283,10 @@ pub async fn keep_login(hub: &Arc<Hub>, agent: &Agent, started: Option<(String, 
     if started.as_ref() != Some(&(account.id.clone(), account.generation)) {
         return;
     }
-    let Ok(Payload::Files { files }) = load_payload(hub, id) else {
+    let Ok(Payload::Files { mut files }) = load_payload(hub, id) else {
         return;
     };
+    both_names(account.service, &mut files);
     let boxed = hub.rights().ok() == Some(RightsMode::Shielded);
     let slot = login_slot(hub, agent_id, &account);
     let now_files = if boxed {
@@ -2303,6 +2333,35 @@ mod tests {
         assert_eq!(env_name(Service::Claude), "ANTHROPIC_API_KEY");
         assert_eq!(key_env(Service::Opencode, "anthropic"), "ANTHROPIC_API_KEY");
         assert_eq!(key_env(Service::Opencode, "openai"), "OPENAI_API_KEY");
+    }
+
+    #[test]
+    fn an_older_antigravity_login_gets_the_new_name_too() {
+        let old = ".gemini/antigravity-cli/antigravity-oauth-token-unified".to_string();
+        let new = ".gemini/antigravity-cli/antigravity-oauth-token".to_string();
+        let mut files = BTreeMap::from([(old.clone(), "b2xk".to_string())]);
+        both_names(Service::Codex, &mut files);
+        assert_eq!(files.len(), 1);
+        both_names(Service::Antigravity, &mut files);
+        assert_eq!(files[&new], "b2xk");
+        files.insert(new.clone(), "bmV3".into());
+        both_names(Service::Antigravity, &mut files);
+        assert_eq!((&*files[&old], &*files[&new]), ("b2xk", "bmV3"));
+    }
+
+    #[test]
+    fn the_antigravity_status_never_names_the_person() {
+        let told = antigravity_status(true, "Signed in as a@example.test (Google OAuth).");
+        assert!(
+            told.as_ref()
+                .is_ok_and(|t| t.contains("confirmed the login"))
+        );
+        assert!(!told.unwrap().contains("example"));
+        assert!(
+            antigravity_status(false, "Error: not signed in; run 'antigravity login'").is_err()
+        );
+        let old = antigravity_status(false, "error: unexpected argument '--status'");
+        assert!(old.is_ok_and(|t| t.starts_with("Only the stored credential files")));
     }
 
     #[test]

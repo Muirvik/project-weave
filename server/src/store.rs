@@ -139,6 +139,7 @@ impl Store {
         }
         db.execute_batch(&format!("PRAGMA user_version = {VERSION}"))
             .map_err(say)?;
+        restore_looks(&db).map_err(say)?;
         Ok(Store { db: Mutex::new(db) })
     }
 
@@ -176,10 +177,14 @@ impl Store {
     }
 
     pub fn drop_one<T: Kept>(&self, id: &str) -> R<bool> {
-        Ok(self
-            .db()
-            .execute(&format!("DELETE FROM {} WHERE id = ?1", T::TABLE), [id])?
-            > 0)
+        let db = self.db();
+        if T::TABLE == Agent::TABLE {
+            db.execute(
+                "DELETE FROM item WHERE kind = 'agent_look' AND id = ?1",
+                [id],
+            )?;
+        }
+        Ok(db.execute(&format!("DELETE FROM {} WHERE id = ?1", T::TABLE), [id])? > 0)
     }
 
     /// True when at least one secret or account is stored encrypted.
@@ -1190,7 +1195,38 @@ fn put<T: Kept>(db: &Connection, one: &T) -> R<()> {
         "INSERT INTO {0} (id, data) VALUES (?1, ?2) ON CONFLICT (id) DO UPDATE SET data = ?2",
         T::TABLE
     );
-    db.execute(&sql, params![one.id(), text(one)]).map(drop)
+    db.execute(&sql, params![one.id(), text(one)])?;
+    if T::TABLE == Agent::TABLE {
+        keep_looks(db, Some(one.id()))?;
+    }
+    Ok(())
+}
+
+/// Keeps a second copy of the figure and the hat. A server older than 0.6 drops those from an
+/// agent that it saves, and leaves this copy alone.
+fn keep_looks(db: &Connection, id: Option<&str>) -> R<()> {
+    db.execute(
+        "INSERT INTO item (kind, id, data)
+         SELECT 'agent_look', id, json_object('figure', data ->> 'figure', 'hat', COALESCE(data ->> 'hat', 'none'))
+         FROM agent WHERE data ->> 'figure' IS NOT NULL AND (?1 IS NULL OR id = ?1)
+         ON CONFLICT (kind, id) DO UPDATE SET data = excluded.data",
+        [id],
+    )
+    .map(drop)
+}
+
+/// Gives the figure and the hat back to agents that an older server saved. Something else
+/// that was put on there takes the place of the hat.
+fn restore_looks(db: &Connection) -> R<()> {
+    db.execute(
+        "UPDATE agent SET data = json_set(agent.data,
+             '$.figure', look.data ->> 'figure',
+             '$.hat', CASE WHEN COALESCE(agent.data ->> 'accessory', 'none') = 'none' THEN look.data ->> 'hat' ELSE 'none' END)
+         FROM item AS look
+         WHERE look.kind = 'agent_look' AND look.id = agent.id AND agent.data ->> 'figure' IS NULL",
+        [],
+    )?;
+    keep_looks(db, None)
 }
 
 fn add(db: &Connection, m: &Message) -> R<Option<i64>> {
@@ -1508,6 +1544,46 @@ mod tests {
             s.ensure_rights(RightsMode::Shielded).unwrap().as_deref(),
             Some("shielded")
         );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_figure_and_hat_survive_an_older_server() {
+        let dir = std::env::temp_dir().join(format!("taltho-looks-{}", crate::reply::random(6)));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("taltho.db");
+        let old = |id: &str, accessory: &str| {
+            // What 0.5.0 writes: it knows no figure and no hat.
+            Connection::open(&path)
+                .unwrap()
+                .execute(
+                    "UPDATE agent SET data = json_set(json_remove(data, '$.figure', '$.hat'), '$.accessory', ?2, '$.name', 'Later') WHERE id = ?1",
+                    [id, accessory],
+                )
+                .unwrap();
+        };
+        let look = |s: &Store, id: &str| {
+            let a = s.get::<Agent>(id).unwrap().unwrap();
+            (a.name, a.figure, a.hat, a.accessory)
+        };
+        {
+            let s = Store::open(&path).unwrap();
+            for id in ["a", "b", "c"] {
+                let data = format!(
+                    r#"{{"id":"{id}","name":"Bob","brain":"x","figure":"cat","hat":"cowboy"}}"#
+                );
+                s.put(&serde_json::from_str::<Agent>(&data).unwrap())
+                    .unwrap();
+            }
+            s.drop_one::<Agent>("c").unwrap();
+            assert_eq!(s.item_all("agent_look").unwrap().len(), 2);
+        }
+        old("a", "none");
+        old("b", "crown");
+        let s = Store::open(&path).unwrap();
+        use taltho_shared::{Accessory, Figure, Hat};
+        assert!(look(&s, "a") == ("Later".into(), Figure::Cat, Hat::Cowboy, Accessory::None));
+        assert!(look(&s, "b") == ("Later".into(), Figure::Cat, Hat::None, Accessory::Crown));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

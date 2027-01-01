@@ -40,3 +40,16 @@ For release checks, run `bash ios/build.sh --verify`. This requires both an iPho
 2. Open `ios/Taltho.xcodeproj` in Xcode, select the **Taltho** target > **Signing & Capabilities**, and choose your Apple ID (Personal Team or Apple Developer Team).
 3. Connect your iPhone or iPad over USB (or Wi-Fi debugging), select your iPhone as the run destination and press **Run** (`Cmd+R`).
 4. Note for remote access: if your public domain sits behind a login proxy (such as Authelia), connect over VPN/WireGuard to your local network address or allow `/api/hello`, `/api/pair`, `/api/login`, `/api/join`, `/api/setup`, `/api/logout`, `/ws`, `/files` and `/skills/import` through your proxy.
+
+### Keeping it working without Xcode
+
+An app signed with a free Apple account (Personal Team) stops opening after 7 days. Your Mac can renew it in time:
+
+```sh
+xcrun devicectl list devices          # the identifier of your iPhone or iPad
+sh ios/renew.sh --hourly DEVICE TEAM  # TEAM is the 10-character ID of your Apple team
+```
+
+From then on the Mac checks every hour. With fewer than 3 days left it builds the app again and installs it over the old one, so your server and sign-in stay. The Mac must be awake and unlocked at some moment in those days, and the device must be connected by cable or on the same Wi-Fi with Xcode's wireless debugging. If it does not work and there are fewer than 2 days left, the Mac shows a message.
+
+`sh ios/renew.sh --status` shows until when the app works, `--now` renews at once and `--stop` ends the checks.

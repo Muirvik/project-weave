@@ -290,6 +290,9 @@
       const unavailable = !docker.available || !docker.image;
       shielded.disabled = unavailable;
       $("shielded-pick").classList.toggle("disabled", unavailable);
+      // Never recommend what cannot be chosen here.
+      $("shielded-note").textContent = unavailable && !(docker.available && !docker.image)
+        ? tr("shieldedNote").replace(/^[^.]+\. /, "") : tr("shieldedNote");
       if (unavailable && shielded.checked) {
         shielded.checked = false;
       }

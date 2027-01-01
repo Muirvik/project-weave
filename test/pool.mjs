@@ -161,6 +161,14 @@ try {
     for (const id of order) await app.ask({ wake_account: { id } });
     const asked = await app.ask({ account_limits: { id: order[0] } });
     is(`${service}: limits on demand`, asked.account?.meters?.[0]?.used, 10);
+    for (const way of ['plainly', 'twice']) {
+      const c = await thread(agent);
+      const sat = who(await app.talk(c, 'whoami')).login;
+      const m = await app.talk(c, `${way}-${sat}`);
+      is(`${service}: a limit told ${way} hands over`, [m.state, text(m).includes('You said'), text(m).includes('⚠') || text(m).includes('weekly'), notice(m).startsWith('#failover')], ['done', true, false, true]);
+      is(`${service}: and ${way} it rests`, (await account(names[sat].id)).rest_why, 'limit');
+      await app.ask({ wake_account: { id: names[sat].id } });
+    }
   }
 
   // Keys of Qwen work the same.

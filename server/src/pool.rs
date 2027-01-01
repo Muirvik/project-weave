@@ -592,6 +592,9 @@ pub fn is_limit(text: &str) -> bool {
         "rate_limit",
         "ratelimit",
         "hit your limit",
+        "hit your weekly limit",
+        "hit your session limit",
+        "quota reached",
         "limit reached",
         "limit exceeded",
         "quota exceeded",
@@ -935,7 +938,13 @@ mod tests {
         assert!(is_limit("HTTP 429 Too Many Requests"));
         assert!(!is_limit("the model does not exist"));
         assert!(!is_limit("port 4290 is closed"));
+        assert!(is_limit("You've hit your weekly limit · resets 7am (UTC)"));
+        assert!(is_limit("⚠ Individual quota reached. Resets in 44h21m28s."));
         let end = |t: &str| limit_end(t, 0);
+        assert_eq!(
+            end("Individual quota reached. Resets in 44h21m28s."),
+            Some((44 * 3600 + 21 * 60 + 28) * 1000)
+        );
         assert_eq!(end("Try again in 2 hours 5 minutes."), Some(7_500_000));
         assert_eq!(end("resets in 1h30m"), Some(5_400_000));
         assert_eq!(end("retry after 45s"), Some(45_000));
