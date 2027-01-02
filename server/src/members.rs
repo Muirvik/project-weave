@@ -67,6 +67,7 @@ pub fn owner(hub: &Hub) -> Result<Member, Fault> {
         at: 0,
         active: true,
         allowed_agents: Vec::new(),
+        full_agents: Vec::new(),
         updated: 0,
     })
 }
@@ -112,6 +113,14 @@ pub fn name_for_chat(hub: &Hub, chat: &Chat) -> String {
         .and_then(|id| by_id(hub, id).ok().flatten())
         .map(|m| m.name)
         .unwrap_or_else(|| "Member".into())
+}
+
+/// The owner ticked full rights for this member and this agent.
+pub fn trusted(hub: &Hub, member: &str, agent: &str) -> bool {
+    by_id(hub, member)
+        .ok()
+        .flatten()
+        .is_some_and(|m| m.full_agents.iter().any(|a| a == agent))
 }
 
 pub fn is_member_chat(chat: &Chat) -> bool {
@@ -244,7 +253,7 @@ pub async fn save(hub: &Arc<Hub>, device: &str, edit: MemberEdit) -> Result<Memb
             return Err(Fault::Other("that agent has no access".into()));
         }
         if edit.active {
-            hub.member_chat_safe(agent)?;
+            hub.member_chat_safe(agent, edit.full_agents.contains(id))?;
         }
         if seen.insert(id.clone()) {
             allowed.push(id.clone());
@@ -277,6 +286,11 @@ pub async fn save(hub: &Arc<Hub>, device: &str, edit: MemberEdit) -> Result<Memb
     r.public.name = name;
     r.public.role = edit.role;
     r.public.active = edit.active;
+    r.public.full_agents = edit
+        .full_agents
+        .into_iter()
+        .filter(|a| allowed.contains(a))
+        .collect();
     r.public.allowed_agents = allowed;
     r.public.updated = now();
     db(hub.store.item_put(
@@ -440,6 +454,7 @@ pub async fn create_from_invite(
         at,
         active: true,
         allowed_agents: Vec::new(),
+        full_agents: Vec::new(),
         updated: at,
     };
     let r = MemberRecord {

@@ -587,7 +587,7 @@ pub async fn put_file(
 
 /// The status shown in the app for one agent. In full mode there is no box.
 pub async fn computer(hub: &Hub, agent: &str) -> Computer {
-    let mode = match hub.rights() {
+    let mode = match hub.rights_of(agent) {
         Ok(m) => m,
         Err(_) => {
             return Computer {

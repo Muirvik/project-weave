@@ -31,7 +31,7 @@ hash=$(cd "$out"/work && find . -type f | sort | xargs sha256sum | sha256sum | c
 mkdir "$out"/assets
 mv "$out"/work "$out"/assets/$hash
 cp static/icon* static/manifest.webmanifest "$out"/
-cp static/sw.js static/skill-library.json "$out"/
+cp static/sw.js static/skill-library.json static/agent-library.json "$out"/
 cp -R static/skills "$out"/skills
 sed "s/HASH/$hash/" static/index.html > "$out"/index.html
 [ "$profile" = quick ] || "${TALTHO_PACK:-$target/debug/taltho}" pack "$out"

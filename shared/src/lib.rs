@@ -151,6 +151,8 @@ data! {
         local_login: bool,
         /// Sudo on the real computer, only with full rights.
         sudo_mode: SudoMode,
+        /// On a server with rights per agent: this agent works outside its own computer.
+        full: bool,
         /// The main agent this subagent belongs to, when set.
         parent: Option<String>,
         /// Ordered backup models tried when the primary model fails.
@@ -343,6 +345,26 @@ data! {
     }
     /// A skill that is read but not added yet, from a file or the library.
     SkillPreview { name: String, description: String, body: String, source: String, files: u32, library: Option<usize> }
+    /// A ready agent in the marketplace, before it is added.
+    AgentOffer {
+        id: String,
+        name: String,
+        category: String,
+        author: String,
+        color: String,
+        accessory: Accessory,
+        summary: String,
+        job: String,
+        not_job: String,
+        /// Why it may not work fully, when that is so.
+        limit: String,
+        starters: Vec<String>,
+        needs: Vec<String>,
+        instructions: String,
+        skills: Vec<OfferPart>,
+        routines: Vec<OfferPart>,
+    }
+    OfferPart { name: String, description: String }
     /// What this device knows about phone notifications.
     PushState {
         /// Public VAPID key as base64url, for PushManager.subscribe.
@@ -661,10 +683,12 @@ data! {
     BillingView { settings: BillingSettings, usage: ProfileStats }
     Member {
         id: String, name: String, role: String, owner: bool, at: Time,
-        active: bool, allowed_agents: Vec<String>, updated: Time,
+        active: bool, allowed_agents: Vec<String>, full_agents: Vec<String>, updated: Time,
     }
     MemberEdit {
         id: String, name: String, role: String, active: bool, allowed_agents: Vec<String>,
+        /// Agents with full rights that this member may use all the same.
+        full_agents: Vec<String>,
     }
     MemoryReview { agent: String, turns: u32, memories: u32, due: bool, note: String }
     ProactiveRun { ran: bool, agent: String, chat: String, reason: String, at: Time }
@@ -712,6 +736,8 @@ pub struct Start {
     pub version: String,
     pub zone: String,
     pub rights: RightsMode,
+    /// Each agent has its own computer, except the ones that the owner gave full rights.
+    pub per_agent: bool,
     /// True when Taltho runs inside Docker, so full rights do not reach the host computer.
     pub container: bool,
     /// Whether a sudo password for the real computer is stored in the vault.
@@ -847,11 +873,12 @@ impl Serialize for Start {
     where
         S: serde::Serializer,
     {
-        let mut st = serializer.serialize_struct("Start", 20)?;
+        let mut st = serializer.serialize_struct("Start", 21)?;
         st.serialize_field("owner", &self.owner)?;
         st.serialize_field("version", &self.version)?;
         st.serialize_field("zone", &self.zone)?;
         st.serialize_field("rights", &self.rights)?;
+        st.serialize_field("per_agent", &self.per_agent)?;
         st.serialize_field("container", &self.container)?;
         st.serialize_field("sudo_set", &self.sudo_set)?;
         st.serialize_field("near", &self.near)?;
@@ -1361,6 +1388,11 @@ pub enum Ask {
     SetRights {
         mode: RightsMode,
     },
+    /// With full rights on the server: give each agent its own computer unless it has
+    /// full rights itself. Only the owner can ask this.
+    SetPerAgent {
+        on: bool,
+    },
     /// What the computer of this agent is doing, in shielded mode.
     Computer {
         agent: String,
@@ -1483,6 +1515,13 @@ pub enum Ask {
     SkillLibrary {
         query: String,
         source: Option<usize>,
+    },
+    /// The ready agents of the marketplace.
+    AgentLibrary,
+    /// Adds a ready agent with its skills, and its routines switched off.
+    AddLibraryAgent {
+        id: String,
+        brain: String,
     },
     /// Reads one skill of the library, without adding it.
     SkillLibraryPreview {
@@ -1736,6 +1775,7 @@ pub enum Answer {
     Skill(Skill),
     Library(LibraryResult),
     SkillPreview(SkillPreview),
+    AgentLibrary(Vec<AgentOffer>),
     PushState(PushState),
     PushResult(PushResult),
     Settings(Box<SettingsView>),
@@ -1768,6 +1808,9 @@ pub enum Answer {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Event {
+    PerAgent {
+        on: bool,
+    },
     Agent(Agent),
     AgentGone {
         id: String,

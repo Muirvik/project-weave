@@ -939,6 +939,22 @@ struct DevicesSecuritySettingsView: View {
                     .tint(store.serverRights == .full ? TalthoPalette.accent : TalthoPalette.surface2)
                     .disabled(store.serverRights == .full)
                 }
+
+                if store.serverRights == .full {
+                    Toggle(isOn: Binding(
+                        get: { store.serverPerAgent },
+                        set: { on in Task { _ = await store.runAction(.setPerAgent(on: on), successToast: l.t("Rechten veranderd.", "Rights changed.")) } }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(l.t("Elke agent een eigen computer", "A computer of its own for each agent"))
+                            Text(l.t("Aan: elke agent werkt apart, met internet. Volledige rechten zet je daarna per agent aan. Hiervoor zijn Docker en taltho boxes nodig.",
+                                     "On: each agent works apart, with internet. You then turn on full rights per agent. This needs Docker and taltho boxes."))
+                                .font(.caption)
+                                .foregroundStyle(TalthoPalette.faint)
+                        }
+                    }
+                    .tint(TalthoPalette.accentFill)
+                }
             }
             .listRowBackground(TalthoPalette.raised)
 

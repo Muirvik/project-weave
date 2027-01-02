@@ -269,6 +269,11 @@
     "Un code crée un compte sans agents. Vous partagez le code vous-même.",
     "Un código crea una cuenta sin agentes. Tú mismo compartes el código."
   ],
+  "A computer of its own for each agent": [
+    "Ein eigener Computer für jeden Agenten",
+    "Un ordinateur propre à chaque agent",
+    "Un ordenador propio para cada agente"
+  ],
   "A description is 1 to 300 characters.": [
     "Eine Beschreibung hat 1 bis 300 Zeichen.",
     "Une description compte de 1 à 300 caractères.",
@@ -873,6 +878,16 @@
     "Auch für andere Geräte in meinem Heimnetz",
     "Aussi pour les autres appareils de mon réseau domestique",
     "También para otros dispositivos de mi red doméstica"
+  ],
+  "Also with full rights": [
+    "Auch mit vollen Rechten",
+    "Aussi avec tous les droits",
+    "También con todos los permisos"
+  ],
+  "Also works with: ": [
+    "Funktioniert auch mit: ",
+    "Fonctionne aussi avec : ",
+    "También funciona con: "
   ],
   "Always allow": [
     "Immer erlauben",
@@ -1974,6 +1989,11 @@
     "Coach",
     "Entrenador"
   ],
+  "Coaching": [
+    "Coaching",
+    "Coaching",
+    "Coaching"
+  ],
   "Code": [
     "Code",
     "Code",
@@ -2969,6 +2989,11 @@
     "Chaque agent travaille séparément. Choisissez cette option si Docker et Taltho Boxes sont installés.",
     "Cada agente trabaja por separado. Elige esto si Docker y Taltho Boxes están instalados."
   ],
+  "Each member works with an agent in a separate computer of its own. If you tick an agent with full rights, that member can read and change everything on the server. A member who talks with an agent may be able to read its AI sign-in.": [
+    "Jedes Mitglied arbeitet mit einem Agenten in einem eigenen, getrennten Computer. Wenn du einen Agenten mit vollen Rechten anhakst, kann dieses Mitglied alles auf dem Server lesen und ändern. Ein Mitglied, das mit einem Agenten spricht, kann möglicherweise dessen KI-Anmeldung lesen.",
+    "Chaque membre travaille avec un agent dans un ordinateur séparé qui lui est propre. Si vous cochez un agent avec tous les droits, ce membre peut tout lire et tout modifier sur le serveur. Un membre qui parle avec un agent peut éventuellement lire sa connexion à l’IA.",
+    "Cada miembro trabaja con un agente en un ordenador propio y separado. Si marcas un agente con todos los permisos, ese miembro puede leer y cambiar todo en el servidor. Un miembro que habla con un agente quizá pueda leer su inicio de sesión de IA."
+  ],
   "Earlier": [
     "Früher",
     "Plus tôt",
@@ -3154,6 +3179,11 @@
     "Point d’accès joint, mais aucun modèle renvoyé. Ajoutez des modèles manuellement.",
     "Se alcanzó el punto de acceso, pero no devolvió modelos. Añádelos manualmente."
   ],
+  "Engineering": [
+    "Technik",
+    "Ingénierie",
+    "Ingeniería"
+  ],
   "Enter a full address, for example https://taltho.example.com": [
     "Gib eine vollständige Adresse ein, zum Beispiel https://taltho.example.com",
     "Saisissez une adresse complète, par exemple https://taltho.example.com",
@@ -3293,6 +3323,11 @@
     "Alle {0} Minuten",
     "Toutes les {0} minutes",
     "Cada {0} minutos"
+  ],
+  "Everyday": [
+    "Alltag",
+    "Quotidien",
+    "Día a día"
   ],
   "Everyone": [
     "Alle",
@@ -3613,6 +3648,11 @@
     "Von ",
     "De ",
     "De "
+  ],
+  "From the Hermes Agent catalog (MIT)": [
+    "Aus dem Katalog von Hermes Agent (MIT)",
+    "Du catalogue Hermes Agent (MIT)",
+    "Del catálogo de Hermes Agent (MIT)"
   ],
   "Full": [
     "Voll",
@@ -4313,6 +4353,11 @@
     "Skills lernen",
     "Apprendre des compétences",
     "Aprender habilidades"
+  ],
+  "Learning": [
+    "Lernen",
+    "Apprentissage",
+    "Aprendizaje"
   ],
   "Leave this blank to sign in normally. To get a code, open Settings and choose Pair a device on your other device. Keep your code private.": [
     "Lass das leer, um dich normal anzumelden. Für einen Code öffne auf deinem anderen Gerät die Einstellungen und wähle Gerät koppeln. Halte den Code geheim.",
@@ -5829,6 +5874,11 @@
     "Désactivé : impossible à choisir, et les agents ne peuvent pas répondre avec.",
     "Desactivado: no se puede elegir y los agentes no pueden responder con él."
   ],
+  "Off: this agent works in its own computer, with internet. On: it works directly on this computer and can use your files and programs.": [
+    "Aus: Dieser Agent arbeitet in einem eigenen Computer, mit Internet. Ein: Er arbeitet direkt auf diesem Computer und kann deine Dateien und Programme nutzen.",
+    "Désactivé : cet agent travaille dans son propre ordinateur, avec Internet. Activé : il travaille directement sur cet ordinateur et peut utiliser vos fichiers et programmes.",
+    "Desactivado: este agente trabaja en su propio ordenador, con internet. Activado: trabaja directamente en este ordenador y puede usar tus archivos y programas."
+  ],
   "Off: you get a question before the agent does something that needs permission.": [
     "Aus: Du wirst gefragt, bevor der Agent etwas tut, das eine Erlaubnis braucht.",
     "Désactivé : on vous demande avant que l’agent fasse une action soumise à autorisation.",
@@ -5898,6 +5948,11 @@
     "Am {0} schrieb {1}:",
     "Le {0}, {1} a écrit :",
     "El {0}, {1} escribió:"
+  ],
+  "On: each agent works apart, with internet. You then turn on full rights per agent. This needs Docker and taltho boxes.": [
+    "Ein: Jeder Agent arbeitet getrennt, mit Internet. Volle Rechte aktivierst du dann pro Agent. Dafür sind Docker und taltho boxes nötig.",
+    "Activé : chaque agent travaille à part, avec Internet. Vous activez ensuite tous les droits agent par agent. Cela nécessite Docker et taltho boxes.",
+    "Activado: cada agente trabaja por separado, con internet. Después activas todos los permisos agente por agente. Esto requiere Docker y taltho boxes."
   ],
   "Once": [
     "Einmal",
@@ -6158,6 +6213,11 @@
     "Öffnet deine eigene Google-Sitzung. Agenten erhalten keinen Zugriff.",
     "Ouvre votre propre session Google. Aucun accès n’est donné aux agents.",
     "Abre tu propia sesión de Google. Los agentes no reciben acceso."
+  ],
+  "Operations": [
+    "Organisation",
+    "Organisation",
+    "Organización"
   ],
   "Optional API key for experimental Gemini Live voice. Without a key, dictation still works through your browser.": [
     "Optionaler API-Schlüssel für die experimentelle Livestimme von Gemini. Ohne Schlüssel funktioniert das Diktieren weiterhin über deinen Browser.",
@@ -6689,6 +6749,11 @@
     "Traitement en cours",
     "Procesando"
   ],
+  "Product": [
+    "Produkt",
+    "Produit",
+    "Producto"
+  ],
   "Profile": [
     "Profil",
     "Profil",
@@ -6869,6 +6934,11 @@
     "Lisez vos e-mails et répondez-y avec l’aide d’un agent.",
     "Lee y responde tu correo con la ayuda de un agente."
   ],
+  "Read first": [
+    "Zuerst lesen",
+    "À lire d’abord",
+    "Leer primero"
+  ],
   "Read latest reply": [
     "Letzte Antwort vorlesen",
     "Lire la dernière réponse",
@@ -6893,6 +6963,11 @@
     "Liest nur den Serverstatus.",
     "Lit uniquement l’état du serveur.",
     "Solo lee el estado del servidor."
+  ],
+  "Ready-made agents": [
+    "Fertige Agenten",
+    "Agents prêts à l’emploi",
+    "Agentes listos para usar"
   ],
   "Recent": [
     "Zuletzt",
@@ -7124,6 +7199,11 @@
     "Relancer la recherche",
     "Volver a buscar"
   ],
+  "Research": [
+    "Recherche",
+    "Recherche",
+    "Investigación"
+  ],
   "Research and summarise": [
     "Recherchieren und zusammenfassen",
     "Rechercher et résumer",
@@ -7303,6 +7383,11 @@
     "Routinen",
     "Routines",
     "Rutinas"
+  ],
+  "Routines, off until you turn them on": [
+    "Routinen, aus bis du sie einschaltest",
+    "Routines, désactivées jusqu’à ce que vous les activiez",
+    "Rutinas, desactivadas hasta que las actives"
   ],
   "Rules for every agent": [
     "Regeln für jeden Agenten",
@@ -8133,6 +8218,11 @@
     "Abmeldung läuft...",
     "Déconnexion...",
     "Cerrando sesión..."
+  ],
+  "Simple agents": [
+    "Einfache Agenten",
+    "Agents simples",
+    "Agentes sencillos"
   ],
   "Single topics, each with its own conversation.": [
     "Einzelne Themen, jedes mit eigenem Gespräch.",
@@ -9829,6 +9919,11 @@
     "Réessayer",
     "Reintentar"
   ],
+  "Try asking": [
+    "Frag zum Beispiel",
+    "Essayez de demander",
+    "Prueba a preguntar"
+  ],
   "Try the step again": [
     "Schritt erneut versuchen",
     "Réessayer l’étape",
@@ -10629,6 +10724,11 @@
     "Avec un abonnement, c’est souvent la valeur de l’utilisation, pas ce que vous payez.",
     "Con una suscripción suele ser el valor del uso, no lo que pagas."
   ],
+  "With instructions, skills and routines. The texts are in English. Read them before you add an agent.": [
+    "Mit Anweisungen, Skills und Routinen. Die Texte sind auf Englisch. Lies sie, bevor du einen Agenten hinzufügst.",
+    "Avec instructions, compétences et routines. Les textes sont en anglais. Lisez-les avant d’ajouter un agent.",
+    "Con instrucciones, skills y rutinas. Los textos están en inglés. Léelos antes de añadir un agente."
+  ],
   "Without password": [
     "Ohne Passwort",
     "Sans mot de passe",
@@ -10638,6 +10738,11 @@
     "Zauberhut",
     "Chapeau de magicien",
     "Sombrero de mago"
+  ],
+  "Work": [
+    "Arbeit",
+    "Travail",
+    "Trabajo"
   ],
   "Work that an agent does by itself, at set times or when another program asks.": [
     "Arbeit, die ein Agent von selbst erledigt, zu festen Zeiten oder wenn ein anderes Programm es anfordert.",
@@ -11249,6 +11354,11 @@
     "en pause jusqu’à",
     "en pausa hasta"
   ],
+  "rights per agent need full rights for Taltho first": [
+    "Rechte pro Agent gehen erst, wenn Taltho volle Rechte hat",
+    "Les droits par agent nécessitent d’abord tous les droits pour Taltho",
+    "Los permisos por agente requieren primero todos los permisos para Taltho"
+  ],
   "secure connection failed": [
     "sichere Verbindung fehlgeschlagen",
     "échec de la connexion sécurisée",
@@ -11498,6 +11608,11 @@
     "diesen Agenten",
     "cet agent",
     "este agente"
+  ],
+  "this agent has full rights. Tick full rights for this member too, or turn full rights off for the agent": [
+    "Dieser Agent hat volle Rechte. Hake das auch für dieses Mitglied an oder schalte die vollen Rechte beim Agenten aus",
+    "Cet agent a tous les droits. Cochez-le aussi pour ce membre, ou désactivez tous les droits pour l’agent",
+    "Este agente tiene todos los permisos. Márcalo también para este miembro o desactiva todos los permisos del agente"
   ],
   "this agent may not use this SSH server": [
     "dieser Agent darf diesen SSH-Server nicht nutzen",

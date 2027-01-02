@@ -546,7 +546,7 @@ pub async fn test_server(hub: &Arc<Hub>, id: &str, agent_id: &str) -> Result<Str
             "the server key is not checked yet; fetch the key of the server first",
         ));
     }
-    let boxed = hub.rights()? == taltho_shared::RightsMode::Shielded;
+    let boxed = hub.rights_of(&agent.id)? == taltho_shared::RightsMode::Shielded;
     if boxed {
         boxes::prepare(hub, &agent.id, agent.network)
             .await

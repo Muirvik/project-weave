@@ -345,7 +345,20 @@ struct AgentEditorView: View {
             BackupModelsSection(agent: $agent)
 
             Section(l.t("Rechten en gedrag", "Permissions and behaviour")) {
-                if store.serverRights == .full {
+                if store.serverRights == .full && store.serverPerAgent {
+                    Toggle(isOn: $agent.full) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(l.t("Volledige rechten", "Full rights"))
+                            Text(l.t("Uit: deze agent werkt in een eigen computer, met internet. Aan: hij werkt rechtstreeks op deze computer en kan je bestanden en programma's gebruiken.",
+                                     "Off: this agent works in its own computer, with internet. On: it works directly on this computer and can use your files and programs."))
+                                .font(.caption)
+                                .foregroundStyle(TalthoPalette.faint)
+                        }
+                    }
+                    .tint(TalthoPalette.accentFill)
+                }
+
+                if store.serverRights == .full && (!store.serverPerAgent || agent.full) {
                     Picker(l.t("Sudo op deze computer", "Sudo on this computer"), selection: $agent.sudo_mode) {
                         Text(l.t("Nooit", "Never")).tag(SudoMode.never)
                         Text(l.t("Elke keer vragen", "Ask every time")).tag(SudoMode.ask)
@@ -371,7 +384,7 @@ struct AgentEditorView: View {
                 }
                 .tint(TalthoPalette.accentFill)
 
-                if store.serverRights == .shielded {
+                if store.serverRights == .shielded || (store.serverPerAgent && !agent.full) {
                     Toggle(isOn: $agent.network) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(l.t("Eigen netwerk open", "Own network open"))

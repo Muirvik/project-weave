@@ -1736,6 +1736,7 @@ mod tests {
                 at: 1,
                 active: true,
                 allowed_agents: vec!["a1".into()],
+                full_agents: Vec::new(),
                 updated: 1,
             },
             hash: "x".into(),

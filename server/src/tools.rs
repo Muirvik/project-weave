@@ -160,9 +160,13 @@ pub fn listen(hub: &Arc<Hub>) -> std::io::Result<()> {
         let path = socket(&hub.config.data);
         let folder = path.parent().expect("it has a folder");
         std::fs::create_dir_all(folder)?;
-        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700))?;
+        // A computer of its own mounts this folder, and its user seldom has the number of the
+        // user of Taltho. Others on this computer cannot pass the data folder, which is
+        // closed to them, and every request still needs the token of a running session.
+        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o711))?;
         let _ = std::fs::remove_file(&path);
         let door = UnixListener::bind(&path)?;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o666))?;
         let hub = hub.clone();
         let permits = Arc::new(Semaphore::new(TOOLS_AT_ONCE));
         tokio::spawn(async move {
@@ -484,6 +488,13 @@ async fn call(
             {
                 return Err("that agent is a subagent of another agent".into());
             }
+            // Otherwise an agent in its own computer could have the work done outside it.
+            if hub.per_agent()
+                && hub.rights_of(me).map_err(say)? == RightsMode::Shielded
+                && hub.rights_of(&who).map_err(say)? == RightsMode::Full
+            {
+                return Err("that agent has full rights, and an agent in its own computer cannot give it work".into());
+            }
             let (title, task) = (
                 trimmed(&text("title"), 80).map_err(say)?,
                 trimmed(&text("task"), 60_000).map_err(say)?,
@@ -671,7 +682,7 @@ async fn call(
         }
         "sudo" => {
             let command = trimmed(&text("command"), 4000).map_err(say)?;
-            if hub.rights().map_err(say)? != RightsMode::Full {
+            if hub.rights_of(me).map_err(say)? != RightsMode::Full {
                 return Err("sudo on the real computer is only available with full rights".into());
             }
             let agent: Agent = db(hub.store.get(me))

@@ -2287,7 +2287,7 @@ pub async fn keep_login(hub: &Arc<Hub>, agent: &Agent, started: Option<(String, 
         return;
     };
     both_names(account.service, &mut files);
-    let boxed = hub.rights().ok() == Some(RightsMode::Shielded);
+    let boxed = hub.rights_of(agent_id).ok() == Some(RightsMode::Shielded);
     let slot = login_slot(hub, agent_id, &account);
     let now_files = if boxed {
         match boxes::get_login(&hub.config, agent_id, &slot).await {

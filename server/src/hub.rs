@@ -36,6 +36,8 @@ pub struct Hub {
     pub sessions: tokio::sync::RwLock<()>,
     /// The bundled skill library, read once when first needed.
     pub library: OnceLock<Result<skills::Library, String>>,
+    /// The ready agents of the marketplace, read once when first needed.
+    pub agent_library: OnceLock<Result<crate::agent_library::Agents, String>>,
     /// VAPID tokens and push rate limits in memory.
     pub push_runtime: Mutex<push::Runtime>,
 }
@@ -260,6 +262,7 @@ impl Hub {
             probing: Default::default(),
             sessions: Default::default(),
             library: OnceLock::new(),
+            agent_library: OnceLock::new(),
             push_runtime: Mutex::new(push::Runtime::default()),
         };
         {
@@ -511,6 +514,24 @@ impl Hub {
         RightsMode::parse(&stored).ok_or_else(|| Fault::Other(RIGHTS_BAD.into()))
     }
 
+    pub fn per_agent(&self) -> bool {
+        matches!(self.store.setting("per_agent_rights"), Ok(Some(v)) if v == "1")
+    }
+
+    /// The rights that one agent works with. A shielded Taltho has no exceptions.
+    pub fn rights_of(&self, agent: &str) -> Result<RightsMode, Fault> {
+        let all = self.rights()?;
+        if all == RightsMode::Shielded || !self.per_agent() {
+            return Ok(all);
+        }
+        let full = db(self.store.get::<Agent>(agent))?.is_some_and(|a| a.full);
+        Ok(if full {
+            RightsMode::Full
+        } else {
+            RightsMode::Shielded
+        })
+    }
+
     pub fn folder(&self, agent: &str) -> PathBuf {
         self.config.data.join("agents").join(agent)
     }
@@ -612,10 +633,19 @@ impl Hub {
     }
 
     /// A member chat must not run with the owner's workspace or a provider shell in full rights.
-    pub fn member_chat_safe(&self, agent: &Agent) -> Result<(), Fault> {
-        let rights = self.rights()?;
+    /// `trusted` is true when the owner ticked full rights for this member and this agent.
+    pub fn member_chat_safe(&self, agent: &Agent, trusted: bool) -> Result<(), Fault> {
+        let rights = self.rights_of(&agent.id)?;
         if rights == RightsMode::Shielded {
             return Ok(());
+        }
+        if trusted && self.per_agent() && agent.full {
+            return Ok(());
+        }
+        if self.per_agent() {
+            return Err(Fault::Other(
+                "this agent has full rights. Tick full rights for this member too, or turn full rights off for the agent".into(),
+            ));
         }
         let brain = self.find_brain(&agent.brain).ok_or(Fault::NoBrain)?;
         if !brain.member_safe {
@@ -641,7 +671,11 @@ impl Hub {
         let chat = db(self.store.chat(chat))?.ok_or(Fault::Gone)?;
         for id in &chat.members {
             if let Some(agent) = db(self.store.get::<Agent>(id))? {
-                self.member_chat_safe(&agent)?;
+                let trusted = chat
+                    .people
+                    .first()
+                    .is_some_and(|m| crate::members::trusted(self, m, &agent.id));
+                self.member_chat_safe(&agent, trusted)?;
             }
         }
         Ok(())
@@ -841,6 +875,7 @@ impl Hub {
             let keep_figure = fields.get("figure").is_none();
             let keep_hat = fields.get("hat").is_none();
             let keep_persona = fields.get("persona").is_none();
+            let keep_full = fields.get("full").is_none();
             if keep_parent
                 || keep_backups
                 || keep_glow
@@ -848,6 +883,7 @@ impl Hub {
                 || keep_figure
                 || keep_hat
                 || keep_persona
+                || keep_full
             {
                 let previous =
                     db(self.store.get::<Agent>(&agent.id)).and_then(|v| v.ok_or(Fault::Gone));
@@ -861,6 +897,9 @@ impl Hub {
                         }
                         if keep_persona {
                             agent.persona = old.persona.clone();
+                        }
+                        if keep_full {
+                            agent.full = old.full;
                         }
                         if keep_glow {
                             agent.glow = old.glow;
@@ -1564,6 +1603,20 @@ impl Hub {
                     self, &query, source,
                 )));
             }
+            Ask::AgentLibrary => {
+                return Ok(Answer::AgentLibrary(crate::agent_library::offers(self)?));
+            }
+            Ask::AddLibraryAgent { id, brain } => {
+                let agent = crate::agent_library::add(self, &id, &brain).await?;
+                crate::settings::audit(
+                    self,
+                    "agent.library",
+                    &agent.name,
+                    "new",
+                    &format!("{id}; agent {}", agent.id),
+                )?;
+                return Ok(Answer::Agent(agent));
+            }
             Ask::SkillLibraryPreview { index } => {
                 // This can wait for GitHub, so it may not hold up the rest of Taltho.
                 let hub = self.clone();
@@ -1911,13 +1964,31 @@ impl Hub {
                 run::reset_all(self);
                 crate::settings::audit(self, "rights.change", "rights", old, mode.as_str())?;
             }
+            Ask::SetPerAgent { on } => {
+                if on {
+                    if self.rights()? != RightsMode::Full {
+                        return Err(Fault::Other(
+                            "rights per agent need full rights for Taltho first".into(),
+                        ));
+                    }
+                    boxes::image_id(&self.config)
+                        .await
+                        .map_err(|e| Fault::Other(format!("#box {e}")))?;
+                }
+                let old = if self.per_agent() { "on" } else { "off" };
+                db(self.store.set("per_agent_rights", on.then_some("1")))?;
+                self.live().publish(Event::PerAgent { on });
+                run::reset_all(self);
+                let new = if on { "on" } else { "off" };
+                crate::settings::audit(self, "rights.per_agent", "rights", old, new)?;
+            }
             Ask::Computer { agent } => {
                 db(self.store.get::<Agent>(&agent))?.ok_or(Fault::Gone)?;
                 return Ok(Answer::Computer(boxes::computer(self, &agent).await));
             }
             Ask::BoxRestart { agent } => {
                 let a = db(self.store.get::<Agent>(&agent))?.ok_or(Fault::Gone)?;
-                if self.rights()? != RightsMode::Shielded {
+                if self.rights_of(&agent)? != RightsMode::Shielded {
                     return Ok(Answer::Computer(boxes::computer(self, &agent).await));
                 }
                 run::reset_agent(self, &agent);
@@ -1933,7 +2004,7 @@ impl Hub {
             }
             Ask::BoxClear { agent } => {
                 db(self.store.get::<Agent>(&agent))?.ok_or(Fault::Gone)?;
-                if self.rights()? != RightsMode::Shielded {
+                if self.rights_of(&agent)? != RightsMode::Shielded {
                     return Ok(Answer::Computer(boxes::computer(self, &agent).await));
                 }
                 run::reset_agent(self, &agent);
@@ -2017,6 +2088,7 @@ impl Hub {
             version: env!("CARGO_PKG_VERSION").into(),
             zone: crate::settings::zone(self),
             rights: self.rights()?,
+            per_agent: self.per_agent(),
             container: self.config.rights.container,
             costs: if member.is_none() {
                 crate::pool::costs(self)
@@ -2323,6 +2395,14 @@ impl Hub {
         } else {
             a.parent = None;
         }
+        if self.per_agent() && !a.full {
+            // Its own computer has no use for these.
+            a.sudo_mode = SudoMode::Never;
+            a.local_login = false;
+            for fallback in &mut a.fallbacks {
+                fallback.local_login = false;
+            }
+        }
         if a.sudo_mode != SudoMode::Never && self.rights()? != RightsMode::Full {
             return Err(Fault::Other(
                 "sudo is only available with full rights".into(),
@@ -2455,7 +2535,7 @@ impl Hub {
         Ok(a)
     }
 
-    async fn delete_agent(&self, id: &str) -> Result<(), Fault> {
+    pub(crate) async fn delete_agent(&self, id: &str) -> Result<(), Fault> {
         db(self.store.get::<Agent>(id))?.ok_or(Fault::Gone)?;
         crate::settings::remove_agent_from_roles(self, id)?;
         let chats: Vec<Chat> = db(self.store.all::<Chat>())?
@@ -2951,6 +3031,7 @@ mod tests {
                 at: 1,
                 active: true,
                 allowed_agents: Vec::new(),
+                full_agents: Vec::new(),
                 updated: 1,
             },
             hash: "x".into(),
@@ -2967,6 +3048,7 @@ mod tests {
                 role: "member".into(),
                 active: true,
                 allowed_agents: vec!["a1".into()],
+                full_agents: Vec::new(),
             },
         )
         .await
@@ -2992,6 +3074,7 @@ mod tests {
                 role: "member".into(),
                 active: true,
                 allowed_agents: Vec::new(),
+                full_agents: Vec::new(),
             },
         )
         .await
@@ -3019,6 +3102,7 @@ mod tests {
                 role: "viewer".into(),
                 active: true,
                 allowed_agents: vec!["a1".into()],
+                full_agents: Vec::new(),
             },
         )
         .await
@@ -3033,12 +3117,49 @@ mod tests {
                 role: "member".into(),
                 active: true,
                 allowed_agents: vec!["a1".into()],
+                full_agents: Vec::new(),
             },
         )
         .await
         .unwrap();
         assert!(*stop2.borrow(), "role change must close the old socket");
         assert!(hub.live().apps.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn rights_per_agent_keep_every_agent_apart_unless_the_owner_says_otherwise() {
+        let dir = std::env::temp_dir().join(format!("taltho-rights-{}", crate::reply::random(8)));
+        let config = Config::parse(&format!(
+            "listen='127.0.0.1:1'\ndata='{}'\nweb='/w'\nzone='Europe/Amsterdam'\ntrusted_proxy='127.0.0.1'\n[[brain]]\nid='plain'\nname='Plain'\ncommand='true'\n",
+            dir.display()
+        ))
+        .unwrap();
+        std::fs::create_dir_all(&config.data).unwrap();
+        let store = Store::open(&config.data.join("taltho.db")).unwrap();
+        let hub = Hub::new(config, store).unwrap();
+        hub.store.set("rights_mode", Some("full")).unwrap();
+        let mut agent = Agent {
+            id: "a1".into(),
+            brain: "plain".into(),
+            ..Default::default()
+        };
+        hub.store.put(&agent).unwrap();
+        // Without the choice, full rights stay what they were.
+        assert_eq!(hub.rights_of("a1").unwrap(), RightsMode::Full);
+        hub.store.set("per_agent_rights", Some("1")).unwrap();
+        assert_eq!(hub.rights_of("a1").unwrap(), RightsMode::Shielded);
+        assert_eq!(hub.rights_of("unknown").unwrap(), RightsMode::Shielded);
+        assert!(hub.member_chat_safe(&agent, false).is_ok());
+        agent.full = true;
+        hub.store.put(&agent).unwrap();
+        assert_eq!(hub.rights_of("a1").unwrap(), RightsMode::Full);
+        assert!(hub.member_chat_safe(&agent, false).is_err());
+        assert!(hub.member_chat_safe(&agent, true).is_ok());
+        // A shielded Taltho has no exceptions.
+        hub.store.set("rights_mode", Some("shielded")).unwrap();
+        assert_eq!(hub.rights_of("a1").unwrap(), RightsMode::Shielded);
+        drop(hub);
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -3063,7 +3184,7 @@ mod tests {
         };
         hub.store.put(&plain).unwrap();
         assert!(
-            format!("{:?}", hub.member_chat_safe(&plain).unwrap_err())
+            format!("{:?}", hub.member_chat_safe(&plain, false).unwrap_err())
                 .contains("member chats are blocked")
         );
         let mut safe = Agent {
@@ -3072,17 +3193,21 @@ mod tests {
             brain: "safe".into(),
             ..Default::default()
         };
-        assert!(hub.member_chat_safe(&safe).is_ok());
+        assert!(hub.member_chat_safe(&safe, false).is_ok());
         safe.sudo_mode = SudoMode::Ask;
         assert!(
-            format!("{:?}", hub.member_chat_safe(&safe).unwrap_err()).contains("switch off sudo")
+            format!("{:?}", hub.member_chat_safe(&safe, false).unwrap_err())
+                .contains("switch off sudo")
         );
         safe.sudo_mode = SudoMode::Never;
         safe.local_login = true;
-        assert!(format!("{:?}", hub.member_chat_safe(&safe).unwrap_err()).contains("local login"));
+        assert!(
+            format!("{:?}", hub.member_chat_safe(&safe, false).unwrap_err())
+                .contains("local login")
+        );
         // Shielded mode uses a separate member computer instead of refusing.
         hub.store.set("rights_mode", Some("shielded")).unwrap();
-        assert!(hub.member_chat_safe(&plain).is_ok());
+        assert!(hub.member_chat_safe(&plain, false).is_ok());
         assert_ne!(hub.member_box_key("m1", "a1"), "a1");
         assert!(hub.member_folder("m1", "a1") != hub.folder("a1"));
         let _ = std::fs::remove_dir_all(dir);

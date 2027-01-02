@@ -51,23 +51,28 @@ export function members(c){
   const allowed=c.start.agents.filter(a=>c.s.roles.some(r=>r.agents.some(x=>x.agent===a.id&&['manage','chat'].includes(x.access))));
   const redraw=async msg=>{await c.write(msg);await c.write('settings',true)};
   const caution=t('Kies voor leden een afgeschermde agent. Bij volledige rechten staat de server alleen een expliciet veilig verklaard AI-programma toe, zonder lokale aanmelding of beheerdersrechten. Gebruik daar nooit een programma dat zelf bestanden kan lezen of opdrachten kan uitvoeren.','Choose an isolated agent. With full rights, the server only accepts a provider explicitly marked safe for members, without local sign-in or elevated privileges. Never mark a program safe if it can access files or run commands.');
+  const apart=t('Elk lid werkt met een agent in een eigen, afgeschermde computer. Vink je een agent met volledige rechten aan, dan kan dat lid alles op de server lezen en veranderen. De AI-aanmelding van een agent kan een lid die ermee praat mogelijk lezen.','Each member works with an agent in a separate computer of its own. If you tick an agent with full rights, that member can read and change everything on the server. A member who talks with an agent may be able to read its AI sign-in.');
+  const warning=v=>c.start.per_agent?apart:caution;
   const card=m=>{
     if(m.owner)return row(m.name,t('Eigenaar','Owner'),date(m.at));
     const title=m.name+' · '+(m.active?roleName(m.role):t('Inactief','Inactive'));
     const agents=selector(t('Toegang tot agents','Agent access'),names(allowed),m.allowed_agents);
+    // Only an agent with full rights of its own asks for a tick of its own.
+    const strong=c.start.per_agent?allowed.filter(a=>a.full):[];
+    const trusted=strong.length?selector(t('Ook met volledige rechten','Also with full rights'),names(strong),m.full_agents||[]):null;
     const f=fields(m,[['name',t('Naam','Name'),'text',null,{required:true,maxLength:80}],
-      ['role',t('Rol','Role'),roles],['active',t('Actief','Active'),'bool'],agents]);
+      ['role',t('Rol','Role'),roles],['active',t('Actief','Active'),'bool'],agents,...(trusted?[trusted]:[])]);
     const submit=()=>{
-      const values={...f.values(),id:m.id,allowed_agents:agents.values()};
+      const values={...f.values(),id:m.id,allowed_agents:agents.values(),full_agents:trusted?trusted.values():(m.full_agents||[])};
       const summary=[values.name,values.active?roleName(values.role):t('Toegang intrekken','Revoke access'),
         ...allowed.filter(a=>values.allowed_agents.includes(a.id)).map(a=>a.name)].join(' · ');
-      confirmChange(t('Toegang wijzigen','Change access'),values.active&&values.role==='member'&&values.allowed_agents.length?summary+'. '+caution:summary,()=>redraw({save_member:values}));
+      confirmChange(t('Toegang wijzigen','Change access'),values.active&&values.role==='member'&&values.allowed_agents.length?summary+'. '+warning(values):summary,()=>redraw({save_member:values}));
     };
     return group(title,form(saveLabel,submit,f.rows),button(remove,()=>confirmChange(t('Lid verwijderen','Delete member'),
       m.name+t(' verliest het account, de sessies en alle eigen chats.',' will lose the account, sessions and all personal chats.'),()=>redraw({delete_member:{id:m.id,confirm:true}})),'danger'));
   };
   return [actions(c.navlink('invites',t('Uitnodiging maken','Create invitation')),button(t('Vernieuwen','Refresh'),()=>c.write('settings',true))),
-    note(caution),
+    note(c.start.per_agent?apart:caution),
     filtered(t('Leden zoeken','Find members'),list.map(m=>[m.name,m]),card),c.navlink('roles',t('Agentrechten beheren','Agent permissions'))];
 }
 

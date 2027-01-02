@@ -57,6 +57,7 @@ final class AppStore: ObservableObject {
     @Published var serverVersion: String = ""
     @Published var serverZone: String = ""
     @Published var serverRights: RightsMode = .shielded
+    @Published var serverPerAgent = false
     @Published var serverContainer: Bool = false
     @Published var sudoSet: Bool = false
     @Published var nearAddress: String = ""
@@ -485,6 +486,7 @@ final class AppStore: ObservableObject {
         serverVersion = start.version
         serverZone = start.zone
         serverRights = start.rights
+        serverPerAgent = start.per_agent
         serverContainer = start.container
         sudoSet = start.sudo_set
         nearAddress = start.near
@@ -992,6 +994,8 @@ final class AppStore: ObservableObject {
         case .menu(let menu): sidebar = menu
         case .rights(let mode):
             serverRights = mode
+        case .perAgent(let on):
+            serverPerAgent = on
         case .account(let a):
             if let idx = accounts.firstIndex(where: { $0.id == a.id }) { accounts[idx] = a }
             else { accounts.append(a) }

@@ -3,6 +3,7 @@
 mod accounts;
 mod acp;
 mod activity;
+mod agent_library;
 mod agui;
 mod auth;
 mod before;

@@ -127,6 +127,7 @@ The script asks a few questions (Enter always picks the first answer):
 
 1. **Where?** Your own PC or a server.
 2. **Rights?** *Shielded*: each agent works in its own closed Docker computer. *Full*: the agents work directly on your computer, with your files and programs.
+   With full rights you can still give each agent its own computer and turn on full rights per agent (Settings, Devices and security). This needs Docker, the computer image and `taltho boxes`.
 3. **Reach?** Your own web address (https is automatic), your home network, or behind a web server you already have.
 
 Check your choices. Choose 1 to stop or 2 to install. Keep the setup link private. Open it to create the owner, connect an AI and make your first agent.
@@ -213,3 +214,11 @@ The desktop app is a separate crate in `desktop`. On Arch and CachyOS, name the 
 ## License
 
 [MIT](LICENSE)
+
+## Ready-made agents
+
+The marketplace has 13 ready agents with instructions, skills and paused routines, taken from
+the agent catalog of [Hermes Agent](https://github.com/NousResearch/hermes-agent) (MIT; some by
+Damon Gardenhire, MIT). Their licence texts are in `web/static/agent-library.json`, which
+`packaging/agent-library.py` builds from one fixed commit.
+

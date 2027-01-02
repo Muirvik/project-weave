@@ -1006,6 +1006,7 @@ private struct MemberEditorSheet: View {
     @State private var role: String = "viewer"
     @State private var active: Bool = true
     @State private var allowedAgents: Set<String> = []
+    @State private var fullAgents: Set<String> = []
     @State private var saving: Bool = false
     private var l: L10n { store.l10n }
 
@@ -1032,6 +1033,24 @@ private struct MemberEditorSheet: View {
                     }
                 }
                 .listRowBackground(TalthoPalette.raised)
+
+                if store.serverPerAgent && store.agents.contains(where: { $0.full && allowedAgents.contains($0.id) }) {
+                    Section {
+                        ForEach(store.agents.filter { $0.full && allowedAgents.contains($0.id) }) { a in
+                            Toggle(a.name, isOn: Binding(
+                                get: { fullAgents.contains(a.id) },
+                                set: { on in if on { fullAgents.insert(a.id) } else { fullAgents.remove(a.id) } }
+                            ))
+                            .tint(TalthoPalette.accentFill)
+                        }
+                    } header: {
+                        Text(l.t("Ook met volledige rechten", "Also with full rights"))
+                    } footer: {
+                        Text(l.t("Elk lid werkt met een agent in een eigen, afgeschermde computer. Vink je een agent met volledige rechten aan, dan kan dat lid alles op de server lezen en veranderen. De AI-aanmelding van een agent kan een lid die ermee praat mogelijk lezen.",
+                                 "Each member works with an agent in a separate computer of its own. If you tick an agent with full rights, that member can read and change everything on the server. A member who talks with an agent may be able to read its AI sign-in."))
+                    }
+                    .listRowBackground(TalthoPalette.raised)
+                }
             }
             .scrollContentBackground(.hidden)
             .background(TalthoPalette.bg.ignoresSafeArea())
@@ -1042,7 +1061,7 @@ private struct MemberEditorSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(l.t("Bewaar", "Save")) {
                         saving = true
-                        let edit = MemberEdit(id: member.id, name: name.trimmingCharacters(in: .whitespaces), role: role, active: active, allowed_agents: Array(allowedAgents))
+                        let edit = MemberEdit(id: member.id, name: name.trimmingCharacters(in: .whitespaces), role: role, active: active, allowed_agents: Array(allowedAgents), full_agents: Array(fullAgents.intersection(allowedAgents)))
                         Task {
                             defer { saving = false }
                             if await store.runAction(.saveMember(edit), successToast: l.t("Toegang gewijzigd", "Access updated")) != nil {
@@ -1059,6 +1078,7 @@ private struct MemberEditorSheet: View {
                 role = member.role
                 active = member.active
                 allowedAgents = Set(member.allowed_agents)
+                fullAgents = Set(member.full_agents ?? [])
             }
         }
     }

@@ -213,6 +213,8 @@ pub struct Taltho {
     pub about: RwSignal<Start>,
     /// Whether AI programs are shielded or run with full rights.
     pub rights: RwSignal<RightsMode>,
+    /// Each agent has its own computer unless it has full rights itself.
+    pub per_agent: RwSignal<bool>,
     pub agents: RwSignal<Vec<Agent>>,
     pub chats: RwSignal<Vec<Chat>>,
     pub brains: RwSignal<Vec<Brain>>,
@@ -277,6 +279,7 @@ impl Taltho {
             online: RwSignal::default(),
             about: RwSignal::default(),
             rights: RwSignal::default(),
+            per_agent: RwSignal::default(),
             agents: RwSignal::default(),
             chats: RwSignal::default(),
             brains: RwSignal::default(),
@@ -450,6 +453,7 @@ impl Taltho {
         self.questions.set(std::mem::take(&mut s.questions));
         self.working.set(std::mem::take(&mut s.working));
         self.rights.set(s.rights);
+        self.per_agent.set(s.per_agent);
         self.take_menu(std::mem::take(&mut s.menu));
         self.about.set(s);
         self.place
@@ -795,6 +799,7 @@ impl Taltho {
                 put(self.brains, b, |o| o.id == id);
             }
             Event::Rights { mode } => self.rights.set(mode),
+            Event::PerAgent { on } => self.per_agent.set(on),
             Event::Menu(menu) => self.take_menu(menu),
             Event::Account(a) => {
                 let id = a.id.clone();

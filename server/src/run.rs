@@ -1082,7 +1082,7 @@ async fn go(
     }
     let wanted = wanted(chat, agent);
     let rights = hub
-        .rights()
+        .rights_of(&agent.id)
         .map_err(|_| End::Failed(format!("#rights {RIGHTS_BAD}")))?;
     let image = if rights == RightsMode::Shielded {
         boxes::image_id(&hub.config)
@@ -1237,7 +1237,7 @@ async fn start(
         .tokens
         .insert(token.1.clone(), (chat.id.clone(), agent.id.clone()));
     let boxed = hub
-        .rights()
+        .rights_of(&agent.id)
         .map_err(|_| End::Failed(format!("#rights {RIGHTS_BAD}")))?
         == RightsMode::Shielded;
     let member_id = if crate::members::is_member_chat(chat) {
@@ -1247,7 +1247,10 @@ async fn start(
     };
     let member_chat = member_id.is_some();
     if member_chat {
-        hub.member_chat_safe(agent).map_err(|f| {
+        let trusted = member_id
+            .as_deref()
+            .is_some_and(|m| crate::members::trusted(hub, m, &agent.id));
+        hub.member_chat_safe(agent, trusted).map_err(|f| {
             End::Failed(match f {
                 Fault::Other(t) => t,
                 f => format!("{f:?}"),
@@ -1626,7 +1629,10 @@ async fn look(
     let account_id = account_id.filter(|a| *a != POOL);
     let made = hub.find_brain(id).ok_or(Fault::NoBrain)?;
     let _one = hub.probing.lock().await;
-    let boxed = hub.rights().map_err(|_| Fault::Other(RIGHTS_BAD.into()))? == RightsMode::Shielded;
+    let boxed = hub
+        .rights_of("probe")
+        .map_err(|_| Fault::Other(RIGHTS_BAD.into()))?
+        == RightsMode::Shielded;
     let probe_agent = format!("probe-{}", &sha(id.as_bytes())[..12]);
     let service = taltho_shared::Service::of_brain(id);
     // Prefer the explicitly chosen account when provided and matching this brain.
@@ -2089,7 +2095,7 @@ async fn lend(hub: &Hub, agent: &Agent, chat: &Chat, f: &File) -> Result<std::pa
         None
     };
     if hub
-        .rights()
+        .rights_of(&agent.id)
         .map_err(|_| End::Failed(format!("#rights {RIGHTS_BAD}")))?
         == RightsMode::Shielded
     {

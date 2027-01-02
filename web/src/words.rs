@@ -453,6 +453,12 @@ fn detail(text: &str) -> String {
         "an agent with subagents cannot become a subagent" => {
             "Een hoofdagent met sub-agents kan zelf geen sub-agent worden."
         }
+        "rights per agent need full rights for Taltho first" => {
+            "Rechten per agent kunnen pas als Taltho volledige rechten heeft."
+        }
+        "this agent has full rights. Tick full rights for this member too, or turn full rights off for the agent" => {
+            "Deze agent heeft volledige rechten. Vink dat ook voor dit lid aan, of zet volledige rechten bij de agent uit."
+        }
         "local login is only available with full rights" => {
             "Lokale aanmelding is alleen beschikbaar bij volledige rechten."
         }

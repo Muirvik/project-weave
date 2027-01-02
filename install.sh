@@ -890,7 +890,7 @@ move_in() (
       "No ha cambiado nada."
   PROJECT=${TALTHO_PROJECT:-taltho} OLD_TAG="" NET=""
   check_project
-  NEW_TAG=0.8.0-$(date +%Y%m%d%H%M%S%N)
+  NEW_TAG=0.9.0-$(date +%Y%m%d%H%M%S%N)
   if [ "$RIGHTS" = shielded ] || [ "$REACH" = domain ]; then need_docker; fi
   [ "${DOCKER[0]:-}" != sudo ] || lift=(sudo)
   if [ "$RIGHTS" = shielded ] && [ -n "$({ "${DOCKER[@]}" ps -aq --filter "label=com.docker.compose.project=$PROJECT"
@@ -1177,7 +1177,7 @@ install() {
       "Arrêté avant l’installation." \
       "Detenido antes de la instalación."; return 0; }
   fi
-  NEW_TAG=0.8.0-$(date +%Y%m%d%H%M%S%N)
+  NEW_TAG=0.9.0-$(date +%Y%m%d%H%M%S%N)
   if [ "$RIGHTS" = shielded ] || [ "$REACH" = domain ]; then need_docker; fi
   if [ "$RIGHTS" = shielded ] || [ "$REACH" = domain ]; then
     local existing volumes
@@ -1298,7 +1298,7 @@ recover_update() {
 
 update() (
   local before=$TAG older=$OLD_TAG swapping=0 started=0 copies
-  NEW_TAG=0.8.0-$(date +%Y%m%d%H%M%S%N)
+  NEW_TAG=0.9.0-$(date +%Y%m%d%H%M%S%N)
   fetch
   if [ "$RIGHTS" = shielded ]; then images; fi
   head_ "Bijwerken" "Updating" \

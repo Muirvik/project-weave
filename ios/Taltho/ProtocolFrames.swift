@@ -113,6 +113,7 @@ enum AnswerPayload: Decodable, Equatable, Sendable {
     case skill(Skill)
     case library(LibraryResult)
     case skillPreview(SkillPreview)
+    case agentLibrary([AgentOffer])
     case pushState(PushState)
     case pushResult(PushResult)
     case settings(SettingsSnapshot)
@@ -152,6 +153,7 @@ enum AnswerPayload: Decodable, Equatable, Sendable {
         case sshTest = "ssh_test"
         case secrets, skills, skill, library
         case skillPreview = "skill_preview"
+        case agentLibrary = "agent_library"
         case pushState = "push_state"
         case pushResult = "push_result"
         case settings
@@ -207,6 +209,7 @@ enum AnswerPayload: Decodable, Equatable, Sendable {
         else if let v = try c.decodeIfPresent(Skill.self, forKey: .skill) { self = .skill(v) }
         else if let v = try c.decodeIfPresent(LibraryResult.self, forKey: .library) { self = .library(v) }
         else if let v = try c.decodeIfPresent(SkillPreview.self, forKey: .skillPreview) { self = .skillPreview(v) }
+        else if let v = try c.decodeIfPresent([AgentOffer].self, forKey: .agentLibrary) { self = .agentLibrary(v) }
         else if let v = try c.decodeIfPresent(PushState.self, forKey: .pushState) { self = .pushState(v) }
         else if let v = try c.decodeIfPresent(PushResult.self, forKey: .pushResult) { self = .pushResult(v) }
         else if let v = try c.decodeIfPresent(SettingsSnapshot.self, forKey: .settings) { self = .settings(v) }
@@ -255,6 +258,7 @@ enum ServerEvent: Decodable, Equatable, Sendable {
     case brain(Brain)
     case menu(SidebarMenu)
     case rights(mode: RightsMode)
+    case perAgent(on: Bool)
     case account(Account)
     case accountGone(id: String)
     case fileGone(id: String)
@@ -271,6 +275,7 @@ enum ServerEvent: Decodable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case agent, chat, message, part, more, working, question, routine, brain, menu, rights, account, secret, skill
         case agentGone = "agent_gone"
+        case perAgent = "per_agent"
         case chatGone = "chat_gone"
         case questionGone = "question_gone"
         case routineGone = "routine_gone"
@@ -289,6 +294,7 @@ enum ServerEvent: Decodable, Equatable, Sendable {
     private struct MoreBody: Decodable { let chat: String; let message: String; let at: Int; let from: Int; let text: String }
     private struct WorkingBody: Decodable { let chat: String; let agent: String; let on: Bool }
     private struct RightsBody: Decodable { let mode: RightsMode }
+    private struct PerAgentEvent: Decodable { let on: Bool }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -307,6 +313,7 @@ enum ServerEvent: Decodable, Equatable, Sendable {
         else if let v = try c.decodeIfPresent(Brain.self, forKey: .brain) { self = .brain(v) }
         else if let v = try c.decodeIfPresent(SidebarMenu.self, forKey: .menu) { self = .menu(v) }
         else if let v = try c.decodeIfPresent(RightsBody.self, forKey: .rights) { self = .rights(mode: v.mode) }
+        else if let v = try c.decodeIfPresent(PerAgentEvent.self, forKey: .perAgent) { self = .perAgent(on: v.on) }
         else if let v = try c.decodeIfPresent(Account.self, forKey: .account) { self = .account(v) }
         else if let v = try c.decodeIfPresent(IdOnly.self, forKey: .accountGone) { self = .accountGone(id: v.id) }
         else if let v = try c.decodeIfPresent(IdOnly.self, forKey: .fileGone) { self = .fileGone(id: v.id) }
@@ -389,6 +396,7 @@ enum AskPayload: Encodable, Sendable {
     case dropDevice(id: String)
     case password(old: String, new: String)
     case setRights(mode: RightsMode)
+    case setPerAgent(on: Bool)
     case computer(agent: String)
     case boxRestart(agent: String)
     case boxClear(agent: String)
@@ -421,6 +429,8 @@ enum AskPayload: Encodable, Sendable {
     case deleteSkill(id: String)
     case skillLibrary(query: String, source: Int?)
     case skillLibraryPreview(index: Int)
+    case agentLibrary
+    case addLibraryAgent(id: String, brain: String)
     case keepProposal(id: String, accept: Bool)
     case pushState
     case setPushEnabled(on: Bool)
@@ -495,6 +505,7 @@ enum AskPayload: Encodable, Sendable {
         case runRoutine = "run_routine"
         case dropDevice = "drop_device"
         case setRights = "set_rights"
+        case setPerAgent = "set_per_agent"
         case boxRestart = "box_restart"
         case boxClear = "box_clear"
         case startAccountLogin = "start_account_login"
@@ -520,6 +531,7 @@ enum AskPayload: Encodable, Sendable {
         case deleteSkill = "delete_skill"
         case skillLibrary = "skill_library"
         case skillLibraryPreview = "skill_library_preview"
+        case addLibraryAgent = "add_library_agent"
         case keepProposal = "keep_proposal"
         case setPushEnabled = "set_push_enabled"
         case setNotifyText = "set_notify_text"
@@ -592,6 +604,7 @@ enum AskPayload: Encodable, Sendable {
     private struct TextBody: Encodable { let text: String }
     private struct PasswordBody: Encodable { let old: String; let new: String }
     private struct RightsBody: Encodable { let mode: RightsMode }
+    private struct OnBody: Encodable { let on: Bool }
     private struct AgentBody: Encodable { let agent: String }
     private struct StartLoginBody: Encodable { let service: AIService; let name: String }
     private struct AccountKeyBody: Encodable { let service: AIService; let name: String; let key: String; let base_url: String; let model: String; let models: [String]; let provider: String }
@@ -603,6 +616,9 @@ enum AskPayload: Encodable, Sendable {
     private struct HostPortBody: Encodable { let host: String; let port: UInt16 }
     private struct SshTestBody: Encodable { let id: String; let agent: String }
     private struct SaveSecretBody: Encodable { let id: String; let name: String; let value: String?; let agents: [String] }
+    private struct LibraryAgentBody: Encodable {
+        let id: String; let brain: String
+    }
     private struct SkillLibraryBody: Encodable {
         let query: String; let source: Int?
         func encode(to encoder: Encoder) throws {
@@ -614,7 +630,6 @@ enum AskPayload: Encodable, Sendable {
     }
     private struct IndexBody: Encodable { let index: Int }
     private struct KeepProposalBody: Encodable { let id: String; let accept: Bool }
-    private struct OnBody: Encodable { let on: Bool }
     private struct MuteChatBody: Encodable { let chat: String; let muted: Bool }
     private struct ViewingBody: Encodable {
         let chat: String?
@@ -663,6 +678,9 @@ enum AskPayload: Encodable, Sendable {
         case .skills: try unit("skills")
         case .pushState: try unit("push_state")
         case .testPush: try unit("test_push")
+        case .agentLibrary: try unit("agent_library")
+        case .addLibraryAgent(let id, let brain):
+            var c = encoder.container(keyedBy: CodingKeys.self); try c.encode(LibraryAgentBody(id: id, brain: brain), forKey: .addLibraryAgent)
         case .settings: try unit("settings")
         case .refreshProviders: try unit("refresh_providers")
         case .clearGeminiLiveKey: try unit("clear_gemini_live_key")
@@ -716,6 +734,8 @@ enum AskPayload: Encodable, Sendable {
             var c = encoder.container(keyedBy: CodingKeys.self); try c.encode(PasswordBody(old: old, new: new), forKey: .password)
         case .setRights(let mode):
             var c = encoder.container(keyedBy: CodingKeys.self); try c.encode(RightsBody(mode: mode), forKey: .setRights)
+        case .setPerAgent(let on):
+            var c = encoder.container(keyedBy: CodingKeys.self); try c.encode(OnBody(on: on), forKey: .setPerAgent)
         case .computer(let agent):
             var c = encoder.container(keyedBy: CodingKeys.self); try c.encode(AgentBody(agent: agent), forKey: .computer)
         case .boxRestart(let agent):
@@ -1284,6 +1304,8 @@ enum ServerWords {
         case "an agent cannot be its own subagent": return l.t("Een agent kan geen sub-agent van zichzelf zijn.", text)
         case "subagents can only belong to a main agent": return l.t("Een sub-agent kan alleen onder een hoofdagent hangen.", text)
         case "an agent with subagents cannot become a subagent": return l.t("Een hoofdagent met sub-agents kan zelf geen sub-agent worden.", text)
+        case "rights per agent need full rights for Taltho first": return l.t("Rechten per agent kunnen pas als Taltho volledige rechten heeft.", text)
+        case "this agent has full rights. Tick full rights for this member too, or turn full rights off for the agent": return l.t("Deze agent heeft volledige rechten. Vink dat ook voor dit lid aan, of zet volledige rechten bij de agent uit.", text)
         case "local login is only available with full rights": return l.t("Lokale aanmelding is alleen beschikbaar bij volledige rechten.", text)
         case "that agent is a subagent of another agent": return l.t("Die agent is een sub-agent van een andere agent.", text)
         case "a subagent cannot start another thread": return l.t("Een sub-agent kan zelf geen nieuwe thread starten.", text)

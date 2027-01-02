@@ -364,7 +364,7 @@ struct AgentModel: Codable, Equatable, Sendable {
 struct Agent: Codable, Identifiable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case id, name, color, glow, accessory, figure, hat, role, persona, instructions, brain, options, trust, network
-        case account, local_login, sudo_mode, parent, fallbacks, at
+        case account, local_login, sudo_mode, full, parent, fallbacks, at
     }
 
     var id: String
@@ -384,6 +384,7 @@ struct Agent: Codable, Identifiable, Equatable, Sendable {
     var account: String?
     var local_login: Bool
     var sudo_mode: SudoMode
+    var full: Bool
     var parent: String?
     var fallbacks: [AgentModel]
     var at: Int64
@@ -406,6 +407,7 @@ struct Agent: Codable, Identifiable, Equatable, Sendable {
         account: String? = nil,
         local_login: Bool = false,
         sudo_mode: SudoMode = .never,
+        full: Bool = false,
         parent: String? = nil,
         fallbacks: [AgentModel] = [],
         at: Int64 = 0
@@ -427,6 +429,7 @@ struct Agent: Codable, Identifiable, Equatable, Sendable {
         self.account = account
         self.local_login = local_login
         self.sudo_mode = sudo_mode
+        self.full = full
         self.parent = parent
         self.fallbacks = fallbacks
         self.at = at
@@ -451,6 +454,7 @@ struct Agent: Codable, Identifiable, Equatable, Sendable {
         account = try c.decodeIfPresent(String.self, forKey: .account)
         local_login = try c.decodeIfPresent(Bool.self, forKey: .local_login) ?? false
         sudo_mode = try c.decodeIfPresent(SudoMode.self, forKey: .sudo_mode) ?? .never
+        full = try c.decodeIfPresent(Bool.self, forKey: .full) ?? false
         parent = try c.decodeIfPresent(String.self, forKey: .parent)
         fallbacks = try c.decodeIfPresent([AgentModel].self, forKey: .fallbacks) ?? []
         at = try c.decodeIfPresent(Int64.self, forKey: .at) ?? 0
@@ -476,6 +480,7 @@ struct Agent: Codable, Identifiable, Equatable, Sendable {
         try c.encode(account, forKey: .account)
         try c.encode(local_login, forKey: .local_login)
         try c.encode(sudo_mode, forKey: .sudo_mode)
+        try c.encode(full, forKey: .full)
         try c.encode(parent, forKey: .parent)
         try c.encode(fallbacks, forKey: .fallbacks)
         try c.encode(at, forKey: .at)
@@ -1128,6 +1133,29 @@ struct LibraryResult: Codable, Equatable, Sendable {
     }
 }
 
+struct OfferPart: Decodable, Equatable, Sendable {
+    let name: String
+    let description: String
+}
+
+/// A ready agent in the marketplace, before it is added.
+struct AgentOffer: Decodable, Equatable, Sendable, Identifiable {
+    let id: String
+    let name: String
+    let category: String
+    let color: String
+    let accessory: Accessory
+    let summary: String
+    let job: String
+    let not_job: String
+    let limit: String
+    let starters: [String]
+    let needs: [String]
+    let instructions: String
+    let skills: [OfferPart]
+    let routines: [OfferPart]
+}
+
 struct SkillPreview: Codable, Equatable, Sendable {
     let name: String
     let description: String
@@ -1665,6 +1693,7 @@ struct Member: Codable, Identifiable, Equatable, Sendable {
     var at: Int64 = 0
     var active: Bool = true
     var allowed_agents: [String] = []
+    var full_agents: [String]? = nil
     var updated: Int64 = 0
 }
 
@@ -1674,6 +1703,7 @@ struct MemberEdit: Codable, Equatable, Sendable {
     var role: String
     var active: Bool
     var allowed_agents: [String]
+    var full_agents: [String] = []
 }
 
 struct MemoryReview: Codable, Equatable, Sendable {
@@ -1928,6 +1958,7 @@ struct StartPayload: Codable, Equatable, Sendable {
     let version: String
     let zone: String
     let rights: RightsMode
+    let per_agent: Bool
     let container: Bool
     let sudo_set: Bool
     let near: String
@@ -1951,6 +1982,7 @@ struct StartPayload: Codable, Equatable, Sendable {
         version = try c.decodeIfPresent(String.self, forKey: .version) ?? ""
         zone = try c.decodeIfPresent(String.self, forKey: .zone) ?? ""
         rights = try c.decodeIfPresent(RightsMode.self, forKey: .rights) ?? .shielded
+        per_agent = try c.decodeIfPresent(Bool.self, forKey: .per_agent) ?? false
         container = try c.decodeIfPresent(Bool.self, forKey: .container) ?? false
         sudo_set = try c.decodeIfPresent(Bool.self, forKey: .sudo_set) ?? false
         near = try c.decodeIfPresent(String.self, forKey: .near) ?? ""

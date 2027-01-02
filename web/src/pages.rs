@@ -188,8 +188,11 @@ pub fn AgentPage(id: String) -> impl IntoView {
             box_busy.try_set(false);
         });
     };
+    // What this agent works with, as it is filled in now.
+    let full =
+        move || w.rights.get() == RightsMode::Full && (!w.per_agent.get() || a.with(|a| a.full));
     Effect::new(move |_| {
-        if w.online.get() && w.rights.get() == RightsMode::Shielded {
+        if w.online.get() && (w.rights.get() == RightsMode::Shielded || w.per_agent.get()) {
             refresh_box();
         }
     });
@@ -259,10 +262,8 @@ pub fn AgentPage(id: String) -> impl IntoView {
     // One choice for the AI and the login it uses, so nobody has to pick the same thing twice.
     let choice = Memo::new(move |_| a.with(Choice::of));
     let choices = Memo::new(move |_| {
-        w.brains.with(|b| {
-            w.accounts
-                .with(|l| ai_choices(b, l, w.rights.get() == RightsMode::Full, &choice.get()))
-        })
+        w.brains
+            .with(|b| w.accounts.with(|l| ai_choices(b, l, full(), &choice.get())))
     });
     let touched = StoredValue::new(false);
     let take = move |value: &str| {
@@ -539,7 +540,7 @@ pub fn AgentPage(id: String) -> impl IntoView {
                                 let fb_choices = Memo::new(move |_| {
                                     w.brains.with(|b| {
                                         w.accounts.with(|l| {
-                                            ai_choices(b, l, w.rights.get() == RightsMode::Full, &fb_choice.get())
+                                            ai_choices(b, l, full(), &fb_choice.get())
                                         })
                                     })
                                 });
@@ -646,7 +647,13 @@ pub fn AgentPage(id: String) -> impl IntoView {
                         </div>
                     </Show>
                 </div>
-                <Show when=move || w.rights.get() == RightsMode::Full>
+                <Show when=move || w.rights.get() == RightsMode::Full && w.per_agent.get()>
+                    <label class="switch">
+                        <span>{t("Volledige rechten", "Full rights")}<small>{t("Uit: deze agent werkt in een eigen computer, met internet. Aan: hij werkt rechtstreeks op deze computer en kan je bestanden en programma's gebruiken.", "Off: this agent works in its own computer, with internet. On: it works directly on this computer and can use your files and programs.")}</small></span>
+                        <input type="checkbox" role="switch" prop:checked=move || a.with(|a| a.full) on:change=move |e| a.update(|a| a.full = event_target_checked(&e)) />
+                    </label>
+                </Show>
+                <Show when=full>
                     <label class="field"><span>{t("Sudo op deze computer", "Sudo on this computer")}</span>
                         <select on:change=move |e| a.update(|a| a.sudo_mode = match event_target_value(&e).as_str() {
                             "ask" => SudoMode::Ask,
@@ -664,7 +671,7 @@ pub fn AgentPage(id: String) -> impl IntoView {
                     <span>{t("Mag alles zonder te vragen", "May do everything without asking")}<small>{t("Uit: je krijgt een vraag voordat de agent iets uitvoert dat toestemming nodig heeft.", "Off: you get a question before the agent does something that needs permission.")}</small></span>
                     <input type="checkbox" role="switch" prop:checked=move || a.with(|a| a.trust == Trust::Allow) on:change=move |e| a.update(|a| a.trust = if event_target_checked(&e) { Trust::Allow } else { Trust::Ask }) />
                 </label>
-                <Show when=move || w.rights.get() == RightsMode::Shielded>
+                <Show when=move || !full()>
                     <label class="switch">
                         <span>{t("Eigen netwerk open", "Own network open")}<small>{t("Standaard dicht: alleen internet. Open geeft toegang tot je eigen netwerk en andere open computers.", "Closed by default: internet only. Open gives access to your own network and other open computers.")}</small></span>
                         <input type="checkbox" role="switch" prop:checked=move || a.with(|a| a.network) on:change=move |e| a.update(|a| a.network = event_target_checked(&e)) />
@@ -682,7 +689,7 @@ pub fn AgentPage(id: String) -> impl IntoView {
                     <button class="main" disabled=saving>{if new { t("Maak agent", "Make agent") } else { t("Bewaar", "Save") }}</button>
                 </div>
             </form>
-            {move || match w.rights.get() {
+            {move || match if full() { RightsMode::Full } else { RightsMode::Shielded } {
                 RightsMode::Full => view! {
                     <div class="form">
                         <h2>{t("Rechten", "Rights")}</h2>
@@ -1473,6 +1480,19 @@ pub fn SettingsPage() -> impl IntoView {
             changing_rights.try_set(false);
         });
     };
+    let put_per_agent = move |on: bool| {
+        if changing_rights.get_untracked() {
+            return;
+        }
+        changing_rights.set(true);
+        spawn_local(async move {
+            if w.ask(Ask::SetPerAgent { on }).await.is_some() {
+                w.per_agent.try_set(on);
+                w.say(t("Rechten zijn veranderd.", "Rights changed."));
+            }
+            changing_rights.try_set(false);
+        });
+    };
     let set_shielded = move || put_rights(RightsMode::Shielded);
     let set_full = move || put_rights(RightsMode::Full);
     view! {
@@ -1501,6 +1521,17 @@ pub fn SettingsPage() -> impl IntoView {
                         view! { <button type="button" class="main" aria-pressed="true" disabled=true>{t("Volledige rechten", "Full rights")}</button> }.into_any()
                     }}
                 </div>
+                <Show when=move || w.rights.get() == RightsMode::Full>
+                    <label class="switch">
+                        <span>{t("Elke agent een eigen computer", "A computer of its own for each agent")}<small>{t("Aan: elke agent werkt apart, met internet. Volledige rechten zet je daarna per agent aan. Hiervoor zijn Docker en taltho boxes nodig.", "On: each agent works apart, with internet. You then turn on full rights per agent. This needs Docker and taltho boxes.")}</small></span>
+                        <input type="checkbox" role="switch" prop:checked=move || w.per_agent.get() disabled=move || changing_rights.get() on:change=move |e| {
+                            let on = event_target_checked(&e);
+                            // It shows the new choice only when the server took it.
+                            event_target::<web_sys::HtmlInputElement>(&e).set_checked(!on);
+                            put_per_agent(on);
+                        } />
+                    </label>
+                </Show>
                 <p class="hint">{t("De eigenaar kan dit altijd wijzigen. Agents, gasten en ingevoerde gegevens kunnen het nooit.", "The owner can always change this. Agents, guests and imported data can never change it.")}</p>
             </div>
             <a class="button" href="/settings/preferences">{t("Taal en uiterlijk", "Language and appearance")}</a>

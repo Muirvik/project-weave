@@ -277,6 +277,8 @@ struct MarketplaceView: View {
     @State private var result: LibraryResult?
     @State private var draft: FlowDraft?
     @State private var reading: SkillPreview?
+    @State private var ready: [AgentOffer] = []
+    @State private var offer: AgentOffer?
     @State private var busy = false
     private var l: L10n { store.l10n }
 
@@ -293,7 +295,24 @@ struct MarketplaceView: View {
         let have = Set(store.skills.map { $0.name.lowercased() })
         List {
             if search.isEmpty {
-                Section(l.t("Agents", "Agents")) {
+                if !ready.isEmpty {
+                    Section {
+                        ForEach(ready) { o in
+                            Button { offer = o } label: {
+                                HStack(spacing: 12) {
+                                    AgentFaceView(agent: face(o), size: 36)
+                                    PageRow(name: o.name, below: category(o.category) + " · " + o.summary, side: store.agents.contains { $0.name.caseInsensitiveCompare(o.name) == .orderedSame } ? l.t("Toegevoegd", "Added") : "")
+                                }
+                            }
+                            .listRowBackground(TalthoPalette.raised)
+                        }
+                    } header: {
+                        Text(l.t("Kant-en-klare agents", "Ready-made agents"))
+                    } footer: {
+                        Text(l.t("Met instructies, skills en routines. De teksten zijn Engels. Lees ze voordat je een agent toevoegt.", "With instructions, skills and routines. The texts are in English. Read them before you add an agent."))
+                    }
+                }
+                Section(l.t("Eenvoudige agents", "Simple agents")) {
                     ForEach(people, id: \.name) { p in
                         HStack(spacing: 12) {
                             AgentFaceView(agent: p, size: 36)
@@ -335,9 +354,86 @@ struct MarketplaceView: View {
             guard !Task.isCancelled else { return }
             if case .library(let r) = try? await store.askRaw(.skillLibrary(query: search.trimmingCharacters(in: .whitespaces), source: nil)), !Task.isCancelled { result = r }
         }
+        .task {
+            if case .agentLibrary(let list) = try? await store.askRaw(.agentLibrary) { ready = list }
+        }
+        .sheet(item: $offer) { o in offerSheet(o) }
         .sheet(item: $draft) { d in FlowEditor(flow: d.flow) { choose(.workflows) } }
         .sheet(isPresented: Binding(get: { reading != nil }, set: { if !$0 { reading = nil } })) {
             if let p = reading { sheet(p) }
+        }
+    }
+
+    private func face(_ o: AgentOffer) -> Agent {
+        Agent(name: o.name, color: o.color, accessory: o.accessory)
+    }
+
+    private func category(_ id: String) -> String {
+        switch id {
+        case "coaching": return l.t("Coaching", "Coaching")
+        case "engineering": return l.t("Techniek", "Engineering")
+        case "everyday": return l.t("Dagelijks", "Everyday")
+        case "learning": return l.t("Leren", "Learning")
+        case "operations": return l.t("Organisatie", "Operations")
+        case "product": return l.t("Product", "Product")
+        case "research": return l.t("Onderzoek", "Research")
+        case "work": return l.t("Werk", "Work")
+        default: return id
+        }
+    }
+
+    private func take(_ o: AgentOffer) {
+        let brain = (store.brains.first { $0.problem.isEmpty } ?? store.brains.first)?.id ?? ""
+        busy = true
+        Task {
+            if case .agent(let made) = await store.runAction(.addLibraryAgent(id: o.id, brain: brain)) {
+                await store.loadSkills()
+                store.showToast(made.name + l.t(" is toegevoegd.", " was added."))
+                offer = nil
+                choose(.agents)
+            }
+            busy = false
+        }
+    }
+
+    @ViewBuilder
+    private func block(_ title: String, _ lines: [String]) -> some View {
+        if !lines.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title).font(.headline)
+                ForEach(lines, id: \.self) { Text("• " + $0).font(.subheadline) }
+            }
+        }
+    }
+
+    private func offerSheet(_ o: AgentOffer) -> some View {
+        let parts: ([OfferPart]) -> [String] = { $0.map { $0.description.isEmpty ? $0.name : $0.name + ": " + $0.description } }
+        return NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Hint(o.summary)
+                    if !o.job.isEmpty { Text(o.job) }
+                    if !o.not_job.isEmpty { Text(o.not_job) }
+                    if !o.limit.isEmpty { Text(o.limit).bold() }
+                    if !o.needs.isEmpty { Hint(l.t("Werkt ook met: ", "Also works with: ") + o.needs.joined(separator: ", ")) }
+                    block(l.t("Probeer te vragen", "Try asking"), o.starters)
+                    block(l.t("Skills", "Skills"), parts(o.skills))
+                    block(l.t("Routines, uit tot jij ze aanzet", "Routines, off until you turn them on"), parts(o.routines))
+                    DisclosureGroup(l.t("Instructies", "Instructions")) {
+                        Text(o.instructions).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+            }
+            .modifier(PageLook(title: o.name))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(l.t("Sluiten", "Close")) { offer = nil } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(l.t("Toevoegen", "Add")) { take(o) }.disabled(busy || store.brains.isEmpty)
+                }
+            }
         }
     }
 

@@ -120,6 +120,30 @@ export async function workflows(c){
     past.length?section(t('Eerder','Earlier'),past.map(run)):null];
 }
 
+const category=id=>({coaching:t('Coaching','Coaching'),engineering:t('Techniek','Engineering'),everyday:t('Dagelijks','Everyday'),learning:t('Leren','Learning'),operations:t('Organisatie','Operations'),product:t('Product','Product'),research:t('Onderzoek','Research'),work:t('Werk','Work')})[id]||id;
+
+/// A ready agent with what it brings: shown first, added with one button.
+function offered(o,have,brain){
+  const box=div('set-list');
+  const block=(title,list)=>list.length?[el('h3',{},title),el('ul',{},list.map(x=>el('li',{},x)))]:null;
+  const parts=list=>list.map(p=>p.description?p.name+': '+p.description:p.name);
+  const show=()=>box.replaceChildren(...[
+    o.job?note(o.job):null,o.not_job?note(o.not_job):null,
+    o.limit?el('p',{class:'hint'},el('b',{},o.limit)):null,
+    o.needs.length?note(t('Werkt ook met: ','Also works with: ')+o.needs.join(', ')):null,
+    block(t('Probeer te vragen','Try asking'),o.starters),
+    block(t('Skills','Skills'),parts(o.skills)),
+    block(t('Routines, uit tot jij ze aanzet','Routines, off until you turn them on'),parts(o.routines)),
+    el('details',{},el('summary',{},t('Instructies','Instructions')),el('pre',{class:'output'},o.instructions)),
+    actions(brain?button(t('Toevoegen','Add'),async()=>{
+      const {agent:a}=await ask({add_library_agent:{id:o.id,brain}});
+      go('/agent/'+encodeURIComponent(a.id));
+    },'main'):null,button(t('Sluiten','Close'),()=>box.replaceChildren()))
+  ].flat().filter(Boolean));
+  const about=[category(o.category),o.summary,have.has(o.name.toLowerCase())?t('Toegevoegd','Added'):''].filter(Boolean).join(' · ');
+  return div('set-list',row(o.name,button(t('Bekijken','View'),show),about),box);
+}
+
 export async function marketplace(c){
   const q=input(t('Skills zoeken','Search skills'),'',{type:'search',placeholder:t('Skills zoeken','Search skills')});
   const list=div('set-list'),count=note('');
@@ -145,7 +169,12 @@ export async function marketplace(c){
   q.oninput=()=>{clearTimeout(wait);wait=setTimeout(()=>find().catch(()=>{}),250)};
   await find();
   const brain=c.start.brains.find(b=>!b.problem)?.id||c.start.brains[0]?.id;
-  return [section(t('Agents','Agents'),people.map(p=>row(p.name,brain?button(t('Toevoegen','Add'),async()=>{
+  const {agent_library:ready}=await ask('agent_library');
+  const names=new Set(c.start.agents.map(a=>a.name.toLowerCase()));
+  return [section(t('Kant-en-klare agents','Ready-made agents'),note(t('Met instructies, skills en routines. De teksten zijn Engels. Lees ze voordat je een agent toevoegt.','With instructions, skills and routines. The texts are in English. Read them before you add an agent.')),
+      ready.map(o=>offered(o,names,brain)),
+      actions(link(t('Uit de catalogus van Hermes Agent (MIT)','From the Hermes Agent catalog (MIT)'),'https://hermesagent.com/marketplace?kind=agents'))),
+    section(t('Eenvoudige agents','Simple agents'),people.map(p=>row(p.name,brain?button(t('Toevoegen','Add'),async()=>{
       const {agent:a}=await ask({save_agent:{name:p.name,role:p.role,color:p.color,accessory:p.accessory,instructions:p.instructions,brain,trust:'ask'}});
       go('/agent/'+encodeURIComponent(a.id));
     }):null,p.role))),
