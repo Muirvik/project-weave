@@ -1,15 +1,30 @@
-// Colours (the same as web/static/style.css), agent faces, formatters and Dutch/English copy.
+// Colours (the same as web/static/style.css), agent faces, formatters and localized copy.
 
 import SwiftUI
 import UIKit
 
 enum AppLanguage: String, CaseIterable, Identifiable {
-    case nl
-    case en
+    case nl, en, de, fr, es
+    static var system: Self {
+        let code = Locale.preferredLanguages.first?.prefix(2).lowercased() ?? "en"
+        return Self(rawValue: code) ?? .en
+    }
+    var localeID: String {
+        switch self {
+        case .nl: return "nl-NL"
+        case .en: return "en-US"
+        case .de: return "de-DE"
+        case .fr: return "fr-FR"
+        case .es: return "es-ES"
+        }
+    }
     var id: String { rawValue }
     var label: String {
         switch self {
         case .nl: return "Nederlands"
+        case .de: return "Deutsch"
+        case .fr: return "Français"
+        case .es: return "Español"
         case .en: return "English"
         }
     }
@@ -136,12 +151,35 @@ enum TalthoPalette {
 
 struct L10n {
     let lang: AppLanguage
-    func t(_ nl: String, _ en: String) -> String {
-        lang == .nl ? nl : en
+    private static let translations: [String: [String: String]] = {
+        guard let url = Bundle.main.url(forResource: "Translations", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let entries = try? JSONDecoder().decode([String: [String: String]].self, from: data)
+        else { return [:] }
+        return entries
+    }()
+
+    func t(_ nl: String, _ en: String, _ args: String...) -> String {
+        let template = lang == .nl ? nl : lang == .en ? en : Self.translations[lang.rawValue]?[en] ?? en
+        guard !args.isEmpty else { return template }
+        // Substitute only in the template. An argument can itself contain "{0}".
+        var text = ""
+        var rest = template[...]
+        while let brace = rest.firstIndex(of: "{") {
+            text += rest[..<brace]
+            rest = rest[brace...]
+            if let i = args.indices.first(where: { rest.hasPrefix("{\($0)}") }) {
+                text += args[i]
+                rest = rest.dropFirst(String(i).count + 2)
+            } else {
+                text.append(rest.removeFirst())
+            }
+        }
+        return text + rest
     }
 
     var locale: Locale {
-        Locale(identifier: lang == .nl ? "nl_NL" : "en_US")
+        Locale(identifier: lang.localeID)
     }
 }
 

@@ -4,7 +4,7 @@
   var saved = function (name) { try { return localStorage.getItem(name) || ""; } catch (e) { return ""; } };
   root.dataset.theme = saved("theme");
   // The local wizard can pass an explicit choice on this navigation only.
-  var picked = window.__TALTHO_DESKTOP__ && /(?:^#|&)desktop_lang=(nl|en)(?:&|$)/.exec(location.hash);
+  var picked = window.__TALTHO_DESKTOP__ && /(?:^#|&)desktop_lang=(nl|en|de|fr|es)(?:&|$)/.exec(location.hash);
   if (picked) {
     var rest = location.hash.slice(1).split("&").filter(function (x) { return !x.startsWith("desktop_lang="); });
     history.replaceState(null, "", location.pathname + location.search + (rest.length ? "#" + rest.join("&") : ""));
@@ -13,7 +13,8 @@
   }
   var lang = saved("language") || window.__TALTHO_DESKTOP_LANG__ || "en";
   if (lang === "system") lang = navigator.language || "en";
-  root.lang = lang.toLowerCase().indexOf("nl") === 0 ? "nl" : "en";
+  lang = lang.toLowerCase().split(/[-_]/)[0];
+  root.lang = ["nl","de","fr","es"].includes(lang) ? lang : "en";
 
   // Match browser chrome to the explicit theme, even if the OS uses the other one.
   function tint() {

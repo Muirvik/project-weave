@@ -135,11 +135,7 @@ fn prepare_context() -> Result<PathBuf, String> {
 pub fn prepare_shielded(progress: impl Fn(&str)) -> Result<(), String> {
     let docker = programs::docker_status();
     if !docker.available {
-        return Err(if config::dutch() {
-            docker.explanation_nl
-        } else {
-            docker.explanation_en
-        });
+        return Err(docker.explanation());
     }
     if docker.image {
         progress(t(

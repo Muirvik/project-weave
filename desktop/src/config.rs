@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 use std::sync::LazyLock;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -193,27 +193,43 @@ pub fn save(config: &DesktopConfig) -> Result<(), String> {
     std::fs::rename(&temp, &path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Start in English unless the launcher explicitly requests Dutch.
-static DUTCH: LazyLock<AtomicBool> = LazyLock::new(|| {
-    AtomicBool::new(
-        std::env::var("TALTHO_DESKTOP_LANG")
-            .is_ok_and(|lang| lang.to_lowercase().starts_with("nl")),
-    )
+#[path = "../../locales/lookup.rs"]
+mod catalog;
+static LANGUAGE: LazyLock<AtomicUsize> = LazyLock::new(|| {
+    AtomicUsize::new(index(
+        &std::env::var("TALTHO_DESKTOP_LANG").unwrap_or_default(),
+    ))
 });
-
+fn index(tag: &str) -> usize {
+    let code = catalog::normalize(tag);
+    catalog::LANGUAGES
+        .iter()
+        .position(|v| *v == code)
+        .unwrap_or_default()
+}
+pub fn language() -> &'static str {
+    catalog::LANGUAGES[LANGUAGE.load(Ordering::Relaxed)]
+}
+pub fn set_language(tag: &str) {
+    LANGUAGE.store(index(tag), Ordering::Relaxed);
+}
+pub fn translate_message(en: &str) -> Option<&'static str> {
+    catalog::lookup(language(), en)
+}
 pub fn dutch() -> bool {
-    DUTCH.load(Ordering::Relaxed)
+    language() == "nl"
 }
-
-pub fn set_dutch(dutch: bool) {
-    DUTCH.store(dutch, Ordering::Relaxed);
+pub fn translated(lang: &str, nl: &'static str, en: &'static str) -> &'static str {
+    if lang == "nl" {
+        nl
+    } else {
+        catalog::lookup(lang, en).unwrap_or(en)
+    }
 }
-
 pub fn t(nl: &'static str, en: &'static str) -> &'static str {
-    if dutch() { nl } else { en }
+    translated(language(), nl, en)
 }
 
-/// The time zone of this computer, in the form that taltho.toml expects.
 pub fn system_zone() -> String {
     zone_from(
         std::env::var("TZ").ok().as_deref(),

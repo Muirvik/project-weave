@@ -34,11 +34,11 @@ function profile(c){
     row(p.display_name||p.name,actions(p.avatar_file?el('img',{src:fileUrl(p.avatar_file),alt:'',class:'set-portrait'}):null,p.share_enabled?copy:null,share),p.bio),
     group(t('Profiel bewerken','Edit profile'),editor(t('Persoonlijke gegevens','Personal details'),p,[
       ['display_name',t('Weergavenaam','Display name'),'text',null,{required:true,maxLength:80}],
-      ['bio','Bio','area',null,{maxLength:1000}],pic,
+      ['bio',t('Bio','Bio'),'area',null,{maxLength:1000}],pic,
       yes('share_enabled','Naam en bio delen','Share name and bio',t('Kopieer naam en bio of deel via je apparaat als dit kan. Geen openbare pagina.','Copy your name and bio or share using supported devices. No public page.'))
     ],async v=>c.write({save_profile:{...v,avatar_file:await pic.valueAsync()}},true))),
     section(t('Afgelopen jaar','Past year'),s.tokens_estimated?note(t('Tokenaantallen zijn schattingen op basis van berichten.','Token counts are estimates based on messages.')):null,
-      row('Tokens',number(s.tokens_year)),row(t('Drukste dag','Busiest day'),s.messages_year&&s.busiest_day?number(s.busiest_day_tokens)+' tokens':t('Geen activiteit','No activity'),s.messages_year?s.busiest_day:''),
+      row(t('Tokens','Tokens'),number(s.tokens_year)),row(t('Drukste dag','Busiest day'),s.messages_year&&s.busiest_day?number(s.busiest_day_tokens)+' tokens':t('Geen activiteit','No activity'),s.messages_year?s.busiest_day:''),
       row(t('Berichten','Messages'),number(s.messages_year)),row(t('Huidige reeks','Current streak'),days(s.current_streak)),
       row(t('Langste reeks','Longest streak'),days(s.longest_streak),[s.longest_from,s.longest_to].filter(Boolean).join(' / '))),
     section(t('Activiteit op ','Activity on ')+server.server_name,note(number(s.active_days_year)+(Number(s.active_days_year)===1?t(' actieve dag',' active day'):t(' actieve dagen',' active days'))),heat,
@@ -74,14 +74,15 @@ function manualOrder(c){
 async function preferences(c){
   const p={...c.s.preferences};
   if(!read('settings.theme')&&p.theme==='system')p.theme=read('theme','system')||'system';
-  p.language=read('language')||(p.language==='system'?'en':p.language);
+  p.language=read('language')||p.language||'en';
   const savePrefs=async v=>{
+    if('theme' in v)try{save('settings.theme','1')}catch{}
     await c.write({save_preferences:{...c.s.preferences,...v}});
     if('language' in v){
-      try{save('settings.theme','1');save('language',v.language)}
+      try{save('language',v.language)}
       catch{throw t('Je voorkeur is opgeslagen op de server. Sta opslag in deze browser toe om de taal hier te onthouden.','Your preference was saved on the server. Allow storage in this browser to remember the language here.')}
       apply(c.s);
-      if(v.language!==p.language)location.reload();
+      if(v.language!==p.language || (v.language!=='system'&&document.documentElement.lang!==v.language))location.reload();
     }
   };
   const n=p.notifications;
@@ -98,6 +99,9 @@ async function preferences(c){
   ],saveNotify);
   audio.querySelectorAll('select').forEach(x=>x.onchange=()=>sound(x.value));
   return [
+    editor(t('Taal','Language'),p,[
+      ['language',t('Taal','Language'),[['system',system],['nl','Nederlands'],['en','English'],['de','Deutsch'],['fr','Français'],['es','Español']],t('Taal van de hele interface. Geldt voor deze browser en wordt bewaard op je account.','Language of the interface. Applies in this browser and is saved to your account.')],
+    ],savePrefs),
     editor(t('Gedrag op dit apparaat','On this device'),p,[
       ['send_key',t('Verzenden met','Send with'),[['enter','Enter'],['ctrl_enter','Ctrl / ⌘ + Enter']],t('Bepaalt welke toets je bericht verstuurt. Shift + Enter begint altijd een nieuwe regel.','Controls which key sends your message. Shift + Enter always starts a new line.')],
       ['chat_sort',t('Chats sorteren','Sort chats'),[['unread_first',t('Ongelezen eerst','Unread first')],['recent',t('Recente activiteit','Recent activity')],['manual',t('Handmatig','Manual')]],t('Volgorde van agents, kanalen en threads in de zijbalk links.','Order of agents, channels and threads in the left sidebar.')],
@@ -105,11 +109,10 @@ async function preferences(c){
       yes('show_acp_notices','Informatieve ACP-notities tonen','Show informational ACP notices',t('Toont technische statusmeldingen van het gekoppelde AI-programma tijdens een taak.','Shows technical status notices from the connected AI program during a task.')),
       yes('compact_messages','Compacte berichtacties','Compact message actions',t('Zet kopieer- en berichtknoppen compacter naast het bericht voor meer leesruimte.','Places message buttons more compactly to leave more room for text.')),
       yes('share_referrer','Taltho als bron vermelden','Identify Taltho as source',t('Voegt utm_source=taltho toe aan externe chatlinks.','Adds utm_source=taltho to external chat links.')),
-      ['language',t('Taal','Language'),[['system',system],['nl','Nederlands'],['en','English']],t('Taal van de hele interface. Geldt voor deze browser en wordt bewaard op je account.','Language of the interface. Applies in this browser and is saved to your account.')],
       ['theme',t('Thema','Theme'),[['system',system],['dark',t('Donker','Dark')],['light',t('Licht','Light')]],t('Kies licht, donker of volg de instelling van je besturingssysteem.','Choose light, dark or follow your operating system setting.')]
-    ],savePrefs),section('Menu',row(t('Knoppen naast je gesprekken: volgorde en wat je ziet. Geldt op al je apparaten.','Buttons beside your conversations: order and what you see. Applies to all your devices.'),button(t('Menu aanpassen','Arrange the menu'),()=>dispatchEvent(new Event('taltho-menu'))))),manualOrder(c),
+    ],savePrefs),section(t('Menu','Menu'),row(t('Knoppen naast je gesprekken: volgorde en wat je ziet. Geldt op al je apparaten.','Buttons beside your conversations: order and what you see. Applies to all your devices.'),button(t('Menu aanpassen','Arrange the menu'),()=>dispatchEvent(new Event('taltho-menu'))))),manualOrder(c),
     editor(t('Tekst en kleur','Text and colour'),p,[
-      ['bubble_style',t('Jouw ballonnen','Your bubbles'),[['full',t('Vol','Full')],['tint','Tint'],['off',off]],t('Hoe je eigen berichten in de chat worden omlijnd of ingekleurd.','How your own messages are shaded or outlined in the chat.')],
+      ['bubble_style',t('Jouw ballonnen','Your bubbles'),[['full',t('Vol','Full')],['tint',t('Tint','Tint')],['off',off]],t('Hoe je eigen berichten in de chat worden omlijnd of ingekleurd.','How your own messages are shaded or outlined in the chat.')],
       ['chat_background',t('Chatachtergrond','Chat background'),[['default',t('Standaard','Default')],['sea',t('Zee','Sea')],['amber',t('Koper','Copper')]],t('Subtiele achtergrondtint achter het gesprek.','Subtle background tint behind the conversation.')],
       ['text_weight',t('Tekstdikte','Font weight'),[['small',t('Licht','Light')],sizes[1],['large',t('Stevig','Medium')]]],
       ['letter_spacing',t('Letterafstand','Letter spacing'),spacing],['chat_text_size',t('Tekstgrootte','Text size'),sizes],
@@ -125,7 +128,7 @@ async function preferences(c){
     editor(t('Live spraak','Live voice'),p,[
       note(t('Open de microfoon in je chat om te dicteren of het laatste antwoord te horen. De praattoets opent dicteren. In een spraakgesprek kun je de toets ingedrukt houden en loslaten om te verzenden. Start in een directe chat een spraakgesprek met browserherkenning en een lokale stem. Codex en Gemini blijven voorkeuren zonder live verbinding.','Use the chat microphone to dictate or hear the latest reply. The shortcut opens dictation. In a voice conversation, hold it to talk and release to send. Start a conversation in a direct chat with browser recognition and a local voice. Codex and Gemini remain preferences without a live connection.')),
       row(t('Praattoets','Push to talk'),push),yes('live_codex','Codex live spraak','Codex live voice'),
-      ['live_codex_model','Model','text',null,{placeholder:auto}],['live_codex_account','Account',[['',auto],...names(accounts)]],
+      ['live_codex_model',t('Model','Model'),'text',null,{placeholder:auto}],['live_codex_account',t('Account','Account'),[['',auto],...names(accounts)]],
       yes('live_gemini','Gemini live spraak','Gemini live voice')
     ],v=>{
       if(push.value&&bindings.some(([action,,def])=>(c.s.shortcuts.find(x=>x.action===action)?.keys??def)===push.value))

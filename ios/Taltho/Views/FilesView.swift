@@ -72,7 +72,7 @@ struct FilesView: View {
                     }
                 }
                 if !agentChoices.isEmpty {
-                    Picker("Agent", selection: $agentFilter) {
+                    Picker(l.t("Agent", "Agent"), selection: $agentFilter) {
                         Text(l.t("Alle agents", "All agents")).tag("")
                         ForEach(agentChoices, id: \.id) { a in
                             Text(a.name).tag(a.id)
@@ -92,7 +92,7 @@ struct FilesView: View {
                     .foregroundStyle(TalthoPalette.faint)
                     .listRowBackground(TalthoPalette.raised)
             } else {
-                Section(l.t("Bestanden (\(filtered.count))", "Files (\(filtered.count))")) {
+                Section(l.t("Bestanden ({0})", "Files ({0})", "\(filtered.count)")) {
                     ForEach(filtered) { entry in
                         Button {
                             selectedEntry = entry

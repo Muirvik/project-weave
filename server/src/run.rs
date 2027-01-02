@@ -501,6 +501,12 @@ pub fn reset_chat(hub: &Hub, chat: &str) {
     }
 }
 
+/// Whether this worker has to start again, because something about its agent changed.
+pub fn leaving(hub: &Hub, chat: &str, agent: &str) -> bool {
+    let key = (chat.to_string(), agent.to_string());
+    hub.live().workers.get(&key).is_some_and(|w| w.leave)
+}
+
 /// The same for one agent in one chat.
 pub fn reset_one(hub: &Hub, chat: &str, agent: &str) {
     let key = (chat.to_string(), agent.to_string());

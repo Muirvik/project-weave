@@ -245,16 +245,20 @@ struct ChatDetailView: View {
                 Text(chat.map { store.chatTitle($0) } ?? "Taltho")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(TalthoPalette.ink)
+                    .lineLimit(1)
                 if !whoBelow.isEmpty {
+                    // Two lines, so a long description is not cut off in the middle.
                     Text(whoBelow).font(.caption2).foregroundStyle(TalthoPalette.faint)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .lineLimit(1)
         }
         .padding(.leading, 6)
         .padding(.trailing, 16)
-        .frame(height: 44)
-        .background(TalthoPalette.surface2, in: Capsule())
+        .padding(.vertical, 3)
+        .frame(minHeight: 44)
+        .background(TalthoPalette.surface2, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .frame(maxWidth: 240)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
@@ -318,7 +322,7 @@ struct ChatDetailView: View {
     private func handleUpload(name: String, data: Data) async {
         let limit = store.maxUploadMB
         if !(store.isMember && limit == 0) && UInt64(data.count) > limit * 1_048_576 {
-            store.showToast(l.t("\(name): te groot, het maximum is \(limit) MB", "\(name): too large, the limit is \(limit) MB"), isError: true)
+            store.showToast(l.t("{0}: te groot, het maximum is {1} MB", "{0}: too large, the limit is {1} MB", "\(name)", "\(limit)"), isError: true)
             return
         }
         do {
@@ -552,7 +556,7 @@ struct ChatDetailView: View {
                 .accessibilityLabel(l.t("Bestand toevoegen", "Add a file"))
 
                 HStack(alignment: .bottom, spacing: 0) {
-                    TextField(l.t("Bericht", "Message") + (primaryAgent.map { " " + (chat?.kind == .room ? "" : $0.name) } ?? ""), text: $draft, axis: .vertical)
+                    TextField(chat?.kind == .room || primaryAgent == nil ? l.t("Bericht", "Message") : l.t("Bericht aan {0}", "Message {0}", primaryAgent?.name ?? ""), text: $draft, axis: .vertical)
                         .lineLimit(1...6)
                         .padding(.leading, 16)
                         .padding(.vertical, 11)
@@ -720,17 +724,13 @@ private struct ChatMediaSheet: View {
                         if loadingVault {
                             ProgressView()
                         } else if vaultRefs.isEmpty {
-                            Text(l.t("Geen API-sleutel met variabelenaam toegewezen aan \(agent.name).",
-                                     "No named API key granted to \(agent.name)."))
+                            Text(l.t("Geen API-sleutel met variabelenaam toegewezen aan {0}.", "No named API key granted to {0}.", "\(agent.name)"))
                                 .font(.footnote)
                                 .foregroundStyle(TalthoPalette.faint)
                         } else {
                             ForEach(vaultRefs) { item in
                                 Button {
-                                    let hint = l.t(
-                                        "Gebruik de omgevingsvariabele \(item.env_name) zonder de waarde te tonen.",
-                                        "Use the environment variable \(item.env_name) without displaying its value."
-                                    )
+                                    let hint = l.t("Gebruik de omgevingsvariabele {0} zonder de waarde te tonen.", "Use the environment variable {0} without displaying its value.", "\(item.env_name)")
                                     onInsertDraft(hint)
                                     dismiss()
                                 } label: {

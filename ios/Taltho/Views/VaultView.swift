@@ -65,7 +65,7 @@ struct VaultView: View {
                     .foregroundStyle(TalthoPalette.faint)
                     .listRowBackground(TalthoPalette.raised)
             } else {
-                Section(l.t("Opgeslagen items (\(filtered.count))", "Saved items (\(filtered.count))")) {
+                Section(l.t("Opgeslagen items ({0})", "Saved items ({0})", "\(filtered.count)")) {
                     ForEach(filtered) { item in
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
@@ -219,10 +219,10 @@ struct VaultView: View {
             titleVisibility: .visible
         ) {
             if let csv = pendingCsv {
-                Button(l.t("Importeren (\(csv.name))", "Import (\(csv.name))")) {
+                Button(l.t("Importeren ({0})", "Import ({0})", "\(csv.name)")) {
                     Task {
                         if case .vaultImport(let r) = await store.runAction(.importVaultCsv(csv: csv.content, confirm: true)) {
-                            store.showToast(l.t("Toegevoegd: \(r.imported), overgeslagen: \(r.skipped)", "Added: \(r.imported), skipped: \(r.skipped)"))
+                            store.showToast(l.t("Toegevoegd: {0}, overgeslagen: {1}", "Added: {0}, skipped: {1}", "\(r.imported)", "\(r.skipped)"))
                             await reload()
                         }
                     }
@@ -479,7 +479,7 @@ private struct VaultTotpSheet: View {
                         .padding(.horizontal, 24)
                         .background(TalthoPalette.surface2)
                         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    Text(l.t("Geldig voor \(secondsLeft) s", "Valid for \(secondsLeft) s"))
+                    Text(l.t("Geldig voor {0} s", "Valid for {0} s", "\(secondsLeft)"))
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(secondsLeft <= 5 ? TalthoPalette.warn : TalthoPalette.ok)
                 } else if !statusText.isEmpty {

@@ -82,7 +82,7 @@ struct ChatListView: View {
 
                 let rest = Array(direct.dropFirst(pinned.count))
                 if !rest.isEmpty {
-                    title("Agents")
+                    title(l.t("Agents", "Agents"))
                     ForEach(rest) { row($0) }
                 }
                 if !rooms.isEmpty {
@@ -97,7 +97,7 @@ struct ChatListView: View {
                     }
                 }
                 if !threads.isEmpty {
-                    title("Threads")
+                    title(l.t("Threads", "Threads"))
                     ForEach(threads) { chat in row(chat).swipeActions(edge: .trailing) { threadActions(chat) } }
                 }
                 if !archived.isEmpty {
@@ -199,7 +199,7 @@ struct ChatListView: View {
                             }
                         }
                 }
-                .accessibilityLabel("Menu")
+                .accessibilityLabel(l.t("Menu", "Menu"))
                 Text(store.serverDisplayName)
                     .font(.headline)
                     .foregroundStyle(TalthoPalette.ink)

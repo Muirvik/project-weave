@@ -2,16 +2,17 @@
 # Collects the files of one release in a folder, with their checksums.
 # First: cargo build --release -p taltho, web/build.sh and, for the desktop app,
 # packaging/windows/build.sh and makepkg.
-#   packaging/release.sh OUT [TalthoSetup-0.7.0.exe] [taltho-desktop-0.7.0-1-x86_64.pkg.tar.zst]
+#   packaging/release.sh OUT [TalthoSetup-0.8.0.exe] [taltho-desktop-0.8.0-1-x86_64.pkg.tar.zst]
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 [ $# -ge 1 ] || { sed -n 2,5p "$0"; exit 2; }
+python3 "$root/locales/check.py"
 out=$1
 shift
 mkdir -p "$out"
 [ -z "$(ls -A "$out")" ] || { echo "$out is not empty." >&2; exit 1; }
 test -s "$root/web/dist/index.html" && test -x "$root/target/release/taltho" || { echo "Missing web or server build" >&2; exit 1; }
-if [ -n "$(find "$root/web/src" "$root/web/static" "$root/shared/src" -newer "$root/web/dist/index.html" -print -quit)" ] ||
+if [ -n "$(find "$root/locales/lookup.rs" "$root/locales/catalog.json" "$root/web/src" "$root/web/static" "$root/shared/src" -newer "$root/web/dist/index.html" -print -quit)" ] ||
   [ -n "$(find "$root/server/src" "$root/shared/src" -newer "$root/target/release/taltho" -print -quit)" ]; then
   echo "The build is older than the source. Build the server and the web app first." >&2
   exit 1

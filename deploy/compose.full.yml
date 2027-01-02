@@ -5,7 +5,7 @@
 name: ${TALTHO_PROJECT:-taltho-full}
 services:
   taltho:
-    image: taltho:${TALTHO_TAG:-0.7.0}
+    image: taltho:${TALTHO_TAG:-0.8.0}
     user: "1000:1000"
     ports:
       - "127.0.0.1:${TALTHO_PORT:-8790}:8790"

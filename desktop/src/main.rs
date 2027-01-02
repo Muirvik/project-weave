@@ -154,12 +154,12 @@ fn notification_allowed_text(app: &AppHandle) -> bool {
 fn show_notification(
     app: &AppHandle,
     question: bool,
-    dutch: bool,
+    language: &str,
     agent: Option<&str>,
     text: Option<&str>,
     chat: Option<&str>,
 ) {
-    let t = |nl: &'static str, en: &'static str| if dutch { nl } else { en };
+    let t = |nl: &'static str, en: &'static str| config::translated(language, nl, en);
     let who = agent.map(str::trim).filter(|w| !w.is_empty());
     let title = match (who, question) {
         (Some(who), true) => format!(
@@ -201,7 +201,7 @@ fn show_notification(
 /// single-use fragments intact and never persist them in the desktop config.
 fn with_language(url: &str, language: Option<&str>) -> String {
     match language {
-        Some(lang @ ("nl" | "en")) => {
+        Some(lang @ ("nl" | "en" | "de" | "fr" | "es")) => {
             let separator = if url.contains('#') { '&' } else { '#' };
             format!("{url}{separator}desktop_lang={lang}")
         }
@@ -695,8 +695,8 @@ fn set_progress(app: &AppHandle, text: impl Into<String>) {
 
 // Keep native error messages in sync with the local wizard.
 #[tauri::command]
-fn wizard_language(dutch: bool) {
-    config::set_dutch(dutch);
+fn wizard_language(language: String) {
+    config::set_language(&language);
 }
 
 #[tauri::command]
@@ -726,7 +726,7 @@ async fn desktop_state(app: AppHandle) -> StateView {
             cfg.network,
             inner.keep_tray,
             autostart::is_enabled(),
-            if config::dutch() { "nl" } else { "en" }.to_string(),
+            config::language().to_string(),
             app.package_info().version.to_string(),
             inner.startup_error.clone(),
             inner.retry,
@@ -855,11 +855,7 @@ async fn choose_local(
             .map_err(|e| e.to_string())?;
         if !docker.available || !docker.image {
             set_progress(&app, "");
-            return Err(if config::dutch() {
-                docker.explanation_nl
-            } else {
-                docker.explanation_en
-            });
+            return Err(docker.explanation());
         }
     }
     stop_local(&app);
@@ -1087,7 +1083,7 @@ fn startup(app: &tauri::App) {
 }
 
 fn desktop_init_script(notify_text: bool) -> String {
-    let lang = if config::dutch() { "nl" } else { "en" };
+    let lang = config::language();
     let kind = updater::self_update_kind();
     let version = env!("CARGO_PKG_VERSION");
     let q = |text: &str| serde_json::to_string(text).unwrap_or_else(|_| "\"\"".into());
@@ -1232,7 +1228,7 @@ fn create_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                     show_notification(
                         &handle,
                         path == "question",
-                        param("lang") == "nl",
+                        &param("lang"),
                         (!name.is_empty()).then_some(name.as_str()),
                         text.as_deref(),
                         (!chat.is_empty()).then_some(chat.as_str()),

@@ -462,6 +462,17 @@ pub struct DockerStatus {
     pub explanation_en: String,
 }
 
+impl DockerStatus {
+    pub fn explanation(self) -> String {
+        if config::dutch() {
+            return self.explanation_nl;
+        }
+        config::translate_message(&self.explanation_en)
+            .map(str::to_owned)
+            .unwrap_or(self.explanation_en)
+    }
+}
+
 #[cfg(not(any(windows, target_os = "macos")))]
 pub fn docker_command(args: &[&str]) -> Result<String, String> {
     let out = std::process::Command::new("docker")

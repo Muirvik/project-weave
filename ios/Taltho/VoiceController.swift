@@ -37,9 +37,9 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
            let matched = voices.first(where: { $0.name == voiceName || $0.identifier == voiceName }) {
             utterance.voice = matched
         } else {
-            let preferredPrefix = language == .nl ? "nl" : "en"
+            let preferredPrefix = language.rawValue
             utterance.voice = voices.first { $0.language.lowercased().hasPrefix(preferredPrefix) }
-                ?? AVSpeechSynthesisVoice(language: language == .nl ? "nl-NL" : "en-US")
+                ?? AVSpeechSynthesisVoice(language: language.localeID)
         }
         isSpeaking = true
         synthesizer.speak(utterance)
@@ -84,7 +84,7 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
             return
         }
 
-        let locale = Locale(identifier: language == .nl ? "nl-NL" : "en-US")
+        let locale = Locale(identifier: language.localeID)
         guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailable else {
             statusMessage = l.t("Spraakherkenning is nu niet beschikbaar.", "Speech recognition is currently unavailable.")
             return
@@ -129,7 +129,7 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
             }
         } catch {
             stopDictation()
-            statusMessage = l.t("Opnemen mislukt: \(error.localizedDescription)", "Recording failed: \(error.localizedDescription)")
+            statusMessage = l.t("Opnemen mislukt: {0}", "Recording failed: {0}", "\(error.localizedDescription)")
         }
     }
 

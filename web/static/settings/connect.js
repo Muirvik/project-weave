@@ -3,8 +3,8 @@ import {t,el,ask,div,note,section,actions,row,date,button,group,link,download,by
 // The server gives English text; the same facts in the language of this screen.
 function updateNote(u){
   if(u.check_error)return t('Laatste controle mislukt: ','Last check failed: ')+u.check_error+t('. Er is niets gedownload of geïnstalleerd.','. Nothing was downloaded or installed.');
-  if(u.latest_version&&u.update_available)return t(`Versie ${u.latest_version} is beschikbaar. Werk de server bij op de host met "taltho update". De desktop-app werkt zichzelf bij met de eigen knop.`,`Version ${u.latest_version} is available. Update the server on its host with "taltho update". The desktop app updates itself with its own button.`);
-  if(u.latest_version)return t(`Taltho ${u.latest_version} is de nieuwste bekende versie. Er is niets gedownload of geïnstalleerd.`,`Taltho ${u.latest_version} is the latest known version. Nothing was downloaded or installed.`);
+  if(u.latest_version&&u.update_available)return t('Versie {0} is beschikbaar. Werk de server bij op de host met "taltho update". De desktop-app werkt zichzelf bij met de eigen knop.','Version {0} is available. Update the server on its host with "taltho update". The desktop app updates itself with its own button.').replace('{0}',()=>u.latest_version);
+  if(u.latest_version)return t('Taltho {0} is de nieuwste bekende versie. Er is niets gedownload of geïnstalleerd.','Taltho {0} is the latest known version. Nothing was downloaded or installed.').replace('{0}',()=>u.latest_version);
   return t('Werk de server bij op de host met "taltho update". De desktop-app werkt zichzelf bij met de eigen knop.','Update the server on its host with "taltho update". The desktop app updates itself with its own button.');
 }
 // Only direct user navigation. No background fetches, credentials or referrer.
@@ -64,7 +64,7 @@ export function connectionStatus(c){
   const check=button(t('Status ophalen','Get status'),async()=>{
     const {connections:r}=await ask('connection_status');
     result.replaceChildren(row(t('Gekoppelde AI-accounts','Connected AI accounts'),r.accounts_connected+' / '+r.accounts_total),row('SSH',r.ssh_servers),
-      row(t('Browserprofielen','Browser profiles'),r.browser_profiles),row('Sites',r.sites),row(t('MCP-regels','MCP rules'),r.mcp_rules),note(r.note));
+      row(t('Browserprofielen','Browser profiles'),r.browser_profiles),row(t('Sites','Sites'),r.sites),row(t('MCP-regels','MCP rules'),r.mcp_rules),note(r.note));
   });
   return section(t('Koppelingen','Connections'),note(t('Leest alleen de serverstatus.','Reads server status only.')),check,result,
     actions(link(t('AI-accounts','AI accounts'),'/accounts'),link('SSH','/ssh'),c.navlink('mcp','MCP'),c.navlink('google','Google')));

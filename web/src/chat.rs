@@ -141,7 +141,7 @@ pub fn ChatPage(id: String) -> impl IntoView {
                 <Go to=Signal::derive(back) class="tool back" label=t("Terug", "Back")><Icon name="back" /></Go>
                 <div class="tab">
                     <Faces members busy=Signal::derive(move || !busy.with(Vec::is_empty)) />
-                    <div class="title"><h1>{move || chat.with(|c| if c.kind == ChatKind::Thread && c.title.is_empty() { t("Nieuwe thread", "New thread").into() } else { w.title(c) })}</h1><p>{below}</p></div>
+                    <div class="title"><h1>{move || chat.with(|c| if c.kind == ChatKind::Thread && c.title.is_empty() { t("Nieuwe thread", "New thread").into() } else { w.title(c) })}</h1><p title=below>{below}</p></div>
                 </div>
                 <Show when=move || !w.member() && chat.with(|c| c.kind != ChatKind::Room)><Model chat /></Show>
                 {move || { shape.track(); (!w.member()).then(|| untrack(tools)) }}
@@ -731,14 +731,13 @@ fn Composer(
     let hint = move || {
         chat.with(|c| match c.kind {
             ChatKind::Room => format!("{} {}", t("Bericht in", "Message in"), c.title),
-            _ => format!(
-                "{} {}",
-                t("Bericht aan", "Message"),
-                c.members
+            _ => t("Bericht aan {0}", "Message {0}").replace(
+                "{0}",
+                &c.members
                     .first()
                     .and_then(|m| w.agent(m))
                     .map(|a| a.name)
-                    .unwrap_or_default()
+                    .unwrap_or_default(),
             ),
         })
     };
@@ -805,7 +804,7 @@ fn Composer(
             ></textarea>
                 <taltho-media></taltho-media>
                 <Show when=move || !busy.with(Vec::is_empty)>
-                    <button type="button" class="round" on:click=move |_| w.tell(Ask::Stop { chat: id.get_value() }) aria-label="Stop" title="Stop"><Icon name="stop" /></button>
+                    <button type="button" class="round" on:click=move |_| w.tell(Ask::Stop { chat: id.get_value() }) data-stop="" aria-label=t("Stop","Stop") title=t("Stop","Stop")><Icon name="stop" /></button>
                 </Show>
                 <button type="submit" class="round main" disabled=move || !ready() aria-label=t("Versturen", "Send") title=t("Versturen", "Send")><Icon name="send" /></button>
         </form>

@@ -232,7 +232,7 @@ struct SheetClose: ViewModifier {
         content.toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button { if let key { key.action() } else { dismiss() } } label: { Image(systemName: key?.icon ?? "xmark") }
-                    .accessibilityLabel(key?.isMenu == true ? "Menu" : store.l10n.t("Sluiten", "Close"))
+                    .accessibilityLabel(key?.isMenu == true ? store.l10n.t("Menu","Menu") : store.l10n.t("Sluiten", "Close"))
             }
         }
     }

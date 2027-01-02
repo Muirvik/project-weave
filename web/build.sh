@@ -25,7 +25,7 @@ if [ "$profile" = web ]; then
   wasm-opt -Oz --strip-debug --strip-producers --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --enable-reference-types --enable-multivalue --converge "$out"/work/taltho_bg.wasm -o "$out"/work/small.wasm
   mv "$out"/work/small.wasm "$out"/work/taltho_bg.wasm
 fi
-cp -R static/settings static/fonts static/style.css static/brand.js static/awaken.js static/boot.js static/start.js static/theme.js static/push.js "$out"/work/
+cp -R static/settings static/fonts static/style.css static/brand.js static/locales.js static/awaken.js static/boot.js static/start.js static/theme.js static/push.js "$out"/work/
 # A new name for every version, so that browsers may keep the files for good.
 hash=$(cd "$out"/work && find . -type f | sort | xargs sha256sum | sha256sum | cut -c1-12)
 mkdir "$out"/assets

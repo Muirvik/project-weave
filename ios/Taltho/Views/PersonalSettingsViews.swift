@@ -128,7 +128,7 @@ struct ProfileSettingsView: View {
 
                 TextField(l.t("Weergavenaam", "Display name"), text: $displayName)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Bio").font(.caption).foregroundStyle(TalthoPalette.faint)
+                    Text(l.t("Bio", "Bio")).font(.caption).foregroundStyle(TalthoPalette.faint)
                     TextEditor(text: $bio).frame(minHeight: 72)
                 }
                 Toggle(l.t("Naam en bio delen", "Share name and bio"), isOn: $shareEnabled)
@@ -290,8 +290,9 @@ struct PreferencesSettingsView: View {
             Section(l.t("Gedrag en weergave", "Behaviour and display")) {
                 Picker(l.t("Taal", "Language"), selection: $prefs.language) {
                     Text(l.t("Systeem", "System")).tag(LanguageChoice.system)
-                    Text("Nederlands").tag(LanguageChoice.nl)
-                    Text("English").tag(LanguageChoice.en)
+                    ForEach(AppLanguage.allCases) { lang in
+                        Text(lang.label).tag(LanguageChoice(rawValue: lang.rawValue) ?? .en)
+                    }
                 }
                 Picker(l.t("Thema", "Theme"), selection: $prefs.theme) {
                     Text(l.t("Systeem", "System")).tag(ThemeChoice.system)
@@ -326,7 +327,7 @@ struct PreferencesSettingsView: View {
             Section(l.t("Tekst en kleur", "Text and colour")) {
                 Picker(l.t("Jouw ballonnen", "Your bubbles"), selection: $prefs.bubble_style) {
                     Text(l.t("Vol", "Full")).tag(BubbleStyle.full)
-                    Text("Tint").tag(BubbleStyle.tint)
+                    Text(l.t("Tint", "Tint")).tag(BubbleStyle.tint)
                     Text(l.t("Uit", "Off")).tag(BubbleStyle.off)
                 }
                 Picker(l.t("Chatachtergrond", "Chat background"), selection: $prefs.chat_background) {
@@ -384,7 +385,7 @@ struct PreferencesSettingsView: View {
                 Toggle(l.t("Codex live spraak", "Codex live voice"), isOn: $prefs.live_codex).tint(TalthoPalette.accentFill)
                 TextField(l.t("Codex model (leeg = automatisch)", "Codex model (blank = auto)"), text: $prefs.live_codex_model)
                     .textInputAutocapitalization(.never)
-                Picker("Codex account", selection: $prefs.live_codex_account) {
+                Picker(l.t("Codex-account", "Codex account"), selection: $prefs.live_codex_account) {
                     Text(l.t("Automatisch", "Automatic")).tag("")
                     ForEach(codexAccounts) { a in Text(a.name).tag(a.id) }
                 }
@@ -412,7 +413,7 @@ struct PreferencesSettingsView: View {
                 Toggle(l.t("Alleen mijn agents", "Only my agents"), isOn: $notify.only_my_agents).tint(TalthoPalette.accentFill)
                 Toggle(l.t("Gebruiksmetadata delen", "Share usage metadata"), isOn: $notify.share_usage_metadata).tint(TalthoPalette.accentFill)
                 Toggle(l.t("Alleen bij afwezigheid", "Only when away"), isOn: $notify.away_only).tint(TalthoPalette.accentFill)
-                Stepper(l.t("Weg na \(notify.away_after_seconds) s", "Away after \(notify.away_after_seconds) s"),
+                Stepper(l.t("Weg na {0} s", "Away after {0} s", "\(notify.away_after_seconds)"),
                         value: $notify.away_after_seconds, in: 0...3600, step: 15)
                 Picker(l.t("Geluid taak voltooid", "Task completed sound"), selection: $notify.task_sound) {
                     Text(l.t("Uit", "Off")).tag("none")
@@ -451,6 +452,7 @@ struct PreferencesSettingsView: View {
             await store.loadSettings()
             await store.loadAccounts()
             prefs = store.settings.preferences
+            prefs.language = store.selectedLanguage
             notify = store.settings.preferences.notifications
             pushToTalkText = prefs.push_to_talk.joined(separator: "+")
         }
@@ -490,12 +492,7 @@ struct PreferencesSettingsView: View {
                 case .dark: store.theme = .dark
                 case .light: store.theme = .light
                 }
-                switch toSave.language {
-                case .nl: store.language = .nl
-                case .en: store.language = .en
-                case .system:
-                    store.language = Locale.preferredLanguages.first?.lowercased().hasPrefix("nl") == true ? .nl : .en
-                }
+                store.useLanguage(toSave.language)
             }
         }
     }
@@ -576,13 +573,13 @@ struct ProactivitySettingsView: View {
                     Text(l.t("Automatisch", "Automatic")).tag("")
                     ForEach(store.agents) { a in Text(a.name).tag(a.id) }
                 }
-                Toggle("Deadlines", isOn: $p.deadlines).tint(TalthoPalette.accentFill)
+                Toggle(l.t("Deadlines", "Deadlines"), isOn: $p.deadlines).tint(TalthoPalette.accentFill)
                 Toggle(l.t("Antwoorden", "Answers"), isOn: $p.answers).tint(TalthoPalette.accentFill)
                 Toggle(l.t("Volgende stappen", "Next steps"), isOn: $p.next_steps).tint(TalthoPalette.accentFill)
                 Toggle(l.t("Ideeën", "Ideas"), isOn: $p.ideas).tint(TalthoPalette.accentFill)
                 Toggle(l.t("Lopende zaken", "Ongoing matters"), isOn: $p.ongoing).tint(TalthoPalette.accentFill)
                 Toggle(l.t("Meldingen", "Notifications"), isOn: $p.notifications).tint(TalthoPalette.accentFill)
-                Stepper(l.t("Interval: \(p.interval_minutes) min", "Interval: \(p.interval_minutes) min"),
+                Stepper(l.t("Interval: {0} min", "Interval: {0} min", "\(p.interval_minutes)"),
                         value: $p.interval_minutes, in: 0...10080, step: 15)
 
                 VStack(alignment: .leading, spacing: 4) {
@@ -716,8 +713,8 @@ struct InvitationsSettingsView: View {
                     Text(l.t("Alleen lezen", "Read only")).tag("viewer")
                     Text(l.t("Chatten", "Chat")).tag("member")
                 }
-                Stepper(l.t("Geldig: \(hours) uur", "Valid: \(hours) hours"), value: $hours, in: 1...720)
-                Stepper(l.t("Max. gebruik: \(maxUses)", "Max uses: \(maxUses)"), value: $maxUses, in: 1...100)
+                Stepper(l.t("Geldig: {0} uur", "Valid: {0} hours", "\(hours)"), value: $hours, in: 1...720)
+                Stepper(l.t("Max. gebruik: {0}", "Max uses: {0}", "\(maxUses)"), value: $maxUses, in: 1...100)
                 Button(l.t("Code maken", "Create code")) {
                     busy = true
                     Task {
@@ -951,7 +948,7 @@ struct DevicesSecuritySettingsView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(brain.name).font(.body.weight(.medium))
                             if !brain.problem.isEmpty {
-                                Text(brain.problem).font(.caption).foregroundStyle(TalthoPalette.bad)
+                                Text(ServerWords.plain(brain.problem, l)).font(.caption).foregroundStyle(TalthoPalette.bad)
                             }
                         }
                         Spacer()
@@ -960,7 +957,7 @@ struct DevicesSecuritySettingsView: View {
                             Task {
                                 defer { checkingBrains.remove(brain.id) }
                                 if let b = await store.probeBrain(id: brain.id, options: [:]) {
-                                    store.showToast(b.problem.isEmpty ? "\(b.name): OK" : b.problem, isError: !b.problem.isEmpty)
+                                    store.showToast(b.problem.isEmpty ? "\(b.name): OK" : ServerWords.plain(b.problem, l), isError: !b.problem.isEmpty)
                                 }
                             }
                         } label: {
@@ -1062,7 +1059,7 @@ struct DevicesSecuritySettingsView: View {
                     Button(l.t("Testmelding sturen", "Send test notification")) {
                         Task {
                             if case .pushResult(let r) = await store.runAction(.testPush) {
-                                store.showToast(r.ok ? l.t("Testmelding verstuurd", "Test notification sent") : r.problem, isError: !r.ok)
+                                store.showToast(r.ok ? l.t("Testmelding verstuurd", "Test notification sent") : ServerWords.plain(r.problem, l), isError: !r.ok)
                             }
                         }
                     }

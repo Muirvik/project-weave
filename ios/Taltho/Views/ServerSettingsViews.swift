@@ -64,7 +64,7 @@ struct ServerGeneralView: View {
             .listRowBackground(TalthoPalette.raised)
 
             Section(l.t("Verbinding en privacy", "Connection and privacy")) {
-                Picker("Signal-server", selection: $general.signal_server) {
+                Picker(l.t("Signaalserver", "Signal server"), selection: $general.signal_server) {
                     Text(l.t("Automatisch", "Automatic")).tag("auto")
                     Text(l.t("Aangepast", "Custom")).tag("custom")
                     Text(l.t("Uit", "Off")).tag("off")
@@ -432,14 +432,14 @@ struct AgentDefaultsView: View {
                         Text(tz).tag(tz)
                     }
                 }
-                Stepper(l.t("Threads tegelijk (0=auto): \(d.threads_total)", "Concurrent threads (0=auto): \(d.threads_total)"),
+                Stepper(l.t("Threads tegelijk (0=auto): {0}", "Concurrent threads (0=auto): {0}", "\(d.threads_total)"),
                         value: $d.threads_total, in: 0...256)
-                Stepper(l.t("Parallel per agent: \(d.parallel_per_agent)", "Parallel per agent: \(d.parallel_per_agent)"),
+                Stepper(l.t("Parallel per agent: {0}", "Parallel per agent: {0}", "\(d.parallel_per_agent)"),
                         value: $d.parallel_per_agent, in: 1...64)
-                Stepper(l.t("Max. agents: \(d.max_agents)", "Max agents: \(d.max_agents)"),
+                Stepper(l.t("Max. agents: {0}", "Max agents: {0}", "\(d.max_agents)"),
                         value: $d.max_agents, in: 1...10000, step: 5)
                 Toggle(l.t("Credits toestaan", "Allow credits"), isOn: $d.credits_enabled).tint(TalthoPalette.accentFill)
-                Stepper(l.t("Eerst vragen boven: \(d.ask_above_credits)", "Ask first above: \(d.ask_above_credits)"),
+                Stepper(l.t("Eerst vragen boven: {0}", "Ask first above: {0}", "\(d.ask_above_credits)"),
                         value: $d.ask_above_credits, in: 0...1000000, step: 10)
             }
             .listRowBackground(TalthoPalette.raised)
@@ -458,7 +458,7 @@ struct AgentDefaultsView: View {
             .listRowBackground(TalthoPalette.raised)
 
             Section(l.t("Spraak naar tekst", "Speech to text")) {
-                TextField("Model", text: $d.speech_to_text_model)
+                TextField(l.t("Model", "Model"), text: $d.speech_to_text_model)
                     .textInputAutocapitalization(.never)
                 Button(l.t("Spraakstatus controleren", "Check voice status")) {
                     Task {
@@ -593,11 +593,11 @@ struct MemorySettingsView: View {
     var body: some View {
         Form {
             Section(l.t("Herinneringen en leren", "Memories and learning")) {
-                Stepper(l.t("Herinneringen per agent: \(m.memories_per_agent)", "Memories per agent: \(m.memories_per_agent)"),
+                Stepper(l.t("Herinneringen per agent: {0}", "Memories per agent: {0}", "\(m.memories_per_agent)"),
                         value: $m.memories_per_agent, in: 1...100000, step: 32)
-                Stepper(l.t("Controle na beurten (0=uit): \(m.review_every_turns)", "Turns between reviews (0=off): \(m.review_every_turns)"),
+                Stepper(l.t("Controle na beurten (0=uit): {0}", "Turns between reviews (0=off): {0}", "\(m.review_every_turns)"),
                         value: $m.review_every_turns, in: 0...1000)
-                Stepper(l.t("Max. skills per agent: \(m.skills_per_agent)", "Max skills per agent: \(m.skills_per_agent)"),
+                Stepper(l.t("Max. skills per agent: {0}", "Max skills per agent: {0}", "\(m.skills_per_agent)"),
                         value: $m.skills_per_agent, in: 1...10000, step: 16)
                 Picker(l.t("Skills leren", "Learn skills"), selection: $m.skill_learning) {
                     Text(l.t("Eerst vragen", "Ask first")).tag(SkillLearning.ask)
@@ -621,7 +621,7 @@ struct MemorySettingsView: View {
 
             Section {
                 NavigationLink(l.t("Herinneringen beheren", "Manage memories")) { MemoryView() }
-                NavigationLink("Skills") { SkillsView() }
+                NavigationLink(l.t("Skills", "Skills")) { SkillsView() }
             }
             .listRowBackground(TalthoPalette.raised)
         }
@@ -737,13 +737,13 @@ private struct BrowserProfileEditorSheet: View {
             Form {
                 Section {
                     TextField(l.t("Naam", "Name"), text: $p.name)
-                    Picker("Agent", selection: $p.agent) {
+                    Picker(l.t("Agent", "Agent"), selection: $p.agent) {
                         Text(l.t("Kies een agent", "Choose an agent")).tag("")
                         ForEach(store.agents) { a in Text(a.name).tag(a.id) }
                     }
                     TextField(l.t("Proxy (zonder wachtwoord)", "Proxy (without password)"), text: $p.proxy)
                         .textInputAutocapitalization(.never)
-                    TextField("User agent", text: $p.user_agent)
+                    TextField(l.t("User-agent", "User agent"), text: $p.user_agent)
                         .textInputAutocapitalization(.never)
                     Toggle(l.t("Actief", "Enabled"), isOn: $p.enabled).tint(TalthoPalette.accentFill)
                 }
@@ -796,7 +796,7 @@ struct SitesSettingsView: View {
             }
             .listRowBackground(TalthoPalette.raised)
 
-            Section("Sites") {
+            Section(l.t("Sites", "Sites")) {
                 if store.settings.sites.isEmpty {
                     Text(l.t("Nog geen sites.", "No sites yet.")).foregroundStyle(TalthoPalette.faint)
                 } else {
@@ -836,7 +836,7 @@ struct SitesSettingsView: View {
         }
         .scrollContentBackground(.hidden)
         .background(TalthoPalette.bg.ignoresSafeArea())
-        .navigationTitle("Sites")
+        .navigationTitle(l.t("Sites", "Sites"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { creating = true } label: { Image(systemName: "plus").foregroundStyle(TalthoPalette.accent) }
@@ -1086,7 +1086,7 @@ struct RolesSettingsView: View {
                     HStack {
                         Button { editing = role } label: {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(role.name).font(.body.weight(.semibold)).foregroundStyle(TalthoPalette.ink)
+                                Text(role.builtin && role.name == "Everyone" ? l.t("Iedereen", "Everyone") : role.name).font(.body.weight(.semibold)).foregroundStyle(TalthoPalette.ink)
                                 if !role.description.isEmpty {
                                     Text(role.description).font(.caption).foregroundStyle(TalthoPalette.soft)
                                 }
@@ -1298,7 +1298,7 @@ private struct McpRuleEditorSheet: View {
             Form {
                 Section {
                     TextField(l.t("Naam", "Name"), text: $rule.name)
-                    TextField("Server", text: $rule.server).textInputAutocapitalization(.never)
+                    TextField(l.t("Server", "Server"), text: $rule.server).textInputAutocapitalization(.never)
                     Picker(l.t("Toegang", "Access"), selection: $rule.access) {
                         Text(l.t("Geen toegang", "No access")).tag(RoleAccess.none)
                         Text(l.t("Kan chatten", "Can chat")).tag(RoleAccess.chat)
@@ -1438,6 +1438,19 @@ struct StorageSettingsView: View {
     private var l: L10n { store.l10n }
     private var view: StorageView { store.settings.storage }
 
+    /// The same names as storage() in web/static/settings/admin.js.
+    private static func storageTitle(_ id: String, _ l: L10n) -> String? {
+        switch id {
+        case "trash": return l.t("Prullenbak", "Deleted agents")
+        case "chat_history": return l.t("Chatgeschiedenis", "Chat history")
+        case "chat_files": return l.t("Chatbestanden", "Chat files")
+        case "agent_workspaces": return l.t("Agentwerkruimten", "Agent workspaces")
+        case "runtimes": return l.t("Aanbieders", "Provider runtimes")
+        case "app_data": return l.t("Appgegevens", "App data")
+        default: return nil
+        }
+    }
+
     var body: some View {
         Form {
             Section(store.serverDisplayName) {
@@ -1459,7 +1472,7 @@ struct StorageSettingsView: View {
                 ForEach(view.categories) { cat in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text(cat.name)
+                            Text(Self.storageTitle(cat.id, l) ?? cat.name)
                             Spacer()
                             Text(TalthoFormat.bytes(cat.bytes)).font(.caption).foregroundStyle(TalthoPalette.soft)
                         }
@@ -1471,7 +1484,7 @@ struct StorageSettingsView: View {
             .listRowBackground(TalthoPalette.raised)
 
             Section(l.t("Opruimbeleid", "Retention policy")) {
-                Stepper(l.t("Ouder dan \(s.cleanup_after_hours) uur", "Older than \(s.cleanup_after_hours) hours"),
+                Stepper(l.t("Ouder dan {0} uur", "Older than {0} hours", "\(s.cleanup_after_hours)"),
                         value: $s.cleanup_after_hours, in: 1...8760)
                 Toggle(l.t("Automatisch opruimen", "Automatic cleanup"), isOn: $s.auto_cleanup).tint(TalthoPalette.accentFill)
                 Button(l.t("Beleid bewaren", "Save policy")) {
@@ -1506,7 +1519,7 @@ struct StorageSettingsView: View {
                             Button(role: .destructive) {
                                 confirmApply = true
                             } label: {
-                                Text(l.t("Selectie definitief wissen (\(p.candidates.count) items)", "Delete listed items (\(p.candidates.count))"))
+                                Text(l.t("Selectie definitief wissen ({0} items)", "Delete listed items ({0})", "\(p.candidates.count)"))
                                     .fontWeight(.semibold)
                             }
                         }
@@ -1516,9 +1529,9 @@ struct StorageSettingsView: View {
             .listRowBackground(TalthoPalette.raised)
 
             if !view.agents.isEmpty {
-                Section("Agents") {
+                Section(l.t("Agents", "Agents")) {
                     ForEach(view.agents) { a in
-                        LabeledContent(a.name, value: "\(TalthoFormat.bytes(a.bytes)) · \(a.files) \(l.t("bestanden", "files")) · \(a.chats) chats")
+                        LabeledContent(a.name, value: "\(TalthoFormat.bytes(a.bytes)) · \(a.files) \(l.t("bestanden", "files")) · \(a.chats)\(l.t(" chats", " chats"))")
                     }
                 }
                 .listRowBackground(TalthoPalette.raised)
@@ -1608,16 +1621,13 @@ struct UpdatesSettingsView: View {
     /// The server gives English text; the same facts in the language of the app.
     private func updateNote(_ u: UpdateView) -> String {
         if !u.check_error.isEmpty {
-            return l.t("Laatste controle mislukt: \(u.check_error). Er is niets gedownload of geïnstalleerd.",
-                       "Last check failed: \(u.check_error). Nothing was downloaded or installed.")
+            return l.t("Laatste controle mislukt: {0}. Er is niets gedownload of geïnstalleerd.", "Last check failed: {0}. Nothing was downloaded or installed.", "\(u.check_error)")
         }
         if !u.latest_version.isEmpty && u.update_available {
-            return l.t("Versie \(u.latest_version) is beschikbaar. Werk de server bij op de host met \"taltho update\".",
-                       "Version \(u.latest_version) is available. Update the server on its host with \"taltho update\".")
+            return l.t("Versie {0} is beschikbaar. Werk de server bij op de host met \"taltho update\".", "Version {0} is available. Update the server on its host with \"taltho update\".", "\(u.latest_version)")
         }
         if !u.latest_version.isEmpty {
-            return l.t("Taltho \(u.latest_version) is de nieuwste bekende versie. Er is niets gedownload of geïnstalleerd.",
-                       "Taltho \(u.latest_version) is the latest known version. Nothing was downloaded or installed.")
+            return l.t("Taltho {0} is de nieuwste bekende versie. Er is niets gedownload of geïnstalleerd.", "Taltho {0} is the latest known version. Nothing was downloaded or installed.", "\(u.latest_version)")
         }
         return l.t("Werk de server bij op de host met \"taltho update\".",
                    "Update the server on its host with \"taltho update\".")
@@ -1674,7 +1684,7 @@ struct UpdatesSettingsView: View {
         }
         .scrollContentBackground(.hidden)
         .background(TalthoPalette.bg.ignoresSafeArea())
-        .navigationTitle("Updates")
+        .navigationTitle(l.t("Updates", "Updates"))
         .task {
             await store.loadSettings()
             checkOnStart = store.settings.updates.settings.check_on_start

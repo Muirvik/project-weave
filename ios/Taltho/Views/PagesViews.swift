@@ -95,7 +95,7 @@ struct ThreadsView: View {
         }
         .searchable(text: $search, prompt: l.t("Threads zoeken", "Search threads"))
         .refreshable { await store.refreshStart() }
-        .modifier(PageLook(title: "Threads"))
+        .modifier(PageLook(title: l.t("Threads", "Threads")))
     }
 
     private func below(_ chat: Chat) -> String {
@@ -268,7 +268,7 @@ struct DashboardView: View {
         }
         .task { await load() }
         .refreshable { await store.refreshStart(); await load() }
-        .modifier(PageLook(title: "Dashboard"))
+        .modifier(PageLook(title: l.t("Dashboard", "Dashboard")))
     }
 
     private func load() async {
@@ -360,7 +360,7 @@ struct AccountLimits<Extra: View>: View {
                 .font(.subheadline.weight(.medium))
                 .disabled(busy)
             } else {
-                Hint(account.problem.isEmpty ? l.t("Log opnieuw in bij AI-accounts.", "Sign in again under AI accounts.") : account.problem)
+                Hint(account.problem.isEmpty ? l.t("Log opnieuw in bij AI-accounts.", "Sign in again under AI accounts.") : ServerWords.plain(account.problem, l))
             }
         }
         .padding(.vertical, 4)
@@ -491,7 +491,7 @@ struct ComputersView: View {
         }
         .task { await load() }
         .refreshable { await load() }
-        .modifier(PageLook(title: "Computers"))
+        .modifier(PageLook(title: l.t("Computers", "Computers")))
         .confirmationDialog(l.t("Computer leegmaken? Alle bestanden van deze agent gaan verloren.", "Empty this computer? All files of this agent will be lost."),
                             isPresented: Binding(get: { clearing != nil }, set: { if !$0 { clearing = nil } }), titleVisibility: .visible) {
             if let agent = clearing {

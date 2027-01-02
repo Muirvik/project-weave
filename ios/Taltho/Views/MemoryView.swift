@@ -56,7 +56,7 @@ struct MemoryView: View {
                     .foregroundStyle(TalthoPalette.faint)
                     .listRowBackground(TalthoPalette.raised)
             } else {
-                Section(l.t("Herinneringen (\(filtered.count))", "Memories (\(filtered.count))")) {
+                Section(l.t("Herinneringen ({0})", "Memories ({0})", "\(filtered.count)")) {
                     ForEach(filtered) { item in
                         let ownerText = item.agent.flatMap { store.agent(for: $0)?.name } ?? l.t("Alle agents", "All agents")
                         VStack(alignment: .leading, spacing: 8) {

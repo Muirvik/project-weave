@@ -27,7 +27,7 @@ if [ -n "${DOCKER_GID:-}" ] && [ "$DOCKER_GID" != "$actual" ]; then
 fi
 # A numeric group id is enough for group_add, also when the group has no name.
 export DOCKER_GID="$actual"
-export TALTHO_TAG="${TALTHO_TAG:-0.7.0}"
+export TALTHO_TAG="${TALTHO_TAG:-0.8.0}"
 export TALTHO_PROJECT="${TALTHO_PROJECT:-taltho-$mode}"
 export TALTHO_PORT="${TALTHO_PORT:-8790}"
 # TALTHO_EXTRA adds compose files from this folder, such as "net https".

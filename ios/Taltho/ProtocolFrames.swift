@@ -70,7 +70,7 @@ enum Fault: Codable, Equatable, Sendable {
         case .gone: return l.t("Niet meer gevonden.", "No longer found.")
         case .empty: return l.t("Vul eerst iets in.", "Enter something first.")
         case .tooLong: return l.t("Te groot of te lang.", "Too large or too long.")
-        case .most(let n): return l.t("Maximaal \(n) tekens.", "At most \(n) characters.")
+        case .most(let n): return l.t("Maximaal {0} tekens.", "At most {0} characters.", "\(n)")
         case .noBrain: return l.t("Deze agent heeft nog geen gekoppelde AI.", "This agent has no AI connected yet.")
         case .wrongPassword: return l.t("Naam of wachtwoord klopt niet.", "Name or password is not correct.")
         case .weakPassword: return l.t("Kies een sterker wachtwoord (minstens 10 tekens).", "Choose a stronger password (at least 10 characters).")
@@ -79,21 +79,7 @@ enum Fault: Codable, Equatable, Sendable {
         case .lastMember: return l.t("Een gesprek heeft minstens één agent nodig.", "A chat needs at least one agent.")
         case .tooMany: return l.t("Te veel pogingen. Wacht even.", "Too many attempts. Wait a moment.")
         case .other(let text):
-            switch text {
-            case "an agent cannot be its own subagent":
-                return l.t("Een agent kan geen subagent van zichzelf zijn.", text)
-            case "subagents can only belong to a main agent":
-                return l.t("Kies een zelfstandige hoofdagent.", text)
-            case "an agent with subagents cannot become a subagent":
-                return l.t("Koppel eerst de bestaande subagents los.", text)
-            case "local login is only available with full rights":
-                return l.t("Lokale login vereist volledige rechten.", text)
-            case "this AI account is not connected":
-                return l.t("Dit AI-account is niet gekoppeld.", text)
-            case "this AI account does not fit this brain":
-                return l.t("Dit account past niet bij de gekozen AI.", text)
-            default: return text
-            }
+            return ServerWords.plain(text, l)
         }
     }
 }
@@ -1004,7 +990,7 @@ enum TalthoHelpers {
             }
             return parts.count > 1 && !parts[1].isEmpty ? line + "\n" + parts[1] : line
         case "#workflow_wait":
-            return l.t("Stap \(detail) wacht op je akkoord, bij Workflows.", "Step \(detail) waits for your approval, under Workflows.")
+            return l.t("Stap {0} wacht op je akkoord, bij Workflows.", "Step {0} waits for your approval, under Workflows.", "\(detail)")
         case "#pool_empty":
             plain = l.t("Deze agent gebruikt een pool, maar er is geen vrij account. Koppel er een onder AI-accounts.", "This agent uses a pool, but there is no free account. Connect one under AI accounts.")
         case "#stopped": plain = l.t("Gestopt", "Stopped")
@@ -1021,6 +1007,7 @@ enum TalthoHelpers {
         case "#box": plain = l.t("De afgeschermde computer kon niet starten.", "The shielded computer could not start.")
         case "#rights": plain = l.t("De rechten zijn niet ingesteld of niet leesbaar. Er start niets tot de eigenaar dit in de instellingen kiest.", "The rights are not set or cannot be read. Nothing starts until the owner chooses in the settings.")
         case "#vault": plain = l.t("De kluis of het AI-account kon niet worden gebruikt.", "The vault or AI account could not be used.")
+        case "#changed": plain = l.t("De agent is gewijzigd tijdens deze stap.", "The agent was changed during this step.")
         case "#workflow_agent": plain = l.t("De agent van deze stap bestaat niet meer.", "The agent of this step no longer exists.")
         default: return text
         }
@@ -1175,13 +1162,13 @@ enum TalthoHelpers {
         case .every(let minutes):
             if minutes % 1440 == 0 {
                 let d = minutes / 1440
-                return d == 1 ? l.t("Elke dag", "Every day") : l.t("Elke \(d) dagen", "Every \(d) days")
+                return d == 1 ? l.t("Elke dag", "Every day") : l.t("Elke {0} dagen", "Every {0} days", "\(d)")
             }
             if minutes % 60 == 0 {
                 let h = minutes / 60
-                return h == 1 ? l.t("Elk uur", "Every hour") : l.t("Elke \(h) uur", "Every \(h) hours")
+                return h == 1 ? l.t("Elk uur", "Every hour") : l.t("Elke {0} uur", "Every {0} hours", "\(h)")
             }
-            return l.t("Elke \(minutes) minuten", "Every \(minutes) minutes")
+            return l.t("Elke {0} minuten", "Every {0} minutes", "\(minutes)")
         case .daily(let hour, let minute, let rawDays):
             let sorted = rawDays.sorted()
             let dayText: String
@@ -1213,5 +1200,150 @@ enum TalthoHelpers {
             return nil
         }
         return u
+    }
+}
+
+// MARK: - ServerWords
+// Generated from detail() in web/src/words.rs, so both apps say the same.
+enum ServerWords {
+    /// What the server says in English, in the language of the app. Other text stays as it is.
+    static func plain(_ text: String, _ l: L10n) -> String {
+        if text.hasPrefix("#") { return TalthoHelpers.routingNotice(text, l: l) }
+        switch text {
+        case "the program stopped": return l.t("Het programma is gestopt.", text)
+        case "the upload stopped halfway": return l.t("Het versturen van het bestand stopte halverwege.", text)
+        case "the upload was too slow": return l.t("Het versturen van het bestand ging te langzaam.", text)
+        case "the file could not be saved": return l.t("Het bestand kon niet worden bewaard.", text)
+        case "Taltho could not read or write its data": return l.t("Taltho kon de gegevens niet lezen of bewaren.", text)
+        case "it gave no session": return l.t("Het gesprek kon niet beginnen.", text)
+        case "Authentication required": return l.t("Inloggen is nodig.", text)
+        case "the rights of Taltho are not set or cannot be read": return l.t("De rechten van Taltho zijn niet ingesteld of niet leesbaar.", text)
+        case "this AI account is not connected": return l.t("Dit AI-account is nog niet verbonden.", text)
+        case "this account is not connected": return l.t("Dit AI-account is nog niet verbonden.", text)
+        case "the account changed while it was being checked; check it again": return l.t("Het account veranderde tijdens de controle. Controleer het nog een keer.", text)
+        case "the account kept changing while it was being checked; check it again": return l.t("Het account bleef veranderen tijdens de controle. Controleer het nog een keer.", text)
+        case "this AI account does not fit this brain": return l.t("Dit account past niet bij dit AI-programma.", text)
+        case "this AI account does not fit this brain.": return l.t("Dit account past niet bij dit AI-programma.", text)
+        case "this service uses an API key in Taltho; add a key instead of a browser login": return l.t("Deze dienst gebruikt in Taltho een sleutel. Voeg een sleutel toe in plaats van een browserlogin.", text)
+        case "this service uses an API key": return l.t("Deze dienst gebruikt een sleutel.", text)
+        case "a secret is missing from the vault": return l.t("Een geheim ontbreekt in de kluis.", text)
+        case "a secret is not text": return l.t("Een geheim in de kluis is geen tekst.", text)
+        case "a secret could not be read": return l.t("Een geheim in de kluis kon niet worden gelezen.", text)
+        case "a secret name is uppercase letters, numbers and underscores": return l.t("Een naam van een geheim gebruikt hoofdletters, cijfers en liggende streepjes.", text)
+        case "a secret name is uppercase letters, numbers and underscores.": return l.t("Een naam van een geheim gebruikt hoofdletters, cijfers en liggende streepjes.", text)
+        case "the login program is not waiting for a code": return l.t("Het inlogprogramma wacht niet op een code.", text)
+        case "this login is still waiting": return l.t("Deze login is nog bezig.", text)
+        case "the login is empty": return l.t("De login is leeg.", text)
+        case "the login took too long; start it again": return l.t("Het inloggen duurde te lang. Start het opnieuw.", text)
+        case "the login was stopped by a restart; start it again": return l.t("Taltho startte opnieuw tijdens het inloggen. Start het opnieuw.", text)
+        case "Qwen needs both a service address and a model": return l.t("Vul voor Qwen een adres van de dienst en een model in.", text)
+        case "Enter an endpoint URL starting with https:// or http://": return l.t("Vul een endpoint-URL in die begint met https:// of http://.", text)
+        case "only a key account can be edited": return l.t("Alleen een account met API-sleutel kan worden aangepast.", text)
+        case "choose at most 100 models": return l.t("Kies hooguit 100 modellen.", text)
+        case "this account does not match the selected service": return l.t("Dit account hoort niet bij de gekozen dienst.", text)
+        case "choose one of the known providers": return l.t("Kies een van de bekende aanbieders.", text)
+        case "the service address must start with https:// or http://": return l.t("Het adres van de dienst moet beginnen met https:// of http://.", text)
+        case "only a login can be retried": return l.t("Alleen een login kan opnieuw worden gestart.", text)
+        case "this agent may not use this SSH server": return l.t("Deze agent mag deze SSH-server niet gebruiken.", text)
+        case "the server key is not checked yet; fetch the key of the server first": return l.t("De sleutel van de server is nog niet gecontroleerd. Haal eerst de sleutel van de server op.", text)
+        case "the host key does not match what the server offers; check the fingerprint": return l.t("De sleutel wijkt af van wat de server aanbiedt. Controleer de vingerafdruk.", text)
+        case "the vault key is missing while encrypted secrets or logins exist; restore keys/vault.key from a back-up": return l.t("De sleutel van de kluis ontbreekt terwijl er versleutelde gegevens zijn. Zet keys/vault.key terug uit een back-up.", text)
+        case "the vault key is missing": return l.t("De sleutel van de kluis ontbreekt. Zet keys/vault.key terug uit een back-up.", text)
+        case "the vault key is damaged": return l.t("De sleutel van de kluis is beschadigd.", text)
+        case "the vault key is damaged; restore keys/vault.key from a back-up": return l.t("De sleutel van de kluis is beschadigd. Zet keys/vault.key terug uit een back-up.", text)
+        case "the shielded computer is not available; start taltho boxes": return l.t("De afgeschermde computer is niet beschikbaar. Start taltho boxes.", text)
+        case "the computer is full": return l.t("De schijf van de computer is vol.", text)
+        case "its computer was not made yet": return l.t("De computer van deze agent bestaat nog niet.", text)
+        case "its computer is not running": return l.t("De computer van deze agent staat niet aan.", text)
+        case "the boxes part did not answer in time": return l.t("De computer reageerde niet op tijd.", text)
+        case "the boxes part closed the connection": return l.t("De computer sloot de verbinding.", text)
+        case "docker is not available: No such file or directory (os error 2)": return l.t("Docker is niet gevonden. Start taltho boxes op een computer met Docker.", text)
+        case "a skill name uses lowercase letters, digits and hyphens, up to 64": return l.t("Een naam van een skill gebruikt kleine letters, cijfers en streepjes, hooguit 64 tekens.", text)
+        case "SKILL.md must start with ---, then name and description, then ---": return l.t("SKILL.md moet beginnen met ---, dan een naam en beschrijving, en dan ---.", text)
+        case "SKILL.md is missing the closing --- after name and description": return l.t("In SKILL.md ontbreekt de afsluitende --- na naam en beschrijving.", text)
+        case "SKILL.md is not valid UTF-8": return l.t("SKILL.md is geen geldige tekst.", text)
+        case "the zip has an unsafe path": return l.t("De zip bevat een onveilig pad.", text)
+        case "the zip has a path outside its folder": return l.t("De zip bevat een pad buiten de eigen map.", text)
+        case "the zip contains a symbolic link": return l.t("De zip bevat een symbolische koppeling. Dat mag niet.", text)
+        case "the zip contains a special file": return l.t("De zip bevat een bijzonder bestand. Dat mag niet.", text)
+        case "a password protected zip is not supported": return l.t("Een zip met een wachtwoord wordt niet ondersteund.", text)
+        case "the zip has more than one SKILL.md": return l.t("De zip bevat meer dan een SKILL.md.", text)
+        case "the zip has no SKILL.md": return l.t("De zip bevat geen SKILL.md.", text)
+        case "this is not a readable zip file": return l.t("Dit is geen leesbare zip.", text)
+        case "this device has no push subscription": return l.t("Dit toestel heeft nog geen pushabonnement.", text)
+        case "the push subscription has expired": return l.t("Dit toestel was niet meer aangemeld. Zet meldingen opnieuw aan.", text)
+        case "the push subscription could not be read", "the push key is not available": return l.t("De sleutel in de kluis kon niet worden gelezen. Zet meldingen opnieuw aan.", text)
+        case "address is not public", "address could not be resolved": return l.t("Het adres van de pushdienst is niet bereikbaar.", text)
+        case "timeout", "connection failed", "secure connection failed": return l.t("De pushdienst was niet bereikbaar.", text)
+        case "that library skill is too large": return l.t("Deze skill is te groot.", text)
+        case "the zip has the same file twice": return l.t("De zip bevat twee keer hetzelfde bestand.", text)
+        case "a file in the zip is damaged", "a file in the zip could not be read": return l.t("Een bestand in de zip is beschadigd.", text)
+        case "notifications are off for this device": return l.t("Meldingen staan uit op dit toestel.", text)
+        case "the SSH connection did not answer in time": return l.t("De SSH-verbinding antwoordde niet op tijd.", text)
+        case "the SSH server refused the connection": return l.t("De SSH-server weigerde de verbinding.", text)
+        case "an agent cannot be its own subagent": return l.t("Een agent kan geen sub-agent van zichzelf zijn.", text)
+        case "subagents can only belong to a main agent": return l.t("Een sub-agent kan alleen onder een hoofdagent hangen.", text)
+        case "an agent with subagents cannot become a subagent": return l.t("Een hoofdagent met sub-agents kan zelf geen sub-agent worden.", text)
+        case "local login is only available with full rights": return l.t("Lokale aanmelding is alleen beschikbaar bij volledige rechten.", text)
+        case "that agent is a subagent of another agent": return l.t("Die agent is een sub-agent van een andere agent.", text)
+        case "a subagent cannot start another thread": return l.t("Een sub-agent kan zelf geen nieuwe thread starten.", text)
+        default: break
+        }
+        if l.lang == .en { return text }
+        if text.hasPrefix("the server key changed;") {
+            return l.t("De sleutel van de server is veranderd. Maak verbinding pas na controle van de nieuwe sleutel.", "The key of the server has changed. Connect only after checking the new key.")
+        }
+        if text.hasPrefix("the computer image ") {
+            return l.t("De image voor afgeschermde computers is niet gevonden. Draai taltho update, of installeer Taltho opnieuw.", "The image for shielded computers was not found. Run taltho update, or install Taltho again.")
+        }
+        if text.hasPrefix("a skill description is") {
+            return l.t("Een beschrijving is 1 tot 300 tekens.", "A description is 1 to 300 characters.")
+        }
+        if text.hasPrefix("a skill text is") {
+            return l.t("De tekst van een skill is te lang of leeg.", "The text of a skill is too long or empty.")
+        }
+        if text.hasPrefix("a skill named ") {
+            return l.t("Er bestaat al een skill met deze naam.", "A skill with this name already exists.")
+        }
+        if text.hasPrefix("a library path") || text.hasPrefix("the library has") {
+            return l.t("De bibliotheek heeft een onveilig pad. Deze skill kan niet worden gelezen.", "The library has an unsafe path. This skill cannot be read.")
+        }
+        if text.hasPrefix("SKILL.md must be") {
+            return l.t("SKILL.md is te groot of leeg.", "SKILL.md is too large or empty.")
+        }
+        if text.hasPrefix("the zip is larger than") || text.hasPrefix("the zip unpacks much larger") {
+            return l.t("De zip is te groot of zou te ver uitpakken.", "The zip is too large, or would unpack too far.")
+        }
+        if text.hasPrefix("a file in the zip is larger") {
+            return l.t("Een bestand in de zip is te groot.", "A file in the zip is too large.")
+        }
+        if text.hasPrefix("a zip may have at most") {
+            return l.t("De zip bevat te veel bestanden.", "The zip contains too many files.")
+        }
+        if text.hasPrefix("a zip must be") {
+            return l.t("De zip is te groot of leeg.", "The zip is too large or empty.")
+        }
+        if text.hasPrefix("the push service answered") {
+            return l.t("De pushdienst weigerde de melding.", "The push service refused the notification.")
+        }
+        if text.hasPrefix("GitHub answered") || text == "the skill could not be read" {
+            return l.t("Deze skill kon niet bij GitHub worden opgehaald.", "This skill could not be fetched from GitHub.")
+        }
+        if text.hasPrefix("a push address") || text.hasPrefix("the push host") || text.hasPrefix("the push address") {
+            return l.t("Het adres van de pushdienst is ongeldig of niet openbaar.", "The address of the push service is not valid or not public.")
+        }
+        if text.hasPrefix("the push public key") || text.hasPrefix("the push auth secret") {
+            return l.t("De sleutels van het pushabonnement zijn ongeldig.", "The keys of the push subscription are not valid.")
+        }
+        if text.hasPrefix("the skill could not be fetched from GitHub") {
+            return l.t("Deze skill kon niet bij GitHub worden opgehaald.", "This skill could not be fetched from GitHub.")
+        }
+        if text.hasPrefix("no public address is set for Taltho") {
+            return l.t("Er is nog geen openbaar adres voor push ingesteld. Zet [push] public_url in taltho.toml.", "No public address for push is set yet. Set [push] public_url in taltho.toml.")
+        }
+        if text.hasPrefix("ssh is not available") || text.hasPrefix("ssh-keygen is not available") || text.hasPrefix("ssh-keyscan is not available") {
+            return l.t("SSH-programma's zijn niet geïnstalleerd op deze computer.", "SSH programs are not installed on this computer.")
+        }
+        return text
     }
 }

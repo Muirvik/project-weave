@@ -18,10 +18,10 @@ const menus=[
     ['device','Apparaten en beveiliging','Devices and security','push password wachtwoord koppelen pair']
   ]],
   [server,[['general','Algemeen','General','logo privacy e-mail signal'],['providers','Aanbieders','Providers','model AI ACP accounts lokaal ollama'],['personality','Persoonlijkheid','Personality','stijl regels rules gedrag']]],
-  ['Agents',[['defaults','Standaarden voor agents','Agent defaults','threads parallel spraak stem tijdzone voice timezone Gemini credits commits'],['memory','Geheugen','Memory','skills herinneringen leren review'],
+  [t('Agents','Agents'),[['defaults','Standaarden voor agents','Agent defaults','threads parallel spraak stem tijdzone voice timezone Gemini credits commits'],['memory','Geheugen','Memory','skills herinneringen leren review'],
     ['vault','Kluis','Vault','logins api csv crypto wachtwoord totp'],['browsers','Browserprofielen','Browser profiles','proxy user-agent'],['sites','Sites','Sites','websites urls']]],
   [t('Personen','People'),[['members','Leden','Members','toegang'],['roles','Machtigingen','Permissions','rollen roles'],['mcp','MCP-toegang','MCP access','tools servers'],['audit','Auditlog','Audit log','geschiedenis log']]],
-  ['Server',[['storage','Opslag','Storage','opruimen cleanup ruimte prullenbak'],['google','Google-apps','Google apps','gmail calendar drive'],['updates','Updates','Updates','versie release'],['desktop','Extern bureaublad','Remote desktop','scherm delen screen'],
+  [t('Server','Server'),[['storage','Opslag','Storage','opruimen cleanup ruimte prullenbak'],['google','Google-apps','Google apps','gmail calendar drive'],['updates','Updates','Updates','versie release'],['desktop','Extern bureaublad','Remote desktop','scherm delen screen'],
     ['import','Importeren','Import','csv json'],['transfer','Overdracht','Transfer','exporteren backup'],['experimental','Experimenteel','Experimental','flags beta']]]
 ];
 const routes=menus.flatMap(([,items])=>items);
@@ -83,7 +83,7 @@ class Settings extends HTMLElement {
       const f=q.value.trim().toLowerCase();
       for(const [i,[name,items]] of menus.entries()){
         if(!f&&mine!==(i===0))continue;
-        const hits=items.filter(r=>!f||r.join(' ').toLowerCase().includes(f));
+        const hits=items.filter(r=>!f||[...r,t(r[1],r[2])].join(' ').toLowerCase().includes(f));
         if(!hits.length)continue;
         if(f||i>1)list.append(el('h2',{},name));
         for(const [k,n,e] of hits){

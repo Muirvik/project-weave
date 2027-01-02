@@ -4,7 +4,7 @@ import {t,el,ask,div,note,section,actions,row,link,date,select,toggle,button,for
 const clamp=n=>Math.max(0,Math.min(100,Math.round(n)));
 export const money=(v,c)=>{try{return v.toLocaleString(document.documentElement.lang,{style:'currency',currency:c})}catch{return v.toFixed(2)+' '+c}};
 export const service=a=>a.service.startsWith('qwen')?'qwen':a.service;
-const limitName=m=>m.id.includes('/')?m.label:m.window==='PT5H'?t('5 uur','5 hours'):m.window==='P7D'?t('Week','Week'):m.label;
+export const limitName=m=>m.id.includes('/')?m.label:m.window==='PT5H'?t('5 uur','5 hours'):m.window==='P7D'?t('Week','Week'):m.label;
 const rests={limit:t('Limiet bereikt','Limit reached'),sign_in:t('Opnieuw inloggen nodig','Needs to sign in again'),problem:t('Werkte net niet','Did not work just now')};
 
 /// What an account used of its limits, as the service itself says it.
@@ -127,5 +127,5 @@ export async function providerPage(c,id){
       const i=l.indexOf('=');if(i<1)throw t('Schrijf elke regel als NAAM=waarde.','Write each line as NAME=value.');
       return {name:l.slice(0,i).trim(),value:l.slice(i+1).trim()};
     })}),el('label',{class:'field'},t('Variabelen','Variables'),env,note(t('Eén per regel. Zet hier geen sleutels of wachtwoorden in, die horen in de Kluis.','One per line. Do not put keys or passwords here, they belong in the Vault.'))))),
-    section('Runtime',version,note(t('Dit programma hoort bij de server en wordt samen met Taltho bijgewerkt.','This program belongs to the server and is updated together with Taltho.')),actions(c.navlink('updates',t('Zoek naar updates','Search for updates'))))];
+    section(t('Runtime','Runtime'),version,note(t('Dit programma hoort bij de server en wordt samen met Taltho bijgewerkt.','This program belongs to the server and is updated together with Taltho.')),actions(c.navlink('updates',t('Zoek naar updates','Search for updates'))))];
 }

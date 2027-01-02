@@ -1,4 +1,4 @@
-//! What the app says, in Dutch and English, side by side so that neither is forgotten.
+//! Dutch and English source strings, with the shared translation catalog.
 
 use std::cell::Cell;
 
@@ -6,45 +6,47 @@ use js_sys::{Date, Object, Reflect};
 use leptos::prelude::window;
 use taltho_shared::{Fault, Service, Time};
 
+#[path = "../../locales/lookup.rs"]
+mod catalog;
+pub use catalog::LANGUAGES;
 thread_local! {
-    static DUTCH: Cell<bool> = const { Cell::new(false) };
+    static LANGUAGE: Cell<&'static str> = const { Cell::new("en") };
 }
 
-/// Picks the initial language.
 pub fn pick() {
-    let kept = kept("language").or_else(|| {
+    let value = kept("language").or_else(|| {
         Reflect::get(&window(), &"__TALTHO_DESKTOP_LANG__".into())
             .ok()
             .and_then(|v| v.as_string())
     });
-    let dutch = match kept.as_deref() {
-        Some("nl") => true,
-        Some("system") => window()
-            .navigator()
-            .language()
-            .is_some_and(|l| l.to_ascii_lowercase().starts_with("nl")),
-        _ => false,
+    let lang = match value.as_deref() {
+        Some("system") => window().navigator().language().unwrap_or_default(),
+        _ => value.unwrap_or_default(),
     };
-    select(dutch);
+    select(&lang);
 }
 
-pub fn select(dutch: bool) {
-    DUTCH.set(dutch);
+pub fn select(tag: &str) {
+    LANGUAGE.set(catalog::normalize(tag));
     if let Some(root) = leptos::prelude::document().document_element() {
-        let _ = root.set_attribute("lang", if dutch { "nl" } else { "en" });
+        let _ = root.set_attribute("lang", language());
     }
 }
 
 pub fn dutch() -> bool {
-    DUTCH.get()
+    language() == "nl"
 }
 
 pub fn t(nl: &'static str, en: &'static str) -> &'static str {
-    if dutch() { nl } else { en }
+    if dutch() {
+        nl
+    } else {
+        catalog::lookup(language(), en).unwrap_or(en)
+    }
 }
 
 pub fn language() -> &'static str {
-    if dutch() { "nl" } else { "en" }
+    LANGUAGE.get()
 }
 
 pub fn kept(key: &str) -> Option<String> {
@@ -127,6 +129,11 @@ pub fn fault(f: &Fault) -> String {
     .into()
 }
 
+/// English keeps the exact line of the server, which can name a limit or a file.
+fn in_words(text: &str, said: &str) -> String {
+    if language() == "en" { text } else { said }.into()
+}
+
 /// What Taltho itself says in English. Words of an AI program stay as they are.
 fn detail(text: &str) -> String {
     let dutch = match text {
@@ -204,7 +211,13 @@ fn detail(text: &str) -> String {
             "De sleutel wijkt af van wat de server aanbiedt. Controleer de vingerafdruk."
         }
         _ if text.starts_with("the server key changed;") => {
-            "De sleutel van de server is veranderd. Maak verbinding pas na controle van de nieuwe sleutel."
+            return in_words(
+                text,
+                t(
+                    "De sleutel van de server is veranderd. Maak verbinding pas na controle van de nieuwe sleutel.",
+                    "The key of the server has changed. Connect only after checking the new key.",
+                ),
+            );
         }
         "the vault key is missing while encrypted secrets or logins exist; restore keys/vault.key from a back-up" => {
             "De sleutel van de kluis ontbreekt terwijl er versleutelde gegevens zijn. Zet keys/vault.key terug uit een back-up."
@@ -228,16 +241,52 @@ fn detail(text: &str) -> String {
             "Docker is niet gevonden. Start taltho boxes op een computer met Docker."
         }
         _ if text.starts_with("the computer image ") => {
-            "De image voor afgeschermde computers is niet gevonden. Draai taltho update, of installeer Taltho opnieuw."
+            return in_words(
+                text,
+                t(
+                    "De image voor afgeschermde computers is niet gevonden. Draai taltho update, of installeer Taltho opnieuw.",
+                    "The image for shielded computers was not found. Run taltho update, or install Taltho again.",
+                ),
+            );
         }
         "a skill name uses lowercase letters, digits and hyphens, up to 64" => {
             "Een naam van een skill gebruikt kleine letters, cijfers en streepjes, hooguit 64 tekens."
         }
-        _ if text.starts_with("a skill description is") => "Een beschrijving is 1 tot 300 tekens.",
-        _ if text.starts_with("a skill text is") => "De tekst van een skill is te lang of leeg.",
-        _ if text.starts_with("a skill named ") => "Er bestaat al een skill met deze naam.",
+        _ if text.starts_with("a skill description is") => {
+            return in_words(
+                text,
+                t(
+                    "Een beschrijving is 1 tot 300 tekens.",
+                    "A description is 1 to 300 characters.",
+                ),
+            );
+        }
+        _ if text.starts_with("a skill text is") => {
+            return in_words(
+                text,
+                t(
+                    "De tekst van een skill is te lang of leeg.",
+                    "The text of a skill is too long or empty.",
+                ),
+            );
+        }
+        _ if text.starts_with("a skill named ") => {
+            return in_words(
+                text,
+                t(
+                    "Er bestaat al een skill met deze naam.",
+                    "A skill with this name already exists.",
+                ),
+            );
+        }
         _ if text.starts_with("a library path") || text.starts_with("the library has") => {
-            "De bibliotheek heeft een onveilig pad. Deze skill kan niet worden gelezen."
+            return in_words(
+                text,
+                t(
+                    "De bibliotheek heeft een onveilig pad. Deze skill kan niet worden gelezen.",
+                    "The library has an unsafe path. This skill cannot be read.",
+                ),
+            );
         }
         "SKILL.md must start with ---, then name and description, then ---" => {
             "SKILL.md moet beginnen met ---, dan een naam en beschrijving, en dan ---."
@@ -246,7 +295,15 @@ fn detail(text: &str) -> String {
             "In SKILL.md ontbreekt de afsluitende --- na naam en beschrijving."
         }
         "SKILL.md is not valid UTF-8" => "SKILL.md is geen geldige tekst.",
-        _ if text.starts_with("SKILL.md must be") => "SKILL.md is te groot of leeg.",
+        _ if text.starts_with("SKILL.md must be") => {
+            return in_words(
+                text,
+                t(
+                    "SKILL.md is te groot of leeg.",
+                    "SKILL.md is too large or empty.",
+                ),
+            );
+        }
         "the zip has an unsafe path" => "De zip bevat een onveilig pad.",
         "the zip has a path outside its folder" => "De zip bevat een pad buiten de eigen map.",
         "the zip contains a symbolic link" => {
@@ -262,13 +319,41 @@ fn detail(text: &str) -> String {
         _ if text.starts_with("the zip is larger than")
             || text.starts_with("the zip unpacks much larger") =>
         {
-            "De zip is te groot of zou te ver uitpakken."
+            return in_words(
+                text,
+                t(
+                    "De zip is te groot of zou te ver uitpakken.",
+                    "The zip is too large, or would unpack too far.",
+                ),
+            );
         }
         _ if text.starts_with("a file in the zip is larger") => {
-            "Een bestand in de zip is te groot."
+            return in_words(
+                text,
+                t(
+                    "Een bestand in de zip is te groot.",
+                    "A file in the zip is too large.",
+                ),
+            );
         }
-        _ if text.starts_with("a zip may have at most") => "De zip bevat te veel bestanden.",
-        _ if text.starts_with("a zip must be") => "De zip is te groot of leeg.",
+        _ if text.starts_with("a zip may have at most") => {
+            return in_words(
+                text,
+                t(
+                    "De zip bevat te veel bestanden.",
+                    "The zip contains too many files.",
+                ),
+            );
+        }
+        _ if text.starts_with("a zip must be") => {
+            return in_words(
+                text,
+                t(
+                    "De zip is te groot of leeg.",
+                    "The zip is too large or empty.",
+                ),
+            );
+        }
         "this device has no push subscription" => "Dit toestel heeft nog geen pushabonnement.",
         "the push subscription has expired" => {
             "Dit toestel was niet meer aangemeld. Zet meldingen opnieuw aan."
@@ -282,9 +367,23 @@ fn detail(text: &str) -> String {
         "timeout" | "connection failed" | "secure connection failed" => {
             "De pushdienst was niet bereikbaar."
         }
-        _ if text.starts_with("the push service answered") => "De pushdienst weigerde de melding.",
+        _ if text.starts_with("the push service answered") => {
+            return in_words(
+                text,
+                t(
+                    "De pushdienst weigerde de melding.",
+                    "The push service refused the notification.",
+                ),
+            );
+        }
         _ if text.starts_with("GitHub answered") || text == "the skill could not be read" => {
-            "Deze skill kon niet bij GitHub worden opgehaald."
+            return in_words(
+                text,
+                t(
+                    "Deze skill kon niet bij GitHub worden opgehaald.",
+                    "This skill could not be fetched from GitHub.",
+                ),
+            );
         }
         "that library skill is too large" => "Deze skill is te groot.",
         "the zip has the same file twice" => "De zip bevat twee keer hetzelfde bestand.",
@@ -296,24 +395,54 @@ fn detail(text: &str) -> String {
             || text.starts_with("the push host")
             || text.starts_with("the push address") =>
         {
-            "Het adres van de pushdienst is ongeldig of niet openbaar."
+            return in_words(
+                text,
+                t(
+                    "Het adres van de pushdienst is ongeldig of niet openbaar.",
+                    "The address of the push service is not valid or not public.",
+                ),
+            );
         }
         _ if text.starts_with("the push public key")
             || text.starts_with("the push auth secret") =>
         {
-            "De sleutels van het pushabonnement zijn ongeldig."
+            return in_words(
+                text,
+                t(
+                    "De sleutels van het pushabonnement zijn ongeldig.",
+                    "The keys of the push subscription are not valid.",
+                ),
+            );
         }
         _ if text.starts_with("the skill could not be fetched from GitHub") => {
-            "Deze skill kon niet bij GitHub worden opgehaald."
+            return in_words(
+                text,
+                t(
+                    "Deze skill kon niet bij GitHub worden opgehaald.",
+                    "This skill could not be fetched from GitHub.",
+                ),
+            );
         }
         _ if text.starts_with("no public address is set for Taltho") => {
-            "Er is nog geen openbaar adres voor push ingesteld. Zet [push] public_url in taltho.toml."
+            return in_words(
+                text,
+                t(
+                    "Er is nog geen openbaar adres voor push ingesteld. Zet [push] public_url in taltho.toml.",
+                    "No public address for push is set yet. Set [push] public_url in taltho.toml.",
+                ),
+            );
         }
         _ if text.starts_with("ssh is not available")
             || text.starts_with("ssh-keygen is not available")
             || text.starts_with("ssh-keyscan is not available") =>
         {
-            "SSH-programma's zijn niet geïnstalleerd op deze computer."
+            return in_words(
+                text,
+                t(
+                    "SSH-programma's zijn niet geïnstalleerd op deze computer.",
+                    "SSH programs are not installed on this computer.",
+                ),
+            );
         }
         "the SSH connection did not answer in time" => "De SSH-verbinding antwoordde niet op tijd.",
         "the SSH server refused the connection" => "De SSH-server weigerde de verbinding.",
@@ -335,7 +464,12 @@ fn detail(text: &str) -> String {
         }
         _ => return text.into(),
     };
-    if self::dutch() { dutch } else { text }.into()
+    if self::dutch() {
+        dutch
+    } else {
+        catalog::lookup(language(), text).unwrap_or(text)
+    }
+    .into()
 }
 
 /// Turns a raw failure line into one ordinary sentence. Raw text stays available
@@ -482,6 +616,10 @@ pub fn notice(text: &str) -> (String, String) {
             "De agent van deze stap bestaat niet meer.",
             "The agent of this step no longer exists.",
         ),
+        "#changed" => t(
+            "De agent is gewijzigd tijdens deze stap.",
+            "The agent was changed during this step.",
+        ),
         "#failover" => {
             let pool = detail.ends_with("\tpool");
             let mut fields = detail.split('\t');
@@ -568,7 +706,11 @@ pub fn day_name(at: Time) -> String {
 /// An amount with its currency, as this language writes it.
 pub fn money(amount: f64, currency: &str) -> String {
     let cents = (amount.max(0.0) * 100.0).round() as u64;
-    let (group, point) = (t(".", ","), t(",", "."));
+    let (group, point) = match language() {
+        "fr" => ("\u{202f}", ","),
+        "en" => (",", "."),
+        _ => (".", ","),
+    };
     let whole = (cents / 100).to_string();
     let mut text = String::new();
     for (i, c) in whole.chars().enumerate() {
@@ -685,7 +827,11 @@ pub fn size(bytes: u64) -> String {
         1000..1_000_000 => format!("{} KB", bytes / 1000),
         _ => {
             let mb = format!("{:.1} MB", bytes as f64 / 1e6);
-            if dutch() { mb.replace('.', ",") } else { mb }
+            if language() != "en" {
+                mb.replace('.', ",")
+            } else {
+                mb
+            }
         }
     }
 }
@@ -693,6 +839,29 @@ pub fn size(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn languages_use_the_same_tags_and_catalog() {
+        for (tag, label) in [
+            ("de-AT", "Einstellungen"),
+            ("fr_CA", "Paramètres"),
+            ("es-MX", "Ajustes"),
+            ("NL-be", "Instellingen"),
+            ("unknown", "Settings"),
+        ] {
+            LANGUAGE.set(catalog::normalize(tag));
+            assert_eq!(t("Instellingen", "Settings"), label);
+            assert_eq!(
+                t("Onbekend", "Not in catalog"),
+                if dutch() {
+                    "Onbekend"
+                } else {
+                    "Not in catalog"
+                }
+            );
+        }
+        LANGUAGE.set("en");
+    }
 
     #[test]
     fn member_access_errors_explain_the_block_without_server_details() {

@@ -6,6 +6,7 @@ const states={working:t('Bezig','Working'),waiting:t('Wacht op akkoord','Waits f
 const problems={
   '#workflow_agent':t('De agent van deze stap bestaat niet meer.','The agent of this step no longer exists.'),
   '#restarted':t('De server herstartte tijdens deze stap.','The server restarted during this step.'),
+  '#changed':t('De agent is gewijzigd tijdens deze stap.','The agent was changed during this step.'),
   '#refused':t('Het AI-model wilde deze stap niet doen.','The AI did not want to do this step.'),
   '#limit':t('Het antwoord was te lang en is afgebroken.','The answer was too long and got cut off.'),
   '#empty':t('Er kwam geen antwoord.','There was no answer.'),
@@ -148,6 +149,6 @@ export async function marketplace(c){
       const {agent:a}=await ask({save_agent:{name:p.name,role:p.role,color:p.color,accessory:p.accessory,instructions:p.instructions,brain,trust:'ask'}});
       go('/agent/'+encodeURIComponent(a.id));
     }):null,p.role))),
-    section(t('Workflows','Workflows'),examples.map(x=>row(x.name,button(t('Gebruiken','Use'),()=>{drafted=c.start.agents.length?filled(c,x):null;go('/workflows')}),x.description))),
-    section('Skills',note(t('Lees een skill voordat je hem toevoegt: je agents volgen wat erin staat.','Read a skill before you add it: your agents follow what it says.')),q,count,list,actions(link(t('Mijn skills','My skills'),'/skills')))];
+    section(t('Werkstromen','Workflows'),examples.map(x=>row(x.name,button(t('Gebruiken','Use'),()=>{drafted=c.start.agents.length?filled(c,x):null;go('/workflows')}),x.description))),
+    section(t('Skills','Skills'),note(t('Lees een skill voordat je hem toevoegt: je agents volgen wat erin staat.','Read a skill before you add it: your agents follow what it says.')),q,count,list,actions(link(t('Mijn skills','My skills'),'/skills')))];
 }

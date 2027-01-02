@@ -12,6 +12,8 @@ Taltho is written in Rust: one server program, a web app and a desktop app. Your
 
 ## Nederlands
 
+**Taal kiezen** kan bij het aanmelden en in Instellingen > Voorkeuren > Taal. Kies Nederlands, English, Deutsch, Français of Español en druk op Opslaan. De webapp bewaart je keuze in deze browser en op je account. Een bestaande lokale keuze gaat voor. Op iPhone en iPad kun je de taal ook op het apparaat kiezen. Bij Systeem volgt de app de taal van het apparaat. Je eigen tekst en die van je agents blijven staan zoals geschreven.
+
 ### Kies waar Taltho draait
 
 | | Linux-pc | Server | Windows 11 |
@@ -24,7 +26,7 @@ Taltho is written in Rust: one server program, a web app and a desktop app. Your
 
 ### Linux-pc of server
 
-**Nieuwe installatie** · Open een terminal als de gebruiker die Taltho gaat draaien. Plak deze regel en druk op Enter. Kies 2 voor Nederlands. Heb je Taltho al? Gebruik dan `taltho update`. Had je nog het oude commando `taltho-server`? Stap eenmalig over met `curl -fsSL https://raw.githubusercontent.com/Muirvik/taltho/main/install.sh | bash -s -- update` (of voer na `taltho-server update` eenmalig `taltho-server status` uit); daarna werkt `taltho` in een nieuwe terminal.
+**Nieuwe installatie** · Open een terminal als de gebruiker die Taltho gaat draaien. Plak deze regel en druk op Enter. Kies 1 voor Engels, 2 voor Nederlands, 3 voor Duits, 4 voor Frans of 5 voor Spaans. Voor installatie zonder vragen kun je `--lang nl` meegeven. Heb je Taltho al? Gebruik dan `taltho update`. Had je nog het oude commando `taltho-server`? Stap eenmalig over met `curl -fsSL https://raw.githubusercontent.com/Muirvik/taltho/main/install.sh | bash -s -- update` (of voer na `taltho-server update` eenmalig `taltho-server status` uit); daarna werkt `taltho` in een nieuwe terminal.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Muirvik/taltho/main/install.sh | bash -s -- --fresh
@@ -101,6 +103,8 @@ Een pool werkt voor Claude, Codex, Antigravity, OpenCode en Qwen. Een eigen ACP-
 
 ## English
 
+**Choose a language** at sign-in or under Settings > Preferences > Language. Choose English, Nederlands, Deutsch, Français or Español and select Save. The web app stores the selection in this browser and on your account. An explicit local choice takes priority. You can also choose on iPhone and iPad. System follows the device language. Messages and agent content remain unchanged.
+
 ### Choose where Taltho runs
 
 | | Linux PC | Server | Windows 11 |
@@ -113,7 +117,7 @@ Een pool werkt voor Claude, Codex, Antigravity, OpenCode en Qwen. Een eigen ACP-
 
 ### Linux PC or server
 
-**New installation** · Open a terminal as the user who will run Taltho. Paste this line and press Enter. Press Enter again for English. Already installed? Use `taltho update`. Still on the old `taltho-server` command? Switch once with `curl -fsSL https://raw.githubusercontent.com/Muirvik/taltho/main/install.sh | bash -s -- update` (or run `taltho-server status` once after `taltho-server update`); afterwards `taltho` works in a new terminal.
+**New installation** · Open a terminal as the user who will run Taltho. Paste this line and press Enter. Choose 1 for English, 2 for Dutch, 3 for German, 4 for French or 5 for Spanish. For unattended installs, use `--lang en`, `nl`, `de`, `fr` or `es`. Already installed? Use `taltho update`. Still on the old `taltho-server` command? Switch once with `curl -fsSL https://raw.githubusercontent.com/Muirvik/taltho/main/install.sh | bash -s -- update` (or run `taltho-server status` once after `taltho-server update`); afterwards `taltho` works in a new terminal.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Muirvik/taltho/main/install.sh | bash -s -- --fresh
@@ -189,6 +193,8 @@ A pool works for Claude, Codex, Antigravity, OpenCode and Qwen. Your own ACP pro
 ---
 
 ## Build it yourself
+
+For interface changes, follow [the translation guide](locales/README.md). Run `python3 locales/check.py` before packaging. The check uses the Python 3 standard library.
 
 You need Docker, or Rust with the `wasm32-unknown-unknown` target, `wasm-bindgen-cli` 0.2.131 and `binaryen`.
 

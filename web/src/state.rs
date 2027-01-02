@@ -58,9 +58,9 @@ pub enum Place {
 /// The pages of `taltho-page`, with their titles.
 pub const VIEWS: [(&str, &str, &str); 8] = [
     ("threads", "Threads", "Threads"),
-    ("email", "Email", "Email"),
+    ("email", "E-mail", "Email"),
     ("planning", "Planning", "Schedule"),
-    ("workflows", "Workflows", "Workflows"),
+    ("workflows", "Werkstromen", "Workflows"),
     ("dashboard", "Dashboard", "Dashboard"),
     ("marketplace", "Marktplaats", "Marketplace"),
     ("usage", "Gebruik", "Usage"),

@@ -8,19 +8,17 @@ addEventListener('pagehide',event=>{
 addEventListener('pageshow',event=>{if(event.persisted)location.reload()});
 
 const broken = document.getElementById('broken');
-const dutch = document.documentElement.lang !== 'en';
+const t = (nl,en) => window.talthoText(document.documentElement.lang,nl,en);
 const brand = (window.__TALTHO_BRAND__ && window.__TALTHO_BRAND__.name) || 'Taltho';
 
 if (broken) {
   const p = broken.querySelector('p');
   const b = broken.querySelector('button');
   if (p) {
-    p.textContent = dutch
-      ? brand + ' liep vast. Je berichten zijn bewaard.'
-      : brand + ' got stuck. Your messages are safe.';
+    p.textContent = brand + t(' liep vast. Je berichten zijn bewaard.', ' got stuck. Your messages are safe.');
   }
   if (b) {
-    b.textContent = dutch ? 'Laad opnieuw' : 'Reload';
+    b.textContent = t('Laad opnieuw','Reload');
     b.onclick = () => location.reload();
   }
 }
@@ -28,8 +26,7 @@ if (broken) {
 const showBroken = () => {
   if (window.__talthoBoot && !window.__talthoBoot.isFinished()) {
     window.__talthoBoot.fail(
-      brand + ' kon niet starten. Probeer het opnieuw.',
-      brand + ' could not start. Please try again.'
+      brand + t(' kon niet starten. Probeer het opnieuw.', ' could not start. Please try again.')
     );
   } else if (broken) {
     broken.hidden = false;

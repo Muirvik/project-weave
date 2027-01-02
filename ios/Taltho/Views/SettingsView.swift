@@ -64,14 +64,14 @@ enum SettingsRoute: String, CaseIterable, Identifiable, Hashable {
         case .memory: return l.t("Geheugen-instellingen", "Memory settings")
         case .vault: return l.t("Kluis", "Vault")
         case .browsers: return l.t("Browserprofielen", "Browser profiles")
-        case .sites: return "Sites"
+        case .sites: return l.t("Sites", "Sites")
         case .members: return l.t("Leden", "Members")
         case .roles: return l.t("Machtigingen", "Permissions")
         case .mcp: return l.t("MCP-toegang", "MCP access")
         case .audit: return l.t("Auditlog", "Audit log")
         case .storage: return l.t("Opslag", "Storage")
         case .google: return l.t("Google-apps", "Google apps")
-        case .updates: return "Updates"
+        case .updates: return l.t("Updates", "Updates")
         case .desktop: return l.t("Extern bureaublad", "Remote desktop")
         case .importTransfer: return l.t("Importeren & overdracht", "Import & transfer")
         case .experimental: return l.t("Experimenteel", "Experimental")
@@ -122,9 +122,9 @@ struct SettingsView: View {
         [
             (l.t("Jouw instellingen", "Your settings"), [.start, .profile, .preferences, .proactivity, .keyboard, .invites, .billing, .device]),
             (l.t("Serverinstellingen", "Server settings"), [.general, .providers, .personality]),
-            ("Agents", [.defaults, .memory, .vault, .browsers, .sites]),
+            (l.t("Agents", "Agents"), [.defaults, .memory, .vault, .browsers, .sites]),
             (l.t("Personen", "People"), [.members, .roles, .mcp, .audit]),
-            ("Server", [.storage, .google, .updates, .desktop, .importTransfer, .experimental])
+            (l.t("Server", "Server"), [.storage, .google, .updates, .desktop, .importTransfer, .experimental])
         ]
     }
 
@@ -252,7 +252,7 @@ struct MemberDeviceView: View {
                 Section(l.t("Account", "Account")) {
                     LabeledContent(l.t("Naam", "Name"), value: store.currentMember?.name ?? "")
                     LabeledContent(l.t("Rol", "Role"), value: store.isViewer ? l.t("Alleen lezen", "Read only") : l.t("Chatten", "Chat"))
-                    LabeledContent("Server", value: store.baseURL)
+                    LabeledContent(l.t("Server", "Server"), value: store.baseURL)
                 }
                 .listRowBackground(TalthoPalette.raised)
 

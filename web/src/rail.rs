@@ -31,7 +31,7 @@ fn part(id: &str) -> Option<Part> {
             Place::Home,
         ),
         "threads" => (
-            "Threads",
+            t("Threads", "Threads"),
             t(
                 "Losse onderwerpen, elk met een eigen gesprek.",
                 "Single topics, each with its own conversation.",
@@ -39,7 +39,7 @@ fn part(id: &str) -> Option<Part> {
             Place::View("threads"),
         ),
         "email" => (
-            "Email",
+            t("E-mail", "Email"),
             t(
                 "Lees en beantwoord je mail, met hulp van een agent.",
                 "Read and answer your mail, with help from an agent.",
@@ -55,7 +55,7 @@ fn part(id: &str) -> Option<Part> {
             Place::View("planning"),
         ),
         "workflows" => (
-            "Workflows",
+            t("Werkstromen", "Workflows"),
             t(
                 "Laat agents na elkaar aan één klus werken.",
                 "Let agents work on one job in turn.",
@@ -63,7 +63,7 @@ fn part(id: &str) -> Option<Part> {
             Place::View("workflows"),
         ),
         "dashboard" => (
-            "Dashboard",
+            t("Dashboard", "Dashboard"),
             t(
                 "Je belangrijkste cijfers en kaarten bij elkaar.",
                 "Your most important numbers and cards together.",
@@ -95,7 +95,7 @@ fn part(id: &str) -> Option<Part> {
             Place::Files,
         ),
         "computers" => (
-            "Computers",
+            t("Computers", "Computers"),
             t(
                 "Kijk mee op de computer van een agent.",
                 "Watch the computer of an agent.",
@@ -127,7 +127,7 @@ fn part(id: &str) -> Option<Part> {
             Place::Memory,
         ),
         "skills" => (
-            "Skills",
+            t("Skills", "Skills"),
             t(
                 "Werkwijzen die je agents kennen.",
                 "Ways of working that your agents know.",
@@ -530,12 +530,13 @@ pub fn Rail(menu: RwSignal<bool>, shut: RwSignal<bool>) -> impl IntoView {
     };
 
     let hold = move |e: &PointerEvent, list: HtmlElement| {
+        // A new press always counts, also when the browser was late with the timer below.
+        let_go.set_value(false);
         let id = over(e).and_then(|p| p.get_attribute("data-part"));
         if let Some(id) = id.and_then(|id| MENU.iter().find(|m| **m == id))
             && e.button() == 0
             && !w.member()
         {
-            let_go.set_value(false);
             held.set_value(Some(Held {
                 id,
                 from: e.client_y() as f64,

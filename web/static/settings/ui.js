@@ -1,6 +1,6 @@
 import {settingsRequest} from '../taltho.js';
 
-export const t=(nl,en)=>document.documentElement.lang==='nl'?nl:en;
+export const t=(nl,en)=>window.talthoText(document.documentElement.lang,nl,en);
 export const read=(key, fallback='')=>{try{return localStorage.getItem(key)??fallback}catch{return fallback}};
 export const save=(key,v)=>{if(v===null)localStorage.removeItem(key);else localStorage.setItem(key,v)};
 export async function ask(message){

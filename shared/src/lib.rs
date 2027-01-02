@@ -90,6 +90,9 @@ choice! {
 #[serde(rename_all = "snake_case")]
 pub enum LanguageChoice {
     System,
+    De,
+    Fr,
+    Es,
     Nl,
     #[default]
     En,

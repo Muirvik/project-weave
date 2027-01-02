@@ -1000,7 +1000,7 @@ pub fn RoutinesPage() -> impl IntoView {
         l.into_iter().map(|(_, id)| id).collect::<Vec<_>>()
     });
     view! {
-        <Page title="Routines">
+        <Page title=t("Routines","Routines")>
             <p class="lead">{t("Werk dat een agent vanzelf doet, op vaste tijden of als een ander programma het vraagt.", "Work that an agent does by itself, at set times or when another program asks.")}</p>
             <div class="list"><For each=move || ids.get() key=|id| id.clone() let:id>{one(id)}</For></div>
             <Show when=move || !w.agents.with(Vec::is_empty) fallback=|| view! { <p class="hint">{t("Maak eerst een agent.", "Make an agent first.")}</p> }>
@@ -1175,7 +1175,7 @@ pub fn RoutinePage(id: String) -> impl IntoView {
                 <label class="field"><span>{t("Naam", "Name")}</span>
                     <input type="text" required maxlength="80" autocomplete="off" prop:value=move || r.with(|r| r.name.clone()) on:input=move |e| r.update(|r| r.name = event_target_value(&e)) />
                 </label>
-                <label class="field"><span>Agent</span>
+                <label class="field"><span>{t("Agent", "Agent")}</span>
                     <select on:change=move |e| r.update(|r| r.agent = event_target_value(&e))>
                         {untrack(|| w.agents.get()).into_iter().map(|a| view! { <option value=a.id.clone() selected=r.with_untracked(|r| r.agent == a.id)>{a.name}</option> }).collect_view()}
                     </select>
@@ -1843,17 +1843,17 @@ pub fn Door(
                     <div class="door-head">
                         <span class="herald" aria-hidden="true" style:--gold=crate::brand::color()></span>
                         <div class="door-language" role="group" aria-label=t("Taal", "Language")>
-                            {["en", "nl"].into_iter().map(|lang| view! {
+                            {words::LANGUAGES.into_iter().map(|lang| view! {
                                 <button type="button" lang=lang disabled=move || busy.get()
                                     aria-pressed=if lang == words::language() { "true" } else { "false" }
                                     on:click=move |_| {
                                         words::keep("language", lang);
                                         temporary.set(words::kept("language").as_deref()!=Some(lang));
-                                        words::select(lang=="nl");
+                                        words::select(lang);
                                         wrong.set(String::new());
                                         language.set(lang);
                                         focus(".door-language [aria-pressed=true]");
-                                    }>{if lang == "en" { "English" } else { "Nederlands" }}</button>
+                                    }>{match lang {"nl"=>"Nederlands","de"=>"Deutsch","fr"=>"Français","es"=>"Español",_=>"English"}}</button>
                             }).collect_view()}
                         </div>
                     </div>

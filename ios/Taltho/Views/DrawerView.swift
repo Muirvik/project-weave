@@ -64,19 +64,19 @@ enum AppSection: String, Identifiable, CaseIterable {
     func title(_ l: L10n) -> String {
         switch self {
         case .chats: return l.t("Gesprekken", "Chats")
-        case .agents: return "Agents"
-        case .threads: return "Threads"
-        case .email: return "Email"
+        case .agents: return l.t("Agents", "Agents")
+        case .threads: return l.t("Threads", "Threads")
+        case .email: return l.t("E-mail", "Email")
         case .planning: return l.t("Planning", "Schedule")
-        case .workflows: return "Workflows"
-        case .dashboard: return "Dashboard"
+        case .workflows: return l.t("Werkstromen", "Workflows")
+        case .dashboard: return l.t("Dashboard", "Dashboard")
         case .marketplace: return l.t("Marktplaats", "Marketplace")
         case .usage: return l.t("Gebruik", "Usage")
         case .library: return l.t("Bibliotheek", "Library")
-        case .computers: return "Computers"
+        case .computers: return l.t("Computers", "Computers")
         case .members: return l.t("Leden", "Members")
         case .memory: return l.t("Geheugen", "Memory")
-        case .skills: return "Skills"
+        case .skills: return l.t("Skills", "Skills")
         case .accounts: return l.t("AI-accounts", "AI accounts")
         case .vault: return l.t("Kluis", "Vault")
         case .ssh: return "SSH"

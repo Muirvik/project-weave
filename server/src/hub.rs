@@ -460,6 +460,12 @@ impl Hub {
             return;
         };
         let text = match (lang, chosen) {
+            ("de", Some(name)) => format!("Antwort auf die Frage „{}“: {name}", question.title),
+            ("de", None) => format!("Die Frage „{}“ wurde abgebrochen.", question.title),
+            ("fr", Some(name)) => format!("Réponse à la question « {} » : {name}", question.title),
+            ("fr", None) => format!("La question « {} » a été annulée.", question.title),
+            ("es", Some(name)) => format!("Respuesta a la pregunta «{}»: {name}", question.title),
+            ("es", None) => format!("Se canceló la pregunta «{}».", question.title),
             ("nl", Some(name)) => format!("Antwoord op de vraag \"{}\": {name}", question.title),
             ("nl", None) => format!("De vraag \"{}\" is geannuleerd.", question.title),
             (_, Some(name)) => format!("Answer to the question \"{}\": {name}", question.title),

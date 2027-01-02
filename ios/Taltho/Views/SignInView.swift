@@ -356,8 +356,8 @@ struct SignInView: View {
                     Text(item.label).tag(item)
                 }
             }
-            .pickerStyle(.segmented)
-            .frame(maxWidth: 200)
+            .pickerStyle(.menu)
+            .accessibilityLabel(l.t("Taal", "Language"))
         }
     }
 

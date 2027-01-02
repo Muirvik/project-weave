@@ -69,12 +69,12 @@ struct SkillsView: View {
             .listRowBackground(TalthoPalette.raised)
 
             if !store.skillProposals.isEmpty {
-                Section(l.t("Voorstellen van agents (\(store.skillProposals.count))", "Agent suggestions (\(store.skillProposals.count))")) {
+                Section(l.t("Voorstellen van agents ({0})", "Agent suggestions ({0})", "\(store.skillProposals.count)")) {
                     ForEach(store.skillProposals) { proposal in
                         VStack(alignment: .leading, spacing: 8) {
                             let who = store.agent(for: proposal.agent)?.name ?? proposal.agent
                             let targetName = proposal.target.flatMap { tid in store.skills.first(where: { $0.id == tid })?.name }
-                            Text("\(who) · \(targetName.map { l.t("verbetering van \($0)", "improvement of \($0)") } ?? l.t("nieuwe skill", "new skill"))")
+                            Text("\(who) · \(targetName.map { l.t("verbetering van {0}", "improvement of {0}", "\($0)") } ?? l.t("nieuwe skill", "new skill"))")
                                 .font(.caption)
                                 .foregroundStyle(TalthoPalette.accent)
                             Text(proposal.name).font(.headline)
@@ -112,7 +112,7 @@ struct SkillsView: View {
                 }
             }
 
-            Section(l.t("Eigen skills (\(filteredSkills.count))", "Your skills (\(filteredSkills.count))")) {
+            Section(l.t("Eigen skills ({0})", "Your skills ({0})", "\(filteredSkills.count)")) {
                 if filteredSkills.isEmpty {
                     Text(l.t("Geen skills gevonden.", "No skills found."))
                         .foregroundStyle(TalthoPalette.faint)
@@ -174,7 +174,7 @@ struct SkillsView: View {
         }
         .scrollContentBackground(.hidden)
         .background(TalthoPalette.bg.ignoresSafeArea())
-        .navigationTitle("Skills")
+        .navigationTitle(l.t("Skills", "Skills"))
         .searchable(text: $search, prompt: l.t("Zoek in je skills", "Search your skills"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -442,7 +442,7 @@ private struct SkillLibrarySheet: View {
                 if let r = result {
                     Section {
                         if !r.problem.isEmpty {
-                            Text(r.problem).foregroundStyle(TalthoPalette.bad)
+                            Text(ServerWords.plain(r.problem, l)).foregroundStyle(TalthoPalette.bad)
                         } else {
                             Text("\(r.matched) \(l.t("van", "of")) \(r.total) skills")
                                 .font(.caption)

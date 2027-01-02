@@ -69,14 +69,15 @@ export async function email(c){
     const mark=(action,msg)=>async()=>{await ask({mark_mail:{account:a.id,uid:m.uid,action}});report(msg);await inbox()};
     const agent=c.start.agents.length?select(t('Agent','Agent'),c.start.agents[0].id,names(c.start.agents)):null;
     const task=input(t('Wat moet de agent doen?','What should the agent do?'),t('Vat dit samen en stel een antwoord voor.','Summarise this and propose an answer.'),{required:true});
-    const quoted='\n\n'+t('Op ','On ')+date(m.at)+t(' schreef ',' ')+m.from+(t('',' wrote'))+':\n'+m.text.split('\n').map(l=>'> '+l).join('\n');
+    const attribution=t('Op {0} schreef {1}:','On {0} {1} wrote:').replace(/\{([01])\}/g,(_,n)=>n==='0'?date(m.at):m.from);
+    const quoted='\n\n'+attribution+'\n'+m.text.split('\n').map(l=>'> '+l).join('\n');
     view.replaceChildren(actions(button(t('Terug','Back'),inbox)),el('article',{class:'mail-open'},el('h2',{},m.subject||t('Geen onderwerp','No subject')),note([t('Van ','From ')+m.from,t('Aan ','To ')+m.to,m.cc?'Cc '+m.cc:'',date(m.at)].filter(Boolean).join(' · ')),
       el('div',{class:'mail-text'},m.text||t('Dit bericht heeft geen leesbare tekst.','This message has no readable text.')),m.cut?note(t('Het bericht is ingekort.','The message was shortened.')):null,
       m.files.length?note(t('Bijlagen (alleen de namen): ','Attachments (names only): ')+m.files.map(f=>f.name).join(', ')):null),
       actions(button(t('Antwoorden','Reply'),()=>view.replaceChildren(compose(c,a,{to:m.reply_to||m.from,subject:/^re:/i.test(m.subject)?m.subject:'Re: '+m.subject,text:quoted,answers:m.uid},inbox)),'main'),
         button(t('Ongelezen maken','Mark unread'),mark('unread',t('Weer ongelezen.','Unread again.'))),button(t('Naar prullenbak','Move to trash'),()=>confirmChange(t('Naar prullenbak','Move to trash'),m.subject||m.from,mark('trash',t('Verplaatst.','Moved.'))),'danger')),
       agent?section(t('Aan een agent geven','Give to an agent'),form(t('Geven','Give'),async()=>{const {chat}=await ask({mail_to_agent:{account:a.id,uid:m.uid,agent:agent.value,task:task.value}});go('/chat/'+encodeURIComponent(chat.id))},
-        row('Agent',agent),el('label',{class:'field'},t('Opdracht','Task'),task),note(t('De agent krijgt de tekst van dit bericht. Hij kan zelf niets versturen vanuit je postvak.','The agent gets the text of this message. It cannot send anything from your mailbox.')))):null);
+        row(t('Agent','Agent'),agent),el('label',{class:'field'},t('Opdracht','Task'),task),note(t('De agent krijgt de tekst van dit bericht. Hij kan zelf niets versturen vanuit je postvak.','The agent gets the text of this message. It cannot send anything from your mailbox.')))):null);
   };
   const box=list.length>1?select(t('Postvak','Mailbox'),a.id,list.map(x=>[x.id,x.address]),v=>{chosen=v;query='';return c.render()}):el('b',{},a.address);
   const find=form(t('Zoeken','Search'),async()=>{query=q.value.trim();await inbox()},q);find.classList.add('mail-find');

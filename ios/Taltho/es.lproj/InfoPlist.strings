@@ -1,0 +1,4 @@
+"NSCameraUsageDescription" = "Escanea un código QR para vincular este dispositivo a Taltho.";
+"NSLocalNetworkUsageDescription" = "Conéctate al servidor de Taltho por la red local o WireGuard.";
+"NSMicrophoneUsageDescription" = "Usa el micrófono para dictar mensajes en Taltho.";
+"NSSpeechRecognitionUsageDescription" = "Convierte tu voz en texto para los mensajes de Taltho.";

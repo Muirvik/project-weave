@@ -128,7 +128,7 @@ final class AppStore: ObservableObject {
 
     init() {
         let savedLang = UserDefaults.standard.string(forKey: "taltho.lang").flatMap(AppLanguage.init(rawValue:))
-        let defaultLang: AppLanguage = Locale.preferredLanguages.first?.lowercased().hasPrefix("nl") == true ? .nl : .en
+        let defaultLang = AppLanguage.system
         self.language = savedLang ?? defaultLang
         let savedTheme = UserDefaults.standard.string(forKey: "taltho.theme").flatMap(AppTheme.init(rawValue:))
         self.theme = savedTheme ?? .system
@@ -507,7 +507,20 @@ final class AppStore: ObservableObject {
         workingByChat = working
     }
 
+    var selectedLanguage: LanguageChoice {
+        if UserDefaults.standard.string(forKey: "taltho.lang") == "system" { return .system }
+        return LanguageChoice(rawValue: language.rawValue) ?? .en
+    }
+
+    func useLanguage(_ choice: LanguageChoice) {
+        language = AppLanguage(rawValue: choice.rawValue) ?? .system
+        UserDefaults.standard.set(choice.rawValue, forKey: "taltho.lang")
+    }
+
     func applyServerSettings(_ newSettings: SettingsSnapshot) {
+        if !settingsLoaded && UserDefaults.standard.string(forKey: "taltho.lang") == nil {
+            useLanguage(newSettings.preferences.language)
+        }
         settings = newSettings
         settingsLoaded = true
     }

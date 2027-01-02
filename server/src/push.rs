@@ -311,10 +311,9 @@ fn sub_data(raw: &str) -> SubData {
 
 fn normalized_lang(raw: &str) -> String {
     let l = raw.trim().to_lowercase();
-    if l.starts_with("nl") {
-        "nl".into()
-    } else {
-        "en".into()
+    match l.split(['-', '_']).next() {
+        Some(x @ ("nl" | "de" | "es" | "fr")) => x.to_owned(),
+        _ => "en".into(),
     }
 }
 
@@ -414,6 +413,9 @@ pub fn sync_language(hub: &Hub, device: &str, language: LanguageChoice) -> Resul
     let lang = match language {
         LanguageChoice::Nl => "nl",
         LanguageChoice::En => "en",
+        LanguageChoice::De => "de",
+        LanguageChoice::Fr => "fr",
+        LanguageChoice::Es => "es",
         LanguageChoice::System => return Ok(()),
     };
     let Some((data, sealed)) = db(hub.store.push_get(device))? else {
@@ -888,19 +890,89 @@ fn plan(hub: &Arc<Hub>, notice: &Notice) -> (String, Vec<Job>) {
             endpoint: sub.endpoint,
             p256dh: sub.p256dh,
             auth: sub.auth,
-            lang: if d.lang == "nl" {
-                "nl".into()
-            } else {
-                "en".into()
-            },
+            lang: normalized_lang(&d.lang),
         });
     }
     (notice.chat.clone(), jobs)
 }
 
+// Keep names, message excerpts and other user content verbatim.
+fn localized_notice(notice: &Notice, lang: &str) -> (String, String) {
+    let pick = |de: &'static str, fr: &'static str, es: &'static str| match lang {
+        "de" => de,
+        "fr" => fr,
+        _ => es,
+    };
+    let title = &notice.title_en;
+    let suffix =
+        |tail: &str, new: &str| title.strip_suffix(tail).map(|name| format!("{name} {new}"));
+    let localized = match notice.kind {
+        "answer" | "thread_answer" => suffix(
+            " answered",
+            pick("hat geantwortet", "a répondu", "ha respondido"),
+        ),
+        "failed" => suffix(
+            " could not finish",
+            pick(
+                "konnte nicht abschließen",
+                "n’a pas pu terminer",
+                "no pudo terminar",
+            ),
+        ),
+        "approval" | "question" => suffix(
+            " asks something",
+            pick("hat eine Frage", "pose une question", "tiene una pregunta"),
+        ),
+        "signin" => title.strip_prefix("Sign-in needed: ").map(|name| {
+            format!(
+                "{} {name}",
+                pick(
+                    "Anmeldung erforderlich:",
+                    "Connexion requise :",
+                    "Inicio de sesión necesario:"
+                )
+            )
+        }),
+        "routine_failed" => title
+            .strip_prefix("Routine ")
+            .and_then(|v| v.strip_suffix(" failed"))
+            .map(|name| match lang {
+                "de" => format!("Routine {name} fehlgeschlagen"),
+                "fr" => format!("Échec de la routine {name}"),
+                _ => format!("Falló la rutina {name}"),
+            }),
+        _ => None,
+    };
+    let body = if notice.body_nl == notice.body_en {
+        &notice.body_en
+    } else {
+        match notice.body_en.as_str() {
+            "Signing in is needed." => pick(
+                "Anmeldung erforderlich.",
+                "Connexion requise.",
+                "Debes iniciar sesión.",
+            ),
+            "The AI stopped." => pick(
+                "Die KI wurde gestoppt.",
+                "L’IA s’est arrêtée.",
+                "La IA se ha detenido.",
+            ),
+            "The turn failed." => pick(
+                "Der Durchgang ist fehlgeschlagen.",
+                "Le tour a échoué.",
+                "El turno falló.",
+            ),
+            raw => raw,
+        }
+    };
+    (localized.unwrap_or_else(|| title.clone()), body.to_owned())
+}
+
 fn payload_for(hub: &Arc<Hub>, notice: &Notice, lang: &str) -> String {
     let (title, body) = if lang == "nl" {
         (notice.title_nl.clone(), notice.body_nl.clone())
+    } else if matches!(lang, "de" | "fr" | "es") {
+        localized_notice(notice, lang)
     } else {
         (notice.title_en.clone(), notice.body_en.clone())
     };
@@ -1034,7 +1106,16 @@ pub async fn test(hub: &Arc<Hub>, device: &str) -> Result<PushResult, Fault> {
     let (title, body) = if job.lang == "nl" {
         ("Taltho".to_string(), "Testmelding".to_string())
     } else {
-        ("Taltho".to_string(), "Test notification".to_string())
+        (
+            "Taltho".to_string(),
+            match job.lang.as_str() {
+                "de" => "Testbenachrichtigung",
+                "fr" => "Notification de test",
+                "es" => "Notificación de prueba",
+                _ => "Test notification",
+            }
+            .to_string(),
+        )
     };
     let payload = shrink_notice(title, body, "", "push-test", &job.lang);
     let hub2 = hub.clone();

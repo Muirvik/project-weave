@@ -18,8 +18,7 @@ enum TalthoError: LocalizedError {
             return l.t("Vul een geldig serveradres in (bijvoorbeeld https://taltho.example.com of http://192.168.1.20:8791).",
                        "Enter a valid server address (for example https://taltho.example.com or http://192.168.1.20:8791).")
         case .proxyAuthRequired(let host):
-            return l.t("Dit adres stuurt door naar een inlogpoort (\(host)). Gebruik je lokale netwerkadres of open de API-routes buiten de proxy.",
-                       "This address redirects to a login gateway (\(host)). Use your local network address or allow the API routes through your proxy.")
+            return l.t("Dit adres stuurt door naar een inlogpoort ({0}). Gebruik je lokale netwerkadres of open de API-routes buiten de proxy.", "This address redirects to a login gateway ({0}). Use your local network address or allow the API routes through your proxy.", "\(host)")
         case .unauthorized:
             return l.t("Niet ingelogd of sessie verlopen. Log opnieuw in.", "Not signed in or session expired. Sign in again.")
         case .rateLimited:

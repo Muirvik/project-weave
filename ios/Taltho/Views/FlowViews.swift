@@ -82,7 +82,7 @@ struct WorkflowsView: View {
                 ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
             }
         }
-        .modifier(PageLook(title: "Workflows"))
+        .modifier(PageLook(title: l.t("Werkstromen", "Workflows")))
         .refreshable { await load() }
         .task {
             // A run goes on by itself, so the page keeps looking while it is open.
@@ -219,7 +219,7 @@ private struct FlowEditor: View {
                 ForEach($steps) { $s in
                     let i = steps.firstIndex { $0.id == s.id } ?? 0
                     Section {
-                        Picker("Agent", selection: $s.step.agent) {
+                        Picker(l.t("Agent", "Agent"), selection: $s.step.agent) {
                             if store.agent(for: s.step.agent) == nil { Text(l.t("Kies een agent", "Choose an agent")).tag(s.step.agent) }
                             ForEach(store.agents) { Text($0.name).tag($0.id) }
                         }
@@ -293,7 +293,7 @@ struct MarketplaceView: View {
         let have = Set(store.skills.map { $0.name.lowercased() })
         List {
             if search.isEmpty {
-                Section("Agents") {
+                Section(l.t("Agents", "Agents")) {
                     ForEach(people, id: \.name) { p in
                         HStack(spacing: 12) {
                             AgentFaceView(agent: p, size: 36)
@@ -304,7 +304,7 @@ struct MarketplaceView: View {
                     }
                 }
                 if !store.agents.isEmpty {
-                    Section("Workflows") {
+                    Section(l.t("Werkstromen", "Workflows")) {
                         ForEach(FlowExample.all(l)) { x in
                             Button { draft = FlowDraft(flow: x.filled(store.agents)) } label: { PageRow(name: x.name, below: x.about) }.listRowBackground(TalthoPalette.raised)
                         }
@@ -313,7 +313,7 @@ struct MarketplaceView: View {
             }
             Section {
                 if let r = result {
-                    if !r.problem.isEmpty { Hint(r.problem).listRowBackground(TalthoPalette.raised) }
+                    if !r.problem.isEmpty { Hint(ServerWords.plain(r.problem, l)).listRowBackground(TalthoPalette.raised) }
                     ForEach(r.skills.prefix(40)) { s in
                         Button { open(s) } label: {
                             PageRow(name: s.name, below: s.description, side: have.contains(s.name.lowercased()) ? l.t("Toegevoegd", "Added") : "")

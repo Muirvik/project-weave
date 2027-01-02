@@ -36,7 +36,7 @@ struct BrainOptionsSection: View {
                     }
                 }
                 if !loading && !problem.isEmpty {
-                    Text(problem)
+                    Text(ServerWords.plain(problem, l))
                         .font(.caption)
                         .foregroundStyle(TalthoPalette.bad)
                 }

@@ -128,7 +128,7 @@
   let state = null;
   let choice = null;
   try { choice = localStorage.getItem("wizard.language"); } catch (e) {}
-  if (!["en","nl"].includes(choice)) choice = null;
+  if (!["en","nl","de","fr","es"].includes(choice)) choice = null;
   let lang = choice || "en";
   let route = "";
   let codeAddress = "";
@@ -137,7 +137,7 @@
   let checked = "";
   let poll = null;
   const $ = (id) => document.getElementById(id);
-  const tr = (key) => (T[lang][key] || key).replaceAll("{brand}", brand);
+  const tr = (key) => (window.talthoText(lang,T.nl[key],T.en[key]) || key).replaceAll("{brand}", brand);
   const invoke = (name, args) => window.__TAURI__.core.invoke(name, args || {});
   const showError = (id, text) => { $(id).textContent = text || ""; };
 
@@ -193,10 +193,10 @@
         help.className = "program-help";
         help.hidden = true;
         const hint = document.createElement("p");
-        hint.textContent = lang === "nl" ? p.hintNl : p.hintEn;
+        hint.textContent = window.talthoText(lang,p.hintNl,p.hintEn);
         help.appendChild(hint);
         const label = document.createElement("p");
-        label.textContent = lang === "nl" ? p.commandNl : p.commandEn;
+        label.textContent = window.talthoText(lang,p.commandNl,p.commandEn);
         help.appendChild(label);
         const cmdline = document.createElement("div");
         cmdline.className = "command";
@@ -243,8 +243,8 @@
     document.title = brand;
     if ($("brand-title")) $("brand-title").textContent = brand;
     $("tagline").textContent = tr("tagline");
-    $("lang").textContent = tr("lang");
-    $("lang").lang = lang === "en" ? "nl" : "en";
+    $("lang").value = lang;
+    $("lang").setAttribute("aria-label",window.talthoText(lang,"Taal","Language"));
     $("choose-title").textContent = tr(!route ? "chooseTitle" : route === "local" ? "configureLocal" : "configure");
     $("back").textContent = tr("back");
     $("back").hidden = !route;
@@ -284,7 +284,10 @@
     $("later").textContent = tr("later");
     if (state) {
       const docker = state.docker || {};
-      const note = lang === "nl" ? docker.explanationNl : docker.explanationEn;
+      const missing = docker.available && !docker.image && /^Docker works, but the shielded computer image (\S+) is missing\./.exec(docker.explanationEn);
+      const note = missing && lang !== "nl"
+        ? window.talthoText(lang, "", "Docker works, but the shielded computer image {} is missing. Choose Prepare shielded mode to build it.").replace("{}",()=>missing[1])
+        : window.talthoText(lang,docker.explanationNl,docker.explanationEn);
       $("docker-note").textContent = docker.available && docker.image ? "" : (note || "");
       const shielded = document.querySelector('input[name="rights"][value="shielded"]');
       const unavailable = !docker.available || !docker.image;
@@ -331,8 +334,8 @@
 
   async function load() {
     state = await invoke("desktop_state");
-    lang = choice || (state.lang === "nl" ? "nl" : "en");
-    if (choice) await invoke("wizard_language", {dutch:lang==="nl"});
+    lang = choice || state.lang || "en";
+    if (choice) await invoke("wizard_language", {language:lang});
     if (state.retry || state.startupError) route = state.mode === "local" ? "local" : state.mode === "existing" ? "existing" : "";
     // Populate once. Changing language and scanning must never restore stale inputs.
     $("network").checked = !!state.network;
@@ -408,9 +411,9 @@
   $("use-existing").onclick = () => go("existing");
   $("use-local").onclick = () => go("local");
   $("back").onclick = () => go("");
-  $("lang").addEventListener("click", () => {
-    choice = lang = lang === "nl" ? "en" : "nl";
-    invoke("wizard_language", {dutch:lang==="nl"}).catch(() => {});
+  $("lang").addEventListener("change", () => {
+    choice = lang = $("lang").value;
+    invoke("wizard_language", {language:lang}).catch(() => {});
     showError("local-error", "");
     showError("existing-error", "");
     try {

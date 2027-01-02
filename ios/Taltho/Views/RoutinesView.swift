@@ -71,7 +71,7 @@ struct RoutinesView: View {
         }
         .scrollContentBackground(.hidden)
         .background(TalthoPalette.bg.ignoresSafeArea())
-        .navigationTitle("Routines")
+        .navigationTitle(l.t("Routines", "Routines"))
         .toolbar {
             if !store.agents.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -129,7 +129,7 @@ struct RoutineEditorView: View {
             Form {
                 Section(l.t("Algemeen", "General")) {
                     TextField(l.t("Naam", "Name"), text: $routine.name)
-                    Picker("Agent", selection: $routine.agent) {
+                    Picker(l.t("Agent", "Agent"), selection: $routine.agent) {
                         ForEach(store.agents) { a in
                             Text(a.name).tag(a.id)
                         }
@@ -227,13 +227,12 @@ struct RoutineEditorView: View {
                     }
 
                     if !store.serverZone.isEmpty {
-                        Text(l.t("Servertijdzone: \(store.serverZone)", "Server time zone: \(store.serverZone)"))
+                        Text(l.t("Servertijdzone: {0}", "Server time zone: {0}", "\(store.serverZone)"))
                             .font(.caption)
                             .foregroundStyle(TalthoPalette.faint)
                     }
                     if !isNew, routine.on, let next = routine.next {
-                        Text(l.t("Volgende keer: \(TalthoFormat.moment(next, timeZoneId: store.serverZone, locale: l.locale))",
-                                 "Next run: \(TalthoFormat.moment(next, timeZoneId: store.serverZone, locale: l.locale))"))
+                        Text(l.t("Volgende keer: {0}", "Next run: {0}", "\(TalthoFormat.moment(next, timeZoneId: store.serverZone, locale: l.locale))"))
                             .font(.caption)
                             .foregroundStyle(TalthoPalette.soft)
                     }

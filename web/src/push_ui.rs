@@ -122,7 +122,7 @@ pub fn PushSettings() -> impl IntoView {
                     let endpoint = v["endpoint"].as_str().unwrap_or("").to_string();
                     let p256dh = v["p256dh"].as_str().unwrap_or("").to_string();
                     let auth = v["auth"].as_str().unwrap_or("").to_string();
-                    let lang = if words::dutch() { "nl" } else { "en" };
+                    let lang = words::language();
                     if let Some(Answer::PushState(p)) = w
                         .ask(Ask::PushSubscribe {
                             endpoint,

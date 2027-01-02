@@ -419,7 +419,7 @@ pub fn SkillsPage() -> impl IntoView {
     };
 
     view! {
-        <Page title="Skills" back=Place::Home>
+        <Page title=t("Skills", "Skills") back=Place::Home>
             <p class="lead">{t("Een skill is een vaste werkwijze die je een agent kunt geven. Je kiest zelf welke agents hem zien; de agent leest de volledige tekst alleen als hij die nodig heeft.", "A skill is a reusable way of working you can give an agent. You choose which agents see it; an agent reads the full text only when it needs it.")}</p>
             <div class="row wrap">
                 <button type="button" class="main" on:click=move |_| {

@@ -5,7 +5,7 @@
   var boot = document.getElementById("boot");
   if (!boot) return;
   var brand = window.__TALTHO_BRAND__;
-  var t = function (nl, en) { return root.lang === "en" && en ? en : nl; };
+  var t = function (nl, en) { return window.talthoText(root.lang,nl,en || nl); };
   var get = function (id) { return document.getElementById(id); };
   var status = get("boot-status"), errorBox = get("boot-error"), retry = get("boot-retry");
   var finished = false, failed = false, again = null, slow = null;

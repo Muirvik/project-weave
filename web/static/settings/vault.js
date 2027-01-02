@@ -1,13 +1,13 @@
 import {t,el,ask,privateDisplay,div,note,section,actions,row,date,input,button,form,group,fields,selector,names,byId,select,filtered,confirmChange,saveLabel,edit,remove,report} from './ui.js';
 
 const kinds=[
-  ['login','Login'],['card',t('Kaart','Card')],['contact',t('Contactgegevens','Contact')],
+  ['login',t('Login','Login')],['card',t('Kaart','Card')],['contact',t('Contactgegevens','Contact')],
   ['api_key',t('API-sleutel','API key')],['crypto','Crypto']
 ];
 const labels={
   login:[['password',t('Wachtwoord','Password')],['two_step_key',t('Tweestapssleutel','Two-step key')]],
   card:[['number',t('Kaartnummer','Card number')],['holder',t('Kaarthouder','Cardholder')],['expiry',t('Vervaldatum','Expiry date')]],
-  contact:[['name',t('Volledige naam','Full name')],['email','E-mail'],['phone',t('Telefoon','Phone')],['address',t('Adres','Address')]],
+  contact:[['name',t('Volledige naam','Full name')],['email',t('E-mail','Email')],['phone',t('Telefoon','Phone')],['address',t('Adres','Address')]],
   api_key:[['value',t('Sleutel','Key')]],
   crypto:[['value',t('Geheime waarde','Secret value')]]
 };

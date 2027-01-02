@@ -87,7 +87,7 @@ struct MailView: View {
         .onChange(of: search) { _, now in if now.isEmpty && !asked.isEmpty { asked = ""; Task { await load() } } }
         .refreshable { await load() }
         .task { if boxes == nil { await start() } }
-        .modifier(PageLook(title: "Email"))
+        .modifier(PageLook(title: l.t("E-mail", "Email")))
         .toolbar {
             if let box {
                 ToolbarItemGroup(placement: .topBarTrailing) {
@@ -218,7 +218,7 @@ struct LetterView: View {
                 .listRowBackground(TalthoPalette.raised)
                 if !store.agents.isEmpty {
                     Section {
-                        Picker("Agent", selection: $agent) { ForEach(store.agents) { Text($0.name).tag($0.id) } }
+                        Picker(l.t("Agent", "Agent"), selection: $agent) { ForEach(store.agents) { Text($0.name).tag($0.id) } }
                         TextField(l.t("Wat moet de agent doen?", "What should the agent do?"), text: $task, axis: .vertical).lineLimit(1...5)
                         Button(l.t("Geven", "Give")) { give(m) }.disabled(busy || task.trimmingCharacters(in: .whitespaces).isEmpty)
                     } header: {
@@ -271,7 +271,7 @@ struct LetterView: View {
 
     private func reply(_ m: MailLetter) -> MailDraft {
         let when = TalthoFormat.moment(m.at, timeZoneId: store.serverZone, locale: l.locale)
-        let intro = l.t("Op \(when) schreef \(m.from):", "On \(when) \(m.from) wrote:")
+        let intro = l.t("Op {0} schreef {1}:", "On {0} {1} wrote:", "\(when)", "\(m.from)")
         let quoted = m.text.components(separatedBy: "\n").map { "> " + $0 }.joined(separator: "\n")
         return MailDraft(account: box.id, to: m.reply_to.isEmpty ? m.from : m.reply_to, subject: m.subject.lowercased().hasPrefix("re:") ? m.subject : "Re: " + m.subject,
                          text: "\n\n" + intro + "\n" + quoted, answers: m.uid)
@@ -373,7 +373,7 @@ private struct MailAccountEditor: View {
                 }
                 .listRowBackground(TalthoPalette.raised)
                 if host == .other {
-                    Section("Servers") {
+                    Section(l.t("Servers", "Servers")) {
                         TextField(l.t("Gebruikersnaam (leeg: het e-mailadres)", "User name (blank: the email address)"), text: $account.user)
                         TextField("IMAP", text: $account.imap_host)
                         LabeledContent(l.t("IMAP-poort", "IMAP port")) { TextField("993", value: $account.imap_port, format: .number.grouping(.never)).keyboardType(.numberPad).multilineTextAlignment(.trailing) }

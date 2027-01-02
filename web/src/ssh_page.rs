@@ -109,17 +109,18 @@ fn ServerRow(server: SshServer, edit: Callback<SshServer>) -> impl IntoView {
             {
                 Ok(Answer::SshTest(text)) => {
                     error.try_set(String::new());
-                    let shown = if words::dutch() {
-                        text.strip_prefix("Connection works: the server accepted the key of ")
-                            .map(|rest| {
-                                format!(
-                                    "Verbinding werkt: de server aanvaardde de sleutel van {rest}"
+                    let shown = text
+                        .strip_prefix("Connection works: the server accepted the key of ")
+                        .map(|rest| {
+                            format!(
+                                "{}{rest}",
+                                t(
+                                    "Verbinding werkt: de server aanvaardde de sleutel van ",
+                                    "Connection works: the server accepted the key of "
                                 )
-                            })
-                            .unwrap_or(text)
-                    } else {
-                        text
-                    };
+                            )
+                        })
+                        .unwrap_or(text);
                     note.try_set(shown);
                 }
                 Ok(_) => {}

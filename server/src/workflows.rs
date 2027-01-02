@@ -267,6 +267,10 @@ pub fn turn_ended(hub: &Arc<Hub>, chat: &Chat, agent: &Agent, m: &Message) {
             run.step += 1;
             step(hub, &mut run, None, false)
         }
+        // Nobody stopped the run: the agent got another AI or new rights in the meantime.
+        MessageState::Stopped if crate::run::leaving(hub, &chat.id, &agent.id) => {
+            fail(hub, &mut run, "#changed")
+        }
         MessageState::Stopped => {
             (run.state, run.ended) = (RunState::Stopped, Some(clock::now()));
             hub.live().flows.remove(&chat.id);

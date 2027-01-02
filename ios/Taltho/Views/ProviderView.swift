@@ -149,13 +149,13 @@ struct ProviderView: View {
                 }
                 NavigationLink(l.t("Zoek naar updates", "Search for updates")) { UpdatesSettingsView() }
             } header: {
-                Text("Runtime")
+                Text(l.t("Runtime", "Runtime"))
             } footer: {
                 Text(l.t("Dit programma hoort bij de server en wordt samen met Taltho bijgewerkt.", "This program belongs to the server and is updated together with Taltho."))
             }
             .listRowBackground(TalthoPalette.raised)
         }
-        .confirmationDialog(l.t("Alle agents met \(x.name) gebruiken daarna elk vrij account in plaats van hun vaste account.", "All agents with \(x.name) will then use any free account instead of their fixed one."),
+        .confirmationDialog(l.t("Alle agents met {0} gebruiken daarna elk vrij account in plaats van hun vaste account.", "All agents with {0} will then use any free account instead of their fixed one.", "\(x.name)"),
                             isPresented: $confirmPool, titleVisibility: .visible) {
             Button(l.t("Alle agents op de pool", "All agents on the pool")) {
                 Task {

@@ -230,7 +230,7 @@ pub fn Side(menu: RwSignal<bool>) -> impl IntoView {
             <aside class="side">
                 <header class="top">{menu_key()}<Go to=Place::Home class="brand"><span>{crate::brand::name()}</span></Go></header>
                 <nav class="lists" aria-label=t("Gesprekken", "Conversations")>
-                    {part("Agents", direct)}
+                    {part(t("Agents", "Agents"), direct)}
                     <Show when=move || direct.with(Vec::is_empty)>
                         <p class="hint">{t("De eigenaar moet je eerst een agent toewijzen.", "The owner needs to grant you access to an agent.")}</p>
                     </Show>
@@ -283,7 +283,7 @@ pub fn Side(menu: RwSignal<bool>) -> impl IntoView {
                         <For each=move || { direct.get().into_iter().take(3).collect::<Vec<_>>() } key=|id| id.clone() let:id><Tile id /></For>
                     </div>
                 </Show>
-                <Show when=move || !direct.with(Vec::is_empty)><div class="agents" class:tiled=tiles>{part("Agents", direct)}</div></Show>
+                <Show when=move || !direct.with(Vec::is_empty)><div class="agents" class:tiled=tiles>{part(t("Agents", "Agents"), direct)}</div></Show>
                 <Show when=move || !rooms.with(Vec::is_empty)>
                     {part(t("Kanalen", "Channels"), rooms)}
                 </Show>
@@ -351,7 +351,7 @@ pub fn Side(menu: RwSignal<bool>) -> impl IntoView {
                         </For>
                     </section>
                 </Show>
-                <Show when=move || !threads.with(Vec::is_empty)>{part("Threads", threads)}</Show>
+                <Show when=move || !threads.with(Vec::is_empty)>{part(t("Threads", "Threads"), threads)}</Show>
                 <Show when=move || !old.with(Vec::is_empty)>
                     <details class="old">
                         <summary>{t("Archief", "Archive")}</summary>

@@ -6,9 +6,14 @@ trap 'rm -rf -- "$root"' EXIT
 export HOME="$root" TALTHO_DIR="$root/app" KOBOT_DIR="$root/legacy" TALTHO_LANG="" LANG=C
 mkdir "$KOBOT_DIR"
 echo 'exit 44' > "$KOBOT_DIR/settings"
-for lang in en nl; do
+for lang in en nl de fr es; do
   choice=1; expected='Stopped before installation.'
   if [ "$lang" = nl ]; then choice=2; expected='Gestopt voor de installatie.'; fi
+  case "$lang" in
+    de) choice=3; expected='Vor der Installation abgebrochen.' ;;
+    fr) choice=4; expected='Arrêté avant l’installation.' ;;
+    es) choice=5; expected='Detenido antes de la instalación.' ;;
+  esac
   printf '%s\n\n\n\n' "$choice" | timeout 8 script -qec 'bash install.sh --fresh' /dev/null >"$root/transcript"
   grep -Fq "$expected" "$root/transcript"
   test ! -e "$TALTHO_DIR/settings"
@@ -38,7 +43,7 @@ route='10.213.80.0/23 10.213.82.128/25 10.213.83.1'
 test "$(free_net)" = 10.213.84
 route='10.213.0.0/18'
 test "$(free_net)" = 10.213.80
-echo 'OK: English and Dutch, cancel, migration, disk, Docker and network overlap'
+echo 'OK: English, Dutch, German, French and Spanish, cancel, migration, disk, Docker and network overlap'
 echo 'PROJECT=another' >"$TALTHO_DIR/settings.old"
 if (main --yes) >"$root/message" 2>&1; then exit 1; fi
 grep -q 'Docker still holds' "$root/message"

@@ -54,7 +54,7 @@ function providers(c){
   return [
     editor(t('Standaardmodel','Default model'),p,[
       ['default_provider',t('Aanbieder','Provider'),[['',auto],...names(p.providers)]],
-      ['default_model','Model','text',t('Voor nieuwe agents, als de gekozen AI dit model en denkniveau aanbiedt. Vul de model-ID in.','For new agents if supported by their AI. Enter the model ID and effort value.'),{placeholder:auto}],['default_effort',t('Inspanning','Effort'),'text',null,{placeholder:auto}],
+      ['default_model',t('Model','Model'),'text',t('Voor nieuwe agents, als de gekozen AI dit model en denkniveau aanbiedt. Vul de model-ID in.','For new agents if supported by their AI. Enter the model ID and effort value.'),{placeholder:auto}],['default_effort',t('Inspanning','Effort'),'text',null,{placeholder:auto}],
       yes('auto_discover_local','Bij openen lokale modellen zoeken','Discover local models when opening this page'),
       ['scan_hosts',t('Lokale adressen','Local addresses'),'lines',t('Eén lokaal adres met poort per regel. Sla op vóór het scannen.','One loopback address with port per line. Save before scanning.'),{placeholder:'127.0.0.1:11434'}]
     ],v=>c.write({save_provider_settings:v},true)),
@@ -122,7 +122,7 @@ function defaults(c){
     editor(t('Gedrag','Behaviour'),d,[note(t('Deze instructies gelden voor alle agents, tenzij je hieronder afwijkt.','These instructions apply to all agents unless overridden below.')),...policies,
       yes('include_in_commits','Taltho vermelden in commits','Credit Taltho in commits',t('Voegt Taltho als co-auteur toe wanneer een agent git-commits maakt.','Adds Taltho as co-author when an agent creates git commits.'))],save),
     editor(t('Spraak naar tekst','Speech to text'),d,[
-      speechInfo(),note(t('Dicteren gebruikt de browser. Dit model is voor de server.','Dictation uses your browser. This model is for the server.')),['speech_to_text_model','Model']
+      speechInfo(),note(t('Dicteren gebruikt de browser. Dit model is voor de server.','Dictation uses your browser. This model is for the server.')),['speech_to_text_model',t('Model','Model')]
     ],save),
     section('Gemini Live',note(t('Optionele API-sleutel voor experimentele live spraak via Gemini. Zonder sleutel werkt dicteren gewoon via je browser.','Optional API key for experimental Gemini Live voice. Without a key, dictation still works through your browser.')),form(d.gemini_key_set?t('Sleutel vervangen','Replace key'):saveLabel,async()=>{
       await c.write({set_gemini_live_key:{key:key.value}},true);key.value='';
@@ -145,7 +145,7 @@ function roles(c){
       return {node:row(a.name,box),read:()=>({agent:a.id,access:box.value})};
     });
     const refresh=async msg=>{await c.write(msg);await c.write('settings',true)};
-    return group(x.name||t('Rol maken','Create role'),editor(x.id?edit:add,x,[nameField,['description',description,'area',null,{maxLength:300}],...picks.map(p=>p.node)],
+    return group((x.builtin&&x.name==='Everyone'?t('Iedereen','Everyone'):x.name)||t('Rol maken','Create role'),editor(x.id?edit:add,x,[nameField,['description',description,'area',null,{maxLength:300}],...picks.map(p=>p.node)],
       v=>refresh({save_role:{...x,...v,agents:picks.map(p=>p.read()).filter(y=>y.access)}})),
       x.id&&!x.builtin?button(remove,()=>confirmChange(remove,x.name,()=>refresh({delete_role:{id:x.id,confirm:true}})),'danger'):null);
   };
@@ -176,16 +176,17 @@ const bytes=n=>{
 };
 function storage(c){
   const s=c.s.storage;
-  const label={trash:'Prullenbak',chat_history:'Chatgeschiedenis',chat_files:'Chatbestanden',agent_workspaces:'Agentwerkruimten',runtimes:'Aanbieders',app_data:'Appgegevens'};
+  const label={trash:t('Prullenbak','Deleted agents'),chat_history:t('Chatgeschiedenis','Chat history'),chat_files:t('Chatbestanden','Chat files'),
+    agent_workspaces:t('Agentwerkruimten','Agent workspaces'),runtimes:t('Aanbieders','Provider runtimes'),app_data:t('Appgegevens','App data')};
   const size=x=>{
-    const title=t(label[x.id]||x.name,x.name);
+    const title=label[x.id]||x.name;
     const part=s.total_bytes?Math.round(1000*x.bytes/s.total_bytes)/10:null;
     return row(title,div('',bytes(x.bytes)+(part==null?'':' · '+part+'%'),el('meter',{'aria-label':title,max:Math.max(s.total_bytes,x.bytes,1),value:x.bytes})),
-      x.agent?x.files+t(' bestanden · ',' files · ')+x.chats+' chats':'');
+      x.agent?x.files+t(' bestanden · ',' files · ')+x.chats+t(' chats',' chats'):'');
   };
   return [section(c.s.server.server_name,row(bytes(s.total_bytes),button(t('Opnieuw meten','Measure again'),()=>c.write('remeasure_storage',true)),
     date(s.measured_at)+' · '+(s.disk_free_bytes?bytes(s.disk_free_bytes)+t(' vrij',' free'):t('Vrije ruimte onbekend','Free space unknown'))),s.categories.map(size)),
-    cleanup(c,bytes),section('Agents',s.agents.length?s.agents.map(size):empty())];
+    cleanup(c,bytes),section(t('Agents','Agents'),s.agents.length?s.agents.map(size):empty())];
 }
 
 function transfer(c){
@@ -220,7 +221,7 @@ export function admin(c){
   switch(c.key){
     case 'general':return general(c);
     case 'providers':return providers(c);
-    case 'personality':return settings(c,'personality','save_personality','Agents',[
+    case 'personality':return settings(c,'personality','save_personality',t('Agents','Agents'),[
       note(t('Hier stel je de basisstijl en vaste afspraken in die elke agent op deze server meekrijgt.','Set the baseline reply style and standing rules shared with every agent on this server.')),
       note(t('Een eigen karakter geef je per agent, bij Agent aanpassen.','Give each agent its own character under Edit agent.')),
       ['answer_style',t('Antwoordstijl','Reply style'),[['natural',t('Natuurlijk','Natural')],['classic',t('Klassiek','Classic')]],t('Natuurlijk schrijft direct en vlot; Klassiek houdt antwoorden strakker en formeler.','Natural writes directly and conversationally; Classic keeps replies tighter and more formal.')],
@@ -236,9 +237,9 @@ export function admin(c){
       num('skills_per_agent','Maximum aantal skills','Maximum number of skills',1,10000,t('Maximaal aantal skills dat elke agent kan gebruiken. Een skill voor alle agents telt voor ieder van hen.','The maximum number of skills each agent can use. A skill for all agents counts for each of them.')),
       ['skill_learning',t('Skills leren','Learn skills'),[['ask',t('Eerst vragen','Ask first')],['auto',auto],['off',off]],t('Bepaal of agents nieuwe skills eerst aan jou voorleggen, automatisch opslaan of geen skills leren.','Choose whether agents ask you to approve new skills, save them automatically or do not learn skills.')],
       yes('learn_from_browser','Leren van browsen','Learn from browsing',t('Mag een agent nieuwe skills leren van websites die hij bezoekt.','May an agent learn new skills from websites it visits.')),
-    ]),review(c),actions(link(t('Herinneringen beheren','Manage memories'),'/memory'),link('Skills','/skills'))];
+    ]),review(c),actions(link(t('Herinneringen beheren','Manage memories'),'/memory'),link(t('Skills','Skills'),'/skills'))];
     case 'browsers':return [profiles(c),
-      c.start.agents.length?collection(c,s.browser_profiles,'browser_profile',[nameField,['agent','Agent',[['',t('Kies een agent','Choose an agent')],...names(c.start.agents)],null,{required:true}],['proxy','Proxy','text',t('Zonder wachtwoord','Without password')],['user_agent','User agent'],yes('enabled','Actief','Enabled')]):link(t('Eerst een agent maken','Create an agent first'),'/agent/new')];
+      c.start.agents.length?collection(c,s.browser_profiles,'browser_profile',[nameField,['agent',t('Agent','Agent'),[['',t('Kies een agent','Choose an agent')],...names(c.start.agents)],null,{required:true}],['proxy','Proxy','text',t('Zonder wachtwoord','Without password')],['user_agent',t('User agent','User agent')],yes('enabled','Actief','Enabled')]):link(t('Eerst een agent maken','Create an agent first'),'/agent/new')];
     case 'sites':return [configOnly(t('Voeg websites toe die agents als vaste verwijzing in hun instructies krijgen. De lijst publiceert geen websites en beperkt geen netwerkverkeer.','Add websites that agents receive as standing references in their instructions. This list does not publish sites or restrict network traffic.')),
       collection(c,s.sites,'site',[nameField,['url','URL','url',null,{required:true,pattern:'https?://.+'}],['note',t('Notitie','Note'),'area']],{agents:true})];
     case 'members':return members(c);
@@ -247,7 +248,7 @@ export function admin(c){
       const update=rules=>c.write({save_mcp_access:{...c.s.mcp_access,rules}},true);
       return [configOnly(t('MCP geeft agents toegang tot extra tools en databronnen. Deze regels leggen vast welke agent welke MCP-server mag gebruiken, maar openen zelf geen externe verbinding.','MCP gives agents access to extra tools and data sources. These rules record which agent may use which MCP server, without opening external connections by themselves.')),
         settings(c,'mcp_access','save_mcp_access','MCP',[yes('enabled','MCP-toegang','MCP access',t('Schakelt MCP-toegangsregels voor agents in of uit.','Enables or disables MCP access rules for agents.'))]),
-        collection(c,s.mcp_access.rules,'mcp',[nameField,['server','Server','text',null,{required:true}],['access',t('Toegang','Access'),access,null,{required:true}]],
+        collection(c,s.mcp_access.rules,'mcp',[nameField,['server',t('Server','Server'),'text',null,{required:true}],['access',t('Toegang','Access'),access,null,{required:true}]],
           {agents:true,save:x=>update([...c.s.mcp_access.rules.filter(r=>r.id!==x.id),x]),drop:x=>update(c.s.mcp_access.rules.filter(r=>r.id!==x.id))})];
     }
     case 'audit':return audit();

@@ -1,7 +1,7 @@
 // The pages beside the chats: threads, planning, dashboard, usage and computers.
 // Workflows, the marketplace and email have files of their own.
 import {t,el,ask,div,note,section,actions,row,link,date,input,toggle,button,confirmChange,failure,empty,go,inside,report} from './ui.js';
-import {accountCard,money,service} from './provider.js';
+import {accountCard,limitName,money,service} from './provider.js';
 import {workflows,marketplace} from './flows.js';
 import {email} from './mail.js';
 
@@ -64,7 +64,7 @@ async function dashboard(c){
       card(t('Wacht op jou','Waiting for you'),'/workflows',...(s.questions.length+waits.length?[...s.questions.map(q=>item(chatUrl(q.chat),q.title||t('Vraag','Question'),who(c,q.agent))),...waits.map(r=>item('/workflows',r.name,r.state==='failed'?t('Mislukt','Failed'):t('Wacht op akkoord','Waits for approval')))]:[note(t('Niets. Je bent bij.','Nothing. You are up to date.'))])),
       card(t('Nu bezig','Working now'),'/threads',...(s.working.length?s.working.map(([chat,agent])=>{const x=s.chats.find(y=>y.id===chat);return item(chatUrl(chat),who(c,agent),x?title(c,x):'')}):[note(t('Niemand is aan het werk.','Nobody is working.'))])),
       card(t('Gepland','Planned'),'/planning',...(next.length?next.map(r=>item('/routine/'+encodeURIComponent(r.id),r.name,who(c,r.agent),day(r.next)+' '+clock(r.next))):[note(t('Nog niets gepland.','Nothing planned.'))])),
-      card(t('Limieten','Limits'),'/usage',...(seen.length?seen.map(a=>item('/settings/providers/'+service(a),a.name,(a.meters||[]).filter(m=>m.used!=null&&!m.id.includes('/')).map(m=>m.label+' '+Math.round(m.used)+'%').join(' · '))):[note(t('Nog geen limieten gelezen.','No limits read yet.'))])),
+      card(t('Limieten','Limits'),'/usage',...(seen.length?seen.map(a=>item('/settings/providers/'+service(a),a.name,(a.meters||[]).filter(m=>m.used!=null&&!m.id.includes('/')).map(m=>limitName(m)+' '+Math.round(m.used)+'%').join(' · '))):[note(t('Nog geen limieten gelezen.','No limits read yet.'))])),
       card(t('Recent','Recent'),'/',...(recent.length?recent.map(x=>item(chatUrl(x.id),title(c,x),x.last)):[note(t('Nog geen gesprekken.','No chats yet.'))])))];
 }
 

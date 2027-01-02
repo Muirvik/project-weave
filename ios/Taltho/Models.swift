@@ -234,7 +234,7 @@ enum VaultKind: String, Codable, CaseIterable, Identifiable, Equatable, Sendable
 
     func title(_ l: L10n) -> String {
         switch self {
-        case .login: return "Login"
+        case .login: return l.t("Login", "Login")
         case .card: return l.t("Kaart", "Card")
         case .contact: return l.t("Contactgegevens", "Contact")
         case .apiKey: return l.t("API-sleutel", "API key")
@@ -249,7 +249,7 @@ enum VaultKind: String, Codable, CaseIterable, Identifiable, Equatable, Sendable
         case .card:
             return [("number", l.t("Kaartnummer", "Card number")), ("holder", l.t("Kaarthouder", "Cardholder")), ("expiry", l.t("Vervaldatum", "Expiry date"))]
         case .contact:
-            return [("name", l.t("Volledige naam", "Full name")), ("email", "E-mail"), ("phone", l.t("Telefoon", "Phone")), ("address", l.t("Adres", "Address"))]
+            return [("name", l.t("Volledige naam", "Full name")), ("email", l.t("E-mail", "Email")), ("phone", l.t("Telefoon", "Phone")), ("address", l.t("Adres", "Address"))]
         case .apiKey:
             return [("value", l.t("Sleutel", "Key"))]
         case .crypto:
@@ -260,8 +260,7 @@ enum VaultKind: String, Codable, CaseIterable, Identifiable, Equatable, Sendable
 
 enum LanguageChoice: String, Codable, CaseIterable, Equatable, Sendable {
     case system
-    case nl
-    case en
+    case nl, en, de, fr, es
 }
 
 enum SecretChange: Codable, Equatable, Sendable {

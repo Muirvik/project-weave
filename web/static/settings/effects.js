@@ -57,7 +57,12 @@ export function apply(s){
     save('chat.sort',p.chat_sort==='unread_first'?'unread':p.chat_sort);
     save('motion.boot',p.start_animation?null:'off');
     if(p.theme!=='system'||read('settings.theme')){save('theme',p.theme==='system'?null:p.theme);d.theme=read('theme')}
-    if(!read('language') && ['nl','en'].includes(p.language))save('language',p.language);
+    if(!read('language') && ['nl','en','de','fr','es','system'].includes(p.language)){
+      save('language',p.language);
+      const tag=(p.language==='system'?navigator.language:p.language).toLowerCase().split(/[-_]/)[0];
+      const active=['nl','de','fr','es'].includes(tag)?tag:'en';
+      if(read('language')===p.language && active!==root.lang) location.reload();
+    }
     dispatchEvent(new Event('taltho-order'));
   }catch{}
 }
@@ -106,7 +111,7 @@ export function install(go){
       if((active[key]??def).toLowerCase()!==chord(e).toLowerCase())continue;
       if(url===null){
         if(document.querySelector('.names,.pop'))return;
-        document.querySelector('.composer button[aria-label="Stop"]')?.click();
+        document.querySelector('.composer button[data-stop]')?.click();
       }else go(url);
       e.preventDefault();return;
     }

@@ -191,7 +191,7 @@ private struct AccountRowView: View {
                 Text(l.t("Sleutel bewaard in de kluis", "Key kept in the vault"))
                     .font(.caption).foregroundStyle(TalthoPalette.faint)
                 if !account.provider.isEmpty { Text("\(l.t("Aanbieder", "Provider")): \(account.provider)").font(.caption2).foregroundStyle(TalthoPalette.faint) }
-                if !account.base_url.isEmpty { Text("Endpoint: \(account.base_url)").font(.caption2).foregroundStyle(TalthoPalette.faint) }
+                if !account.base_url.isEmpty { Text("\(l.t("Eindpunt", "Endpoint")): \(account.base_url)").font(.caption2).foregroundStyle(TalthoPalette.faint) }
                 if !account.model.isEmpty { Text("\(l.t("Standaardmodel", "Default model")): \(account.model)").font(.caption2).foregroundStyle(TalthoPalette.faint) }
                 if !account.models.isEmpty {
                     let preview = account.models.prefix(4).joined(separator: ", ")
@@ -201,7 +201,7 @@ private struct AccountRowView: View {
                 }
             }
             if !account.problem.isEmpty {
-                Text(account.problem).font(.caption).foregroundStyle(TalthoPalette.bad)
+                Text(ServerWords.plain(account.problem, l)).font(.caption).foregroundStyle(TalthoPalette.bad)
             }
             if !account.note.isEmpty {
                 Text(TalthoHelpers.accountNote(account.note, l: l)).font(.caption).foregroundStyle(TalthoPalette.soft)
@@ -528,7 +528,7 @@ private struct EndpointModelsSection: View {
                         model = first
                     }
                     fetchError = false
-                    fetchMessage = l.t("\(found.count) modellen opgehaald.", "Fetched \(found.count) models.")
+                    fetchMessage = l.t("{0} modellen opgehaald.", "Fetched {0} models.", "\(found.count)")
                 }
             } catch {
                 fetchError = true

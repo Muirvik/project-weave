@@ -6,7 +6,7 @@ function card(title,text,...links){
 function guideLink(label,href){return link(label,href);}
 function step(n,title,text,...links){
   return el('li',{class:'set-guide-step'},
-    div('set-guide-step-body',el('b',{},el('span',{class:'sr-only'},t(`Stap ${n}: `,`Step ${n}: `)),title),el('p',{},text)),
+    div('set-guide-step-body',el('b',{},el('span',{class:'sr-only'},t('Stap {0}: ','Step {0}: ').replace('{0}',()=>n)),title),el('p',{},text)),
     links.length?div('set-guide-step-act',...links):null);
 }
 function guideSection(title,...items){
@@ -50,7 +50,7 @@ export function guide(c){
     ),
     guideSection(t('Werkwijze en geheugen: skills, routines en memory','Ways of working: skills, routines and memory'),
       div('set-guide-grid',
-        card('Skills',t('Een skill is een vaste werkwijze of checklist die een agent kan raadplegen. Je bepaalt per skill welke agents hem zien. Toevoegen bewaart alleen tekst en voert niets uit.','A skill is a reusable way of working or checklist an agent can consult. You choose which agents see each skill. Adding one only saves text; nothing is run.'),guideLink(t('Skills beheren','Manage skills'),'/skills')),
+        card(t('Skills','Skills'),t('Een skill is een vaste werkwijze of checklist die een agent kan raadplegen. Je bepaalt per skill welke agents hem zien. Toevoegen bewaart alleen tekst en voert niets uit.','A skill is a reusable way of working or checklist an agent can consult. You choose which agents see each skill. Adding one only saves text; nothing is run.'),guideLink(t('Skills beheren','Manage skills'),'/skills')),
         card(t('Routines','Routines'),t('Een routine laat een agent op een vaste tijd of via een aanroep een taak uitvoeren. Je beheert ze onder Routines en kunt resultaten als melding ontvangen.','A routine lets an agent run a task at a set time or when called. Manage them under Routines and receive results as notifications.'),guideLink(t('Routines openen','Open routines'),'/routines')),
         card(t('Geheugen','Memory'),t('Hier staan feiten en voorkeuren die agents over chats heen onthouden. Een geheugencontrole geeft de agent een opdracht om te ordenen; de server wist zelf niets.','Here are facts and preferences agents remember across chats. A memory review asks the agent to tidy them; the server does not delete anything itself.'),guideLink(t('Geheugen openen','Open memory'),'/memory')),
         card(t('Kluis','Vault'),t('Bewaar wachtwoorden, sleutels en codes versleuteld in de Kluis. Agents gebruiken alleen verwijzingen, nooit de ruwe waarde. Een eenmalige code is alleen voor jou zichtbaar.','Store passwords, keys and codes encrypted in the Vault. Agents use references, never the raw value. A one-time code is visible only to you.'),guideLink(t('Kluis openen','Open vault'),'/vault'))

@@ -119,7 +119,7 @@ struct AgentsView: View {
                     }
                 }
             }
-            .navigationTitle("Agents")
+            .navigationTitle(l.t("Agents", "Agents"))
             .modifier(SheetClose())
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -312,8 +312,8 @@ struct AgentEditorView: View {
 
             ParentAgentSection(agent: $agent)
 
-            Section("AI") {
-                Picker("AI", selection: $selectedAIChoice) {
+            Section(l.t("AI", "AI")) {
+                Picker(l.t("AI", "AI"), selection: $selectedAIChoice) {
                     if agent.brain.isEmpty {
                         Text(l.t("Kies een AI", "Choose an AI")).tag("")
                     }
@@ -390,7 +390,7 @@ struct AgentEditorView: View {
                 Section(l.t("Eigen computer (afgeschermd)", "Own computer (shielded)")) {
                     if let c = computer {
                         if !c.problem.isEmpty {
-                            Text(c.problem)
+                            Text(ServerWords.plain(c.problem, l))
                                 .font(.footnote)
                                 .foregroundStyle(TalthoPalette.bad)
                         } else {
@@ -455,7 +455,7 @@ struct AgentEditorView: View {
             }
 
             if !isNew {
-                Section("Skills") {
+                Section(l.t("Skills", "Skills")) {
                     if agentSkills.isEmpty {
                         Text(l.t("Nog geen skills voor deze agent.", "No skills for this agent yet."))
                             .font(.footnote)
@@ -824,7 +824,7 @@ private struct BackupModelEditor: View {
         let available = choices.contains { $0.value == selection && !$0.unlinked }
         NavigationStack {
             Form {
-                Picker("AI", selection: Binding(get: { selection }, set: { value in
+                Picker(l.t("AI", "AI"), selection: Binding(get: { selection }, set: { value in
                     let next = AIChoice.decode(value)
                     if model.brain != next.brain { model.options = [:] }
                     model.brain = next.brain
