@@ -548,9 +548,14 @@ pub async fn test_server(hub: &Arc<Hub>, id: &str, agent_id: &str) -> Result<Str
     }
     let boxed = hub.rights_of(&agent.id)? == taltho_shared::RightsMode::Shielded;
     if boxed {
-        boxes::prepare(hub, &agent.id, agent.network)
-            .await
-            .map_err(|e| other(format!("#box {e}")))?;
+        boxes::prepare(
+            hub,
+            &agent.id,
+            agent.network,
+            agent.limits.as_ref().is_some_and(|l| l.offline),
+        )
+        .await
+        .map_err(|e| other(format!("#box {e}")))?;
         prepare(hub, &agent, true).await?;
         let outcome = boxes::ssh_test(&hub.config, &agent.id, &server.id).await;
         match outcome {

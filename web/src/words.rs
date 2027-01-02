@@ -45,6 +45,14 @@ pub fn t(nl: &'static str, en: &'static str) -> &'static str {
     }
 }
 
+pub fn starter_matches(s: &taltho_shared::Starter, voice: &str) -> bool {
+    voice == s.voice_nl
+        || voice == s.voice_en
+        || LANGUAGES
+            .iter()
+            .any(|lang| catalog::lookup(lang, s.voice_en) == Some(voice))
+}
+
 pub fn language() -> &'static str {
     LANGUAGE.get()
 }
@@ -137,6 +145,20 @@ fn in_words(text: &str, said: &str) -> String {
 /// What Taltho itself says in English. Words of an AI program stay as they are.
 fn detail(text: &str) -> String {
     let dutch = match text {
+        "Attachments are disabled for this chat." => {
+            return t(
+                "Bijlagen staan uit voor deze chat.",
+                "Attachments are disabled for this chat.",
+            )
+            .into();
+        }
+        "Could not stop the workspace." => {
+            return t(
+                "De werkruimte kon niet worden gestopt.",
+                "Could not stop the workspace.",
+            )
+            .into();
+        }
         "the program stopped" => "Het programma is gestopt.",
         "the upload stopped halfway" => "Het versturen van het bestand stopte halverwege.",
         "the upload was too slow" => "Het versturen van het bestand ging te langzaam.",

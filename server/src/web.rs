@@ -15,6 +15,7 @@ use crate::reply::{Reply, reply, set};
 
 pub struct Web {
     files: HashMap<String, Page>,
+    speech: HashMap<String, std::path::PathBuf>,
 }
 
 struct Page {
@@ -31,8 +32,15 @@ const PACK_FROM: usize = 1024;
 impl Web {
     pub fn load(folder: &Path) -> Result<Web, String> {
         let mut files = HashMap::new();
+        let mut speech = HashMap::new();
         walk(folder, "", &mut |name, path| {
             if name.ends_with(".gz") || name.ends_with(".br") {
+                return Ok(());
+            }
+            // Language packs are already compressed. Index only files from this build.
+            if name.starts_with("/assets/") && name.contains("/TinyASR/") && name.ends_with(".pack")
+            {
+                speech.insert(name.to_string(), path.to_owned());
                 return Ok(());
             }
             let plain = std::fs::read(path)?;
@@ -62,7 +70,36 @@ impl Web {
                 folder.display()
             ));
         }
-        Ok(Web { files })
+        Ok(Web { files, speech })
+    }
+
+    // Stream from disk to avoid adding all models to every server's resident memory.
+    pub async fn serve(&self, method: &Method, path: &str, headers: &HeaderMap) -> Reply {
+        if (*method == Method::GET || *method == Method::HEAD)
+            && let Some(file) = self.speech.get(path)
+        {
+            let Ok(file) = tokio::fs::File::open(file).await else {
+                return reply(StatusCode::NOT_FOUND, "text/plain", "Not found.");
+            };
+            let size = file.metadata().await.ok().map(|m| m.len());
+            let body = if *method == Method::HEAD {
+                Body::empty()
+            } else {
+                Body::from_stream(tokio_util::io::ReaderStream::new(file))
+            };
+            let mut r = reply(StatusCode::OK, "application/octet-stream", body);
+            if let Some(size) = size {
+                r.headers_mut()
+                    .insert(header::CONTENT_LENGTH, HeaderValue::from(size));
+            }
+            set(
+                &mut r,
+                header::CACHE_CONTROL,
+                "public, max-age=31536000, immutable",
+            );
+            return r;
+        }
+        self.answer(method, path, headers)
     }
 
     pub fn answer(&self, method: &Method, path: &str, headers: &HeaderMap) -> Reply {
@@ -273,7 +310,17 @@ fn decoded(path: &str) -> Option<String> {
 }
 
 pub fn mime_of(name: &str) -> &'static str {
-    match name.rsplit('.').next().unwrap_or("") {
+    match name
+        .rsplit('.')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "gif" => "image/gif",
+        "mp4" | "m4v" => "video/mp4",
+        "webm" => "video/webm",
+        "mov" => "video/quicktime",
         "html" => "text/html; charset=utf-8",
         "js" | "mjs" => "text/javascript; charset=utf-8",
         "css" => "text/css; charset=utf-8",
@@ -379,6 +426,15 @@ mod tests {
         list.iter()
             .map(|(k, v)| (header::HeaderName::from_static(k), v.parse().unwrap()))
             .collect()
+    }
+
+    #[test]
+    fn chat_media_types() {
+        assert_eq!(mime_of("animated.GIF"), "image/gif");
+        assert_eq!(mime_of("vacation.Mp4"), "video/mp4");
+        assert_eq!(mime_of("clip.MOV"), "video/quicktime");
+        assert_eq!(mime_of("demo.webm"), "video/webm");
+        assert_eq!(mime_of("demo.gif.bin"), "application/octet-stream");
     }
 
     #[test]

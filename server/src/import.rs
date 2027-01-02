@@ -177,6 +177,7 @@ impl Import<'_> {
                     Trust::Ask
                 },
                 network: false,
+                limits: None,
                 account: None,
                 local_login: false,
                 sudo_mode: Default::default(),

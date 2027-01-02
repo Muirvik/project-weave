@@ -1,3 +1,4 @@
+import {canDictate} from './dictation.js';
 import {t,el,ask,div,note,section,actions,row,date,button,group,link,download,byId,read,save,select,empty} from './ui.js';
 
 // The server gives English text; the same facts in the language of this screen.
@@ -76,10 +77,9 @@ export function google(c){
 }
 export function speechInfo(){
   const output=el('p',{role:'status'});
-  const check=button(t('Spraak controleren','Check voice'),async()=>{
-    const {speech_status:r}=await ask('speech_status');
-    output.textContent=[(window.SpeechRecognition||window.webkitSpeechRecognition)?t('Dicteren ondersteund','Dictation supported'):t('Geen dicteerfunctie','Dictation unavailable'),
-      (window.speechSynthesis?.getVoices().filter(v=>v.localService).length||0)+t(' lokale stemmen',' local voices'),r.note].join(' · ');
+  const check=button(t('Spraak controleren','Check voice'),()=>{
+    output.textContent=[canDictate()?t('Dicteren ondersteund','Dictation supported'):t('Geen dicteerfunctie','Dictation unavailable'),
+      (window.speechSynthesis?.getVoices().filter(v=>v.localService).length||0)+t(' lokale stemmen',' local voices')].join(' · ');
   });
   return div('set-list',check,output);
 }
@@ -103,7 +103,12 @@ export function desktopUpdateText(st){
     case 'installing':return t('Bezig met installeren. Bevestig eventueel je wachtwoord in het systeemvenster.','Installing. Confirm your password in the system prompt if asked.');
     case 'restarting':return t('Taltho wordt afgesloten en opnieuw gestart.','Taltho is closing and will start again.');
     case 'uptodate':return t('Taltho is up to date.','Taltho is up to date.')+(st.version?' ('+st.version+')':'');
-    case 'error':return t('Bijwerken mislukt: ','Update failed: ')+(st.detail||t('Onbekende fout.','Unknown error.'));
+    case 'error':{
+      const detail=st.detail==='the downloaded file did not match SHA256SUMS'
+        ?t('Het controlegetal klopt niet. Het pakket is niet geïnstalleerd.','Checksum mismatch. The package was not installed.')
+        :st.detail||t('Onbekende fout.','Unknown error.');
+      return t('Bijwerken mislukt: ','Update failed: ')+detail;
+    }
     default:return st.detail||'';
   }
 }
@@ -111,16 +116,31 @@ export function updates(c){
   const u=c.s.updates;
   const desktop=typeof window!=='undefined'&&!!window.__TALTHO_DESKTOP__;
   const selfUpdate=desktop?(window.__TALTHO_DESKTOP_SELF_UPDATE__||''):'';
-  const latest=u.latest_version?(u.update_available?t('Nieuwe versie','New version'):t('Geen nieuwere versie','No newer version'))+' · '+u.latest_version:'';
+  const current=window.__TALTHO_DESKTOP_VERSION__||'';
+  const latest=u.check_error?'':u.latest_version;
+  const versionLine=(label,from,to)=>div('release-line',
+    el('span',{class:'hint'},label),div('release-values',el('bdi',{},from),
+      to?el('span',{'aria-hidden':'true'},'→'):null,
+      to?el('strong',{},el('span',{class:'sr-only'},t('Nieuwe versie','New version')+' '),el('bdi',{},to)):null));
+  const app=div('release-app');
+  const progress=el('progress',{max:100,hidden:true,'aria-label':t('Downloaden...','Downloading...')});
   const check=button(t('Versie controleren','Check version'),()=>c.write('check_updates',true));
   let trigger=null,status=null,paint=()=>{};
   if(selfUpdate){
-    const available=u.update_available&&u.latest_version;
-    trigger=el('button',{type:'button',class:available?'main':''},available?t('Nu updaten','Update now')+' · '+u.latest_version:t('Controleren en bijwerken','Check and update'));
+    trigger=el('button',{type:'button',class:'main'},t('Controleren en bijwerken','Check and update'));
     status=el('p',{class:'hint',role:'status','aria-live':'polite'});
     paint=st=>{
       desktopUpdateState=st||desktopUpdateState;
-      status.textContent=desktopUpdateText(desktopUpdateState);
+      const state=desktopUpdateState;
+      // The server can use a private feed. Only the native updater knows its target.
+      const target=state?.phase!=='uptodate'?state?.version:'';
+      if(app.dataset.target!==(target||'')){
+        app.dataset.target=target||'';
+        app.replaceChildren(versionLine(t('Desktop-app','Desktop app'),current||'Taltho',target));
+      }
+      progress.hidden=state?.phase!=='downloading'||!Number.isFinite(state.percent);
+      if(!progress.hidden)progress.value=state.percent;
+      status.textContent=desktopUpdateText(state);
       status.className=desktopUpdateState?.phase==='error'?'bad':'hint';
       status.setAttribute('role',desktopUpdateState?.phase==='error'?'alert':'status');
       trigger.disabled=updateBusy(desktopUpdateState);
@@ -142,11 +162,16 @@ export function updates(c){
       ?t('De desktop-app controleert de nieuwste versie op GitHub, downloadt het pakket, controleert de SHA-256-checksum en installeert de update. Je gegevens en gesprekken blijven staan.','The desktop app checks the latest version on GitHub, downloads the package, verifies the SHA-256 checksum and installs the update. Your data and chats stay.')
       :t('Automatisch bijwerken kan alleen in de officiele Arch/CachyOS-pakketinstallatie. Werk deze kopie anders bij via de releasepagina.','Automatic updates are only available in the official Arch/CachyOS package installation. Update this copy manually through the release page instead.'))
     :t('De server vraagt versiegegevens op bij de ingestelde bron, standaard GitHub. Alleen de host kan installeren.','The server contacts its configured release source, GitHub by default. Installation is managed on the host.');
-  const control=trigger?actions(check,trigger):check;
+  const server=versionLine(t('Serverversie','Server version'),u.current_version,latest&&u.update_available?latest:'');
+  const notes=!u.check_error&&safeUrl(u.release_url)?el('a',{href:u.release_url,target:'_blank',rel:'noreferrer noopener',referrerPolicy:'no-referrer'},t('Versie-informatie','Release notes')):null;
   return [section(c.s.server.server_name,
-    note(help),
-    row('Taltho '+u.current_version,control,date(u.checked_at)),
-    status,
-    u.check_error?el('p',{class:'bad',role:'alert'},u.check_error):latest?el('strong',{},latest):null,
-    desktop?null:note(updateNote(u)),!u.check_error&&safeUrl(u.release_url)?visit(u.release_url,t('Versie-informatie','Release notes')):null)];
+    desktop?div('release-block',selfUpdate?app:versionLine(t('Desktop-app','Desktop app'),current||'Taltho',''),
+      progress,status,trigger,note(help)):null,
+    div('release-block',server,
+      latest&&!u.update_available?note(t('Geen nieuwere versie','No newer version')+' · '+latest):null,
+      u.check_error?el('p',{class:'bad',role:'alert'},u.check_error):null,
+      u.checked_at?note(t('Laatst gecontroleerd','Last checked')+' · '+date(u.checked_at)):null,
+      actions(check,notes),
+      latest&&u.update_available?el('code',{},'taltho update'):null,
+      !desktop&&!u.check_error?note(latest&&u.update_available?help:updateNote(u)):null))];
 }

@@ -7,6 +7,8 @@ mod before;
 mod buildbox;
 mod config;
 mod local;
+#[cfg(target_os = "linux")]
+mod microphone;
 mod programs;
 mod updater;
 
@@ -1249,6 +1251,11 @@ fn create_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             }
         })
         .build()?;
+    #[cfg(target_os = "linux")]
+    {
+        let app = app.handle().clone();
+        window.with_webview(move |platform| microphone::install(platform.inner(), app))?;
+    }
     fit_to_screen(&window);
     Ok(())
 }

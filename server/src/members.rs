@@ -68,6 +68,7 @@ pub fn owner(hub: &Hub) -> Result<Member, Fault> {
         active: true,
         allowed_agents: Vec::new(),
         full_agents: Vec::new(),
+        limits: None,
         updated: 0,
     })
 }
@@ -121,6 +122,51 @@ pub fn trusted(hub: &Hub, member: &str, agent: &str) -> bool {
         .ok()
         .flatten()
         .is_some_and(|m| m.full_agents.iter().any(|a| a == agent))
+}
+
+pub const FILES_OFF: &str = "Attachments are disabled for this chat.";
+
+pub fn effective(agent: &Agent, member: Option<&Member>) -> MemberLimits {
+    let base = agent.limits.clone().unwrap_or_default();
+    let extra = member
+        .and_then(|m| m.limits.as_ref()?.get(&agent.id))
+        .cloned()
+        .unwrap_or_default();
+    let offline = base.offline || extra.offline;
+    MemberLimits {
+        no_files: base.no_files || extra.no_files,
+        offline,
+        lan: !offline && agent.network && (member.is_none() || extra.lan),
+    }
+}
+
+pub fn for_chat(hub: &Hub, chat: &Chat, agent: &Agent) -> Result<MemberLimits, Fault> {
+    let member = match chat.people.as_slice() {
+        [] => None,
+        [id] => {
+            let m = by_id(hub, id)?.ok_or(Fault::Gone)?;
+            if !m.active
+                || m.role != "member"
+                || !hub.member_can_chat(&m, chat)
+                || !m.allowed_agents.contains(&agent.id)
+            {
+                return Err(Fault::Gone);
+            }
+            Some(m)
+        }
+        _ => return Err(Fault::Gone),
+    };
+    Ok(effective(agent, member.as_ref()))
+}
+
+pub fn check_files(hub: &Hub, chat: &Chat) -> Result<(), Fault> {
+    for id in &chat.members {
+        let agent = db(hub.store.get::<Agent>(id))?.ok_or(Fault::Gone)?;
+        if for_chat(hub, chat, &agent)?.no_files {
+            return Err(Fault::Other(FILES_OFF.into()));
+        }
+    }
+    Ok(())
 }
 
 pub fn is_member_chat(chat: &Chat) -> bool {
@@ -291,6 +337,17 @@ pub async fn save(hub: &Arc<Hub>, device: &str, edit: MemberEdit) -> Result<Memb
         .into_iter()
         .filter(|a| allowed.contains(a))
         .collect();
+    let mut limits = edit
+        .limits
+        .or_else(|| old.limits.clone())
+        .unwrap_or_default();
+    limits.retain(|id, _| allowed.contains(id));
+    for (id, limit) in &mut limits {
+        let agent = agents.iter().find(|a| &a.id == id).ok_or(Fault::Gone)?;
+        limit.lan &=
+            agent.network && !limit.offline && !agent.limits.as_ref().is_some_and(|l| l.offline);
+    }
+    r.public.limits = Some(limits);
     r.public.allowed_agents = allowed;
     r.public.updated = now();
     db(hub.store.item_put(
@@ -298,6 +355,39 @@ pub async fn save(hub: &Arc<Hub>, device: &str, edit: MemberEdit) -> Result<Memb
         &r.public.id,
         &serde_json::to_string(&r).map_err(|e| Fault::Other(e.to_string()))?,
     ))?;
+    let mut pause_error = None;
+    for a in &agents {
+        if !old.allowed_agents.contains(&a.id) {
+            continue;
+        }
+        let before = effective(a, Some(&old));
+        let after = effective(a, Some(&r.public));
+        let revoked = cleanup.contains(&a.id);
+        if !revoked && before.no_files != after.no_files {
+            hub.attachment_change(a, &r.public);
+        }
+        if before != after
+            || revoked
+            || old.full_agents.contains(&a.id) != r.public.full_agents.contains(&a.id)
+        {
+            for chat in db(hub.store.chats())?
+                .iter()
+                .filter(|c| c.people.contains(&old.id) && c.members.contains(&a.id))
+            {
+                crate::run::reset_chat(hub, &chat.id);
+            }
+            if (before.lan != after.lan || before.offline != after.offline || revoked)
+                && hub.rights_of(&a.id)? == RightsMode::Shielded
+            {
+                if let Err(e) =
+                    crate::boxes::pause(&hub.config, &hub.member_box_key(&old.id, &a.id)).await
+                {
+                    // Revoking sockets and copied logins must still run if the box service failed.
+                    pause_error = Some(Fault::Other(e));
+                }
+            }
+        }
+    }
     crate::settings::audit(
         hub,
         "member.save",
@@ -333,6 +423,9 @@ pub async fn save(hub: &Arc<Hub>, device: &str, edit: MemberEdit) -> Result<Memb
         crate::accounts::clear_member_access(hub, &old.id, agent).await?;
     }
     let _ = device;
+    if let Some(e) = pause_error {
+        return Err(e);
+    }
     Ok(r.public)
 }
 
@@ -455,6 +548,7 @@ pub async fn create_from_invite(
         active: true,
         allowed_agents: Vec::new(),
         full_agents: Vec::new(),
+        limits: None,
         updated: at,
     };
     let r = MemberRecord {
@@ -474,4 +568,52 @@ pub async fn create_from_invite(
         &format!("role {} active", public.role),
     )?;
     Ok(public)
+}
+
+#[cfg(test)]
+mod permission_tests {
+    use super::*;
+    #[test]
+    fn member_grants_never_expand_agent_limits() {
+        let mut a = Agent {
+            id: "a".into(),
+            ..Default::default()
+        };
+        let mut m = Member::default();
+        let other = Member::default();
+        let grant = MemberLimits {
+            lan: true,
+            ..Default::default()
+        };
+        m.limits = Some([(a.id.clone(), grant)].into());
+        assert!(!effective(&a, Some(&m)).lan);
+        a.network = true;
+        assert!(effective(&a, Some(&m)).lan);
+        assert!(!effective(&a, Some(&other)).lan);
+        a.limits = Some(AgentLimits {
+            offline: true,
+            no_files: true,
+        });
+        let denied = effective(&a, Some(&m));
+        assert!(denied.offline && denied.no_files && !denied.lan);
+    }
+
+    #[test]
+    fn limits_apply_to_one_pair_and_old_data_still_works() {
+        let a: Agent = serde_json::from_str(r#"{"id":"a"}"#).unwrap();
+        let b = Agent {
+            id: "b".into(),
+            ..Default::default()
+        };
+        let m: Member =
+            serde_json::from_str(r#"{"limits":{"a":{"offline":true,"no_files":true}}}"#).unwrap();
+        assert_eq!(effective(&a, None), MemberLimits::default());
+        assert_eq!(effective(&b, Some(&m)), MemberLimits::default());
+        let access = effective(&a, Some(&m));
+        assert!(access.no_files && access.offline);
+        assert_eq!(
+            effective(&a, Some(&Member::default())),
+            MemberLimits::default()
+        );
+    }
 }

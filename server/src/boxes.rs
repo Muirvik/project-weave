@@ -59,6 +59,10 @@ enum Req {
         agent: String,
         network: bool,
     },
+    Offline {
+        agent: String,
+        restart: bool,
+    },
     Stop {
         agent: String,
     },
@@ -222,7 +226,26 @@ async fn status(config: &Config, agent: &str) -> Result<BoxState, String> {
     Ok(resp.status.unwrap_or_default())
 }
 
-async fn create_start(config: &Config, agent: &str, network: bool) -> Result<(), String> {
+pub async fn pause(config: &Config, agent: &str) -> Result<(), String> {
+    let reply = call(
+        config,
+        &Req::Stop {
+            agent: agent.into(),
+        },
+    )
+    .await?;
+    if reply.status.is_none_or(|s| s.running) {
+        return Err("Could not stop the workspace.".into());
+    }
+    Ok(())
+}
+
+async fn create_start(
+    config: &Config,
+    agent: &str,
+    network: bool,
+    offline: bool,
+) -> Result<(), String> {
     call(
         config,
         &Req::Create {
@@ -232,9 +255,16 @@ async fn create_start(config: &Config, agent: &str, network: bool) -> Result<(),
     .await?;
     call(
         config,
-        &Req::Start {
-            agent: agent.into(),
-            network,
+        &if offline {
+            Req::Offline {
+                agent: agent.into(),
+                restart: false,
+            }
+        } else {
+            Req::Start {
+                agent: agent.into(),
+                network,
+            }
         },
     )
     .await?;
@@ -242,16 +272,28 @@ async fn create_start(config: &Config, agent: &str, network: bool) -> Result<(),
 }
 
 /// Makes sure the computer exists and runs, with the right network setting.
-pub async fn prepare(hub: &Hub, agent: &str, network: bool) -> Result<(), String> {
-    create_start(&hub.config, agent, network).await
+pub async fn prepare(hub: &Hub, agent: &str, network: bool, offline: bool) -> Result<(), String> {
+    create_start(&hub.config, agent, network, offline).await
 }
 
-pub async fn restart(config: &Config, agent: &str, network: bool) -> Result<(), String> {
+pub async fn restart(
+    config: &Config,
+    agent: &str,
+    network: bool,
+    offline: bool,
+) -> Result<(), String> {
     call(
         config,
-        &Req::Restart {
-            agent: agent.into(),
-            network,
+        &if offline {
+            Req::Offline {
+                agent: agent.into(),
+                restart: true,
+            }
+        } else {
+            Req::Restart {
+                agent: agent.into(),
+                network,
+            }
         },
     )
     .await?;
@@ -879,7 +921,7 @@ impl Boxes {
         self.brief(agent).await
     }
 
-    async fn apply_guard(&self, agent: &str, open: bool) -> Result<(), String> {
+    async fn apply_guard(&self, agent: &str, open: bool, offline: bool) -> Result<(), String> {
         let name = self.container(agent);
         self.docker(&[
             "run".into(),
@@ -900,7 +942,13 @@ impl Boxes {
             TALTHO_IN_BOX.into(),
             self.b.image.clone(),
             "netguard".into(),
-            if open { "open".into() } else { "closed".into() },
+            if offline {
+                "offline".into()
+            } else if open {
+                "open".into()
+            } else {
+                "closed".into()
+            },
         ])
         .await
         .map(drop)
@@ -993,7 +1041,7 @@ impl Boxes {
         self.drop_pending_clean(agent)
     }
 
-    async fn start(&self, agent: &str, network: bool) -> Result<BoxState, String> {
+    async fn start(&self, agent: &str, network: bool, offline: bool) -> Result<BoxState, String> {
         check_agent(agent)?;
         let one = self
             .inspect(agent)
@@ -1008,7 +1056,7 @@ impl Boxes {
             let _ = self.docker(&["kill".into(), self.container(agent)]).await;
             return Err(e);
         }
-        if let Err(e) = self.apply_guard(agent, network).await {
+        if let Err(e) = self.apply_guard(agent, network, offline).await {
             let _ = self.docker(&["kill".into(), self.container(agent)]).await;
             return Err(e);
         }
@@ -1041,13 +1089,13 @@ impl Boxes {
         self.brief(agent).await
     }
 
-    async fn restart(&self, agent: &str, network: bool) -> Result<BoxState, String> {
+    async fn restart(&self, agent: &str, network: bool, offline: bool) -> Result<BoxState, String> {
         self.create(agent).await?;
         if self.inspect(agent).await?.is_some() {
             self.docker(&["restart".into(), self.container(agent)])
                 .await?;
         }
-        self.start(agent, network).await
+        self.start(agent, network, offline).await
     }
 
     async fn remove(&self, agent: &str) -> Result<BoxState, String> {
@@ -1568,8 +1616,20 @@ async fn handle(boxes: Arc<Boxes>, stream: UnixStream) {
             };
             let _ = write_resp(&mut stream, resp).await;
         }
+        Req::Offline { agent, restart } => {
+            let answer = if restart {
+                boxes.restart(&agent, false, true).await
+            } else {
+                boxes.start(&agent, false, true).await
+            };
+            let resp = match answer {
+                Ok(s) => Resp::done(Some(s)),
+                Err(e) => Resp::bad(e),
+            };
+            let _ = write_resp(&mut stream, resp).await;
+        }
         Req::Start { agent, network } => {
-            let resp = match boxes.start(&agent, network).await {
+            let resp = match boxes.start(&agent, network, false).await {
                 Ok(s) => Resp::done(Some(s)),
                 Err(e) => Resp::bad(e),
             };
@@ -1583,7 +1643,7 @@ async fn handle(boxes: Arc<Boxes>, stream: UnixStream) {
             let _ = write_resp(&mut stream, resp).await;
         }
         Req::Restart { agent, network } => {
-            let resp = match boxes.restart(&agent, network).await {
+            let resp = match boxes.restart(&agent, network, false).await {
                 Ok(s) => Resp::done(Some(s)),
                 Err(e) => Resp::bad(e),
             };
@@ -1933,78 +1993,47 @@ async fn firewall(bin: &str, rules: &[&[&str]]) -> Result<(), String> {
 /// Sets the firewall inside the network namespace of one computer. Runs as root in a
 /// short helper container that has only NET_ADMIN and shares the network of the box.
 pub async fn netguard(args: &[String]) -> Result<(), String> {
-    let open = match args.first().map(String::as_str) {
-        Some("open") => true,
-        Some("closed") => false,
-        _ => return Err("netguard needs open or closed".into()),
-    };
-    let v4 = firewall_bin("iptables");
-    let mut rules4: Vec<Vec<String>> = vec![
-        vec!["-F".into(), "OUTPUT".into()],
-        vec!["-P".into(), "OUTPUT".into(), "ACCEPT".into()],
-    ];
-    if !open {
-        for rule in [
-            vec!["-A", "OUTPUT", "-o", "lo", "-j", "ACCEPT"],
-            vec![
-                "-A",
-                "OUTPUT",
-                "-m",
-                "conntrack",
-                "--ctstate",
-                "ESTABLISHED,RELATED",
-                "-j",
-                "ACCEPT",
-            ],
-            vec!["-A", "OUTPUT", "-d", "10.0.0.0/8", "-j", "REJECT"],
-            vec!["-A", "OUTPUT", "-d", "172.16.0.0/12", "-j", "REJECT"],
-            vec!["-A", "OUTPUT", "-d", "192.168.0.0/16", "-j", "REJECT"],
-            vec!["-A", "OUTPUT", "-d", "100.64.0.0/10", "-j", "REJECT"],
-            vec!["-A", "OUTPUT", "-d", "169.254.0.0/16", "-j", "REJECT"],
-            vec!["-A", "OUTPUT", "-j", "ACCEPT"],
-        ] {
-            rules4.push(rule.into_iter().map(String::from).collect());
+    let mode = args.first().map(String::as_str).unwrap_or("");
+    for (binary, local, private) in [
+        (
+            "iptables",
+            "127.0.0.1/32",
+            &[
+                "10.0.0.0/8",
+                "172.16.0.0/12",
+                "192.168.0.0/16",
+                "100.64.0.0/10",
+                "169.254.0.0/16",
+                "224.0.0.0/4",
+                "255.255.255.255/32",
+            ][..],
+        ),
+        (
+            "ip6tables",
+            "::1/128",
+            &["fc00::/7", "fe80::/10", "ff00::/8"][..],
+        ),
+    ] {
+        // Keep the output policy closed throughout rule replacement. Offline
+        // still needs localhost for ACP, but not Docker's DNS forwarder.
+        let mut rules = vec![vec!["-P", "OUTPUT", "DROP"], vec!["-F", "OUTPUT"]];
+        match mode {
+            "offline" => rules.push(vec![
+                "-A", "OUTPUT", "-o", "lo", "-d", local, "-j", "ACCEPT",
+            ]),
+            "closed" => {
+                rules.push(vec!["-A", "OUTPUT", "-o", "lo", "-j", "ACCEPT"]);
+                for addr in private {
+                    rules.push(vec!["-A", "OUTPUT", "-d", addr, "-j", "REJECT"]);
+                }
+                rules.push(vec!["-A", "OUTPUT", "-j", "ACCEPT"]);
+            }
+            "open" => rules.push(vec!["-P", "OUTPUT", "ACCEPT"]),
+            _ => return Err("netguard needs open, closed or offline".into()),
         }
+        let refs: Vec<_> = rules.iter().map(Vec::as_slice).collect();
+        firewall(&firewall_bin(binary), &refs).await?;
     }
-    let refs4: Vec<Vec<&str>> = rules4
-        .iter()
-        .map(|r| r.iter().map(String::as_str).collect())
-        .collect();
-    let refs4: Vec<&[&str]> = refs4.iter().map(Vec::as_slice).collect();
-    firewall(&v4, &refs4).await?;
-
-    // IPv6 private ranges too. If the helper cannot set them, the box must not start.
-    let v6 = firewall_bin("ip6tables");
-    let mut rules6: Vec<Vec<String>> = vec![
-        vec!["-F".into(), "OUTPUT".into()],
-        vec!["-P".into(), "OUTPUT".into(), "ACCEPT".into()],
-    ];
-    if !open {
-        for rule in [
-            vec!["-A", "OUTPUT", "-o", "lo", "-j", "ACCEPT"],
-            vec![
-                "-A",
-                "OUTPUT",
-                "-m",
-                "conntrack",
-                "--ctstate",
-                "ESTABLISHED,RELATED",
-                "-j",
-                "ACCEPT",
-            ],
-            vec!["-A", "OUTPUT", "-d", "fc00::/7", "-j", "REJECT"],
-            vec!["-A", "OUTPUT", "-d", "fe80::/10", "-j", "REJECT"],
-            vec!["-A", "OUTPUT", "-j", "ACCEPT"],
-        ] {
-            rules6.push(rule.into_iter().map(String::from).collect());
-        }
-    }
-    let refs6: Vec<Vec<&str>> = rules6
-        .iter()
-        .map(|r| r.iter().map(String::as_str).collect())
-        .collect();
-    let refs6: Vec<&[&str]> = refs6.iter().map(Vec::as_slice).collect();
-    firewall(&v6, &refs6).await?;
     Ok(())
 }
 

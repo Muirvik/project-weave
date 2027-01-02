@@ -26,6 +26,9 @@ if [ "$profile" = web ]; then
   mv "$out"/work/small.wasm "$out"/work/taltho_bg.wasm
 fi
 cp -R static/settings static/fonts static/style.css static/brand.js static/locales.js static/awaken.js static/boot.js static/start.js static/theme.js static/push.js "$out"/work/
+# Shared with the Apple app. Include all languages, offline, in every distribution.
+(cd ../ios/Taltho/TinyASR && sha256sum -c SHA256SUMS >/dev/null)
+cp -R ../ios/Taltho/TinyASR "$out"/work/
 # A new name for every version, so that browsers may keep the files for good.
 hash=$(cd "$out"/work && find . -type f | sort | xargs sha256sum | sha256sum | cut -c1-12)
 mkdir "$out"/assets

@@ -18,7 +18,8 @@ trap cleanup EXIT
 cp install.sh "$src/"
 cp deploy/{compose.shielded.yml,taltho-full.toml} "$src/deploy/"
 cp target/release/taltho "$src/target/release/"
-touch "$src/web/dist/index.html" "$src/RELEASE"
+touch "$src/web/dist/index.html"
+echo 1.2.3 >"$src/RELEASE"
 cat >"$root/bin/systemctl" <<'STUB'
 #!/usr/bin/env bash
 set -eu
@@ -89,6 +90,11 @@ touch "$HOME/no-stop"
 fails run update
 rm "$HOME/no-stop"
 alive; ok 'failed stop blocks update'
+echo invalid >"$src/RELEASE"
+fails run update
+grep -q 'Unknown target version' "$root/out"
+alive; ok 'unknown update refused before stop'
+echo 2.3.4 >"$src/RELEASE"
 touch "$TALTHO_DIR/backups/zzz.tar.gz" "$HOME/fail"
 fails run update
 alive; grep -qx original "$TALTHO_DIR/data/marker"; ok 'failed start restores this backup'
@@ -98,6 +104,9 @@ alive; grep -qx original "$TALTHO_DIR/data/marker"; ok 'interrupted update rolls
 ln -sfn "$TALTHO_DIR/app/install.sh" "$legacy_link"
 for _ in {1..3}; do manage backup; done
 run update
+grep -Fq 'Taltho 1.2.3 → 2.3.4' "$root/out"
+grep -Fq 'Updated to Taltho 2.3.4.' "$root/out"
+ok 'old and new versions come from packages'
 alive; copies=("$TALTHO_DIR"/backups/[0-9]*.tar.gz)
 [ "${#copies[@]}" = 5 ]; test -e "$TALTHO_DIR/backups/zzz.tar.gz"
 test -L "$link"; test ! -L "$legacy_link"; ok 'update rotates installer archives and migrates legacy CLI symlink'

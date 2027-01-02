@@ -58,6 +58,7 @@ final class AppStore: ObservableObject {
     @Published var serverZone: String = ""
     @Published var serverRights: RightsMode = .shielded
     @Published var serverPerAgent = false
+    @Published var serverWorkspaceLimits = false
     @Published var serverContainer: Bool = false
     @Published var sudoSet: Bool = false
     @Published var nearAddress: String = ""
@@ -487,6 +488,7 @@ final class AppStore: ObservableObject {
         serverZone = start.zone
         serverRights = start.rights
         serverPerAgent = start.per_agent
+        serverWorkspaceLimits = start.workspace_limits
         serverContainer = start.container
         sudoSet = start.sudo_set
         nearAddress = start.near

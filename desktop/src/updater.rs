@@ -606,6 +606,8 @@ where
         emit(snapshot("uptodate", &latest, None, ""));
         return Ok(None);
     }
+    // Publish the actual target before requesting checksums or package bytes.
+    emit(snapshot("checking", &latest, None, ""));
     let (package, sums) = pick_asset(&release, kind)?;
     let sums_path = dir.join("SHA256SUMS");
     download(&sums.url, &sums_path, MAX_SUMS, &mut |_, _| {})?;
@@ -1069,7 +1071,13 @@ mod tests {
             &format!("http://127.0.0.1:{port}/latest.json"),
             "windows",
             &dir,
-            &mut |snap: UpdateSnapshot| phases.push(snap.phase),
+            &mut |snap: UpdateSnapshot| {
+                if phases.len() == 1 {
+                    assert_eq!(snap.phase, "checking");
+                    assert_eq!(snap.version, "9.9.9");
+                }
+                phases.push(snap.phase);
+            },
         )
         .unwrap()
         .unwrap();

@@ -59,7 +59,7 @@ async function dashboard(c){
   const next=s.routines.filter(r=>r.on&&r.next).sort((a,b)=>a.next-b.next).slice(0,5);
   const seen=accounts.filter(a=>a.status==='connected'&&(a.meters||[]).length).slice(0,4);
   const recent=s.chats.filter(x=>x.last&&!x.archived).sort((a,b)=>b.at-a.at).slice(0,5);
-  return [div('page-facts',fact(number(s.agents.length),'agents'),fact(number(s.working.length),t('nu bezig','working now')),fact(number(unread),t('ongelezen','unread')),fact(number(s.questions.length+waits.length),t('wacht op jou','waiting for you'))),
+  return [div('page-facts',fact(number(s.agents.length),t('Agents','Agents')),fact(number(s.working.length),t('nu bezig','working now')),fact(number(unread),t('ongelezen','unread')),fact(number(s.questions.length+waits.length),t('wacht op jou','waiting for you'))),
     div('page-grid',
       card(t('Wacht op jou','Waiting for you'),'/workflows',...(s.questions.length+waits.length?[...s.questions.map(q=>item(chatUrl(q.chat),q.title||t('Vraag','Question'),who(c,q.agent))),...waits.map(r=>item('/workflows',r.name,r.state==='failed'?t('Mislukt','Failed'):t('Wacht op akkoord','Waits for approval')))]:[note(t('Niets. Je bent bij.','Nothing. You are up to date.'))])),
       card(t('Nu bezig','Working now'),'/threads',...(s.working.length?s.working.map(([chat,agent])=>{const x=s.chats.find(y=>y.id===chat);return item(chatUrl(chat),who(c,agent),x?title(c,x):'')}):[note(t('Niemand is aan het werk.','Nobody is working.'))])),

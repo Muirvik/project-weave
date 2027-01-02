@@ -361,9 +361,19 @@ struct AgentModel: Codable, Equatable, Sendable {
     var local_login: Bool = false
 }
 
+struct AgentLimits: Codable, Equatable, Sendable {
+    var no_files = false
+    var offline = false
+}
+struct MemberLimits: Codable, Equatable, Sendable {
+    var no_files = false
+    var offline = false
+    var lan = false
+}
+
 struct Agent: Codable, Identifiable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
-        case id, name, color, glow, accessory, figure, hat, role, persona, instructions, brain, options, trust, network
+        case id, name, color, glow, accessory, figure, hat, role, persona, instructions, brain, options, trust, network, limits
         case account, local_login, sudo_mode, full, parent, fallbacks, at
     }
 
@@ -380,6 +390,7 @@ struct Agent: Codable, Identifiable, Equatable, Sendable {
     var brain: String
     var options: BrainOptions
     var trust: TrustMode
+    var limits: AgentLimits? = nil
     var network: Bool
     var account: String?
     var local_login: Bool
@@ -450,6 +461,7 @@ struct Agent: Codable, Identifiable, Equatable, Sendable {
         brain = try c.decodeIfPresent(String.self, forKey: .brain) ?? ""
         options = try c.decodeIfPresent(BrainOptions.self, forKey: .options) ?? [:]
         trust = try c.decodeIfPresent(TrustMode.self, forKey: .trust) ?? .ask
+        limits = try c.decodeIfPresent(AgentLimits.self, forKey: .limits)
         network = try c.decodeIfPresent(Bool.self, forKey: .network) ?? false
         account = try c.decodeIfPresent(String.self, forKey: .account)
         local_login = try c.decodeIfPresent(Bool.self, forKey: .local_login) ?? false
@@ -476,6 +488,7 @@ struct Agent: Codable, Identifiable, Equatable, Sendable {
         try c.encode(brain, forKey: .brain)
         try c.encode(options, forKey: .options)
         try c.encode(trust, forKey: .trust)
+        try c.encodeIfPresent(limits, forKey: .limits)
         try c.encode(network, forKey: .network)
         try c.encode(account, forKey: .account)
         try c.encode(local_login, forKey: .local_login)
@@ -1694,6 +1707,7 @@ struct Member: Codable, Identifiable, Equatable, Sendable {
     var active: Bool = true
     var allowed_agents: [String] = []
     var full_agents: [String]? = nil
+    var limits: [String: MemberLimits]? = nil
     var updated: Int64 = 0
 }
 
@@ -1704,6 +1718,7 @@ struct MemberEdit: Codable, Equatable, Sendable {
     var active: Bool
     var allowed_agents: [String]
     var full_agents: [String] = []
+    var limits: [String: MemberLimits]? = nil
 }
 
 struct MemoryReview: Codable, Equatable, Sendable {
@@ -1901,7 +1916,7 @@ struct AgentDefaults: Codable, Equatable, Sendable {
     var plan_before_long_tasks: Bool = true
     var steer_while_working: String = "steer"
     var include_in_commits: Bool = false
-    var speech_to_text_model: String = "parakeet-tdt-0.6b-v3"
+    var speech_to_text_model: String = "tinyasr"
     var gemini_key_set: Bool = false
     var agents: [AgentPolicyOverride] = []
     var voices: [AgentVoice] = []
@@ -1959,6 +1974,7 @@ struct StartPayload: Codable, Equatable, Sendable {
     let zone: String
     let rights: RightsMode
     let per_agent: Bool
+    let workspace_limits: Bool
     let container: Bool
     let sudo_set: Bool
     let near: String
@@ -1982,6 +1998,7 @@ struct StartPayload: Codable, Equatable, Sendable {
         version = try c.decodeIfPresent(String.self, forKey: .version) ?? ""
         zone = try c.decodeIfPresent(String.self, forKey: .zone) ?? ""
         rights = try c.decodeIfPresent(RightsMode.self, forKey: .rights) ?? .shielded
+        workspace_limits = try c.decodeIfPresent(Bool.self, forKey: .workspace_limits) ?? false
         per_agent = try c.decodeIfPresent(Bool.self, forKey: .per_agent) ?? false
         container = try c.decodeIfPresent(Bool.self, forKey: .container) ?? false
         sudo_set = try c.decodeIfPresent(Bool.self, forKey: .sudo_set) ?? false

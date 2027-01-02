@@ -252,7 +252,7 @@ async fn serve<S: AsyncRead + AsyncWrite + Unpin>(hub: Arc<Hub>, stream: S) -> s
                         .ok()
                         .flatten()
                         .is_some_and(|c| !c.people.is_empty());
-                    if member_chat {
+                    if member_chat && r.name != "send_file" {
                         Err("tools are not available in member chats".into())
                     } else if r.bytes > 0 || r.name == "send_file" {
                         send_file(&hub, &chat, &agent, r, &mut line).await
@@ -277,15 +277,28 @@ async fn send_file<S: AsyncRead + Unpin>(
     r: Request,
     from: &mut BufReader<S>,
 ) -> Result<String, String> {
-    if hub
-        .store
-        .chat(chat)
-        .ok()
-        .flatten()
-        .is_some_and(|c| !c.people.is_empty())
-    {
-        return Err("tools are not available in member chats".into());
-    }
+    let recipient = || -> Result<Option<String>, String> {
+        let c = hub
+            .store
+            .chat(chat)
+            .map_err(|_| "missing chat")?
+            .ok_or("missing chat")?;
+        let a = hub
+            .store
+            .get::<Agent>(agent)
+            .map_err(|_| "missing agent")?
+            .ok_or("missing agent")?;
+        if !c.members.iter().any(|id| id == agent)
+            || crate::members::for_chat(hub, &c, &a).map_err(say)?.no_files
+        {
+            return Err(crate::members::FILES_OFF.into());
+        }
+        if !c.people.is_empty() && hub.rights_of(agent).map_err(say)? != RightsMode::Shielded {
+            return Err("tools are not available in member chats".into());
+        }
+        Ok(c.people.first().cloned())
+    };
+    let member = recipient()?;
     if r.bytes == 0 || r.bytes > hub.config.max_upload_mb << 20 {
         return Err(format!(
             "a file is 1 byte to {} MB",
@@ -303,7 +316,14 @@ async fn send_file<S: AsyncRead + Unpin>(
         }
     });
     let name = r.with["name"].as_str().unwrap_or("file");
-    let file = files::save(hub, name, pieces).await.map_err(say)?;
+    let file = match &member {
+        Some(id) => files::save_owned(hub, name, pieces, Some((id, chat))).await,
+        None => files::save(hub, name, pieces).await,
+    }
+    .map_err(say)?;
+    if recipient()? != member {
+        return Err("access changed".into());
+    }
     let parts = vec![Part::File(file)];
     let m = Message {
         id: random(8),
@@ -494,6 +514,25 @@ async fn call(
                 && hub.rights_of(&who).map_err(say)? == RightsMode::Full
             {
                 return Err("that agent has full rights, and an agent in its own computer cannot give it work".into());
+            }
+            if who != me && hub.rights_of(me).map_err(say)? == RightsMode::Shielded {
+                let access = |id: &str| {
+                    agents
+                        .iter()
+                        .find(|a| a.id == id)
+                        .map(|a| crate::members::effective(a, None))
+                        .ok_or("unknown agent")
+                };
+                let from = access(me)?;
+                let to = access(&who)?;
+                if (from.offline && !to.offline)
+                    || (!from.lan && to.lan)
+                    || (from.no_files && !to.no_files)
+                {
+                    return Err(
+                        "cannot delegate to an agent with broader workspace permissions".into(),
+                    );
+                }
             }
             let (title, task) = (
                 trimmed(&text("title"), 80).map_err(say)?,
@@ -888,7 +927,16 @@ pub async fn bridge() -> Result<(), String> {
                 })
             }
             "ping" => answer["result"] = json!({}),
-            "tools/list" => answer["result"] = json!({ "tools": list() }),
+            "tools/list" => {
+                let mut tools = list();
+                if let Some(mode) = std::env::var_os("TALTHO_FILES_ONLY") {
+                    tools
+                        .as_array_mut()
+                        .unwrap()
+                        .retain(|t| mode == "1" && t["name"] == "send_file");
+                }
+                answer["result"] = json!({"tools":tools});
+            }
             "tools/call" => {
                 let with = m["params"]["arguments"].clone();
                 let done = pass(

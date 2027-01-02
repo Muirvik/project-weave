@@ -565,7 +565,31 @@ fn Composer(
         }
     });
 
+    let files_off = Memo::new(move |_| {
+        chat.with(|c| {
+            w.agents.with(|agents| {
+                agents.iter().any(|a| {
+                    c.members.contains(&a.id) && a.limits.as_ref().is_some_and(|l| l.no_files)
+                })
+            })
+        })
+    });
+    let blocked = t(
+        "Bijlagen staan uit voor deze chat.",
+        "Attachments are disabled for this chat.",
+    );
+    let file_label = move || {
+        if files_off.get() {
+            blocked
+        } else {
+            t("Bestand toevoegen", "Add a file")
+        }
+    };
     let add = move |list: Option<web_sys::FileList>| {
+        if files_off.get_untracked() {
+            w.say(blocked.to_string());
+            return;
+        }
         if w.viewer() {
             return;
         }
@@ -617,7 +641,7 @@ fn Composer(
         }
     });
     let ready = move || {
-        files.with(|f| f.iter().all(|f| f.done.is_some()))
+        files.with(|f| f.is_empty() || (!files_off.get() && f.iter().all(|f| f.done.is_some())))
             && (!text.with(|t| t.trim().is_empty()) || !files.with(Vec::is_empty))
     };
     let send = move || {
@@ -776,8 +800,9 @@ fn Composer(
                     </For>
                 </div>
             </Show>
-                <button type="button" class="tool" on:click=move |_| if let Some(p) = picker.get_untracked() { p.click() } aria-label=t("Bestand toevoegen", "Add a file") title=t("Bestand toevoegen", "Add a file")><Icon name="plus" /></button>
-                <input node_ref=picker type="file" multiple hidden on:change=move |_| if let Some(p) = picker.get_untracked() { add(p.files()); p.set_value(""); } />
+            <Show when=move || files_off.get()><small class="hint files-off" role="status">{blocked}</small></Show>
+                <button type="button" class="tool" disabled=move || files_off.get() on:click=move |_| if let Some(p) = picker.get_untracked() { p.click() } aria-label=file_label title=file_label><Icon name="plus" /></button>
+                <input node_ref=picker type="file" disabled=move || files_off.get() multiple hidden on:change=move |_| if let Some(p) = picker.get_untracked() { add(p.files()); p.set_value(""); } />
             <textarea node_ref=area rows="1" placeholder=hint aria-label=hint enterkeyhint=if touch { "enter" } else { "send" }
                 aria-controls="names" aria-activedescendant=move || (!names.with(Vec::is_empty)).then(|| format!("name-{}", chosen.get()))
                 prop:value=text

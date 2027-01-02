@@ -198,7 +198,7 @@ try {
   const conn = (await ask('connection_status')).connections;
   is('connection status is honest and counts local settings', [conn.ssh_servers, conn.browser_profiles, conn.sites, conn.google_enabled, conn.note.includes('No external connection')], [0, 0, 1, true, true]);
   const speech = (await ask('speech_status')).speech_status;
-  is('speech status is honest and keyless', [speech.gemini_key_set, speech.speech_to_text_model, speech.available, speech.note.includes('no microphone')], [false, 'parakeet-tdt-0.6b-v3', false, true]);
+  is('speech status is honest and keyless', [speech.gemini_key_set, speech.speech_to_text_model, speech.available, speech.note.includes('no microphone')], [false, 'tinyasr', false, true]);
 
   // Round 2: real memory review on the next turn, counted in the prompt.
   s = (await ask({ save_memory_settings: { memories_per_agent: 20, review_every_turns: 2, skills_per_agent: 10, skill_learning: 'ask', learn_from_browser: false, updated: 0 } })).settings;

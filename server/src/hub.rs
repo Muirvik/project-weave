@@ -750,6 +750,25 @@ impl Hub {
         }
     }
 
+    // Update an open composer without disconnecting the member or losing a draft.
+    pub fn attachment_change(&self, agent: &Agent, member: &Member) {
+        let off = crate::members::effective(agent, Some(member)).no_files;
+        let msg: Arc<str> = serde_json::json!({"event":{"agent":agent.for_member(off)}})
+            .to_string()
+            .into();
+        let mut live = self.live();
+        live.apps.retain(|_, app| {
+            if app.member.as_ref() == Some(&member.id)
+                && app.member_agents.contains(&agent.id)
+                && app.lines.try_send(msg.clone()).is_err()
+            {
+                let _ = app.stop.send(true);
+                return false;
+            }
+            true
+        });
+    }
+
     pub fn member_for_device(&self, device: &str) -> Result<Option<Member>, Fault> {
         crate::members::for_device(self, device)
     }
@@ -1992,7 +2011,14 @@ impl Hub {
                     return Ok(Answer::Computer(boxes::computer(self, &agent).await));
                 }
                 run::reset_agent(self, &agent);
-                let c = match boxes::restart(&self.config, &agent, a.network).await {
+                let c = match boxes::restart(
+                    &self.config,
+                    &agent,
+                    a.network,
+                    a.limits.as_ref().is_some_and(|l| l.offline),
+                )
+                .await
+                {
                     Ok(_) => boxes::computer(self, &agent).await,
                     Err(e) => taltho_shared::Computer {
                         mode: RightsMode::Shielded,
@@ -2039,8 +2065,13 @@ impl Hub {
                 if m.allowed_agents.iter().any(|id| id == &a.id)
                     && crate::settings::agent_access(self, &a.id)? != RoleAccess::None
                 {
-                    // Only public identity fields are kept in memory for a member.
+                    // Only identity and the effective attachment restriction leave this boundary.
+                    let files_off = crate::members::effective(&a, Some(m)).no_files;
                     kept.push(Agent {
+                        limits: files_off.then_some(AgentLimits {
+                            no_files: true,
+                            offline: false,
+                        }),
                         id: a.id,
                         name: a.name,
                         color: a.color,
@@ -2089,6 +2120,7 @@ impl Hub {
             zone: crate::settings::zone(self),
             rights: self.rights()?,
             per_agent: self.per_agent(),
+            workspace_limits: true,
             container: self.config.rights.container,
             costs: if member.is_none() {
                 crate::pool::costs(self)
@@ -2198,6 +2230,9 @@ impl Hub {
             f.mime.truncate(f.mime.floor_char_boundary(100));
         }
         let mut chat = db(self.store.chat(chat))?.ok_or(Fault::Gone)?;
+        if !files.is_empty() {
+            crate::members::check_files(self, &chat)?;
+        }
         let nameless =
             chat.kind == ChatKind::Thread && chat.title.is_empty() && !text.trim().is_empty();
         if nameless {
@@ -2462,8 +2497,47 @@ impl Hub {
             }
         } else if let Some(old) = &previous {
             a.at = old.at;
+            if a.limits.is_none() {
+                a.limits = old.limits.clone();
+            }
+        }
+        if a.limits.as_ref().is_some_and(|l| l.offline) {
+            a.network = false;
         }
         db(self.store.put(&a))?;
+        if let Some(old) = &previous {
+            let prev = crate::members::effective(old, None);
+            let next = crate::members::effective(&a, None);
+            if prev != next || old.full != a.full || old.trust != a.trust {
+                run::reset_agent(self, &a.id);
+                if prev.no_files != next.no_files {
+                    for member in crate::members::active_members(self)?
+                        .iter()
+                        .filter(|m| m.allowed_agents.contains(&a.id))
+                    {
+                        self.attachment_change(&a, member);
+                    }
+                }
+                if (prev.lan != next.lan || prev.offline != next.offline || old.full != a.full)
+                    && (self.rights()? == RightsMode::Shielded || (self.per_agent() && !old.full))
+                {
+                    let mut failure = boxes::pause(&self.config, &a.id).await.err();
+                    for m in crate::members::active_members(self)?
+                        .iter()
+                        .filter(|m| m.allowed_agents.contains(&a.id))
+                    {
+                        if let Err(e) =
+                            boxes::pause(&self.config, &self.member_box_key(&m.id, &a.id)).await
+                        {
+                            failure = Some(e);
+                        }
+                    }
+                    if let Some(e) = failure {
+                        return Err(Fault::Other(e));
+                    }
+                }
+            }
+        }
         if !new
             && previous
                 .as_ref()
@@ -3032,6 +3106,7 @@ mod tests {
                 active: true,
                 allowed_agents: Vec::new(),
                 full_agents: Vec::new(),
+                limits: None,
                 updated: 1,
             },
             hash: "x".into(),
@@ -3049,6 +3124,7 @@ mod tests {
                 active: true,
                 allowed_agents: vec!["a1".into()],
                 full_agents: Vec::new(),
+                limits: None,
             },
         )
         .await
@@ -3075,6 +3151,7 @@ mod tests {
                 active: true,
                 allowed_agents: Vec::new(),
                 full_agents: Vec::new(),
+                limits: None,
             },
         )
         .await
@@ -3103,6 +3180,7 @@ mod tests {
                 active: true,
                 allowed_agents: vec!["a1".into()],
                 full_agents: Vec::new(),
+                limits: None,
             },
         )
         .await
@@ -3118,6 +3196,7 @@ mod tests {
                 active: true,
                 allowed_agents: vec!["a1".into()],
                 full_agents: Vec::new(),
+                limits: None,
             },
         )
         .await

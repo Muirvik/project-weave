@@ -1,3 +1,4 @@
+import {canDictate,localSpeech} from './dictation.js';
 import {ask,t,el,div,actions,button,note,chord,privateDisplay} from './ui.js';
 
 // Session messages bypass the normal offline queue. A lost connection must not
@@ -27,8 +28,8 @@ function sessionBar(box,stop,label){
 export function conversation(form,view,settings){
   const {box,show,say}=view;
   const {chat,agent}=form.dataset;
-  const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
-  if(!Recognition||!window.speechSynthesis){
+  const engine=localSpeech();
+  if(!canDictate()||!window.speechSynthesis){
     say(t('Je browser mist spraakherkenning of voorlezen.','Speech recognition or speech playback is unavailable.'));
     return;
   }
@@ -48,7 +49,7 @@ export function conversation(form,view,settings){
   const pick=el('select',{'aria-label':t('Gespreksstem','Conversation voice')});
   const start=el('button',{type:'button',class:'main',disabled:true},t('Gesprek starten','Start conversation'));
   const intro=div('set-list',
-    note(t('Je browser kan audio naar zijn spraakdienst sturen. De tekst blijft in deze chat en gaat naar de AI. Dit kan kosten geven. Gebruik een koptelefoon en spreek geen geheimen uit. Maximaal vijf minuten.','Your browser may send audio to its speech service. Text stays in this chat and goes to the AI. Charges may apply. Wear headphones and avoid speaking secrets. Up to five minutes.')),
+    note(t('TinyASR verwerkt je stem op dit apparaat in de taal van de app. De tekst blijft in deze chat en gaat naar de AI. Dit kan kosten geven. Gebruik een koptelefoon en spreek geen geheimen uit. Maximaal vijf minuten.','TinyASR processes speech on this device in the app language. Text stays in this chat and goes to the AI. Charges may apply. Wear headphones and avoid speaking secrets. Up to five minutes.')),
     pick,mode,agree.node,start);
   mode.onchange=explain;explain();
   const hold=el('button',{type:'button',class:'session-hold main','aria-pressed':'false'},
@@ -95,7 +96,7 @@ export function conversation(form,view,settings){
     phase='finishing';badge.textContent=t('Verwerken','Processing');
     hold.disabled=true;
     clearTimeout(watchdog);
-    watchdog=setTimeout(()=>{if(mic)pause()},5000);
+
     try{mic.stop()}catch{pause()}
   }
   // The compatibility click after touchend may land on Interrupt if the
@@ -128,13 +129,13 @@ export function conversation(form,view,settings){
     clearTimeout(watchdog);
     cycle++;
     const old=mic;mic=null;
-    if(old){old.onresult=old.onend=old.onerror=null;try{old.abort()}catch{}}
+    old?.abort();
     if(voice){voice=null;speechSynthesis.cancel()}
     if(pending&&form.isConnected&&online())ask({stop:{chat}}).catch(()=>{});
     pending='';
   }
   function finish(reason){
-    clearInterval(interval);until=0;phase='off';reset();
+    clearInterval(interval);until=0;phase='off';reset();engine.dispose();
     bar.hidden=controls.hidden=true;intro.hidden=false;
     agree.check.checked=false;start.disabled=true;
     last.textContent=answer.textContent='';
@@ -154,29 +155,30 @@ export function conversation(form,view,settings){
     reset();
     const turn=cycle;
     phase='listening';resume.hidden=true;interrupt.hidden=false;
-    badge.textContent=t('Microfoon aan','Microphone on');
-    say(manual()?t('Laat los om te versturen. Onderbreken annuleert.','Release to send. Interrupt to cancel.'):t('Ik luister. Een stilte sluit je zin af.','Listening. A pause ends your sentence.'));
+    badge.textContent=t('Microfoon starten','Start microphone');
+    say('');
     try{
-      const r=mic=new Recognition();
-      r.lang=t('nl-NL','en-GB');r.continuous=manual();r.interimResults=false;
-      let text='';
-      r.onresult=e=>{
-        if(mic!==r||!ready())return;
-        text=Array.from(e.results).filter(v=>v.isFinal!==false).map(v=>v[0].transcript).join(' ').trim();
-      };
-      r.onerror=()=>{if(mic===r)finish(t('Microfoon gestopt. Controleer je toestemming en verbinding.','Microphone stopped. Check permissions and connection.'))};
-      r.onend=async()=>{
-        if(mic!==r)return;
-        mic=null;clearTimeout(watchdog);
-        if(manual()&&phase!=='finishing'){pause();say(t('Opname afgebroken. Niets verstuurd.','Recording interrupted. Nothing sent.'));return}
-        if(!ready()||!text||text.length>4000||busy(form)){pause();say(t('Geen zin verstuurd. Probeer opnieuw.','Nothing sent. Try again.'));return}
-        phase='waiting';badge.textContent=t('Microfoon uit','Microphone off');
-        last.textContent=t('Jij · ','You · ')+text;answer.textContent='';
-        say(t('Wachten op antwoord.','Waiting for reply.'));
-        try{pending=crypto.randomUUID().replaceAll('-','');await send(chat,text,[],pending)}
-        catch{if(turn===cycle){pending='';finish(t('Versturen mislukt.','Send failed.'))}}
-      };
-      r.start();
+      const r=mic=engine.record({
+        mode:manual()?'hold':'auto',
+        started:()=>{
+          badge.textContent=t('Microfoon aan','Microphone on');
+          say(manual()?t('Laat los om te versturen. Onderbreken annuleert.','Release to send. Interrupt to cancel.'):t('Ik luister. Een stilte sluit je zin af.','Listening. A pause ends your sentence.'));
+        },
+        processing:()=>{badge.textContent=t('Verwerken','Processing');say('')},
+        failed:model=>finish(model?t('TinyASR kon de opname niet verwerken.','TinyASR could not process the recording.'):
+          t('Microfoon gestopt. Controleer je toestemming en verbinding.','Microphone stopped. Check permissions and connection.')),
+        done:async text=>{
+          if(mic!==r)return;
+          mic=null;clearTimeout(watchdog);
+          if(manual()&&phase!=='finishing'){pause();say(t('Opname afgebroken. Niets verstuurd.','Recording interrupted. Nothing sent.'));return}
+          if(!ready()||!text||text.length>4000||busy(form)){pause();say(t('Geen zin verstuurd. Probeer opnieuw.','Nothing sent. Try again.'));return}
+          phase='waiting';badge.textContent=t('Microfoon uit','Microphone off');
+          last.textContent=t('Jij · ','You · ')+text;answer.textContent='';
+          say(t('Wachten op antwoord.','Waiting for reply.'));
+          try{pending=crypto.randomUUID().replaceAll('-','');await send(chat,text,[],pending)}
+          catch{if(turn===cycle){pending='';finish(t('Versturen mislukt.','Send failed.'))}}
+        }
+      });
     }catch{finish(t('De microfoon kon niet starten.','Could not start the microphone.'))}
   }
   async function reply(e){

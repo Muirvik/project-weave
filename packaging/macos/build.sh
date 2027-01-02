@@ -16,11 +16,12 @@ if [ ! -f "$root/web/dist/index.html" ]; then
   exit 1
 fi
 
-if find "$root/web/src" "$root/web/static" "$root/shared/src" -type f -newer "$root/web/dist/index.html" -print -quit | grep -q .; then
+if find "$root/web/src" "$root/web/static" "$root/ios/Taltho/TinyASR" "$root/shared/src" -type f -newer "$root/web/dist/index.html" -print -quit | grep -q .; then
   echo "Stale web bundle. Run web/build.sh first." >&2
   exit 1
 fi
 
+sh "$root/packaging/check-speech.sh"
 export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 export RUSTFLAGS="--remap-path-prefix=$HOME/.cargo=/cargo --remap-path-prefix=$HOME=/home --remap-path-prefix=$root=/src"
 
@@ -51,6 +52,8 @@ cat > "$out/Taltho.app/Contents/Info.plist" <<EOF
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Use your microphone for on-device dictation in Taltho.</string>
   <key>CFBundleDevelopmentRegion</key>
   <string>en</string>
   <key>CFBundleDisplayName</key>
@@ -83,6 +86,12 @@ cat > "$out/Taltho.app/Contents/Info.plist" <<EOF
 </dict>
 </plist>
 EOF
+
+for lang in en nl fr de es; do
+  dir="$out/Taltho.app/Contents/Resources/$lang.lproj"
+  mkdir -p "$dir"
+  grep '^"NSMicrophoneUsageDescription"' "$root/ios/Taltho/$lang.lproj/InfoPlist.strings" > "$dir/InfoPlist.strings"
+done
 
 # Ad-hoc sign so macOS Gatekeeper / Apple Silicon executes cleanly
 codesign --force --deep --sign - "$out/Taltho.app"

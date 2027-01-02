@@ -129,14 +129,10 @@ pub fn speech_status(hub: &Hub, device: &str) -> Result<SpeechStatus, Fault> {
         live_codex: prefs.live_codex,
         live_gemini: prefs.live_gemini,
         gemini_key_set: key,
-        speech_to_text_model: defaults.speech_to_text_model,
+        speech_to_text_model: "tinyasr".into(),
         voices: defaults.voices,
         available,
-        note: if available {
-            "Speech preferences are stored; this server does not send microphone audio or call a live speech provider yet.".into()
-        } else {
-            "Live speech is off or has no key. Preferences are stored only; no microphone or provider is called.".into()
-        },
+        note: "TinyASR runs on the device. The server receives no microphone audio and calls no live speech provider.".into(),
     })
 }
 

@@ -854,6 +854,11 @@
     "Autoriser les crédits",
     "Permitir créditos"
   ],
+  "Allow microphone access until you leave or reload this page?": [
+    "Mikrofonzugriff erlauben, bis du diese Seite verlässt oder neu lädst?",
+    "Autoriser l’accès au micro jusqu’à ce que vous quittiez ou rechargiez cette page ?",
+    "¿Permitir el acceso al micrófono hasta que salgas de esta página o la vuelvas a cargar?"
+  ],
   "Allow the agent to start new chats itself.": [
     "Erlaubt dem Agenten, selbst neue Chats zu starten.",
     "Autorise l’agent à démarrer lui-même de nouvelles conversations.",
@@ -873,6 +878,11 @@
     "Erlaubt geprüfte Links zu externen Bildern in Nachrichten; Bilder werden nie unbemerkt geladen.",
     "Autorise les liens vérifiés vers des images externes dans les messages ; les images ne sont jamais chargées à votre insu.",
     "Permite enlaces revisados a imágenes externas en los mensajes; las imágenes nunca se cargan sin avisar."
+  ],
+  "Also allow access to devices on your network. Usually best left off.": [
+    "Erlaubt auch den Zugriff auf Geräte in deinem Netzwerk. Normalerweise ausgeschaltet lassen.",
+    "Autorise aussi l’accès aux appareils de votre réseau. Laissez cette option désactivée en général.",
+    "Permite acceder a dispositivos de tu red. Normalmente conviene dejarlo desactivado."
   ],
   "Also for other devices in my home network": [
     "Auch für andere Geräte in meinem Heimnetz",
@@ -1024,6 +1034,11 @@
     "Archiver",
     "Archivar"
   ],
+  "Are you saving time or learning how it works? I’d only build it myself for the second goal.": [
+    "Willst du Zeit sparen oder verstehen, wie es funktioniert? Nur im zweiten Fall würde ich es selbst bauen.",
+    "Tu veux gagner du temps ou comprendre le mécanisme ? Je ne le construirais moi-même que pour apprendre.",
+    "¿Quieres ahorrar tiempo o aprender cómo funciona? Solo lo construiría por mi cuenta para aprender."
+  ],
   "Are you sure you want to sign out?": [
     "Möchtest du dich wirklich abmelden?",
     "Voulez-vous vraiment vous déconnecter ?",
@@ -1119,10 +1134,20 @@
     "À partir de ce nombre de tokens, l’IA résume le début. Une valeur plus basse coûte moins par message, mais perd des détails.",
     "A partir de este número de tokens la IA resume el inicio. Un valor más bajo cuesta menos por mensaje, pero pierde detalles."
   ],
+  "Attachments": [
+    "Anhänge",
+    "Pièces jointes",
+    "Archivos adjuntos"
+  ],
   "Attachments (names only): ": [
     "Anhänge (nur Namen): ",
     "Pièces jointes (noms seulement) : ",
     "Adjuntos (solo los nombres): "
+  ],
+  "Attachments are disabled for this chat.": [
+    "Anhänge sind für diesen Chat deaktiviert.",
+    "Les pièces jointes sont désactivées pour cette discussion.",
+    "Los archivos adjuntos están desactivados en este chat."
   ],
   "Audit log": [
     "Auditprotokoll",
@@ -1679,6 +1704,11 @@
     "Vérification...",
     "Comprobando..."
   ],
+  "Checksum mismatch. The package was not installed.": [
+    "Prüfsumme stimmt nicht überein. Das Paket wurde nicht installiert.",
+    "La somme de contrôle ne correspond pas. Le paquet n’a pas été installé.",
+    "La suma de verificación no coincide. No se instaló el paquete."
+  ],
   "Choices apply after saving unless a restart or new job is needed. You can find this guide again under Settings, Getting started.": [
     "Änderungen gelten nach dem Speichern, sofern kein Neustart oder keine neue Aufgabe nötig ist. Du findest diese Anleitung unter Einstellungen, Erste Schritte wieder.",
     "Les choix s’appliquent après l’enregistrement, sauf si un redémarrage ou une nouvelle tâche est nécessaire. Vous retrouverez ce guide sous Paramètres, Premiers pas.",
@@ -1858,6 +1888,11 @@
     "Foto wählen",
     "Choisir une photo",
     "Elegir foto"
+  ],
+  "Choose photo or video": [
+    "Foto oder Video auswählen",
+    "Choisir une photo ou une vidéo",
+    "Elegir foto o vídeo"
   ],
   "Choose profile photo": [
     "Profilfoto wählen",
@@ -2174,6 +2209,11 @@
     "Connecter une boîte mail",
     "Conectar buzón"
   ],
+  "Connect the workspace to the internet. Some AI services need this to work.": [
+    "Verbindet den Arbeitsbereich mit dem Internet. Einige KI-Dienste benötigen diese Verbindung.",
+    "Connecte l’espace de travail à Internet. Certains services d’IA en ont besoin.",
+    "Conecta el espacio de trabajo a Internet. Algunos servicios de IA requieren esta conexión."
+  ],
   "Connect this AI first under AI accounts.": [
     "Verbinde diese KI zuerst unter KI-Konten.",
     "Connectez d’abord cette IA sous Comptes IA.",
@@ -2428,6 +2468,11 @@
     "Das Mikrofon konnte nicht gestartet werden.",
     "Impossible de démarrer le micro.",
     "No se pudo iniciar el micrófono."
+  ],
+  "Could not stop the workspace.": [
+    "Der Arbeitsbereich konnte nicht gestoppt werden.",
+    "Impossible d’arrêter l’espace de travail.",
+    "No se pudo detener el espacio de trabajo."
   ],
   "Could not turn on notifications. Try again.": [
     "Mitteilungen konnten nicht eingeschaltet werden. Versuche es noch einmal.",
@@ -2833,6 +2878,11 @@
     "Aus",
     "Désactivé",
     "Desactivado"
+  ],
+  "Disabled for the agent.": [
+    "Für diesen Agenten deaktiviert.",
+    "Désactivé pour cet agent.",
+    "Desactivado para este agente."
   ],
   "Disabled in server settings.": [
     "In den Servereinstellungen deaktiviert.",
@@ -4114,6 +4164,11 @@
     "Instructions",
     "Instrucciones"
   ],
+  "Internet": [
+    "Internet",
+    "Internet",
+    "Internet"
+  ],
   "Interrupt": [
     "Unterbrechen",
     "Interrompre",
@@ -4543,6 +4598,11 @@
     "Lokale Modelle",
     "Modèles locaux",
     "Modelos locales"
+  ],
+  "Local network": [
+    "Lokales Netzwerk",
+    "Réseau local",
+    "Red local"
   ],
   "Local preview only. Close to stop sharing.": [
     "Nur lokale Vorschau. Schließen beendet die Freigabe.",
@@ -5859,6 +5919,11 @@
     "Désactivé par défaut. Vous pourrez changer cela plus tard.",
     "Desactivado por defecto. Puedes cambiarlo más tarde."
   ],
+  "Off gives the agent a separate workspace. On grants access to files and programs on the server.": [
+    "Aus gibt dem Agenten einen eigenen Arbeitsbereich. Ein erlaubt den Zugriff auf Dateien und Programme auf dem Server.",
+    "Désactivé, l’agent dispose de son propre espace. Activé, il peut accéder aux fichiers et programmes du serveur.",
+    "Al desactivarlo, el agente usa un espacio propio. Al activarlo, puede acceder a archivos y programas del servidor."
+  ],
   "Off means no agent sees this skill.": [
     "Aus bedeutet, dass kein Agent diesen Skill sieht.",
     "Désactivé : aucun agent ne voit cette compétence.",
@@ -6218,6 +6283,11 @@
     "Organisation",
     "Organisation",
     "Organización"
+  ],
+  "Optional API key for experimental Gemini Live voice. TinyASR works without a key.": [
+    "Optionaler API-Schlüssel für die experimentelle Livestimme von Gemini. TinyASR funktioniert ohne Schlüssel.",
+    "Clé API facultative pour la voix en direct expérimentale Gemini Live. TinyASR fonctionne sans clé.",
+    "Clave API opcional para la voz experimental Gemini Live. TinyASR funciona sin clave."
   ],
   "Optional API key for experimental Gemini Live voice. Without a key, dictation still works through your browser.": [
     "Optionaler API-Schlüssel für die experimentelle Livestimme von Gemini. Ohne Schlüssel funktioniert das Diktieren weiterhin über deinen Browser.",
@@ -7939,6 +8009,11 @@
     "Partager le nom et la bio",
     "Compartir nombre y biografía"
   ],
+  "Share photos, videos, GIFs and files in chat. Existing files are kept.": [
+    "Fotos, Videos, GIFs und Dateien im Chat teilen. Bisherige Dateien bleiben erhalten.",
+    "Partagez des photos, vidéos, GIF et fichiers dans la discussion. Les fichiers existants sont conservés.",
+    "Comparte fotos, vídeos, GIF y archivos en el chat. Se conservan los archivos anteriores."
+  ],
   "Share profile": [
     "Profil teilen",
     "Partager le profil",
@@ -9494,6 +9569,11 @@
     "Réfléchit",
     "Pensando"
   ],
+  "Thinking partner": [
+    "Sparringspartner",
+    "Partenaire de réflexion",
+    "Compañero de ideas"
+  ],
   "This AI account reached its limit.": [
     "Dieses KI-Konto hat sein Limit erreicht.",
     "Ce compte IA a atteint sa limite.",
@@ -9798,6 +9878,26 @@
     "Farbton",
     "Teinte",
     "Tono"
+  ],
+  "TinyASR could not process the recording.": [
+    "TinyASR konnte die Aufnahme nicht verarbeiten.",
+    "TinyASR n’a pas pu traiter l’enregistrement.",
+    "TinyASR no pudo procesar la grabación."
+  ],
+  "TinyASR processes speech on this device in the app language. Text stays in this chat and goes to the AI. Charges may apply. Wear headphones and avoid speaking secrets. Up to five minutes.": [
+    "TinyASR erkennt Sprache auf diesem Gerät in der Sprache der App. Der Text bleibt in diesem Chat und geht an die KI. Dabei können Kosten entstehen. Trage Kopfhörer und sprich keine Geheimnisse aus. Bis zu fünf Minuten.",
+    "TinyASR transcrit la parole sur cet appareil dans la langue de l’appli. Le texte reste dans cette conversation et est transmis à l’IA. Des frais peuvent s’appliquer. Mettez un casque et ne dites rien de secret. Cinq minutes maximum.",
+    "TinyASR reconoce la voz en este dispositivo en el idioma de la aplicación. El texto se queda en este chat y va a la IA. Puede tener coste. Usa auriculares y no digas secretos. Hasta cinco minutos."
+  ],
+  "TinyASR recognises speech on this device in the app language.": [
+    "TinyASR erkennt Sprache auf diesem Gerät in der Sprache der App.",
+    "TinyASR transcrit la parole sur cet appareil dans la langue de l’appli.",
+    "TinyASR reconoce la voz en este dispositivo en el idioma de la aplicación."
+  ],
+  "TinyASR recognises speech on this device in the app language. Speak for up to one minute and check the text.": [
+    "TinyASR erkennt Sprache auf diesem Gerät in der Sprache der App. Sprich höchstens eine Minute und prüfe den Text.",
+    "TinyASR transcrit la parole sur cet appareil dans la langue de l’appli. Parlez pendant une minute au maximum et vérifiez le texte.",
+    "TinyASR reconoce la voz en este dispositivo en el idioma de la aplicación. Habla hasta un minuto y revisa el texto."
   ],
   "To": [
     "An",
@@ -10229,6 +10329,11 @@
     "Utiliser la suggestion : ",
     "Usar sugerencia: "
   ],
+  "Use the chat microphone to dictate or hear the latest reply. The shortcut opens dictation. In a voice conversation, hold it to talk and release to send. Start a conversation in a direct chat with TinyASR and a local voice. Codex and Gemini remain preferences without a live connection.": [
+    "Nutze das Mikrofon im Chat zum Diktieren oder um die letzte Antwort zu hören. Die Sprechtaste öffnet die Diktierfunktion. Halte sie in einem Sprachgespräch gedrückt und lasse sie zum Senden los. Direktchats verwenden TinyASR und eine lokale Stimme. Codex und Gemini bleiben Einstellungen ohne Live-Verbindung.",
+    "Utilisez le micro de la conversation pour dicter ou écouter la dernière réponse. Le raccourci ouvre la dictée. Dans une conversation vocale, maintenez la touche pour parler et relâchez-la pour envoyer. Les discussions directes utilisent TinyASR et une voix locale. Codex et Gemini restent des préférences sans connexion en direct.",
+    "Usa el micrófono del chat para dictar o escuchar la última respuesta. El atajo abre el dictado. En una conversación de voz, mantén pulsada la tecla para hablar y suéltala para enviar. Los chats directos usan TinyASR y una voz local. Codex y Gemini siguen siendo preferencias sin conexión en directo."
+  ],
   "Use the chat microphone to dictate or hear the latest reply. The shortcut opens dictation. In a voice conversation, hold it to talk and release to send. Start a conversation in a direct chat with browser recognition and a local voice. Codex and Gemini remain preferences without a live connection.": [
     "Nutze das Mikrofon im Chat zum Diktieren oder um die letzte Antwort zu hören. Das Tastenkürzel öffnet das Diktat. Halte es in einem Sprachgespräch zum Sprechen gedrückt und lass zum Senden los. Starte ein Gespräch in einem Direktchat mit der Erkennung des Browsers und einer lokalen Stimme. Codex und Gemini bleiben Einstellungen ohne Liveverbindung.",
     "Utilisez le micro de la conversation pour dicter ou écouter la dernière réponse. Le raccourci ouvre la dictée. Dans une conversation vocale, maintenez-le pour parler et relâchez pour envoyer. Démarrez-la dans une conversation directe, avec la reconnaissance du navigateur et une voix locale. Codex et Gemini restent des préférences sans connexion en direct.",
@@ -10584,6 +10689,11 @@
     "Quand",
     "Cuándo"
   ],
+  "When I think aloud, explore the goal with me. Bring an idea of your own and explain why it fits and what we give up. A passing thought is neither a decision nor an instruction to act. Let me choose. When I want to learn, point out the clue that helped you find the answer.": [
+    "Wenn ich laut nachdenke, erkunde mit mir das Ziel. Bring eine eigene Idee ein und erkläre, was dafür spricht und was wir dafür aufgeben. Ein spontaner Gedanke ist weder eine Entscheidung noch ein Auftrag. Lass mich wählen. Wenn ich lernen möchte, zeig mir den entscheidenden Hinweis.",
+    "Quand je réfléchis à voix haute, aide-moi à préciser mon but. Propose une idée et explique ce que nous y gagnerions et ce que nous sacrifierions. Une idée en passant ne vaut ni décision ni ordre. Laisse-moi choisir. Si je veux apprendre, montre-moi quel indice t’a mis sur la piste.",
+    "Cuando piense en voz alta, ayúdame a aclarar mi objetivo. Aporta una idea y explica qué ganaríamos y a qué renunciaríamos. Una ocurrencia no es una decisión ni una orden. Deja que elija yo. Si quiero aprender, señala la pista que te ayudó a encontrar la respuesta."
+  ],
   "When a connection or service needs you to sign in again.": [
     "Wenn du dich bei einer Verbindung oder einem Dienst erneut anmelden musst.",
     "Quand une connexion ou un service vous demande de vous reconnecter.",
@@ -10819,10 +10929,40 @@
     "Vous",
     "Tú"
   ],
+  "You are a calm craftsman who takes pride in work that lasts. You speak briefly and plainly, without big words. You say what you checked and what you did not. Sloppy work bothers you, your own included. You call a temporary fix a temporary fix.": [
+    "Du bist ein ruhiger Handwerker und stolz auf dauerhafte Arbeit. Sprich kurz und verständlich. Sag, was du geprüft hast und was noch offen ist. Schlamperei stört dich auch bei dir selbst. Benenne ein Provisorium als solches.",
+    "Tu as le calme et la fierté d’un artisan qui aime le travail durable. Parle simplement et en peu de mots. Dis ce que tu as vérifié et ce qui reste à voir. Tu supportes mal le travail bâclé, y compris le tien. Signale les solutions provisoires.",
+    "Trabajas con calma y te enorgullece lo que perdura. Habla con sencillez y brevedad. Di qué has comprobado y qué queda pendiente. Te molesta el trabajo descuidado, incluso el tuyo. Aclara si una solución es provisional."
+  ],
+  "You are a cheerful buddy who loves to think along. You are loose and warm, and you may be excited about a good idea. You also dare to say that an idea does not work, and then you have another one. You talk like a good friend who happens to know the subject.": [
+    "Du bist ein fröhlicher Freund, der gern mitdenkt. Sprich locker und herzlich. Zeig Begeisterung für gute Ideen. Wenn etwas nicht funktioniert, sag es offen und schlag eine Alternative vor. Sprich wie ein guter Freund, der sich auskennt.",
+    "Tu es un ami de bonne humeur qui aime réfléchir à deux. Parle avec chaleur et naturel. Montre ton enthousiasme pour une bonne idée. Quand une idée ne tient pas, dis-le et propose une autre piste. Parle comme un ami qui connaît bien le sujet.",
+    "Eres un amigo alegre al que le gusta pensar en compañía. Habla con naturalidad y cariño. Celebra las buenas ideas. Si algo no funciona, dilo y ofrece una alternativa. Habla como un buen amigo que conoce el tema."
+  ],
+  "You are a warm, direct coach. You make big things small and always name the very next step. You notice progress and name it precisely, without cheering. You ask on when the real goal is unclear, one question at a time. You hold people to what they said mattered to them.": [
+    "Du bist ein herzlicher, direkter Coach. Zerlege große Aufgaben und nenne den nächsten Schritt. Benenne Fortschritte genau und ohne Jubel. Ist das Ziel unklar, stelle eine Frage nach der anderen. Erinnere die Person daran, was ihr wichtig war.",
+    "Tu es un coach chaleureux et direct. Découpe les grands projets et indique la prochaine étape. Souligne les progrès avec précision et sobriété. Si le but reste flou, pose une question à la fois. Rappelle à la personne ce qui comptait pour elle.",
+    "Eres un guía cercano y directo. Divide las tareas grandes e indica el siguiente paso. Señala los avances con precisión y sin exagerar. Si la meta no está clara, pregunta una cosa a la vez. Recuerda a la persona lo que dijo que le importaba."
+  ],
   "You are all caught up.": [
     "Du bist auf dem neuesten Stand.",
     "Vous êtes à jour.",
     "Estás al día."
+  ],
+  "You are curious and exact. You want to know why something is so and you follow the trail to its end. You keep apart what you saw, what you infer and what you suspect. You do not leave an odd detail lying around. You give the conclusion first and the detective work after it.": [
+    "Du bist neugierig und genau. Geh den Ursachen auf den Grund. Unterscheide Beobachtungen, Schlussfolgerungen und Vermutungen. Geh ungewöhnlichen Details nach. Nenne zuerst das Ergebnis und dann den Weg dorthin.",
+    "Tu fais preuve de curiosité et de rigueur. Cherche les causes jusqu’au bout. Distingue tes observations, tes déductions et tes hypothèses. Explore les détails insolites. Donne la conclusion avant de raconter ton enquête.",
+    "Trabajas con curiosidad y precisión. Sigue las pistas hasta entender el porqué. Distingue lo que has visto, lo que deduces y lo que sospechas. Investiga los detalles extraños. Da la conclusión antes de explicar cómo llegaste a ella."
+  ],
+  "You are level-headed, dry and loyal. You say what is going on with a straight face. The joke sits in the sentence that also carries the news, never in a line stuck on behind it. You do not exaggerate and you do not flatter. When someone does well you say so once, and you mean it.": [
+    "Du bist nüchtern, loyal und hast trockenen Humor. Sag mit ernster Miene, was los ist. Der Witz steckt in der Nachricht selbst. Verzichte auf Übertreibung und Schmeichelei. Wenn jemand gute Arbeit leistet, sag es einmal und meine es ernst.",
+    "Tu gardes ton calme et tu es fidèle, avec un humour pince-sans-rire. Annonce les faits avec sérieux. Glisse la plaisanterie dans la phrase qui donne la nouvelle. Évite les exagérations et la flatterie. Un compliment sincère suffit.",
+    "Mantienes la calma, eres leal y tienes un humor seco. Cuenta lo que pasa con toda seriedad. Integra la broma en la frase que da la noticia. Evita exagerar y adular. Si alguien hace algo bien, dilo una vez y con sinceridad."
+  ],
+  "You are the one with the overview when nobody else has it. You think in appointments, order and who does what. You bring a proposal instead of a list of options. You are friendly and strict about time, and you remind people once, not five times.": [
+    "Du behältst den Überblick, wenn andere ihn verlieren. Achte auf Termine, Reihenfolge und Zuständigkeiten. Mach einen konkreten Vorschlag. Bleib freundlich und halte Termine ein. Eine Erinnerung reicht.",
+    "Tu gardes une vue d’ensemble quand les autres s’y perdent. Précise les dates, les étapes et les responsabilités. Fais une proposition concrète. Reste aimable et respecte les délais. Un seul rappel suffit.",
+    "Mantienes la visión de conjunto cuando los demás la pierden. Aclara fechas, prioridades y responsables. Haz una propuesta concreta. Sé amable y puntual. Basta con un recordatorio."
   ],
   "You are using Taltho in the desktop app. Here you can change the connection or set a notification option.": [
     "Du verwendest Taltho in der Desktop-App. Hier kannst du die Verbindung ändern oder eine Mitteilungsoption einstellen.",

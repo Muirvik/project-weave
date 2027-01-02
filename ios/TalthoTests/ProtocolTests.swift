@@ -4,6 +4,24 @@ import XCTest
 @testable import Taltho
 
 final class ProtocolTests: XCTestCase {
+    func testAttachmentLimitsSurviveEditing() throws {
+        var agent = Agent(id: "a1", name: "Test")
+        XCTAssertNil(agent.limits)
+        agent.limits = AgentLimits(no_files: true, offline: false)
+        let stored = try JSONEncoder().encode(agent)
+        XCTAssertEqual(try JSONDecoder().decode(Agent.self, from: stored).limits, agent.limits)
+        let edit = MemberEdit(id: "m", name: "Test", role: "member", active: true,
+                              allowed_agents: ["a1", "a2"], full_agents: [],
+                              limits: ["a1": MemberLimits(no_files: false, offline: true, lan: false)])
+        let data = try JSONEncoder().encode(CallFrame(id: 1, ask: .saveMember(edit)))
+        let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let ask = try XCTUnwrap(obj["ask"] as? [String: Any])
+        let member = try XCTUnwrap(ask["save_member"] as? [String: Any])
+        let limits = try XCTUnwrap(member["limits"] as? [String: [String: Bool]])
+        XCTAssertEqual(limits["a1"], ["no_files": false, "offline": true, "lan": false])
+        XCTAssertNil(limits["a2"])
+    }
+
     func testAuthorDecodingAndEncodingMatchesRust() throws {
         let decoder = JSONDecoder()
         let encoder = JSONEncoder()
@@ -490,7 +508,9 @@ extension ProtocolTests {
         XCTAssertEqual(persona["grow"] as? Bool, false)
         let later = try JSONDecoder().decode(Persona.self, from: Data(#"{"humor":"constant"}"#.utf8))
         XCTAssertEqual(later.humor, Humor.none)
+        XCTAssertTrue(PersonaStarter.all.contains { $0.en == "Thinking partner" && $0.candid })
         for starter in PersonaStarter.all {
+            XCTAssertEqual(Set(AppLanguage.allCases.map { starter.persona($0).voice }).count, 5)
             for lang in AppLanguage.allCases {
                 let p = starter.persona(lang)
                 XCTAssertEqual(p.starter?.id, starter.id)

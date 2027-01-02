@@ -458,14 +458,9 @@ struct AgentDefaultsView: View {
             .listRowBackground(TalthoPalette.raised)
 
             Section(l.t("Spraak naar tekst", "Speech to text")) {
-                TextField(l.t("Model", "Model"), text: $d.speech_to_text_model)
-                    .textInputAutocapitalization(.never)
+                Text(l.t("TinyASR herkent spraak op dit apparaat in de taal van de app.", "TinyASR recognises speech on this device in the app language."))
                 Button(l.t("Spraakstatus controleren", "Check voice status")) {
-                    Task {
-                        if case .speechStatus(let st) = await store.runAction(.speechStatus) {
-                            speechStatusText = "\(localVoices.count) \(l.t("lokale iOS-stemmen", "local iOS voices")) · \(st.note)"
-                        }
-                    }
+                    speechStatusText = "\(localVoices.count) \(l.t("lokale iOS-stemmen", "local iOS voices"))"
                 }
                 .foregroundStyle(TalthoPalette.accent)
                 if !speechStatusText.isEmpty {
@@ -1010,6 +1005,43 @@ private struct MemberEditorSheet: View {
     @State private var saving: Bool = false
     private var l: L10n { store.l10n }
 
+    @State private var limits: [String: MemberLimits] = [:]
+    private func permission(_ id: String, _ key: WritableKeyPath<MemberLimits, Bool>, blocked: Bool, inverse: Bool = true) -> Binding<Bool> {
+        Binding(get: { !blocked && ((limits[id] ?? MemberLimits())[keyPath: key] != inverse) },
+                set: { on in
+                    var value = limits[id] ?? MemberLimits()
+                    value[keyPath: key] = on != inverse
+                    if value.offline { value.lan = false }
+                    limits[id] = value
+                })
+    }
+    @ViewBuilder private func options(_ a: Agent) -> some View {
+        let filesOff = a.limits?.no_files == true
+        let netOff = a.limits?.offline == true
+        let lanOff = !a.network || netOff || limits[a.id]?.offline == true
+        let off = l.t("Uitgeschakeld bij de agent.", "Disabled for the agent.")
+                Toggle(isOn: permission(a.id, \.no_files, blocked: filesOff)) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(l.t("Bijlagen", "Attachments"))
+                        Text(filesOff ? off : l.t("Foto’s, video’s, GIF’s en bestanden delen in de chat. Eerdere bestanden blijven bewaard.", "Share photos, videos, GIFs and files in chat. Existing files are kept.")).font(.caption).foregroundStyle(TalthoPalette.faint)
+                    }
+                }.disabled(filesOff).tint(TalthoPalette.accentFill)
+        if store.serverRights == .shielded || (store.serverPerAgent && !a.full) {
+                Toggle(isOn: permission(a.id, \.offline, blocked: netOff)) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(l.t("Internet", "Internet"))
+                        Text(netOff ? off : l.t("Geeft de werkruimte internet. Zonder internet werken sommige AI-diensten niet.", "Connect the workspace to the internet. Some AI services need this to work.")).font(.caption).foregroundStyle(TalthoPalette.faint)
+                    }
+                }.disabled(netOff).tint(TalthoPalette.accentFill)
+                Toggle(isOn: permission(a.id, \.lan, blocked: lanOff, inverse: false)) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(l.t("Thuisnetwerk", "Local network"))
+                        Text(!a.network ? off : l.t("Geeft ook toegang tot apparaten op je netwerk. Laat dit normaal uit.", "Also allow access to devices on your network. Usually best left off.")).font(.caption).foregroundStyle(TalthoPalette.faint)
+                    }
+                }.disabled(lanOff).tint(TalthoPalette.accentFill)
+        }
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -1027,9 +1059,12 @@ private struct MemberEditorSheet: View {
                     ForEach(store.agents) { a in
                         Toggle(a.name, isOn: Binding(
                             get: { allowedAgents.contains(a.id) },
-                            set: { on in if on { allowedAgents.insert(a.id) } else { allowedAgents.remove(a.id) } }
+                            set: { on in if on { allowedAgents.insert(a.id) } else { allowedAgents.remove(a.id); fullAgents.remove(a.id); limits[a.id]?.lan = false } }
                         ))
                         .tint(TalthoPalette.accentFill)
+                        if store.serverWorkspaceLimits && allowedAgents.contains(a.id) {
+                            options(a).padding(.leading, 14)
+                        }
                     }
                 }
                 .listRowBackground(TalthoPalette.raised)
@@ -1061,7 +1096,7 @@ private struct MemberEditorSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(l.t("Bewaar", "Save")) {
                         saving = true
-                        let edit = MemberEdit(id: member.id, name: name.trimmingCharacters(in: .whitespaces), role: role, active: active, allowed_agents: Array(allowedAgents), full_agents: Array(fullAgents.intersection(allowedAgents)))
+                        let edit = MemberEdit(id: member.id, name: name.trimmingCharacters(in: .whitespaces), role: role, active: active, allowed_agents: Array(allowedAgents), full_agents: Array(fullAgents.intersection(allowedAgents)), limits: store.serverWorkspaceLimits ? limits.filter { allowedAgents.contains($0.key) } : nil)
                         Task {
                             defer { saving = false }
                             if await store.runAction(.saveMember(edit), successToast: l.t("Toegang gewijzigd", "Access updated")) != nil {
@@ -1079,6 +1114,7 @@ private struct MemberEditorSheet: View {
                 active = member.active
                 allowedAgents = Set(member.allowed_agents)
                 fullAgents = Set(member.full_agents ?? [])
+                limits = member.limits ?? [:]
             }
         }
     }
@@ -1656,9 +1692,32 @@ struct UpdatesSettingsView: View {
     var body: some View {
         Form {
             Section(store.serverDisplayName) {
-                LabeledContent(l.t("Serverversie", "Server version"), value: u.current_version.isEmpty ? store.serverVersion : u.current_version)
-                if !u.latest_version.isEmpty {
-                    LabeledContent(u.update_available ? l.t("Nieuwe versie", "New version") : l.t("Laatste versie", "Latest version"), value: u.latest_version)
+                let current = u.current_version.isEmpty ? store.serverVersion : u.current_version
+                if u.check_error.isEmpty && u.update_available && !u.latest_version.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(l.t("Serverversie", "Server version")).font(.subheadline)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 12) {
+                                Text(current).fixedSize()
+                                Image(systemName: "arrow.right").font(.body).accessibilityHidden(true)
+                                Text(u.latest_version).bold().fixedSize()
+                            }
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(current)
+                                Text("→ " + u.latest_version).bold()
+                            }
+                        }
+                        .font(.title2.monospacedDigit())
+                        .textSelection(.enabled)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(current + ", " + l.t("Nieuwe versie", "New version") + " " + u.latest_version)
+                        Text(verbatim: "taltho update").font(.body.monospaced()).textSelection(.enabled)
+                    }
+                } else {
+                    LabeledContent(l.t("Serverversie", "Server version"), value: current)
+                    if u.check_error.isEmpty && !u.latest_version.isEmpty {
+                        LabeledContent(l.t("Laatste versie", "Latest version"), value: u.latest_version)
+                    }
                 }
                 if let checked = u.checked_at {
                     LabeledContent(l.t("Laatst gecontroleerd", "Last checked"), value: TalthoFormat.moment(checked, locale: l.locale))
@@ -1666,7 +1725,7 @@ struct UpdatesSettingsView: View {
                 if !u.check_error.isEmpty {
                     Text(u.check_error).font(.caption).foregroundStyle(TalthoPalette.bad)
                 }
-                if !u.detail.isEmpty {
+                if !u.detail.isEmpty && u.check_error.isEmpty {
                     Text(updateNote(u)).font(.caption).foregroundStyle(TalthoPalette.faint)
                 }
                 Button {

@@ -41,12 +41,9 @@ fn walk(e: &leptos::ev::KeyboardEvent, at: usize, many: usize) -> Option<usize> 
 /// Who the agent is: a character to start from, its own voice, and how it deals with you.
 #[component]
 fn Character(a: RwSignal<Agent>) -> impl IntoView {
-    let dutch = words::language() == "nl";
+    // A saved voice is user content. Recognise every translation without rewriting it.
     let own = move |p: &Persona| {
-        !p.voice.trim().is_empty()
-            && !STARTERS
-                .iter()
-                .any(|s| [s.voice_nl, s.voice_en].contains(&p.voice.as_str()))
+        !p.voice.trim().is_empty() && !STARTERS.iter().any(|s| words::starter_matches(s, &p.voice))
     };
     // A text of your own is never lost by looking at another character.
     let before = RwSignal::new(None::<Persona>);
@@ -61,7 +58,7 @@ fn Character(a: RwSignal<Agent>) -> impl IntoView {
         a.with(|a| {
             STARTERS
                 .iter()
-                .position(|s| [s.voice_nl, s.voice_en].contains(&a.persona.voice.as_str()))
+                .position(|s| words::starter_matches(s, &a.persona.voice))
         })
     });
     let plain = Memo::new(move |_| a.with(|a| a.persona == Persona::default()));
@@ -77,7 +74,7 @@ fn Character(a: RwSignal<Agent>) -> impl IntoView {
                     <b>{t("Neutraal", "Neutral")}</b><small>{t("Geen eigen karakter, zoals het altijd was.", "No character of its own, as it always was.")}</small>
                 </button>
                 {STARTERS.iter().enumerate().map(|(i, s)| view! {
-                    <button type="button" aria-pressed=move || (chosen.get() == Some(i)).to_string() on:click=move |_| pick(s.persona(dutch))>
+                    <button type="button" aria-pressed=move || (chosen.get() == Some(i)).to_string() on:click=move |_| pick(s.persona(t))>
                         <b>{t(s.nl, s.en)}</b><small>{t(s.says_nl, s.says_en)}</small>
                     </button>
                 }).collect_view()}
@@ -649,7 +646,7 @@ pub fn AgentPage(id: String) -> impl IntoView {
                 </div>
                 <Show when=move || w.rights.get() == RightsMode::Full && w.per_agent.get()>
                     <label class="switch">
-                        <span>{t("Volledige rechten", "Full rights")}<small>{t("Uit: deze agent werkt in een eigen computer, met internet. Aan: hij werkt rechtstreeks op deze computer en kan je bestanden en programma's gebruiken.", "Off: this agent works in its own computer, with internet. On: it works directly on this computer and can use your files and programs.")}</small></span>
+                        <span>{t("Volledige rechten", "Full rights")}<small>{t("Uit geeft de agent een eigen werkruimte. Aan geeft toegang tot bestanden en programma’s op de server.", "Off gives the agent a separate workspace. On grants access to files and programs on the server.")}</small></span>
                         <input type="checkbox" role="switch" prop:checked=move || a.with(|a| a.full) on:change=move |e| a.update(|a| a.full = event_target_checked(&e)) />
                     </label>
                 </Show>
@@ -671,10 +668,27 @@ pub fn AgentPage(id: String) -> impl IntoView {
                     <span>{t("Mag alles zonder te vragen", "May do everything without asking")}<small>{t("Uit: je krijgt een vraag voordat de agent iets uitvoert dat toestemming nodig heeft.", "Off: you get a question before the agent does something that needs permission.")}</small></span>
                     <input type="checkbox" role="switch" prop:checked=move || a.with(|a| a.trust == Trust::Allow) on:change=move |e| a.update(|a| a.trust = if event_target_checked(&e) { Trust::Allow } else { Trust::Ask }) />
                 </label>
-                <Show when=move || !full()>
+                <Show when=move || w.about.with(|s| s.workspace_limits)>
                     <label class="switch">
-                        <span>{t("Eigen netwerk open", "Own network open")}<small>{t("Standaard dicht: alleen internet. Open geeft toegang tot je eigen netwerk en andere open computers.", "Closed by default: internet only. Open gives access to your own network and other open computers.")}</small></span>
-                        <input type="checkbox" role="switch" prop:checked=move || a.with(|a| a.network) on:change=move |e| a.update(|a| a.network = event_target_checked(&e)) />
+                        <span>{t("Bijlagen", "Attachments")}<small>{t("Foto’s, video’s, GIF’s en bestanden delen in de chat. Eerdere bestanden blijven bewaard.", "Share photos, videos, GIFs and files in chat. Existing files are kept.")}</small></span>
+                        <input type="checkbox" role="switch" prop:checked=move || a.with(|x| !x.limits.as_ref().is_some_and(|l|l.no_files)) on:change=move |e| a.update(|x| {
+                            x.limits.get_or_insert_with(Default::default).no_files = !event_target_checked(&e);
+                        }) />
+                    </label>
+                </Show>
+                <Show when=move || !full()>
+                    <Show when=move || w.about.with(|s| s.workspace_limits)>
+                        <label class="switch">
+                            <span>{t("Internet", "Internet")}<small>{t("Geeft de werkruimte internet. Zonder internet werken sommige AI-diensten niet.", "Connect the workspace to the internet. Some AI services need this to work.")}</small></span>
+                            <input type="checkbox" role="switch" prop:checked=move || a.with(|x| !x.limits.as_ref().is_some_and(|l|l.offline)) on:change=move |e| a.update(|x| {
+                                x.limits.get_or_insert_with(Default::default).offline = !event_target_checked(&e);
+                                if !event_target_checked(&e){x.network=false;}
+                            }) />
+                        </label>
+                    </Show>
+                    <label class="switch">
+                        <span>{t("Thuisnetwerk", "Local network")}<small>{t("Geeft ook toegang tot apparaten op je netwerk. Laat dit normaal uit.", "Also allow access to devices on your network. Usually best left off.")}</small></span>
+                        <input type="checkbox" role="switch" prop:disabled=move || a.with(|x|x.limits.as_ref().is_some_and(|l|l.offline)) prop:checked=move || a.with(|x|x.network) on:change=move |e| a.update(|x|x.network=event_target_checked(&e)) />
                     </label>
                 </Show>
                 <div class="row end">

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds taltho.exe, taltho-desktop.exe and TalthoSetup-0.9.0.exe from one command.
+# Builds taltho.exe, taltho-desktop.exe and TalthoSetup-0.10.0.exe from one command.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out=${TALTHO_WIN_OUT:-"$root/.test/windows-build"}
@@ -8,6 +8,7 @@ if [ ! -f "$root/web/dist/index.html" ]; then
   echo "web/dist/index.html ontbreekt; draai eerst web/build.sh (wasm32, wasm-bindgen 0.2.131, binaryen)." >&2
   exit 1
 fi
+sh "$root/packaging/check-speech.sh"
 archive=$(mktemp)
 created=0
 cleanup() {
@@ -44,10 +45,10 @@ if [ ! -f "$out/webview2/MicrosoftEdgeWebView2Setup.exe" ]; then
 fi
 cp "$out/webview2/MicrosoftEdgeWebView2Setup.exe" "$out/payload/MicrosoftEdgeWebView2Setup.exe"
 printf 'Taltho Windows build %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$out/payload/build.txt"
-docker exec "$container" sh -c 'rm -rf /work/payload /work/TalthoSetup-0.9.0.exe' >/dev/null
+docker exec "$container" sh -c 'rm -rf /work/payload /work/TalthoSetup-0.10.0.exe' >/dev/null
 docker cp "$out/payload" "$container:/work/payload" >/dev/null
 docker cp "$root/packaging/windows/stop-taltho.ps1" "$container:/work/stop-taltho.ps1" >/dev/null
 docker cp "$root/packaging/windows/installer.nsi" "$container:/work/installer.nsi" >/dev/null
 docker exec "$container" sh -c 'cd /work && makensis /work/installer.nsi >/tmp/nsis.log 2>&1; rc=$?; tail -12 /tmp/nsis.log; exit $rc'
-docker cp "$container:/work/TalthoSetup-0.9.0.exe" "$out/TalthoSetup-0.9.0.exe" >/dev/null
-ls -lh "$out/TalthoSetup-0.9.0.exe"
+docker cp "$container:/work/TalthoSetup-0.10.0.exe" "$out/TalthoSetup-0.10.0.exe" >/dev/null
+ls -lh "$out/TalthoSetup-0.10.0.exe"

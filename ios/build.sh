@@ -10,6 +10,8 @@ case "${1:-}" in
   *) echo "Usage: bash ios/build.sh [--verify]" >&2; exit 2 ;;
 esac
 
+(cd "$ios/Taltho/TinyASR" && shasum -a 256 -c SHA256SUMS >/dev/null)
+
 # Generate Assets.xcassets (AppIcon + LaunchBackground) from desktop/icons/icon.png
 assets="$ios/Taltho/Assets.xcassets"
 mkdir -p "$assets/AppIcon.appiconset" "$assets/LaunchBackground.colorset"

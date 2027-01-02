@@ -11,13 +11,13 @@ taltho-settings .set-content input[type=file] { max-width: 100%; }
 /* Guide: clean step checklist & non-nested equal-height cards */
 .set-guide-section { display: grid; gap: var(--sp-3); min-width: 0; }
 .set-guide-section > h2 { margin: 0; font-size: .875rem; }
-.set-guide-steps { list-style: none; display: grid; gap: var(--sp-3); margin: 0; padding: 0; counter-reset: guide-step; }
+.set-guide-steps { list-style: none; display: grid; border: 1px solid var(--line); background: var(--raised); border-radius: var(--r-lg); gap: 0; margin: 0; padding: 0; counter-reset: guide-step; }
 .set-guide-step {
   counter-increment: guide-step;
   display: grid; grid-template-columns: 2.125rem minmax(0, 1fr) auto; align-items: center;
   gap: var(--sp-2) var(--sp-4); padding: var(--sp-5);
-  border: 1px solid var(--line); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--lift);
 }
+.set-guide-step + .set-guide-step { border-top: 1px solid var(--line); }
 .set-guide-step::before {
   content: counter(guide-step);
   display: grid; place-items: center; width: 2.125rem; height: 2.125rem;
@@ -34,7 +34,7 @@ taltho-settings .set-content input[type=file] { max-width: 100%; }
 .set-guide-card {
   margin: 0;
   display: grid; grid-template-rows: auto 1fr auto; align-content: stretch; gap: var(--sp-2);
-  padding: var(--sp-5); border: 1px solid var(--line); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--lift);
+  padding: var(--sp-5); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--raised); box-shadow: none;
 }
 .set-guide-card h3 { margin: 0; font: 600 .975rem/1.3 var(--display); color: var(--ink); }
 .set-guide-card p { margin: 0; color: var(--soft); font-size: .875rem; line-height: 1.55; }
@@ -63,12 +63,25 @@ taltho-page .set-status:not(:empty) { max-height: none; position: sticky; top: 0
 .set-provider b { font-size: 1.125rem; font-weight: 600; }
 .set-provider .hint { margin: 0; }
 .set-models { max-height: 20rem; overflow-y: auto; overscroll-behavior: contain; }
-.page-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: var(--sp-3); }
-.page-fact { display: grid; gap: var(--sp-1); padding: var(--sp-5); border: 1px solid var(--line); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--lift); }
+.page-facts {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--raised);
+  gap: var(--sp-4) 0; padding-block: var(--sp-4);
+}
+.page-fact { display: grid; align-content: start; gap: var(--sp-1); padding-inline: var(--sp-5); min-width: 0; overflow-wrap: anywhere; }
+.page-fact + .page-fact { border-inline-start: 1px solid var(--line); }
+@container (max-width: 42rem) {
+  .page-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .page-fact { padding-inline: var(--sp-4); }
+  .page-fact:nth-child(odd) { border-inline-start: none; }
+}
+taltho-page .set-content { container-type: inline-size; }
+.page-grid > .page-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.page-card > h2 { border-bottom: 1px solid var(--line); padding-bottom: var(--sp-2); margin-bottom: var(--sp-2); }
 .page-fact b { font-size: 2rem; letter-spacing: -.02em; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.page-fact span { color: var(--faint); font-size: .8125rem; }
-.page-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: var(--sp-4); }
-.page-card { display: grid; align-content: start; gap: var(--sp-1); min-width: 0; padding: var(--sp-5); border: 1px solid var(--line); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--lift); }
+.page-fact span { color: var(--soft); font-size: .8125rem; }
+.page-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(18rem, 42%)), 1fr)); gap: var(--sp-4); }
+.page-card { display: grid; align-content: start; gap: var(--sp-1); min-width: 0; padding: var(--sp-5); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--raised); box-shadow: none; }
 .page-card h2 a { display: inline-flex; align-items: center; min-height: 1.75rem; color: inherit; text-decoration: none; }
 .page-card h2 a:hover { text-decoration: underline; }
 .page-line > .page-item { padding-inline: 0; }
@@ -92,7 +105,7 @@ taltho-page .flow-steps > li { display: grid; gap: var(--sp-3); min-width: 0; pa
 .mail-bar > select { width: auto; max-width: 100%; }
 .mail-find { grid-template-columns: minmax(0, 1fr) auto; }
 .mail-find > .set-actions { margin: 0; padding: 0; border: 0; }
-.mail-list { display: grid; border: 1px solid var(--line); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--lift); overflow: clip; }
+.mail-list { display: grid; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--raised); box-shadow: none; overflow: clip; }
 .mail-list > .hint { padding: var(--sp-4); margin: 0; }
 button.mail-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-05) var(--sp-3); justify-content: stretch; padding: var(--sp-3) var(--sp-5); border: 0; border-radius: 0; background: none; color: var(--soft); text-align: left; font-weight: 425; }
 .mail-line + .mail-line { border-top: 1px solid var(--line) !important; }
@@ -102,7 +115,7 @@ button.mail-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; ga
 .mail-line span { grid-column: span 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .875rem; }
 .mail-line.fresh { color: var(--ink); }
 .mail-line.fresh b { font-weight: 650; }
-.mail-open { display: grid; gap: var(--sp-2); min-width: 0; padding: var(--sp-6); border: 1px solid var(--line); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--lift); }
+.mail-open { display: grid; gap: var(--sp-2); min-width: 0; padding: var(--sp-6); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--raised); box-shadow: none; }
 .mail-open h2 { font-size: 1.125rem; }
 .mail-text { margin-top: var(--sp-3); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; user-select: text; }
 @media (max-width: 38rem) {
@@ -157,7 +170,7 @@ taltho-settings h1 { font-size: 1.75rem; line-height: 1.2; letter-spacing: -.015
 
 .set-group {
   padding: var(--sp-5);
-  border: 1px solid var(--line); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--lift);
+  border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--raised); box-shadow: none;
   gap: var(--sp-4);
 }
 .set-group .set-group { padding: var(--sp-4); border-radius: var(--r-lg); background: var(--bg); box-shadow: none; }
@@ -285,3 +298,22 @@ taltho-media { display: inline-flex; flex: none; }
   .page-line > .page-item + button { margin-right: auto; max-width: 100%; white-space: normal; }
   .page-item span { max-width: 9rem; overflow-wrap: anywhere; }
 }
+
+/* One version pair per update source. Preserve reading order at narrow widths. */
+.release-block { display: grid; gap: var(--sp-3); min-width: 0; overflow-wrap: anywhere; }
+.release-block + .release-block { border-top: 1px solid var(--line); padding-top: var(--sp-4); }
+.release-block > button, .release-block > code { justify-self: start; max-width: 100%; }
+.release-block > p:empty, .release-block progress[hidden] { display: none; }
+.release-block progress { width: 100%; height: .5rem; accent-color: var(--accent); }
+.release-block code { user-select: all; font-size: .875rem; }
+.release-block a { color: var(--ink); text-underline-offset: .2em; font-size: .875rem; }
+.release-values { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2);
+  font: 500 1.375rem/1.35 var(--display); font-variant-numeric: tabular-nums; }
+.release-values > * { min-width: 0; }
+.release-values > span { color: var(--soft); }
+.release-values strong { font-weight: 650; }
+
+/* The whole permission row, including its explanation, toggles the switch. */
+taltho-settings .member-toggle { min-height: 44px; cursor: pointer; }
+taltho-settings .member-toggle:has(input:disabled) { cursor: default; }
+taltho-settings .member-toggle .set-label { overflow-wrap: anywhere; }

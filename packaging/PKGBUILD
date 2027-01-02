@@ -1,12 +1,12 @@
 # Builds the Taltho desktop app and local server package from the source folder taltho.
 pkgname=taltho-desktop
-pkgver=0.9.0
+pkgver=0.10.0
 pkgrel=1
 pkgdesc="Taltho desktop app and local web server with AI agents"
 arch=('x86_64')
 url="https://github.com/Muirvik/taltho"
 license=('MIT')
-depends=('gtk3' 'webkit2gtk-4.1' 'libsoup3' 'openssl' 'librsvg' 'libayatana-appindicator' 'glib2' 'pango' 'cairo' 'gdk-pixbuf2' 'xdg-utils' 'openssh')
+depends=('gtk3' 'webkit2gtk-4.1' 'libsoup3' 'openssl' 'librsvg' 'libayatana-appindicator' 'glib2' 'pango' 'cairo' 'gdk-pixbuf2' 'xdg-utils' 'openssh' 'gst-plugins-good' 'gst-plugin-pipewire')
 makedepends=('cargo' 'rust' 'pkgconf' 'base-devel')
 # The name of this package until version 0.3.0.
 replaces=('kobot-desktop')
@@ -22,11 +22,12 @@ build() {
     echo "Dat bouwt de web-app met wasm32-unknown-unknown, wasm-bindgen-cli 0.2.131 en binaryen (wasm-opt)." >&2
     return 1
   fi
-  if [ -n "$(find web/src web/static -newer web/dist/index.html -print -quit 2>/dev/null)" ]; then
+  if [ -n "$(find web/src web/static ios/Taltho/TinyASR -newer web/dist/index.html -print -quit 2>/dev/null)" ]; then
     echo "ERROR: web/dist is ouder dan de web-broncode." >&2
     echo "Draai eerst web/build.sh en bouw daarna opnieuw." >&2
     return 1
   fi
+  sh packaging/check-speech.sh || return 1
   export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$HOME=/home/build --remap-path-prefix=$startdir/taltho=/src --remap-path-prefix=$srcdir=/build"
   cargo build --release --locked -p taltho --target-dir "$srcdir/taltho-target"
   cd desktop

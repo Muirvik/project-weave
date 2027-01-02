@@ -6,6 +6,19 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
+private struct PickedVideo: Transferable {
+    let data: Data
+    let ext: String
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .movie) { file in
+            let ext = file.file.pathExtension.lowercased()
+            let data = try Data(contentsOf: file.file, options: .mappedIfSafe)
+            return PickedVideo(data: data, ext: ext.isEmpty ? "mov" : ext)
+        }
+    }
+}
+
 struct ChatDetailView: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
@@ -34,6 +47,10 @@ struct ChatDetailView: View {
     private var chatQuestions: [Question] { store.questions(for: chatId) }
     private var isWorking: Bool { store.isWorking(chatId: chatId) }
     private var primaryAgent: Agent? { chat?.members.first.flatMap { store.agent(for: $0) } }
+    private var filesOff: Bool {
+        chat?.members.contains { store.agent(for: $0)?.limits?.no_files == true } ?? false
+    }
+    private var filesOffLabel: String { l.t("Bijlagen staan uit voor deze chat.", "Attachments are disabled for this chat.") }
     private var isMuted: Bool { store.pushState.muted.contains(chatId) }
 
     private var chatBgColor: Color {
@@ -208,10 +225,20 @@ struct ChatDetailView: View {
             Task {
                 uploading = true
                 defer { uploading = false; selectedPhoto = nil }
-                if let data = try? await item.loadTransferable(type: Data.self) {
-                    let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
-                    let name = "photo-\(Int(Date().timeIntervalSince1970)).\(ext)"
-                    await handleUpload(name: name, data: data)
+                let movie = item.supportedContentTypes.contains { $0.conforms(to: .movie) }
+                let stamp = Int(Date().timeIntervalSince1970)
+                if movie, let clip = try? await item.loadTransferable(type: PickedVideo.self) {
+                    await handleUpload(name: "video-\(stamp).\(clip.ext)", data: clip.data)
+                } else if !movie, let data = try? await item.loadTransferable(type: Data.self) {
+                    // Preserve animated GIFs. Convert camera HEIC to a format accepted by vision models.
+                    let ext = item.supportedContentTypes.first?.preferredFilenameExtension?.lowercased() ?? "jpg"
+                    if ["heic", "heif", "avif"].contains(ext), let jpeg = UIImage(data: data)?.jpegData(compressionQuality: 0.9) {
+                        await handleUpload(name: "photo-\(stamp).jpg", data: jpeg)
+                    } else {
+                        await handleUpload(name: "photo-\(stamp).\(ext)", data: data)
+                    }
+                } else {
+                    store.showToast(l.t("Bestand kon niet worden gelezen.", "Could not read file."), isError: true)
                 }
             }
         }
@@ -224,6 +251,8 @@ struct ChatDetailView: View {
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                 if let data = try? Data(contentsOf: url) {
                     await handleUpload(name: url.lastPathComponent, data: data)
+                } else {
+                    store.showToast(l.t("Bestand kon niet worden gelezen.", "Could not read file."), isError: true)
                 }
             }
         }
@@ -320,6 +349,7 @@ struct ChatDetailView: View {
     }
 
     private func handleUpload(name: String, data: Data) async {
+        guard !filesOff else { store.showToast(filesOffLabel, isError: true); return }
         let limit = store.maxUploadMB
         if !(store.isMember && limit == 0) && UInt64(data.count) > limit * 1_048_576 {
             store.showToast(l.t("{0}: te groot, het maximum is {1} MB", "{0}: too large, the limit is {1} MB", "\(name)", "\(limit)"), isError: true)
@@ -536,10 +566,13 @@ struct ChatDetailView: View {
                 }
             }
 
+            if filesOff {
+                Text(filesOffLabel).font(.caption).foregroundStyle(TalthoPalette.faint)
+            }
             HStack(alignment: .bottom, spacing: 8) {
                 Menu {
-                    PhotosPicker(selection: $selectedPhoto, matching: .images) {
-                        Label(l.t("Foto kiezen", "Choose photo"), systemImage: "photo")
+                    PhotosPicker(selection: $selectedPhoto, matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) {
+                        Label(l.t("Foto of video kiezen", "Choose photo or video"), systemImage: "photo.on.rectangle")
                     }
                     Button {
                         showDocPicker = true
@@ -553,7 +586,8 @@ struct ChatDetailView: View {
                         RoundKey(icon: "plus")
                     }
                 }
-                .accessibilityLabel(l.t("Bestand toevoegen", "Add a file"))
+                .disabled(filesOff || uploading)
+                .accessibilityLabel(filesOff ? filesOffLabel : l.t("Bestand toevoegen", "Add a file"))
 
                 HStack(alignment: .bottom, spacing: 0) {
                     TextField(chat?.kind == .room || primaryAgent == nil ? l.t("Bericht", "Message") : l.t("Bericht aan {0}", "Message {0}", primaryAgent?.name ?? ""), text: $draft, axis: .vertical)
@@ -599,7 +633,7 @@ struct ChatDetailView: View {
     }
 
     private var canSend: Bool {
-        !sending && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingFiles.isEmpty)
+        !sending && !uploading && (!filesOff || pendingFiles.isEmpty) && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingFiles.isEmpty)
     }
 
     private func send() {
@@ -622,6 +656,7 @@ struct ChatDetailView: View {
 // MARK: - Chat Media Sheet (Dictate, Read Aloud, Vault Reference)
 
 private struct ChatMediaSheet: View {
+    @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
 
@@ -640,15 +675,15 @@ private struct ChatMediaSheet: View {
         NavigationStack {
             List {
                 Section(l.t("Dicteren", "Dictate")) {
-                    Text(l.t("Spreek een bericht in en controleer de tekst voordat je hem in je concept zet.",
-                             "Speak a message and review the text before inserting it into your draft."))
+                    Text(l.t("TinyASR herkent spraak op dit apparaat in de taal van de app. Spreek maximaal één minuut en controleer de tekst.",
+                             "TinyASR recognises speech on this device in the app language. Speak for up to one minute and check the text."))
                         .font(.caption)
                         .foregroundStyle(TalthoPalette.faint)
 
                     HStack(spacing: 12) {
                         Button {
                             if voice.isRecording {
-                                voice.stopDictation()
+                                voice.finishDictation(language: store.language, l: l)
                             } else {
                                 Task { await voice.startDictation(language: store.language, l: l) }
                             }
@@ -658,8 +693,10 @@ private struct ChatMediaSheet: View {
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(voice.isRecording ? TalthoPalette.bad : TalthoPalette.accent)
                         }
+                        .disabled(voice.processing)
+                        .buttonStyle(.borderless)
                         Spacer()
-                        if voice.isRecording {
+                        if voice.isRecording || voice.processing {
                             ProgressView().controlSize(.small)
                         }
                     }
@@ -671,6 +708,8 @@ private struct ChatMediaSheet: View {
                     }
 
                     TextEditor(text: $voice.transcript)
+                        .accessibilityLabel(l.t("Gesproken tekst", "Transcript"))
+                        .disabled(voice.isRecording || voice.processing)
                         .frame(minHeight: 80)
 
                     Button {
@@ -685,7 +724,7 @@ private struct ChatMediaSheet: View {
                             .font(.subheadline.weight(.semibold))
                             .frame(maxWidth: .infinity)
                     }
-                    .disabled(voice.isRecording || voice.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(voice.processing || voice.isRecording || voice.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .foregroundStyle(TalthoPalette.accent)
                 }
                 .listRowBackground(TalthoPalette.raised)
@@ -759,6 +798,10 @@ private struct ChatMediaSheet: View {
                         dismiss()
                     }
                 }
+            }
+            .onDisappear { voice.stopDictation() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .background { voice.stopDictation() }
             }
             .task {
                 guard !store.isMember, let agent = primaryAgent else { return }

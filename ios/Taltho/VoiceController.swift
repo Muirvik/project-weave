@@ -1,8 +1,7 @@
-// Native iOS Speech Recognition (dictation) and AVSpeechSynthesizer (read aloud & local voice previews).
+// Local TinyASR (dictation) and AVSpeechSynthesizer (read aloud & local voice previews).
 
 import AVFoundation
 import Foundation
-import Speech
 
 @MainActor
 final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
@@ -13,8 +12,10 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
 
     private let synthesizer = AVSpeechSynthesizer()
     private var audioEngine: AVAudioEngine?
-    private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
-    private var recognitionTask: SFSpeechRecognitionTask?
+    @Published private(set) var processing = false
+    private var capture: MicrophoneBuffer?
+    private var limit: Task<Void, Never>?
+    private var generation = 0
 
     override init() {
         super.init()
@@ -31,6 +32,9 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
+        guard !isRecording, !processing else { return }
+        // Dictation changes the shared audio session to record-only.
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
         let utterance = AVSpeechUtterance(string: trimmed)
         let voices = Self.localVoices()
         if let voiceName, !voiceName.isEmpty,
@@ -61,86 +65,79 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
     }
 
     func startDictation(language: AppLanguage, l: L10n) async {
-        stopDictation()
+        guard !isRecording, !processing else { return }
+        stopSpeaking()
+        processing = true
         statusMessage = ""
-
-        let speechAuth = await withCheckedContinuation { cont in
-            SFSpeechRecognizer.requestAuthorization { status in
-                cont.resume(returning: status)
-            }
-        }
-        guard speechAuth == .authorized else {
-            statusMessage = l.t("Spraakherkenning heeft toestemming nodig in iOS-instellingen.", "Speech recognition needs permission in iOS Settings.")
-            return
-        }
-
-        let micAllowed: Bool = await withCheckedContinuation { cont in
-            AVAudioApplication.requestRecordPermission { granted in
-                cont.resume(returning: granted)
-            }
-        }
-        guard micAllowed else {
+        let ticket = generation
+        let allowed = await AVAudioApplication.requestRecordPermission()
+        guard ticket == generation else { return }
+        processing = false
+        guard allowed else {
             statusMessage = l.t("Microfoon heeft toestemming nodig in iOS-instellingen.", "Microphone needs permission in iOS Settings.")
             return
         }
-
-        let locale = Locale(identifier: language.localeID)
-        guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailable else {
-            statusMessage = l.t("Spraakherkenning is nu niet beschikbaar.", "Speech recognition is currently unavailable.")
-            return
-        }
-
         do {
-            let audioSession = AVAudioSession.sharedInstance()
-            try audioSession.setCategory(.record, mode: .measurement, options: .duckOthers)
-            try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
-
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.record, mode: .measurement)
+            try session.setActive(true)
             let engine = AVAudioEngine()
-            let request = SFSpeechAudioBufferRecognitionRequest()
-            request.shouldReportPartialResults = true
-
-            let inputNode = engine.inputNode
-            let format = inputNode.outputFormat(forBus: 0)
-            inputNode.removeTap(onBus: 0)
-            inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-                request.append(buffer)
+            let input = engine.inputNode
+            let format = input.outputFormat(forBus: 0)
+            guard format.sampleRate > 0, format.channelCount > 0 else { throw URLError(.notConnectedToInternet) }
+            let buffer = MicrophoneBuffer(rate: format.sampleRate)
+            input.installTap(onBus: 0, bufferSize: 2048, format: format) { frames, _ in
+                if let channel = frames.floatChannelData?[0] { buffer.append(channel, count: Int(frames.frameLength)) }
             }
-
-            engine.prepare()
-            try engine.start()
-
             audioEngine = engine
-            recognitionRequest = request
+            capture = buffer
+            try engine.start()
             isRecording = true
-            statusMessage = l.t("Ik luister...", "Listening...")
-
-            let prefix = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-            recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
-                Task { @MainActor in
-                    guard let self else { return }
-                    if let result {
-                        let spoken = result.bestTranscription.formattedString
-                        self.transcript = prefix.isEmpty ? spoken : "\(prefix) \(spoken)"
-                    }
-                    if error != nil || (result?.isFinal == true) {
-                        self.stopDictation()
-                    }
-                }
+            statusMessage = l.t("Ik luister.", "Listening.")
+            limit = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(60))
+                if !Task.isCancelled { self?.finishDictation(language: language, l: l) }
             }
         } catch {
             stopDictation()
-            statusMessage = l.t("Opnemen mislukt: {0}", "Recording failed: {0}", "\(error.localizedDescription)")
+            statusMessage = l.t("Opnemen mislukt.", "Recording failed.")
+        }
+    }
+
+    func finishDictation(language: AppLanguage, l: L10n) {
+        guard let buffer = capture, isRecording else { return }
+        stopDictation()
+        let ticket = generation
+        processing = true
+        statusMessage = l.t("Verwerken", "Processing")
+        Task {
+            defer { if ticket == generation { processing = false } }
+            do {
+                let samples = await Task.detached { buffer.mono16k() }.value
+                guard ticket == generation else { return }
+                let text = try await LocalDictation.recognize(samples, language: language)
+                guard ticket == generation else { return }
+                if text.isEmpty { statusMessage = l.t("Geen tekst herkend.", "No speech detected.") }
+                else {
+                    transcript += (transcript.isEmpty ? "" : " ") + text
+                    statusMessage = l.t("Controleer de tekst.", "Check the transcript.")
+                }
+            } catch {
+                if ticket == generation { statusMessage = l.t("TinyASR kon de opname niet verwerken.", "TinyASR could not process the recording.") }
+            }
         }
     }
 
     func stopDictation() {
+        generation += 1
+        limit?.cancel()
+        limit = nil
+        capture = nil
+        processing = false
+        statusMessage = ""
         audioEngine?.stop()
         audioEngine?.inputNode.removeTap(onBus: 0)
-        recognitionRequest?.endAudio()
-        recognitionTask?.cancel()
         audioEngine = nil
-        recognitionRequest = nil
-        recognitionTask = nil
         isRecording = false
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }

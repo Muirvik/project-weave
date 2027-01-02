@@ -890,7 +890,7 @@ move_in() (
       "No ha cambiado nada."
   PROJECT=${TALTHO_PROJECT:-taltho} OLD_TAG="" NET=""
   check_project
-  NEW_TAG=0.9.0-$(date +%Y%m%d%H%M%S%N)
+  NEW_TAG=0.10.0-$(date +%Y%m%d%H%M%S%N)
   if [ "$RIGHTS" = shielded ] || [ "$REACH" = domain ]; then need_docker; fi
   [ "${DOCKER[0]:-}" != sudo ] || lift=(sudo)
   if [ "$RIGHTS" = shielded ] && [ -n "$({ "${DOCKER[@]}" ps -aq --filter "label=com.docker.compose.project=$PROJECT"
@@ -1177,7 +1177,7 @@ install() {
       "Arrêté avant l’installation." \
       "Detenido antes de la instalación."; return 0; }
   fi
-  NEW_TAG=0.9.0-$(date +%Y%m%d%H%M%S%N)
+  NEW_TAG=0.10.0-$(date +%Y%m%d%H%M%S%N)
   if [ "$RIGHTS" = shielded ] || [ "$REACH" = domain ]; then need_docker; fi
   if [ "$RIGHTS" = shielded ] || [ "$REACH" = domain ]; then
     local existing volumes
@@ -1296,15 +1296,33 @@ recover_update() {
       "La actualización ha fallado. Tu versión anterior vuelve a estar en marcha."
 }
 
+# Inspect the staged package, never infer its version from the old CLI.
+package_version() {
+  local v=""
+  if [ -f "$1/RELEASE" ]; then
+    v=$(head -c 100 "$1/RELEASE")
+  elif [ -f "$1/Cargo.toml" ]; then
+    v=$(awk -F '"' '/^\[/{pkg=($0=="[workspace.package]")} pkg && /^version[[:space:]]*=/ {print $2; exit}' "$1/Cargo.toml")
+  fi
+  [[ $v =~ ^[0-9]+([.][0-9]+){2,3}(-[a-zA-Z0-9._-]+)?$ && ${#v} -le 80 ]] || return 1
+  printf '%s' "$v"
+}
+
 update() (
-  local before=$TAG older=$OLD_TAG swapping=0 started=0 copies
-  NEW_TAG=0.9.0-$(date +%Y%m%d%H%M%S%N)
+  local before=$TAG older=$OLD_TAG swapping=0 started=0 copies current target
+  current=$(package_version "$BASE/app") || current='?'
+  NEW_TAG=0.10.0-$(date +%Y%m%d%H%M%S%N)
   fetch
+  target=$(package_version "$BASE/app.new") || die "Doelversie onbekend. Update gestopt." "Unknown target version. Update stopped." \
+      "Zielversion unbekannt. Update gestoppt." \
+      "Version cible inconnue. Mise à jour arrêtée." \
+      "Versión de destino desconocida. Actualización detenida."
+  NEW_TAG=$target-${NEW_TAG##*-}
+  head_ "Bijwerken · Taltho $current → $target" "Updating · Taltho $current → $target" \
+      "Update · Taltho $current → $target" \
+      "Mise à jour · Taltho $current → $target" \
+      "Actualizando · Taltho $current → $target"
   if [ "$RIGHTS" = shielded ]; then images; fi
-  head_ "Bijwerken" "Updating" \
-      "Update läuft" \
-      "Mise à jour" \
-      "Actualizando"
   trap recover_update EXIT
   trap 'exit 1' INT TERM HUP
   halt
@@ -1327,10 +1345,10 @@ update() (
   # Only rotate archives named by this installer, preserving spaces in paths.
   copies=("$BASE"/backups/[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9]*.??????.tar.gz)
   if (( ${#copies[@]} > 5 )); then rm -f -- "${copies[@]:0:${#copies[@]}-5}"; fi
-  say "Bijgewerkt." "Updated." \
-      "Aktualisiert." \
-      "Mis à jour." \
-      "Actualizado."
+  say "Bijgewerkt naar Taltho $target." "Updated to Taltho $target." \
+      "Auf Taltho $target aktualisiert." \
+      "Mise à jour vers Taltho $target terminée." \
+      "Actualizado a Taltho $target."
   show_link
 )
 

@@ -222,7 +222,8 @@ pub fn view(hub: &Hub) -> Result<UpdateView, Fault> {
     let checked: Option<Time> =
         db(hub.store.setting("update_checked_at"))?.and_then(|s| s.parse().ok());
     let latest = db(hub.store.setting("update_latest_version"))?.unwrap_or_default();
-    let available = db(hub.store.setting("update_available"))?.as_deref() == Some("true");
+    // An update can replace the binary while the previous check remains cached.
+    let available = compare(&latest, env!("CARGO_PKG_VERSION"));
     let error = db(hub.store.setting("update_check_error"))?.unwrap_or_default();
     let release_url = db(hub.store.setting("update_release_url"))?.unwrap_or_default();
     let detail = if !error.is_empty() {

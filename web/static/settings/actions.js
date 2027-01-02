@@ -1,4 +1,4 @@
-import {t,el,ask,div,note,section,actions,row,date,input,button,form,group,fields,editor,selector,names,filtered,confirmChange,saveLabel,remove,empty,report,link,download} from './ui.js';
+import {t,el,toggle,ask,div,note,section,actions,row,date,input,button,form,group,fields,editor,selector,names,filtered,confirmChange,saveLabel,remove,empty,report,link,download} from './ui.js';
 
 const roles=[['viewer',t('Alleen lezen','Read only')],['member',t('Chatten','Chat')]];
 const roleName=id=>roles.find(x=>x[0]===id)?.[1]||id;
@@ -56,14 +56,42 @@ export function members(c){
   const card=m=>{
     if(m.owner)return row(m.name,t('Eigenaar','Owner'),date(m.at));
     const title=m.name+' · '+(m.active?roleName(m.role):t('Inactief','Inactive'));
-    const agents=selector(t('Toegang tot agents','Agent access'),names(allowed),m.allowed_agents);
-    // Only an agent with full rights of its own asks for a tick of its own.
-    const strong=c.start.per_agent?allowed.filter(a=>a.full):[];
-    const trusted=strong.length?selector(t('Ook met volledige rechten','Also with full rights'),names(strong),m.full_agents||[]):null;
+    const switchRow=(title,control,help)=>el('label',{class:'set-row member-toggle'},
+      el('span',{class:'set-label'},el('b',{},title),help?el('span',{class:'hint'},help):null),control);
+    const grants=allowed.map(a=>{
+      const saved=m.limits?.[a.id]||{};
+      const shielded=c.start.rights==='shielded'||(c.start.per_agent&&!a.full);
+      const access=toggle(a.name,m.allowed_agents.includes(a.id));
+      const make=(label,on,disabled=false)=>toggle(a.name+' · '+label,!disabled&&on,null,{disabled});
+      const files=make(t("Bijlagen", "Attachments"),!saved.no_files,!!a.limits?.no_files);
+      const net=make(t("Internet", "Internet"),!saved.offline,!!a.limits?.offline);
+      const lan=make(t("Thuisnetwerk", "Local network"),!!saved.lan,!a.network);
+      const full=make(t('Ook met volledige rechten','Also with full rights'),m.full_agents?.includes(a.id));
+      const off=t("Uitgeschakeld bij de agent.", "Disabled for the agent.");
+      const options=div('set-list',
+        c.start.workspace_limits && switchRow(t("Bijlagen", "Attachments"),files,files.disabled?off:t("Foto’s, video’s, GIF’s en bestanden delen in de chat. Eerdere bestanden blijven bewaard.", "Share photos, videos, GIFs and files in chat. Existing files are kept.")),
+        shielded?(c.start.workspace_limits?[switchRow(t("Internet", "Internet"),net,net.disabled?off:t("Geeft de werkruimte internet. Zonder internet werken sommige AI-diensten niet.", "Connect the workspace to the internet. Some AI services need this to work.")),switchRow(t("Thuisnetwerk", "Local network"),lan,a.network?t("Geeft ook toegang tot apparaten op je netwerk. Laat dit normaal uit.", "Also allow access to devices on your network. Usually best left off."):off)]:null):
+          c.start.per_agent?switchRow(t('Ook met volledige rechten','Also with full rights'),full):null);
+      const refresh=()=>{
+        options.hidden=!access.checked;
+        options.style.display=options.hidden?'none':'';
+        lan.disabled=!net.checked||!a.network;
+        if(lan.disabled)lan.checked=false;
+        if(!access.checked){lan.checked=false;full.checked=false;}
+      };
+      access.onchange=net.onchange=refresh;refresh();
+      return {id:a.id,access,full,node:el('fieldset',{},switchRow(a.name,access),options),
+        limits:()=>({no_files:files.disabled?!!saved.no_files:!files.checked,
+          offline:!shielded||net.disabled?!!saved.offline:!net.checked,
+          lan:shielded&&lan.checked&&!lan.disabled})};
+    });
     const f=fields(m,[['name',t('Naam','Name'),'text',null,{required:true,maxLength:80}],
-      ['role',t('Rol','Role'),roles],['active',t('Actief','Active'),'bool'],agents,...(trusted?[trusted]:[])]);
+      ['role',t('Rol','Role'),roles],['active',t('Actief','Active'),'bool'],section(t('Toegang tot agents','Agent access'),grants.map(g=>g.node))]);
     const submit=()=>{
-      const values={...f.values(),id:m.id,allowed_agents:agents.values(),full_agents:trusted?trusted.values():(m.full_agents||[])};
+      const chosen=grants.filter(g=>g.access.checked);
+      const values={...f.values(),id:m.id,allowed_agents:chosen.map(g=>g.id),
+        ...(c.start.workspace_limits?{limits:Object.fromEntries(chosen.map(g=>[g.id,g.limits()]))}:{}),
+        full_agents:chosen.filter(g=>g.full.checked&&c.start.per_agent&&allowed.some(a=>a.id===g.id&&a.full)).map(g=>g.id)};
       const summary=[values.name,values.active?roleName(values.role):t('Toegang intrekken','Revoke access'),
         ...allowed.filter(a=>values.allowed_agents.includes(a.id)).map(a=>a.name)].join(' · ');
       confirmChange(t('Toegang wijzigen','Change access'),values.active&&values.role==='member'&&values.allowed_agents.length?summary+'. '+warning(values):summary,()=>redraw({save_member:values}));

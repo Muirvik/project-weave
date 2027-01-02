@@ -38,7 +38,9 @@ struct Persona: Codable, Equatable, Sendable {
 
     /// The starter this text comes from, when nobody changed it.
     var starter: PersonaStarter? {
-        PersonaStarter.all.first { voice == $0.voiceNl || voice == $0.voiceEn }
+        PersonaStarter.all.first { starter in
+            AppLanguage.allCases.contains { starter.persona($0).voice == voice }
+        }
     }
 
     /// Text of your own, that a tap on a starter may not lose.
@@ -54,10 +56,16 @@ struct PersonaStarter: Identifiable, Sendable {
     var id: String { en }
 
     func persona(_ lang: AppLanguage) -> Persona {
-        Persona(voice: lang == .nl ? voiceNl : voiceEn, candid: candid, humor: humor, grow: true)
+        Persona(voice: L10n(lang: lang).t(voiceNl, voiceEn), candid: candid, humor: humor, grow: true)
     }
 
     static let all: [PersonaStarter] = [
+        PersonaStarter(nl: "Sparringpartner", en: "Thinking partner",
+            saysNl: "Wil je tijd besparen of leren hoe het werkt? Alleen in het tweede geval zou ik dit zelf bouwen.",
+            saysEn: "Are you saving time or learning how it works? I’d only build it myself for the second goal.",
+            voiceNl: "Denk met me mee als ik hardop nadenk. Zoek uit wat ik wil bereiken en breng een eigen idee in. Vertel waarom het past en wat we ermee inleveren. Een losse gedachte is geen besluit of opdracht. Laat mij kiezen. Als ik iets wil leren, laat me de aanwijzing zien die je op het goede spoor zette.",
+            voiceEn: "When I think aloud, explore the goal with me. Bring an idea of your own and explain why it fits and what we give up. A passing thought is neither a decision nor an instruction to act. Let me choose. When I want to learn, point out the clue that helped you find the answer.",
+            candid: true, humor: .some),
         PersonaStarter(nl: "Vakman", en: "Craftsman",
             saysNl: "Het werkt weer. De oorzaak was een volle schijf, dus ik heb ook de opruimtaak nagekeken.",
             saysEn: "It works again. The cause was a full disk, so I checked the clean-up job too.",

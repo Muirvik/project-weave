@@ -119,7 +119,7 @@ async fn page(
     uri: axum::http::Uri,
     headers: HeaderMap,
 ) -> Reply {
-    app.web.answer(&method, uri.path(), &headers)
+    app.web.serve(&method, uri.path(), &headers).await
 }
 
 fn no(status: StatusCode, why: Fault) -> Reply {
@@ -397,6 +397,9 @@ async fn upload(
         if !app.hub.member_can_chat(m, &chat) {
             return word(StatusCode::FORBIDDEN, "Not allowed.\n");
         }
+        if let Err(f) = crate::members::check_files(&app.hub, &chat) {
+            return no(StatusCode::FORBIDDEN, f);
+        }
         Some((m.id.clone(), chat.id.clone()))
     } else {
         None
@@ -431,6 +434,8 @@ fn shown(mime: &str) -> bool {
             | "audio/mpeg"
             | "audio/wav"
             | "video/mp4"
+            | "video/webm"
+            | "video/quicktime"
     ) || mime.starts_with("text/plain")
 }
 

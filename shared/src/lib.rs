@@ -145,6 +145,8 @@ data! {
         trust: Trust,
         /// In shielded mode: whether this agent may reach the local network.
         network: bool,
+        /// Missing on older clients. A save without limits preserves existing choices.
+        limits: Option<AgentLimits>,
         /// The AI account this agent uses for its brain, when chosen.
         account: Option<String>,
         /// In full mode: use the login that already exists on this computer.
@@ -681,11 +683,15 @@ data! {
     InviteMade { invite: Invite, code: String }
     BillingSettings { credits_enabled: bool, balance: u64, ask_above: u64, updated: Time }
     BillingView { settings: BillingSettings, usage: ProfileStats }
+    AgentLimits { no_files: bool, offline: bool }
+    MemberLimits { no_files: bool, offline: bool, lan: bool }
     Member {
+        limits: Option<BTreeMap<String,MemberLimits>>,
         id: String, name: String, role: String, owner: bool, at: Time,
         active: bool, allowed_agents: Vec<String>, full_agents: Vec<String>, updated: Time,
     }
     MemberEdit {
+        limits: Option<BTreeMap<String,MemberLimits>>,
         id: String, name: String, role: String, active: bool, allowed_agents: Vec<String>,
         /// Agents with full rights that this member may use all the same.
         full_agents: Vec<String>,
@@ -738,6 +744,7 @@ pub struct Start {
     pub rights: RightsMode,
     /// Each agent has its own computer, except the ones that the owner gave full rights.
     pub per_agent: bool,
+    pub workspace_limits: bool,
     /// True when Taltho runs inside Docker, so full rights do not reach the host computer.
     pub container: bool,
     /// Whether a sudo password for the real computer is stored in the vault.
@@ -856,7 +863,7 @@ impl Menu {
 /// The only agent fields a member may see. Instructions, brains, options, accounts
 /// and permission flags stay on the owner side.
 #[derive(Serialize)]
-struct PublicAgent<'a> {
+pub struct PublicAgent<'a> {
     id: &'a str,
     name: &'a str,
     color: &'a str,
@@ -866,6 +873,29 @@ struct PublicAgent<'a> {
     hat: Hat,
     role: &'a str,
     at: Time,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    limits: Option<AgentLimits>,
+}
+
+impl Agent {
+    /// A member sees only whether this chat can exchange attachments.
+    pub fn for_member(&self, files_off: bool) -> PublicAgent<'_> {
+        PublicAgent {
+            id: &self.id,
+            name: &self.name,
+            color: &self.color,
+            glow: self.glow,
+            figure: self.figure,
+            accessory: self.accessory,
+            hat: self.hat,
+            role: &self.role,
+            at: self.at,
+            limits: files_off.then_some(AgentLimits {
+                no_files: true,
+                offline: false,
+            }),
+        }
+    }
 }
 
 impl Serialize for Start {
@@ -873,12 +903,13 @@ impl Serialize for Start {
     where
         S: serde::Serializer,
     {
-        let mut st = serializer.serialize_struct("Start", 21)?;
+        let mut st = serializer.serialize_struct("Start", 22)?;
         st.serialize_field("owner", &self.owner)?;
         st.serialize_field("version", &self.version)?;
         st.serialize_field("zone", &self.zone)?;
         st.serialize_field("rights", &self.rights)?;
         st.serialize_field("per_agent", &self.per_agent)?;
+        st.serialize_field("workspace_limits", &self.workspace_limits)?;
         st.serialize_field("container", &self.container)?;
         st.serialize_field("sudo_set", &self.sudo_set)?;
         st.serialize_field("near", &self.near)?;
@@ -887,17 +918,7 @@ impl Serialize for Start {
             let public: Vec<PublicAgent<'_>> = self
                 .agents
                 .iter()
-                .map(|a| PublicAgent {
-                    id: &a.id,
-                    name: &a.name,
-                    color: &a.color,
-                    glow: a.glow,
-                    figure: a.figure,
-                    accessory: a.accessory,
-                    hat: a.hat,
-                    role: &a.role,
-                    at: a.at,
-                })
+                .map(|a| a.for_member(a.limits.as_ref().is_some_and(|l| l.no_files)))
                 .collect();
             st.serialize_field("agents", &public)?;
         } else {
@@ -1158,7 +1179,7 @@ impl Default for AgentDefaults {
             plan_before_long_tasks: true,
             steer_while_working: "steer".into(),
             include_in_commits: false,
-            speech_to_text_model: "parakeet-tdt-0.6b-v3".into(),
+            speech_to_text_model: "tinyasr".into(),
             gemini_key_set: false,
             agents: Vec::new(),
             voices: Vec::new(),

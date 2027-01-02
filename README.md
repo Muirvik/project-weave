@@ -52,6 +52,8 @@ taltho update      # bijwerken, met een back-up vooraf
 taltho uninstall   # stoppen, gegevens bewaren of alles wissen
 ```
 
+Bij **Instellingen > Updates** zie je de serverversie en na controle de beschikbare versie. De desktop-app controleert haar eigen versie apart. Op Linux toont `taltho update` na het ophalen van het pakket de huidige en de nieuwe versie, vóór de server stopt. Een vraagteken betekent dat de oude versie onbekend is. Ontbreekt een geldige doelversie, dan stopt de update.
+
 Kies bij verwijderen optie 3 en typ `WIS` om de installatiemap, interne back-ups en bijbehorende Docker-volumes te wissen. Na een eerdere verwijdering met behoud van gegevens kan dit ook vanuit de bronmap met `bash install.sh uninstall --erase-data`. Externe back-ups, het Linux-account en los geïnstalleerde software blijven staan.
 
 De back-up bevat de servergegevens, inclusief de kluissleutel. Bewaar de kopie privé. Werkmappen van afgeschermde agents staan in afzonderlijke Docker-volumes en vallen buiten deze kopie.
@@ -76,9 +78,15 @@ Je kunt ook gewoon inloggen met je naam en wachtwoord. Gekoppelde apparaten zie 
 
 - **Sub-agents:** maak onder een hoofdagent een of meer sub-agents aan (elk met een eigen, eventueel goedkoper of sneller AI-model). De hoofdagent ziet zijn sub-agents automatisch en kan ze via `start_thread` aansturen voor deeltaken; het resultaat komt terug in het gesprek.
 - **Reservemodellen:** stel per agent (en per sub-agent) een volgorde van maximaal 8 reservemodellen in (AI, account en model/denkniveau). Valt het hoofdmodel uit door een fout, limiet of storing voordat er uitvoer is, dan schakelt Taltho automatisch over naar het volgende reservemodel.
-- **Karakter:** geef elke agent bij *Agent aanpassen* een eigen stem. Kies een van de zes startkarakters of schrijf het zelf, en bepaal hoeveel humor, tegenspraak en meegroeien erbij hoort. Rechten en veiligheid veranderen er niet door.
+- **Karakter:** geef elke agent bij *Agent aanpassen* een eigen stem. Kies een van de zeven startkarakters, waaronder Sparringpartner, of schrijf het zelf, en bepaal hoeveel humor, tegenspraak en meegroeien erbij hoort. Rechten en veiligheid veranderen er niet door.
 
 Een eigen iPhone- en iPad-app staat in `ios/`, zie [Taltho op iPhone en iPad](docs/ios.md). Wil je zelf een andere app verbinden, kijk dan bij [een eigen app verbinden](docs/app.md). Agents zijn ook bereikbaar via het [AG-UI-protocol](docs/ag-ui.md) (`POST /ag-ui`, HTTP en SSE, versie 1.0).
+
+### Dicteren en voorlezen
+
+Kies de microfoon in je chat en daarna **Dicteren**. TinyASR gebruikt de taal van Taltho (Nederlands, Engels, Duits, Frans of Spaans). Spreek maximaal een minuut, stop de opname en controleer de tekst. Je zet de tekst zelf in je concept. Web en desktop hebben in een directe chat ook **Spraakgesprek**. Pas na toestemming verstuurt dat de herkende tekst naar je agent. Je kunt de praatknop vasthouden of handenvrij praten.
+
+De opname blijft op je apparaat. Voorlezen gebruikt een lokale stem. Web en desktop hebben HTTPS of localhost en microfoontoegang nodig. Bij het eerste gebruik haalt de app het taalpakket op bij je eigen Taltho-server. Op iPhone en iPad zit het al in de app.
 
 ### Pool van accounts
 
@@ -92,6 +100,16 @@ Een pool werkt voor Claude, Codex, Antigravity, OpenCode en Qwen. Een eigen ACP-
 - **Email:** koppel een postvak (IMAP en SMTP met een app-wachtwoord) om te lezen, te antwoorden en een bericht aan een agent te geven. Agents lezen niet vanzelf mee en kunnen niets versturen. Outlook en Microsoft 365 laten geen wachtwoord meer toe en werken hier niet.
 - **Menu aanpassen** staat bij het potlood onderaan de zijbalk. Sleep een knop of gebruik de pijltjestoetsen op de greep. Verberg knoppen met de schakelaars. Aanwijzen of toetsenbordfocus toont uitleg. Op iPhone en iPad houd je een knop ingedrukt voor uitleg en kies je Bewaar na het aanpassen. De indeling volgt je eigenaarsaccount op deze server. Gesprekken blijft bereikbaar.
 - **Planning, Dashboard, Marktplaats en Gebruik** staan in het menu, op het web en in de app.
+
+### Rechten per agent en per lid
+
+Kies bij **Agent aanpassen** een afgeschermde werkruimte en laat **Volledige rechten** uit. Stel daar de grenzen in. Open daarna **Leden**, kies iemand en vink de gewenste agents aan. Per gekozen agent kun je de toegang verder beperken.
+
+- **Bijlagen** regelt nieuwe bestanden in beide richtingen in de chat. Bestaande bestanden blijven bewaard. In een groepschat moeten alle deelnemende agents bijlagen toestaan.
+- **Internet** geeft de werkruimte externe netwerktoegang. Sommige AI-diensten werken zonder internet niet. Een apart ingestelde lokale modelkoppeling kan blijven werken.
+- **Thuisnetwerk** vereist internet en toestemming bij zowel de agent als het lid. Laat dit voor gewone chats uit. Bij volledige rechten werken de netwerkbeperkingen van de afgeschermde werkruimte niet.
+
+Elk lid heeft per afgeschermde agent een eigen werkruimte. Een afgeschermde agent mag een lid een bestand terugsturen in het eigen gesprek. De overige beheerfuncties van de eigenaar blijven afgeschermd. De verwerking van beeld, documenten en geluid hangt af van de gekozen AI en de software in de werkruimte. Werk server, werkruimtedienst en Docker-image samen bij.
 
 ### Veiligheid
 
@@ -144,6 +162,8 @@ taltho update      # update, with a back-up first
 taltho uninstall   # cancel, keep data or erase everything
 ```
 
+**Settings > Updates** shows the server version and, after checking, the available release. The desktop app checks its own version separately. On Linux, `taltho update` shows the installed and target versions after fetching the package, before stopping the server. A question mark means the installed version is unknown. An invalid or missing target version stops the update.
+
 Choose option 3 and type `ERASE` to remove the installation folder, internal backups and associated Docker volumes. After a keep-data uninstall, run `bash install.sh uninstall --erase-data` from the source directory. External backups, the Linux account and independently installed software remain.
 
 The backup includes server data and the vault key. Keep it private. Shielded agents have separate Docker volumes for their work folders. Back those up separately.
@@ -168,9 +188,15 @@ You can also sign in with your name and password. Settings lists the paired devi
 
 - **Sub-agents:** create one or more sub-agents under a main agent, each with its own (optionally cheaper or faster) AI model. The main agent sees its sub-agents automatically and can steer them on subtasks via `start_thread`, receiving the result back in the chat.
 - **Backup models:** configure an ordered list of up to 8 backup models (AI, account, model and effort) per agent or sub-agent. If the primary model fails before producing output due to an error, rate limit or outage, Taltho automatically fails over to the next backup model.
-- **Character:** give each agent a voice of its own under *Edit agent*. Pick one of six starters or write your own, and set how much humour, disagreement and growing along it has. It does not change permissions or safety.
+- **Character:** give each agent a voice of its own under *Edit agent*. Pick one of seven starters, including Thinking partner, or write your own, and set how much humour, disagreement and growing along it has. It does not change permissions or safety.
 
 A native iPhone and iPad app lives in `ios/`, see [Taltho on iPhone and iPad](docs/ios.md). To connect an app of your own instead, see [connecting your own app](docs/app.md). Agents are also available over the [AG-UI protocol](docs/ag-ui.md) (`POST /ag-ui`, HTTP and SSE, version 1.0).
+
+### Dictation and read-aloud
+
+Open the chat microphone and choose **Dictate**. TinyASR follows the app language (English, Dutch, German, French or Spanish). Speak for up to a minute, stop and check the transcript before inserting it into your draft. Web and desktop also offer **Voice conversation** in direct chats. With consent, hold to talk or use hands-free mode to send recognised text to the agent.
+
+Audio stays on your device. Read-aloud uses a local voice. Web and desktop require HTTPS or localhost and microphone permission. They load the selected language pack from your Taltho server on first use. iPhone and iPad bundle the models.
 
 ### Pool of accounts
 
@@ -184,6 +210,16 @@ A pool works for Claude, Codex, Antigravity, OpenCode and Qwen. Your own ACP pro
 - **Email:** connect a mailbox (IMAP and SMTP with an app password) to read, to answer and to hand a message to an agent. Agents do not read along and cannot send anything. Outlook and Microsoft 365 no longer accept a password and do not work here.
 - **Arrange the menu** using the pencil at the foot of the sidebar. Drag a button or focus its handle and use the arrow keys. Use the switches to hide buttons. Hover or focus to see details. On iPhone and iPad, press and hold for details and tap Save after editing. Your layout follows your owner account on this server. Chats stays available.
 - **Schedule, Dashboard, Marketplace and Usage** are in the menu, on the web and in the app.
+
+### Permissions for each agent and member
+
+In **Edit agent**, keep **Full rights** off and choose what the isolated workspace can do. Under **Members**, select a person and enable the agents they may use. Each selected agent has its own switches for that member.
+
+- **Attachments** controls new files in both directions. Existing files are kept. Every agent in a group chat must allow attachments.
+- **Internet** gives the workspace external network access. Some providers need this to answer. A separately configured local model connection can still work.
+- **Local network** requires internet plus permission for both the agent and the member. Leave this off for ordinary chats. Workspace network restrictions do not apply to agents running with full rights.
+
+Each member gets a separate workspace for each isolated agent. The agent can return files to that member in the same chat. Owner management tools stay private. Media and document support depends on the provider and software in the workspace. Update the server, workspace service and Docker image together.
 
 ### Safety
 
@@ -214,6 +250,10 @@ The desktop app is a separate crate in `desktop`. On Arch and CachyOS, name the 
 ## License
 
 [MIT](LICENSE)
+
+## Speech assets
+
+The shared files in [TinyASR](ios/Taltho/TinyASR/) add about 139 MB to the server and app packages. The [runtime](https://github.com/dkaraush/tinyasr) and [Telegram Messenger models](https://huggingface.co/TelegramMessenger/TinyASR) are distributed under Apache 2.0. Silero VAD uses the MIT licence. See the bundled notices and licences. Build from the complete source tree. Run `sh packaging/check-speech.sh` after building the web app.
 
 ## Ready-made agents
 

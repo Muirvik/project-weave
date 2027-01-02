@@ -1,3 +1,4 @@
+import {canDictate,localSpeech} from './dictation.js';
 import {t,el,div,actions,button,note,ask,privateDisplay} from './ui.js';
 
 import {conversation,share} from './sessions.js';
@@ -39,13 +40,11 @@ function modal(owner,title){
   box.showModal();
   return {box,say,show};
 }
-const recognition=()=>window.SpeechRecognition||window.webkitSpeechRecognition;
 function dictate(owner){
   const area=composer()?.querySelector('textarea');
   if(!area)return;
   const {box,show,say}=modal(owner,t('Dicteren','Dictate'));
-  const api=recognition();
-  if(!api){
+  if(!canDictate()){
     show(note(t('Je browser ondersteunt geen spraakherkenning. Gebruik de microfoon van je toetsenbord.','Speech recognition is unavailable. Use the microphone on your keyboard.')));
     return;
   }
@@ -57,13 +56,14 @@ function dictate(owner){
     box.close();queueMicrotask(()=>area.focus());
   },'main');
   const stop=button(t('Stop opname','Stop recording'),()=>session?.stop());
+  const engine=localSpeech();
   let session;
   const reset=()=>{
     session=null;start.disabled=false;stop.disabled=true;transcript.readOnly=false;
     add.disabled=!transcript.value.trim();
   };
   const cancel=()=>{
-    const old=session;reset();old?.abort();
+    reset();engine.dispose();
     document.removeEventListener('visibilitychange',visibility);
     if(capture===cancel)capture=null;
   };
@@ -75,22 +75,29 @@ function dictate(owner){
     if(session)return;
     const prefix=transcript.value.trim();
     try{
-      const r=session=new api();
-      r.lang=t('nl-NL','en-GB');r.interimResults=false;r.continuous=false;
       start.disabled=true;stop.disabled=false;transcript.readOnly=true;add.disabled=true;
-      r.onresult=e=>{
-        if(session!==r||!box.open)return;
-        transcript.value=[prefix,...Array.from(e.results,x=>x[0].transcript)].filter(Boolean).join(' ');
-        say(t('Controleer de tekst.','Check the transcript.'));
-      };
-      r.onend=()=>{if(session===r){reset();if(!transcript.value)say(t('Geen tekst herkend.','No speech detected.'))}};
-      r.onerror=()=>{if(session===r){reset();say(t('Spraakherkenning mislukt. Controleer je microfoon en toestemming.','Recognition failed. Check your microphone and permissions.'))}};
-      r.start();say(t('Ik luister.','Listening.'));
+      say(t('Microfoon starten','Start microphone'));
+      session=engine.record({
+        mode:'dictate',
+        started:()=>say(t('Ik luister.','Listening.')),
+        processing:()=>{stop.disabled=true;say(t('Verwerken','Processing'))},
+        done:text=>{
+          if(!box.open)return;
+          transcript.value=[prefix,text].filter(Boolean).join(' ');
+          reset();
+          say(text?t('Controleer de tekst.','Check the transcript.'):t('Geen tekst herkend.','No speech detected.'));
+        },
+        failed:model=>{
+          reset();
+          say(model?t('TinyASR kon de opname niet verwerken.','TinyASR could not process the recording.'):
+            t('Spraakherkenning mislukt. Controleer je microfoon en toestemming.','Recognition failed. Check your microphone and permissions.'));
+        }
+      });
     }catch{reset();say(t('Opnemen mislukt.','Recording failed.'))}
   };
   transcript.oninput=()=>add.disabled=!transcript.value.trim();
   reset();
-  show(note(t('Je browser kan audio naar zijn spraakdienst sturen. Start alleen als je dat wilt. Controleer de tekst voordat je hem in je concept zet.','Your browser may send audio to its speech service. Start only if you agree. Review the transcript before inserting it into your draft.')),actions(start,stop),transcript,add);
+  show(note(t('TinyASR herkent spraak op dit apparaat in de taal van de app. Spreek maximaal één minuut en controleer de tekst.','TinyASR recognises speech on this device in the app language. Speak for up to one minute and check the text.')),actions(start,stop),transcript,add);
 }
 function listen(owner){
   const article=[...document.querySelectorAll('.theirs[data-agent]')].reverse().find(a=>a.querySelector('.body > .md'));
@@ -148,6 +155,7 @@ async function reference(owner){
 }
 function screen(owner){
   const form=composer(),picker=form?.querySelector('input[type=file]');
+  if(picker?.disabled){const {say}=modal(owner,t('Scherm delen','Share screen'));say(t('Bijlagen staan uit voor deze chat.','Attachments are disabled for this chat.'));return}
   if(!picker||settings?.external_desktop.access==='nobody'||!settings)return;
   const {box,show,say}=modal(owner,t('Scherm delen','Share screen'));
   const video=el('video',{autoplay:true,muted:true,playsInline:true,hidden:true});

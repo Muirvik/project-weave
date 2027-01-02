@@ -195,8 +195,7 @@ private struct Fact: View {
             Text(name).font(.footnote).foregroundStyle(TalthoPalette.faint)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(TalthoPalette.raised, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(12)
         .accessibilityElement(children: .combine)
     }
 }
@@ -204,9 +203,11 @@ private struct Fact: View {
 private struct Facts: View {
     let list: [(String, String)]
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 10)], spacing: 10) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 136), spacing: 0, alignment: .topLeading)], spacing: 0) {
             ForEach(list, id: \.1) { Fact(value: $0.0, name: $0.1) }
         }
+        .padding(4)
+        .background(TalthoPalette.raised, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .listRowBackground(Color.clear)
         .listRowInsets(EdgeInsets())
         .listRowSeparator(.hidden)
@@ -232,7 +233,7 @@ struct DashboardView: View {
         let next = store.routines.filter { $0.on && $0.next != nil }.sorted { ($0.next ?? 0) < ($1.next ?? 0) }.prefix(5)
         let recent = store.chats.filter { !$0.last.isEmpty && !$0.archived }.sorted { $0.at > $1.at }.prefix(5)
         List {
-            Facts(list: [("\(store.agents.count)", "agents"), ("\(busy.count)", l.t("nu bezig", "working now")),
+            Facts(list: [("\(store.agents.count)", l.t("Agents", "Agents")), ("\(busy.count)", l.t("nu bezig", "working now")),
                          ("\(store.chats.reduce(0) { $0 + Int($1.unread) })", l.t("ongelezen", "unread")),
                          ("\(store.questions.count + waits.count)", l.t("wacht op jou", "waiting for you"))])
             Section(l.t("Wacht op jou", "Waiting for you")) {

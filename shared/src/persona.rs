@@ -15,9 +15,9 @@ pub struct Starter {
 }
 
 impl Starter {
-    pub fn persona(&self, dutch: bool) -> Persona {
+    pub fn persona(&self, translate: fn(&'static str, &'static str) -> &'static str) -> Persona {
         Persona {
-            voice: if dutch { self.voice_nl } else { self.voice_en }.into(),
+            voice: translate(self.voice_nl, self.voice_en).into(),
             candid: self.candid,
             humor: self.humor,
             grow: true,
@@ -25,7 +25,17 @@ impl Starter {
     }
 }
 
-pub const STARTERS: [Starter; 6] = [
+pub const STARTERS: [Starter; 7] = [
+    Starter {
+        nl: "Sparringpartner",
+        en: "Thinking partner",
+        says_nl: "Wil je tijd besparen of leren hoe het werkt? Alleen in het tweede geval zou ik dit zelf bouwen.",
+        says_en: "Are you saving time or learning how it works? I’d only build it myself for the second goal.",
+        voice_nl: "Denk met me mee als ik hardop nadenk. Zoek uit wat ik wil bereiken en breng een eigen idee in. Vertel waarom het past en wat we ermee inleveren. Een losse gedachte is geen besluit of opdracht. Laat mij kiezen. Als ik iets wil leren, laat me de aanwijzing zien die je op het goede spoor zette.",
+        voice_en: "When I think aloud, explore the goal with me. Bring an idea of your own and explain why it fits and what we give up. A passing thought is neither a decision nor an instruction to act. Let me choose. When I want to learn, point out the clue that helped you find the answer.",
+        candid: true,
+        humor: Humor::Some,
+    },
     Starter {
         nl: "Vakman",
         en: "Craftsman",

@@ -121,10 +121,9 @@ function defaults(c){
     ],save),
     editor(t('Gedrag','Behaviour'),d,[note(t('Deze instructies gelden voor alle agents, tenzij je hieronder afwijkt.','These instructions apply to all agents unless overridden below.')),...policies,
       yes('include_in_commits','Taltho vermelden in commits','Credit Taltho in commits',t('Voegt Taltho als co-auteur toe wanneer een agent git-commits maakt.','Adds Taltho as co-author when an agent creates git commits.'))],save),
-    editor(t('Spraak naar tekst','Speech to text'),d,[
-      speechInfo(),note(t('Dicteren gebruikt de browser. Dit model is voor de server.','Dictation uses your browser. This model is for the server.')),['speech_to_text_model',t('Model','Model')]
-    ],save),
-    section('Gemini Live',note(t('Optionele API-sleutel voor experimentele live spraak via Gemini. Zonder sleutel werkt dicteren gewoon via je browser.','Optional API key for experimental Gemini Live voice. Without a key, dictation still works through your browser.')),form(d.gemini_key_set?t('Sleutel vervangen','Replace key'):saveLabel,async()=>{
+    section(t('Spraak naar tekst','Speech to text'),
+      note(t('TinyASR herkent spraak op dit apparaat in de taal van de app.','TinyASR recognises speech on this device in the app language.')),speechInfo()),
+    section('Gemini Live',note(t('Optionele API-sleutel voor experimentele live spraak via Gemini. TinyASR werkt zonder sleutel.','Optional API key for experimental Gemini Live voice. TinyASR works without a key.')),form(d.gemini_key_set?t('Sleutel vervangen','Replace key'):saveLabel,async()=>{
       await c.write({set_gemini_live_key:{key:key.value}},true);key.value='';
     },row(t('API-sleutel','API key'),key,d.gemini_key_set?t('Opgeslagen','Saved'):t('Niet ingesteld','Not set'))),
       d.gemini_key_set?button(remove,()=>confirmChange(remove,t('Gemini-sleutel verwijderen?','Remove Gemini key?'),()=>c.write('clear_gemini_live_key',true)),'danger'):null),

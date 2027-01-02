@@ -349,8 +349,8 @@ struct AgentEditorView: View {
                     Toggle(isOn: $agent.full) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(l.t("Volledige rechten", "Full rights"))
-                            Text(l.t("Uit: deze agent werkt in een eigen computer, met internet. Aan: hij werkt rechtstreeks op deze computer en kan je bestanden en programma's gebruiken.",
-                                     "Off: this agent works in its own computer, with internet. On: it works directly on this computer and can use your files and programs."))
+                            Text(l.t("Uit geeft de agent een eigen werkruimte. Aan geeft toegang tot bestanden en programma’s op de server.",
+                                     "Off gives the agent a separate workspace. On grants access to files and programs on the server."))
                                 .font(.caption)
                                 .foregroundStyle(TalthoPalette.faint)
                         }
@@ -384,17 +384,29 @@ struct AgentEditorView: View {
                 }
                 .tint(TalthoPalette.accentFill)
 
-                if store.serverRights == .shielded || (store.serverPerAgent && !agent.full) {
-                    Toggle(isOn: $agent.network) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(l.t("Eigen netwerk open", "Own network open"))
-                            Text(l.t("Standaard dicht: alleen internet. Open geeft toegang tot je lokale netwerk.",
-                                     "Closed by default: internet only. Open gives access to your local network."))
-                                .font(.caption)
-                                .foregroundStyle(TalthoPalette.faint)
+                if store.serverWorkspaceLimits {
+                    Toggle(isOn: Binding(get: { !(agent.limits?.no_files ?? false) }, set: { on in var v = agent.limits ?? AgentLimits(); v.no_files = !on; agent.limits = v })) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(l.t("Bijlagen", "Attachments"))
+                            Text(l.t("Foto’s, video’s, GIF’s en bestanden delen in de chat. Eerdere bestanden blijven bewaard.", "Share photos, videos, GIFs and files in chat. Existing files are kept.")).font(.caption).foregroundStyle(TalthoPalette.faint)
                         }
+                    }.tint(TalthoPalette.accentFill)
+                }
+                if store.serverRights == .shielded || (store.serverPerAgent && !agent.full) {
+                    if store.serverWorkspaceLimits {
+                        Toggle(isOn: Binding(get: { !(agent.limits?.offline ?? false) }, set: { on in var v = agent.limits ?? AgentLimits(); v.offline = !on; agent.limits = v; if !on { agent.network = false } })) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(l.t("Internet", "Internet"))
+                                Text(l.t("Geeft de werkruimte internet. Zonder internet werken sommige AI-diensten niet.", "Connect the workspace to the internet. Some AI services need this to work.")).font(.caption).foregroundStyle(TalthoPalette.faint)
+                            }
+                        }.tint(TalthoPalette.accentFill)
                     }
-                    .tint(TalthoPalette.accentFill)
+                    Toggle(isOn: $agent.network) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(l.t("Thuisnetwerk", "Local network"))
+                            Text(l.t("Geeft ook toegang tot apparaten op je netwerk. Laat dit normaal uit.", "Also allow access to devices on your network. Usually best left off.")).font(.caption).foregroundStyle(TalthoPalette.faint)
+                        }
+                    }.disabled(agent.limits?.offline == true).tint(TalthoPalette.accentFill)
                 }
             }
             .listRowBackground(TalthoPalette.raised)

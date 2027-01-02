@@ -40,11 +40,24 @@ impl tokio::io::AsyncRead for ChannelRead {
     }
 }
 
-pub async fn prepare(_hub: &Hub, _agent: &str, _network: bool) -> Result<(), String> {
+pub async fn pause(_config: &Config, _agent: &str) -> Result<(), String> {
+    Err(NO.into())
+}
+pub async fn prepare(
+    _hub: &Hub,
+    _agent: &str,
+    _network: bool,
+    _offline: bool,
+) -> Result<(), String> {
     Err(NO.into())
 }
 
-pub async fn restart(_config: &Config, _agent: &str, _network: bool) -> Result<(), String> {
+pub async fn restart(
+    _config: &Config,
+    _agent: &str,
+    _network: bool,
+    _offline: bool,
+) -> Result<(), String> {
     Err(NO.into())
 }
 

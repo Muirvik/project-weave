@@ -1230,6 +1230,8 @@ enum ServerWords {
     static func plain(_ text: String, _ l: L10n) -> String {
         if text.hasPrefix("#") { return TalthoHelpers.routingNotice(text, l: l) }
         switch text {
+        case "Attachments are disabled for this chat.": return l.t("Bijlagen staan uit voor deze chat.", "Attachments are disabled for this chat.")
+        case "Could not stop the workspace.": return l.t("De werkruimte kon niet worden gestopt.", "Could not stop the workspace.")
         case "the program stopped": return l.t("Het programma is gestopt.", text)
         case "the upload stopped halfway": return l.t("Het versturen van het bestand stopte halverwege.", text)
         case "the upload was too slow": return l.t("Het versturen van het bestand ging te langzaam.", text)
