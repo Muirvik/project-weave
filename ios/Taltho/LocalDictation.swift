@@ -65,9 +65,10 @@ final class MicrophoneBuffer: @unchecked Sendable {
         lock.lock()
         let input = samples
         lock.unlock()
+        guard !input.isEmpty, rate > 0 else { return [] }
         let scale = rate / 16000
         return (0..<min(960000, Int(Double(input.count) / scale))).map { i in
-            let a = Int(Double(i) * scale)
+            let a = min(input.count - 1, Int(Double(i) * scale))
             let b = min(input.count, max(a + 1, Int(Double(i + 1) * scale)))
             return input[a..<b].reduce(0, +) / Float(b - a)
         }

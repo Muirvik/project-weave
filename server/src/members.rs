@@ -332,11 +332,13 @@ pub async fn save(hub: &Arc<Hub>, device: &str, edit: MemberEdit) -> Result<Memb
     r.public.name = name;
     r.public.role = edit.role;
     r.public.active = edit.active;
-    r.public.full_agents = edit
-        .full_agents
-        .into_iter()
-        .filter(|a| allowed.contains(a))
-        .collect();
+    let mut full_agents = Vec::new();
+    for a in edit.full_agents {
+        if allowed.contains(&a) && !full_agents.contains(&a) {
+            full_agents.push(a);
+        }
+    }
+    r.public.full_agents = full_agents;
     let mut limits = edit
         .limits
         .or_else(|| old.limits.clone())
@@ -378,13 +380,11 @@ pub async fn save(hub: &Arc<Hub>, device: &str, edit: MemberEdit) -> Result<Memb
             }
             if (before.lan != after.lan || before.offline != after.offline || revoked)
                 && hub.rights_of(&a.id)? == RightsMode::Shielded
-            {
-                if let Err(e) =
+                && let Err(e) =
                     crate::boxes::pause(&hub.config, &hub.member_box_key(&old.id, &a.id)).await
-                {
-                    // Revoking sockets and copied logins must still run if the box service failed.
-                    pause_error = Some(Fault::Other(e));
-                }
+            {
+                // Revoking sockets and copied logins must still run if the box service failed.
+                pause_error = Some(Fault::Other(e));
             }
         }
     }
@@ -529,7 +529,9 @@ pub async fn create_from_invite(
     password: String,
 ) -> Result<Member, Fault> {
     let name = check_name(name)?;
-    let password = password.clone();
+    if duplicate_name(hub, &name, None)? {
+        return Err(Fault::Other("that member name is already in use".into()));
+    }
     let hash = crate::auth::hash(password).await?;
     if duplicate_name(hub, &name, None)? {
         return Err(Fault::Other("that member name is already in use".into()));

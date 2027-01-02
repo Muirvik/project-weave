@@ -250,7 +250,7 @@ pub fn PushSettings() -> impl IntoView {
                             <span>{t("Meldingen op dit toestel", "Notifications on this device")}<small>{move || if enabled() { t("Je krijgt meldingen van Taltho op dit toestel.", "You get notifications from Taltho on this device.") } else { t("Uit: je krijgt geen meldingen op dit toestel.", "Off: you get no notifications on this device.") }}</small></span>
                             <input type="checkbox" role="switch" prop:checked=enabled on:change=change_enabled />
                         </label>
-                        <div class="row">
+                        <div class="row end">
                             <button type="button" disabled=move || testing.get() || !enabled() on:click=move |_| send_test()>
                                 {move || if testing.get() { t("Bezig...", "Sending...") } else { t("Testmelding sturen", "Send test notification") }}
                             </button>
@@ -267,7 +267,7 @@ pub fn PushSettings() -> impl IntoView {
                         } else {
                             format!("{} {}", t("Meldingen zijn nog niet ingesteld:", "Notifications are not set up yet:"), words::fault(&Fault::Other(w.push.with(|p| p.problem.clone()))))
                         }}</p>
-                        <div class="row">
+                        <div class="row end">
                             <button type="button" class="main" disabled=move || !can() on:click=move |_| enable()>
                                 {move || if busy.get() { t("Bezig...", "Working...") } else { t("Meldingen aanzetten", "Turn on notifications") }}
                             </button>

@@ -148,7 +148,11 @@ export function fields(obj,defs){
     }else c=input(title,v,{type:type||'text',...extra});
     c.name=key;
     controls.push([key,get||(()=>c.value.trim())]);
-    return type==='area'||type==='lines'?el('label',{class:'field'},title,c,help?note(help):null):row(title,c,help);
+    return type==='area'||type==='lines'
+      ?el('label',{class:'field'},title,c,help?note(help):null)
+      :type==='bool'
+        ?el('label',{class:'set-row member-toggle'},el('span',{class:'set-label'},el('b',{},title),help?el('span',{class:'hint'},help):null),c)
+        :row(title,c,help);
   });
   return {rows,values:()=>Object.fromEntries(controls.map(([k,get])=>[k,get()]))};
 }

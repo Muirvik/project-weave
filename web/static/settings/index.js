@@ -117,7 +117,7 @@ class Settings extends HTMLElement {
       ctx.busy=true;
       try{
         const result=await ask(message);
-        if(message.save_acp_agent||message.delete_acp_agent||message.save_agent_defaults){
+        if(message==='settings'||message.save_acp_agent||message.delete_acp_agent||message.save_agent_defaults||message.save_member||message.delete_member){
           ctx.start=(await ask('start')).start;
         }
         if(!this.isConnected)return result;

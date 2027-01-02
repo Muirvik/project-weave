@@ -17,7 +17,7 @@ use tauri::AppHandle;
 const RELEASE_URL: &str = "https://api.github.com/repos/Muirvik/taltho/releases/latest";
 const MAX_MANIFEST: u64 = 512 * 1024;
 const MAX_SUMS: u64 = 64 * 1024;
-const MAX_PACKAGE: u64 = 256 * 1024 * 1024;
+const MAX_PACKAGE: u64 = 512 * 1024 * 1024;
 
 /// The state that the desktop shell pushes to the Updates page.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]

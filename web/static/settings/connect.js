@@ -145,12 +145,21 @@ export function updates(c){
       status.setAttribute('role',desktopUpdateState?.phase==='error'?'alert':'status');
       trigger.disabled=updateBusy(desktopUpdateState);
     };
+    let checkTimer=0;
     trigger.onclick=()=>{
+      clearTimeout(checkTimer);
       desktopUpdateState={phase:'checking'};
       paint(desktopUpdateState);
+      checkTimer=setTimeout(()=>{
+        if(desktopUpdateState?.phase==='checking'){
+          desktopUpdateState={phase:'error',detail:t('Geen reactie van de desktop-app.','No response from the desktop app.')};
+          paint(desktopUpdateState);
+        }
+      },20000);
       location.href='https://taltho-notify.invalid/update';
     };
     const listener=st=>{
+      clearTimeout(checkTimer);
       if(!status.isConnected){desktopUpdateListeners.delete(listener);return}
       paint(st);
     };
@@ -160,7 +169,7 @@ export function updates(c){
   const help=desktop
     ?(selfUpdate
       ?t('De desktop-app controleert de nieuwste versie op GitHub, downloadt het pakket, controleert de SHA-256-checksum en installeert de update. Je gegevens en gesprekken blijven staan.','The desktop app checks the latest version on GitHub, downloads the package, verifies the SHA-256 checksum and installs the update. Your data and chats stay.')
-      :t('Automatisch bijwerken kan alleen in de officiele Arch/CachyOS-pakketinstallatie. Werk deze kopie anders bij via de releasepagina.','Automatic updates are only available in the official Arch/CachyOS package installation. Update this copy manually through the release page instead.'))
+      :t('Automatisch bijwerken is alleen beschikbaar in officiële pakketinstallaties. Werk deze kopie anders bij via de releasepagina.','Automatic updates are only available in official package installations. Update this copy manually through the release page instead.'))
     :t('De server vraagt versiegegevens op bij de ingestelde bron, standaard GitHub. Alleen de host kan installeren.','The server contacts its configured release source, GitHub by default. Installation is managed on the host.');
   const server=versionLine(t('Serverversie','Server version'),u.current_version,latest&&u.update_available?latest:'');
   const notes=!u.check_error&&safeUrl(u.release_url)?el('a',{href:u.release_url,target:'_blank',rel:'noreferrer noopener',referrerPolicy:'no-referrer'},t('Versie-informatie','Release notes')):null;
@@ -169,7 +178,7 @@ export function updates(c){
       progress,status,trigger,note(help)):null,
     div('release-block',server,
       latest&&!u.update_available?note(t('Geen nieuwere versie','No newer version')+' · '+latest):null,
-      u.check_error?el('p',{class:'bad',role:'alert'},u.check_error):null,
+      u.check_error?el('p',{class:'bad',role:'alert'},updateNote(u)):null,
       u.checked_at?note(t('Laatst gecontroleerd','Last checked')+' · '+date(u.checked_at)):null,
       actions(check,notes),
       latest&&u.update_available?el('code',{},'taltho update'):null,

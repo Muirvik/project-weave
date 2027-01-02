@@ -768,7 +768,7 @@ fn Composer(
     view! {
         <form class="composer" class:over=over data-chat=move || id.get_value() data-direct=move || if chat.with(|c| c.kind == ChatKind::Direct) { "true" } else { "false" } data-agent=move || chat.with(|c| c.members.first().cloned().unwrap_or_default())
             on:submit=move |e| { e.prevent_default(); send() }
-            on:dragover=move |e| { e.prevent_default(); over.set(true) }
+            on:dragover=move |e| { e.prevent_default(); if !files_off.get_untracked() { over.set(true); } }
             on:dragleave=move |_| over.set(false)
             on:drop=move |e| { e.prevent_default(); over.set(false); add(e.data_transfer().and_then(|d| d.files())) }
         >

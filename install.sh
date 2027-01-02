@@ -890,7 +890,7 @@ move_in() (
       "No ha cambiado nada."
   PROJECT=${TALTHO_PROJECT:-taltho} OLD_TAG="" NET=""
   check_project
-  NEW_TAG=0.10.1-$(date +%Y%m%d%H%M%S%N)
+  NEW_TAG=0.10.2-$(date +%Y%m%d%H%M%S%N)
   if [ "$RIGHTS" = shielded ] || [ "$REACH" = domain ]; then need_docker; fi
   [ "${DOCKER[0]:-}" != sudo ] || lift=(sudo)
   if [ "$RIGHTS" = shielded ] && [ -n "$({ "${DOCKER[@]}" ps -aq --filter "label=com.docker.compose.project=$PROJECT"
@@ -903,6 +903,8 @@ move_in() (
   if [ "$RIGHTS" = shielded ] && [ -n "$old_net" ]; then NET=$(free_net); fi
   check_room
   fetch
+  local target; target=$(package_version "$BASE/app.new") || target=""
+  if [ -n "$target" ]; then NEW_TAG=$target-${NEW_TAG##*-}; fi
   if [ "$RIGHTS" = shielded ]; then images; fi
 
   head_ "Je gegevens overzetten" "Moving your data over" \
@@ -1177,7 +1179,7 @@ install() {
       "Arrêté avant l’installation." \
       "Detenido antes de la instalación."; return 0; }
   fi
-  NEW_TAG=0.10.1-$(date +%Y%m%d%H%M%S%N)
+  NEW_TAG=0.10.2-$(date +%Y%m%d%H%M%S%N)
   if [ "$RIGHTS" = shielded ] || [ "$REACH" = domain ]; then need_docker; fi
   if [ "$RIGHTS" = shielded ] || [ "$REACH" = domain ]; then
     local existing volumes
@@ -1206,6 +1208,8 @@ install() {
   check_room
 
   fetch
+  local target; target=$(package_version "$BASE/app.new") || target=""
+  if [ -n "$target" ]; then NEW_TAG=$target-${NEW_TAG##*-}; fi
   if [ "$RIGHTS" = shielded ]; then images; fi
   swap_in
   TAG=$NEW_TAG
@@ -1311,7 +1315,7 @@ package_version() {
 update() (
   local before=$TAG older=$OLD_TAG swapping=0 started=0 copies current target
   current=$(package_version "$BASE/app") || current='?'
-  NEW_TAG=0.10.1-$(date +%Y%m%d%H%M%S%N)
+  NEW_TAG=0.10.2-$(date +%Y%m%d%H%M%S%N)
   fetch
   target=$(package_version "$BASE/app.new") || die "Doelversie onbekend. Update gestopt." "Unknown target version. Update stopped." \
       "Zielversion unbekannt. Update gestoppt." \

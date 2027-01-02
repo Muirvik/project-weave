@@ -221,7 +221,7 @@ impl Config {
         }
         if let Some(raw) = &c.updates.url {
             let raw = raw.trim();
-            if raw.is_empty() && raw.is_empty() {
+            if raw.is_empty() {
                 c.updates.url = None;
             } else {
                 let url = url::Url::parse(raw)

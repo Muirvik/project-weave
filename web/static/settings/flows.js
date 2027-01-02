@@ -173,7 +173,7 @@ export async function marketplace(c){
   const names=new Set(c.start.agents.map(a=>a.name.toLowerCase()));
   return [section(t('Kant-en-klare agents','Ready-made agents'),note(t('Met instructies, skills en routines. De teksten zijn Engels. Lees ze voordat je een agent toevoegt.','With instructions, skills and routines. The texts are in English. Read them before you add an agent.')),
       ready.map(o=>offered(o,names,brain)),
-      actions(link(t('Uit de catalogus van Hermes Agent (MIT)','From the Hermes Agent catalog (MIT)'),'https://hermesagent.com/marketplace?kind=agents'))),
+      actions(el('a',{class:'button',href:'https://hermesagent.com/marketplace?kind=agents',target:'_blank',rel:'noopener noreferrer',referrerPolicy:'no-referrer'},t('Uit de catalogus van Hermes Agent (MIT)','From the Hermes Agent catalog (MIT)')))),
     section(t('Eenvoudige agents','Simple agents'),people.map(p=>row(p.name,brain?button(t('Toevoegen','Add'),async()=>{
       const {agent:a}=await ask({save_agent:{name:p.name,role:p.role,color:p.color,accessory:p.accessory,instructions:p.instructions,brain,trust:'ask'}});
       go('/agent/'+encodeURIComponent(a.id));

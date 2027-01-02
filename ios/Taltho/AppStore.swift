@@ -345,6 +345,8 @@ final class AppStore: ObservableObject {
         serverVersion = ""
         serverZone = ""
         serverRights = .shielded
+        serverPerAgent = false
+        serverWorkspaceLimits = false
         serverContainer = false
         sudoSet = false
         nearAddress = ""

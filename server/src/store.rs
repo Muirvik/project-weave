@@ -366,6 +366,7 @@ impl Store {
         )?;
         t.execute("DELETE FROM message WHERE chat = ?1", [id])?;
         t.execute("DELETE FROM session WHERE chat = ?1", [id])?;
+        t.execute("DELETE FROM push_mute WHERE chat = ?1", [id])?;
         for what in ["pool_seat", "cost_at"] {
             let from = format!("{what}:{id}:");
             t.execute(
@@ -1138,6 +1139,16 @@ impl Store {
             })
             .optional()
             .map(|s| s.map(|s| s as u64))
+    }
+
+    pub fn file_meta(&self, id: &str) -> R<Option<(u64, String, String)>> {
+        self.db()
+            .query_row(
+                "SELECT size, COALESCE(name, ''), COALESCE(mime, '') FROM file WHERE id = ?1",
+                [id],
+                |r| Ok((r.get::<_, i64>(0)? as u64, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
     }
 
     pub fn all_files(&self) -> R<Vec<FileRow>> {

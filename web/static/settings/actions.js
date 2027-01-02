@@ -1,4 +1,4 @@
-import {t,el,toggle,ask,div,note,section,actions,row,date,input,button,form,group,fields,editor,selector,names,filtered,confirmChange,saveLabel,remove,empty,report,link,download} from './ui.js';
+import {t,el,toggle,ask,div,note,section,actions,row,date,input,button,form,group,fields,editor,selector,names,filtered,confirmChange,saveLabel,remove,empty,report,link,download,privateDisplay} from './ui.js';
 
 const roles=[['viewer',t('Alleen lezen','Read only')],['member',t('Chatten','Chat')]];
 const roleName=id=>roles.find(x=>x[0]===id)?.[1]||id;
@@ -11,10 +11,32 @@ function inviteCode(c,issued){
   const dialog=el('dialog',{class:'set-confirm','aria-label':title});
   const code=input(title,issued.code,{type:'password',readOnly:true,spellcheck:false});
   const message=el('p',{role:'status'});
-  const close=()=>{code.value='';dialog.close();dialog.remove()};
-  const reveal=button(t('Tonen','Show'),()=>{
-    code.type=code.type==='password'?'text':'password';
-    reveal.textContent=code.type==='password'?t('Tonen','Show'):t('Verbergen','Hide');
+  let unlock=null;
+  const hide=()=>{
+    code.type='password';
+    reveal.textContent=t('Tonen','Show');
+    unlock?.();unlock=null;
+  };
+  const close=()=>{
+    hide();
+    code.value='';
+    document.removeEventListener('visibilitychange',onHide);
+    removeEventListener('pagehide',close);
+    removeEventListener('taltho-disconnected',close);
+    dialog.close();dialog.remove();
+  };
+  const onHide=()=>{if(document.hidden)close()};
+  const reveal=button(t('Tonen','Show'),async()=>{
+    if(code.type==='password'){
+      const release=await privateDisplay();
+      if(!dialog.open){release?.();return}
+      if(!release){message.textContent=t('Sluit de code of schermdeling in het andere tabblad.','Close the code or share in the other tab.');return}
+      unlock=release;
+      code.type='text';
+      reveal.textContent=t('Verbergen','Hide');
+    }else{
+      hide();
+    }
   });
   const copy=button(t('Code kopiëren','Copy code'),async()=>{
     try{await navigator.clipboard.writeText(code.value);message.textContent=t('Gekopieerd. Deel de code privé.','Copied. Share the code privately.')}
@@ -24,6 +46,9 @@ function inviteCode(c,issued){
     note(t('Alleen nu beschikbaar. Deel de code privé. De ontvanger kiest op het inlogscherm Uitnodiging gebruiken. Wijs daarna agents toe bij Leden.','Available once. Share privately. The recipient selects Use an invitation at sign-in. Then grant agent access under Members.')),
     code,actions(reveal,copy),message,button(t('Sluiten','Close'),close));
   dialog.oncancel=close;
+  document.addEventListener('visibilitychange',onHide);
+  addEventListener('pagehide',close);
+  addEventListener('taltho-disconnected',close);
   document.querySelector('taltho-settings').append(dialog);
   dialog.showModal();
 }
@@ -68,15 +93,20 @@ export function members(c){
       const lan=make(t("Thuisnetwerk", "Local network"),!!saved.lan,!a.network);
       const full=make(t('Ook met volledige rechten','Also with full rights'),m.full_agents?.includes(a.id));
       const off=t("Uitgeschakeld bij de agent.", "Disabled for the agent.");
+      const lanDefaultHelp=t("Geeft ook toegang tot apparaten op je netwerk. Laat dit normaal uit.", "Also allow access to devices on your network. Usually best left off.");
+      const lanNetOffHelp=t("Schakel eerst Internet in.", "Turn on Internet first.");
+      const lanRow=shielded&&c.start.workspace_limits?switchRow(t("Thuisnetwerk", "Local network"),lan,a.network?lanDefaultHelp:off):null;
+      const lanHint=lanRow?.querySelector('.hint');
       const options=div('set-list',
         c.start.workspace_limits && switchRow(t("Bijlagen", "Attachments"),files,files.disabled?off:t("Foto’s, video’s, GIF’s en bestanden delen in de chat. Eerdere bestanden blijven bewaard.", "Share photos, videos, GIFs and files in chat. Existing files are kept.")),
-        shielded?(c.start.workspace_limits?[switchRow(t("Internet", "Internet"),net,net.disabled?off:t("Geeft de werkruimte internet. Zonder internet werken sommige AI-diensten niet.", "Connect the workspace to the internet. Some AI services need this to work.")),switchRow(t("Thuisnetwerk", "Local network"),lan,a.network?t("Geeft ook toegang tot apparaten op je netwerk. Laat dit normaal uit.", "Also allow access to devices on your network. Usually best left off."):off)]:null):
+        shielded?(c.start.workspace_limits?[switchRow(t("Internet", "Internet"),net,net.disabled?off:t("Geeft de werkruimte internet. Zonder internet werken sommige AI-diensten niet.", "Connect the workspace to the internet. Some AI services need this to work.")),lanRow]:null):
           c.start.per_agent?switchRow(t('Ook met volledige rechten','Also with full rights'),full):null);
       const refresh=()=>{
         options.hidden=!access.checked;
         options.style.display=options.hidden?'none':'';
         lan.disabled=!net.checked||!a.network;
         if(lan.disabled)lan.checked=false;
+        if(lanHint)lanHint.textContent=!a.network?off:!net.checked?lanNetOffHelp:lanDefaultHelp;
         if(!access.checked){lan.checked=false;full.checked=false;}
       };
       access.onchange=net.onchange=refresh;refresh();
@@ -86,7 +116,8 @@ export function members(c){
           lan:shielded&&lan.checked&&!lan.disabled})};
     });
     const f=fields(m,[['name',t('Naam','Name'),'text',null,{required:true,maxLength:80}],
-      ['role',t('Rol','Role'),roles],['active',t('Actief','Active'),'bool'],section(t('Toegang tot agents','Agent access'),grants.map(g=>g.node))]);
+      ['role',t('Rol','Role'),roles],['active',t('Actief','Active'),'bool'],
+      section(t('Toegang tot agents','Agent access'),grants.length?grants.map(g=>g.node):[note(t('Geen agents beschikbaar voor leden. Controleer Agentrechten.','No agents available for members. Check Agent permissions.'))])]);
     const submit=()=>{
       const chosen=grants.filter(g=>g.access.checked);
       const values={...f.values(),id:m.id,allowed_agents:chosen.map(g=>g.id),
@@ -134,7 +165,8 @@ export function provider(x){
     status.textContent=[r.version,r.status,r.detail,date(r.checked_at)].filter(Boolean).join(' · ');
   });
   const more=x.kind==='builtin'||x.kind==='acp'?link(t('Instellen','Set up'),'/settings/providers/'+encodeURIComponent(x.id)):null;
-  return div('set-list',row(x.name,more?actions(more,check):check,[x.kind,x.options?.off?t('Uit','Off'):x.connected?t('Ingesteld','Configured'):t('Niet ingesteld','Not configured'),x.accounts+' accounts'].join(' · ')),
+  const acctLabel=x.accounts===1?t(' account',' account'):t(' accounts',' accounts');
+  return div('set-list',row(x.name,more?actions(more,check):check,[x.kind,x.options?.off?t('Uit','Off'):x.connected?t('Ingesteld','Configured'):t('Niet ingesteld','Not configured'),x.accounts+acctLabel].join(' · ')),
     x.models?.length?group(t('Modellen','Models')+' ('+x.models.length+')',x.models.map(v=>el('code',{},v))):null,status);
 }
 export function cleanup(c,bytes){
@@ -155,7 +187,7 @@ export function cleanup(c,bytes){
     output.replaceChildren();
     const {storage_preview:r}=await ask('preview_storage_cleanup');
     const erase=button(t('Selectie wissen','Delete listed items'),()=>confirmChange(t('Definitief wissen','Delete permanently'),
-      r.candidates.length+' items · '+bytes(r.planned_bytes)+t('. Ook vermelde agentmappen in de prullenbak gaan verloren.','. Listed agent folders in trash will also be lost.'),async()=>{
+      r.candidates.length+(r.candidates.length===1?t(' onderdeel · ',' item · '):t(' onderdelen · ',' items · '))+bytes(r.planned_bytes)+t('. Ook vermelde agentmappen in de prullenbak gaan verloren.','. Listed agent folders in trash will also be lost.'),async()=>{
         if(!output.isConnected)return;
         const {storage_cleanup:result}=await ask({apply_storage_cleanup:{preview_id:r.id,confirm:true}});
         output.replaceChildren();

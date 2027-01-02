@@ -24,6 +24,8 @@ pub struct DesktopConfig {
     pub login_origin: String,
     /// Whether notification bodies include the answer text.
     pub notify_text: bool,
+    /// Preferred desktop UI language ("en", "nl", "de", "fr", "es").
+    pub lang: String,
 }
 
 fn env_path(name: &str) -> Option<PathBuf> {
@@ -196,9 +198,17 @@ pub fn save(config: &DesktopConfig) -> Result<(), String> {
 #[path = "../../locales/lookup.rs"]
 mod catalog;
 static LANGUAGE: LazyLock<AtomicUsize> = LazyLock::new(|| {
-    AtomicUsize::new(index(
-        &std::env::var("TALTHO_DESKTOP_LANG").unwrap_or_default(),
-    ))
+    let raw = std::env::var("TALTHO_DESKTOP_LANG")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .or_else(|| {
+            std::env::var("LC_ALL")
+                .ok()
+                .filter(|v| !v.trim().is_empty())
+        })
+        .or_else(|| std::env::var("LANG").ok().filter(|v| !v.trim().is_empty()))
+        .unwrap_or_default();
+    AtomicUsize::new(index(&raw))
 });
 fn index(tag: &str) -> usize {
     let code = catalog::normalize(tag);

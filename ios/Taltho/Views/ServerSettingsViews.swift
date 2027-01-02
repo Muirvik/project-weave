@@ -1003,7 +1003,39 @@ private struct MemberEditorSheet: View {
     @State private var allowedAgents: Set<String> = []
     @State private var fullAgents: Set<String> = []
     @State private var saving: Bool = false
+    @State private var confirmSave: Bool = false
     private var l: L10n { store.l10n }
+
+    private var allowedForMembers: [Agent] {
+        store.agents.filter { agent in
+            store.settings.roles.contains { role in
+                role.agents.contains { $0.agent == agent.id && ($0.access == .manage || $0.access == .chat) }
+            }
+        }
+    }
+
+    private func commitSave() {
+        saving = true
+        let allowedIDs = Set(allowedForMembers.map(\.id))
+        let keptAllowed = allowedAgents.intersection(allowedIDs)
+        let keptFull = fullAgents.intersection(keptAllowed)
+        let edit = MemberEdit(
+            id: member.id,
+            name: name.trimmingCharacters(in: .whitespaces),
+            role: role,
+            active: active,
+            allowed_agents: Array(keptAllowed),
+            full_agents: Array(keptFull),
+            limits: store.serverWorkspaceLimits ? limits.filter { keptAllowed.contains($0.key) } : nil
+        )
+        Task {
+            defer { saving = false }
+            if await store.runAction(.saveMember(edit), successToast: l.t("Toegang gewijzigd", "Access updated")) != nil {
+                await store.loadSettings()
+                dismiss()
+            }
+        }
+    }
 
     @State private var limits: [String: MemberLimits] = [:]
     private func permission(_ id: String, _ key: WritableKeyPath<MemberLimits, Bool>, blocked: Bool, inverse: Bool = true) -> Binding<Bool> {
@@ -1056,22 +1088,27 @@ private struct MemberEditorSheet: View {
                 .listRowBackground(TalthoPalette.raised)
 
                 Section(l.t("Toegang tot agents", "Agent access")) {
-                    ForEach(store.agents) { a in
-                        Toggle(a.name, isOn: Binding(
-                            get: { allowedAgents.contains(a.id) },
-                            set: { on in if on { allowedAgents.insert(a.id) } else { allowedAgents.remove(a.id); fullAgents.remove(a.id); limits[a.id]?.lan = false } }
-                        ))
-                        .tint(TalthoPalette.accentFill)
-                        if store.serverWorkspaceLimits && allowedAgents.contains(a.id) {
-                            options(a).padding(.leading, 14)
+                    if allowedForMembers.isEmpty {
+                        Text(l.t("Geen agents beschikbaar voor leden. Controleer Agentrechten.", "No agents available for members. Check Agent permissions."))
+                            .font(.caption).foregroundStyle(TalthoPalette.faint)
+                    } else {
+                        ForEach(allowedForMembers) { a in
+                            Toggle(a.name, isOn: Binding(
+                                get: { allowedAgents.contains(a.id) },
+                                set: { on in if on { allowedAgents.insert(a.id) } else { allowedAgents.remove(a.id); fullAgents.remove(a.id); limits[a.id]?.lan = false } }
+                            ))
+                            .tint(TalthoPalette.accentFill)
+                            if store.serverWorkspaceLimits && allowedAgents.contains(a.id) {
+                                options(a).padding(.leading, 14)
+                            }
                         }
                     }
                 }
                 .listRowBackground(TalthoPalette.raised)
 
-                if store.serverPerAgent && store.agents.contains(where: { $0.full && allowedAgents.contains($0.id) }) {
+                if store.serverPerAgent && allowedForMembers.contains(where: { $0.full && allowedAgents.contains($0.id) }) {
                     Section {
-                        ForEach(store.agents.filter { $0.full && allowedAgents.contains($0.id) }) { a in
+                        ForEach(allowedForMembers.filter { $0.full && allowedAgents.contains($0.id) }) { a in
                             Toggle(a.name, isOn: Binding(
                                 get: { fullAgents.contains(a.id) },
                                 set: { on in if on { fullAgents.insert(a.id) } else { fullAgents.remove(a.id) } }
@@ -1095,18 +1132,24 @@ private struct MemberEditorSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button(l.t("Annuleer", "Cancel")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(l.t("Bewaar", "Save")) {
-                        saving = true
-                        let edit = MemberEdit(id: member.id, name: name.trimmingCharacters(in: .whitespaces), role: role, active: active, allowed_agents: Array(allowedAgents), full_agents: Array(fullAgents.intersection(allowedAgents)), limits: store.serverWorkspaceLimits ? limits.filter { allowedAgents.contains($0.key) } : nil)
-                        Task {
-                            defer { saving = false }
-                            if await store.runAction(.saveMember(edit), successToast: l.t("Toegang gewijzigd", "Access updated")) != nil {
-                                await store.loadSettings()
-                                dismiss()
-                            }
+                        if active && role == "member" && !allowedAgents.isEmpty {
+                            confirmSave = true
+                        } else {
+                            commitSave()
                         }
                     }
                     .disabled(saving || name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
+            }
+            .confirmationDialog(l.t("Toegang wijzigen", "Change access"), isPresented: $confirmSave, titleVisibility: .visible) {
+                Button(l.t("Bewaar", "Save")) { commitSave() }
+                Button(l.t("Annuleer", "Cancel"), role: .cancel) {}
+            } message: {
+                Text(store.serverPerAgent
+                     ? l.t("Elk lid werkt met een agent in een eigen, afgeschermde computer. Vink je een agent met volledige rechten aan, dan kan dat lid alles op de server lezen en veranderen. De AI-aanmelding van een agent kan een lid die ermee praat mogelijk lezen.",
+                           "Each member works with an agent in a separate computer of its own. If you tick an agent with full rights, that member can read and change everything on the server. A member who talks with an agent may be able to read its AI sign-in.")
+                     : l.t("Kies voor leden een afgeschermde agent. Bij volledige rechten staat de server alleen een expliciet veilig verklaard AI-programma toe, zonder lokale aanmelding of beheerdersrechten. Gebruik daar nooit een programma dat zelf bestanden kan lezen of opdrachten kan uitvoeren.",
+                           "Choose an isolated agent. With full rights, the server only accepts a provider explicitly marked safe for members, without local sign-in or elevated privileges. Never mark a program safe if it can access files or run commands."))
             }
             .onAppear {
                 name = member.name
@@ -1258,6 +1301,7 @@ private struct RoleEditorSheet: View {
 struct McpAccessView: View {
     @EnvironmentObject private var store: AppStore
     @State private var enabled: Bool = false
+    @State private var loaded: Bool = false
     @State private var rules: [McpRule] = []
     @State private var editing: McpRule?
     @State private var creating: Bool = false
@@ -1269,6 +1313,7 @@ struct McpAccessView: View {
                 Toggle(l.t("MCP-toegang inschakelen", "Enable MCP access"), isOn: $enabled)
                     .tint(TalthoPalette.accentFill)
                     .onChange(of: enabled) { _, val in
+                        guard loaded, val != store.settings.mcp_access.enabled else { return }
                         saveMcp(enabled: val, rules: rules)
                     }
             }
@@ -1314,6 +1359,7 @@ struct McpAccessView: View {
             await store.loadSettings()
             enabled = store.settings.mcp_access.enabled
             rules = store.settings.mcp_access.rules
+            loaded = true
         }
         .sheet(isPresented: $creating) {
             McpRuleEditorSheet(existing: nil) { saved in
@@ -1627,6 +1673,7 @@ struct GoogleAppsView: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.openURL) private var openURL
     @State private var enabled: Bool = false
+    @State private var loaded: Bool = false
     private var l: L10n { store.l10n }
 
     var body: some View {
@@ -1638,6 +1685,7 @@ struct GoogleAppsView: View {
                 Toggle(l.t("Google-apps tonen", "Show Google apps"), isOn: $enabled)
                     .tint(TalthoPalette.accentFill)
                     .onChange(of: enabled) { _, val in
+                        guard loaded, val != store.settings.google_apps.enabled else { return }
                         Task {
                             _ = await store.runAction(.saveGoogleApps(GoogleAppsSettings(enabled: val, updated: store.settings.google_apps.updated)), successToast: l.t("Bewaard", "Saved"))
                         }
@@ -1660,6 +1708,7 @@ struct GoogleAppsView: View {
         .task {
             await store.loadSettings()
             enabled = store.settings.google_apps.enabled
+            loaded = true
         }
     }
 }
@@ -1670,9 +1719,13 @@ struct UpdatesSettingsView: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.openURL) private var openURL
     @State private var checkOnStart: Bool = false
+    @State private var loaded: Bool = false
     @State private var checking: Bool = false
     private var l: L10n { store.l10n }
     private var u: UpdateView { store.settings.updates }
+    private var appVersion: String {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? ""
+    }
 
     /// The server gives English text; the same facts in the language of the app.
     private func updateNote(_ u: UpdateView) -> String {
@@ -1719,6 +1772,9 @@ struct UpdatesSettingsView: View {
                         LabeledContent(l.t("Laatste versie", "Latest version"), value: u.latest_version)
                     }
                 }
+                if !appVersion.isEmpty {
+                    LabeledContent(l.t("App-versie", "App version"), value: appVersion)
+                }
                 if let checked = u.checked_at {
                     LabeledContent(l.t("Laatst gecontroleerd", "Last checked"), value: TalthoFormat.moment(checked, locale: l.locale))
                 }
@@ -1754,6 +1810,7 @@ struct UpdatesSettingsView: View {
                 Toggle(l.t("Bij opstarten controleren", "Check at startup"), isOn: $checkOnStart)
                     .tint(TalthoPalette.accentFill)
                     .onChange(of: checkOnStart) { _, val in
+                        guard loaded, val != store.settings.updates.settings.check_on_start else { return }
                         Task {
                             _ = await store.runAction(.saveUpdateSettings(UpdateSettings(check_on_start: val, updated: u.settings.updated)), successToast: l.t("Bewaard", "Saved"))
                         }
@@ -1767,6 +1824,7 @@ struct UpdatesSettingsView: View {
         .task {
             await store.loadSettings()
             checkOnStart = store.settings.updates.settings.check_on_start
+            loaded = true
         }
     }
 }
@@ -1776,6 +1834,7 @@ struct UpdatesSettingsView: View {
 struct ExternalDesktopView: View {
     @EnvironmentObject private var store: AppStore
     @State private var access: ExternalDesktop = .nobody
+    @State private var loaded: Bool = false
     private var l: L10n { store.l10n }
 
     var body: some View {
@@ -1792,6 +1851,7 @@ struct ExternalDesktopView: View {
                     }
                 }
                 .onChange(of: access) { _, val in
+                    guard loaded, val != store.settings.external_desktop.access else { return }
                     Task {
                         _ = await store.runAction(.saveExternalDesktop(ExternalDesktopSettings(access: val, updated: store.settings.external_desktop.updated)), successToast: l.t("Bewaard", "Saved"))
                     }
@@ -1805,6 +1865,7 @@ struct ExternalDesktopView: View {
         .task {
             await store.loadSettings()
             access = store.settings.external_desktop.access
+            loaded = true
         }
     }
 }

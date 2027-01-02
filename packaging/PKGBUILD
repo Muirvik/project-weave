@@ -1,6 +1,6 @@
 # Builds the Taltho desktop app and local server package from the source folder taltho.
 pkgname=taltho-desktop
-pkgver=0.10.1
+pkgver=0.10.2
 pkgrel=1
 pkgdesc="Taltho desktop app and local web server with AI agents"
 arch=('x86_64')
@@ -22,7 +22,7 @@ build() {
     echo "Dat bouwt de web-app met wasm32-unknown-unknown, wasm-bindgen-cli 0.2.131 en binaryen (wasm-opt)." >&2
     return 1
   fi
-  if [ -n "$(find web/src web/static ios/Taltho/TinyASR -newer web/dist/index.html -print -quit 2>/dev/null)" ]; then
+  if [ -n "$(find locales/lookup.rs locales/catalog.json shared/src web/src web/static ios/Taltho/TinyASR -newer web/dist/index.html -print -quit 2>/dev/null)" ]; then
     echo "ERROR: web/dist is ouder dan de web-broncode." >&2
     echo "Draai eerst web/build.sh en bouw daarna opnieuw." >&2
     return 1
@@ -31,7 +31,7 @@ build() {
   export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$HOME=/home/build --remap-path-prefix=$startdir/taltho=/src --remap-path-prefix=$srcdir=/build"
   cargo build --release --locked -p taltho --target-dir "$srcdir/taltho-target"
   cd desktop
-  cargo build --release --manifest-path Cargo.toml --target-dir "$srcdir/taltho-target"
+  cargo build --release --locked --manifest-path Cargo.toml --target-dir "$srcdir/taltho-target"
 }
 
 package() {

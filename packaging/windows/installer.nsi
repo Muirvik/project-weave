@@ -2,10 +2,12 @@ Unicode True
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 !define APPNAME "Taltho"
-!define VERSION "0.10.1"
+!ifndef VERSION
+  !define VERSION "0.10.2"
+!endif
 
 Name "Taltho"
-OutFile "TalthoSetup-0.10.1.exe"
+OutFile "TalthoSetup-${VERSION}.exe"
 InstallDir "$LOCALAPPDATA\Programs\Taltho"
 InstallDirRegKey HKCU "Software\Taltho" "InstallDir"
 BrandingText "Taltho"
@@ -87,6 +89,7 @@ Section "Taltho" SecMain
   SetShellVarContext current
   !insertmacro StopInstalledTaltho ""
   !insertmacro RemoveOldName "Kobot"
+  RMDir /r "$INSTDIR\web"
   SetOutPath "$INSTDIR"
   File /r "payload\*.*"
   WriteUninstaller "$INSTDIR\uninstall.exe"

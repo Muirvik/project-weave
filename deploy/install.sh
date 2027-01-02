@@ -27,7 +27,7 @@ if [ -n "${DOCKER_GID:-}" ] && [ "$DOCKER_GID" != "$actual" ]; then
 fi
 # A numeric group id is enough for group_add, also when the group has no name.
 export DOCKER_GID="$actual"
-export TALTHO_TAG="${TALTHO_TAG:-0.10.1}"
+export TALTHO_TAG="${TALTHO_TAG:-0.10.2}"
 export TALTHO_PROJECT="${TALTHO_PROJECT:-taltho-$mode}"
 export TALTHO_PORT="${TALTHO_PORT:-8790}"
 # TALTHO_EXTRA adds compose files from this folder, such as "net https".
@@ -38,15 +38,17 @@ for extra in ${TALTHO_EXTRA:-}; do
 done
 set -- -f "$here/compose.$mode.yml" "$@"
 if [ "$action" = "up" ]; then
-  for image in "taltho:$TALTHO_TAG" "taltho-box:$TALTHO_TAG"; do
-    if ! docker image inspect "$image" >/dev/null 2>&1; then
-      echo "Image $image is missing; run deploy/build.sh first." >&2
-      exit 1
-    fi
-  done
-  if [ "$mode" = "shielded" ] && ! docker image inspect "taltho-boxes:$TALTHO_TAG" >/dev/null 2>&1; then
-    echo "Image taltho-boxes:$TALTHO_TAG is missing; run deploy/build.sh first." >&2
+  if ! docker image inspect "taltho:$TALTHO_TAG" >/dev/null 2>&1; then
+    echo "Image taltho:$TALTHO_TAG is missing; run deploy/build.sh first." >&2
     exit 1
+  fi
+  if [ "$mode" = "shielded" ]; then
+    for image in "taltho-box:$TALTHO_TAG" "taltho-boxes:$TALTHO_TAG"; do
+      if ! docker image inspect "$image" >/dev/null 2>&1; then
+        echo "Image $image is missing; run deploy/build.sh first." >&2
+        exit 1
+      fi
+    done
   fi
 fi
 exec docker compose "$@"

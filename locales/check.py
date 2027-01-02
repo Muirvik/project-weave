@@ -35,7 +35,10 @@ def scan():
                     for _,en in re.findall(r"\['[a-z_]+',"+q+','+q+',',s.split('const menus=')[-1].split(']];')[0]):add(kind,en)
                 for _,en in re.findall(r'\b(?:t|setStatus|fail)\(\s*'+quoted+r'\s*,\s*'+quoted,s):add(kind,en)
             if f.name=='words.rs':
-                for en in re.findall(r'"([^"\n]+)"\s*=>',s.split('fn detail(')[1].split('_ => return text')[0]):add(kind,en)
+                detail_body=s.split('fn detail(')[1].split('_ => return text')[0]
+                for arm in re.findall(r'((?:"[^"\n]+"\s*\|\s*)*"[^"\n]+")\s*=>',detail_body):
+                    for en in re.findall(r'"([^"\n]+)"',arm):
+                        add(kind,en)
             for en in re.findall(r'\b(?:en|says_en|saysEn|voiceEn|hint_en|command_en|explanation_en):\s*'+quoted,s):add(kind,en)
     for en in re.findall(r'^\s*\w+: '+quoted,(root/'desktop/dist/app.js').read_text().split('    en: {')[1].split('  };')[0],re.M):add('wizard',en)
     for item in ["Mon","Tue","Wed","Thu","Fri","Sat","Sun","Automatic","None","Glasses","Sunglasses","Cap","Beanie","Crown","Wizard hat","Top hat","Bow tie","Flower","Cowboy hat","Headphones","Antenna","Robot","Light","Dark","Server","Language"]:

@@ -12,7 +12,7 @@
 
   var lang = window.__TALTHO_DESKTOP_LANG__ || "en";
   try { lang = localStorage.getItem("wizard.language") || lang; } catch (e) {}
-  root.lang = lang === "nl" ? "nl" : "en";
+  root.lang = ["en", "nl", "de", "fr", "es"].includes(lang) ? lang : "en";
 
   // While a saved Taltho is being opened, the show waits here until the workspace is available.
   window.__TALTHO_START_PAGE__ = true;

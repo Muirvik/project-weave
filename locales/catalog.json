@@ -1,4 +1,14 @@
 {
+  " account": [
+    " Konto",
+    " compte",
+    " cuenta"
+  ],
+  " accounts": [
+    " Konten",
+    " comptes",
+    " cuentas"
+  ],
   " active day": [
     " aktiver Tag",
     " jour actif",
@@ -73,6 +83,16 @@
     " Stunden.",
     " heures.",
     " horas."
+  ],
+  " item · ": [
+    " Eintrag · ",
+    " élément · ",
+    " elemento · "
+  ],
+  " items · ": [
+    " Einträge · ",
+    " éléments · ",
+    " elementos · "
   ],
   " local voices": [
     " lokale Stimmen",
@@ -1004,6 +1024,11 @@
     "Mot de passe d’application (vide : inchangé)",
     "Contraseña de aplicación (vacío: sin cambios)"
   ],
+  "App version": [
+    "App-Version",
+    "Version de l’application",
+    "Versión de la app"
+  ],
   "Appearance": [
     "Darstellung",
     "Apparence",
@@ -1173,6 +1198,11 @@
     "Automatisch aufräumen",
     "Nettoyage automatique",
     "Limpieza automática"
+  ],
+  "Automatic updates are only available in official package installations. Update this copy manually through the release page instead.": [
+    "Automatische Updates sind nur in offiziellen Paketinstallationen verfügbar. Aktualisiere diese Kopie stattdessen manuell über die Release-Seite.",
+    "Les mises à jour automatiques sont uniquement disponibles dans les installations de paquets officielles. Mettez cette copie à jour manuellement depuis la page des versions.",
+    "Las actualizaciones automáticas solo están disponibles en instalaciones de paquetes oficiales. Actualiza esta copia manualmente desde la página de lanzamientos."
   ],
   "Automatic updates are only available in the official Arch/CachyOS package installation. Update this copy manually through the release page instead.": [
     "Automatische Updates gibt es nur bei der offiziellen Paketinstallation für Arch/CachyOS. Aktualisiere diese Kopie manuell über die Release-Seite.",
@@ -5444,6 +5474,11 @@
     "Aucun agent attribué pour l’instant.",
     "Aún no hay agentes asignados."
   ],
+  "No agents available for members. Check Agent permissions.": [
+    "Keine Agenten für Mitglieder verfügbar. Prüfe die Agentenrechte.",
+    "Aucun agent disponible pour les membres. Vérifiez les autorisations des agents.",
+    "No hay agentes disponibles para los miembros. Comprueba los permisos de los agentes."
+  ],
   "No agents yet": [
     "Noch keine Agenten",
     "Pas encore d’agents",
@@ -5613,6 +5648,11 @@
     "Keine Antwort verfügbar.",
     "Aucune réponse disponible.",
     "No hay respuesta disponible."
+  ],
+  "No response from the desktop app.": [
+    "Keine Antwort von der Desktop-App.",
+    "Aucune réponse de l’application de bureau.",
+    "Sin respuesta de la aplicación de escritorio."
   ],
   "No results": [
     "Keine Ergebnisse",
@@ -7794,6 +7834,11 @@
     "Voyez l’espace utilisé par les données, définissez les règles de conservation, consultez le journal d’audit, vérifiez les mises à jour et gérez l’importation, le transfert et les options expérimentales.",
     "Mira cuánto espacio ocupan los datos, define las reglas de conservación, revisa el registro de auditoría y las actualizaciones, y gestiona la importación, la transferencia y las opciones experimentales."
   ],
+  "See the log:": [
+    "Siehe Protokoll:",
+    "Voir le journal :",
+    "Ver el registro:"
+  ],
   "Select all": [
     "Alle auswählen",
     "Tout sélectionner",
@@ -8428,6 +8473,11 @@
     "Spracherkennung oder Sprachausgabe ist nicht verfügbar.",
     "La reconnaissance ou la lecture vocale est indisponible.",
     "El reconocimiento o la lectura de voz no están disponibles."
+  ],
+  "Speech recognition requires HTTPS or localhost.": [
+    "Spracherkennung erfordert HTTPS oder localhost.",
+    "La reconnaissance vocale nécessite HTTPS ou localhost.",
+    "El reconocimiento de voz requiere HTTPS o localhost."
   ],
   "Speech to text": [
     "Sprache zu Text",
@@ -9404,6 +9454,16 @@
     "Le serveur est injoignable à cette adresse et ce port.",
     "No se puede acceder al servidor en esta dirección y puerto."
   ],
+  "The server cannot be reached because internet is off for this agent. Turn on Internet and Local network.": [
+    "Der Server ist nicht erreichbar, weil das Internet für diesen Agenten ausgeschaltet ist. Schalte Internet und Lokales Netzwerk ein.",
+    "Le serveur est inaccessible car Internet est désactivé pour cet agent. Activez Internet et Réseau local.",
+    "No se puede acceder al servidor porque Internet está desactivado para este agente. Activa Internet y Red local."
+  ],
+  "The server cannot be reached because local network is off for this agent. Turn on Local network.": [
+    "Der Server ist nicht erreichbar, weil das lokale Netzwerk für diesen Agenten ausgeschaltet ist. Schalte Lokales Netzwerk ein.",
+    "Le serveur est inaccessible car le réseau local est désactivé pour cet agent. Activez Réseau local.",
+    "No se puede acceder al servidor porque la red local está desactivada para este agente. Activa Red local."
+  ],
   "The server cannot be reached because this agent's own network is closed. Turn on Own network open.": [
     "Der Server ist nicht erreichbar, weil das eigene Netzwerk dieses Agenten geschlossen ist. Schalte \"Eigenes Netzwerk offen\" ein.",
     "Le serveur est injoignable car le réseau local de cet agent est fermé. Activez « Réseau local ouvert ».",
@@ -9458,6 +9518,16 @@
     "Der abgeschirmte Computer konnte nicht starten.",
     "L’ordinateur isolé n’a pas pu démarrer.",
     "El ordenador aislado no pudo iniciarse."
+  ],
+  "The shielded service did not become ready in time.": [
+    "Der abgeschirmte Dienst wurde nicht rechtzeitig bereit.",
+    "Le service isolé n’a pas démarré à temps.",
+    "El servicio aislado no estuvo listo a tiempo."
+  ],
+  "The shielded service stopped immediately": [
+    "Der abgeschirmte Dienst wurde sofort beendet",
+    "Le service isolé s’est arrêté immédiatement",
+    "El servicio aislado se detuvo de inmediato"
   ],
   "The taltho program was not found; reinstall the package.": [
     "Das Programm taltho wurde nicht gefunden; installiere das Paket neu.",
@@ -10038,6 +10108,11 @@
     "Mitteilungen für diesen Chat wieder einschalten",
     "Réactiver les notifications de cette conversation",
     "Volver a activar las notificaciones de este chat"
+  ],
+  "Turn on Internet first.": [
+    "Schalte zuerst Internet ein.",
+    "Activez d’abord Internet.",
+    "Activa primero Internet."
   ],
   "Turn on notifications": [
     "Mitteilungen einschalten",
@@ -11104,6 +11179,11 @@
     "un fichier du ZIP n’a pas pu être lu",
     "no se pudo leer un archivo del ZIP"
   ],
+  "a file in the zip is damaged": [
+    "eine Datei in der ZIP-Datei ist beschädigt",
+    "un fichier du zip est endommagé",
+    "un archivo del zip está dañado"
+  ],
   "a password protected zip is not supported": [
     "ein ZIP mit Passwort wird nicht unterstützt",
     "un ZIP protégé par mot de passe n’est pas pris en charge",
@@ -11163,6 +11243,11 @@
     "die Adresse konnte nicht aufgelöst werden",
     "l’adresse n’a pas pu être résolue",
     "no se pudo resolver la dirección"
+  ],
+  "address is not public": [
+    "Adresse ist nicht öffentlich",
+    "l’adresse n’est pas publique",
+    "la dirección no es pública"
   ],
   "agent is working": [
     "Agent arbeitet",
@@ -11243,6 +11328,11 @@
     "verbinden",
     "connecter",
     "conectar"
+  ],
+  "connection failed": [
+    "Verbindung fehlgeschlagen",
+    "la connexion a échoué",
+    "error de conexión"
   ],
   "day": [
     "Tag",
@@ -11504,6 +11594,16 @@
     "échec de la connexion sécurisée",
     "falló la conexión segura"
   ],
+  "server": [
+    "Server",
+    "serveur",
+    "servidor"
+  ],
+  "servers": [
+    "Server",
+    "serveurs",
+    "servidores"
+  ],
   "short-name": [
     "kurzer-name",
     "nom-court",
@@ -11513,6 +11613,11 @@
     "anzeigen",
     "afficher",
     "mostrar"
+  ],
+  "skill": [
+    "Skill",
+    "compétence",
+    "habilidad"
   ],
   "skills": [
     "Skills",
@@ -11623,6 +11728,11 @@
     "der Push-Schlüssel ist nicht verfügbar",
     "la clé push n’est pas disponible",
     "la clave push no está disponible"
+  ],
+  "the push subscription could not be read": [
+    "das Push-Abonnement konnte nicht gelesen werden",
+    "l’abonnement push n’a pas pu être lu",
+    "no se pudo leer la suscripción push"
   ],
   "the push subscription has expired": [
     "das Push-Abonnement ist abgelaufen",
@@ -11788,6 +11898,11 @@
     "dieser Dienst verwendet in Taltho einen API-Schlüssel; füge einen Schlüssel hinzu statt einer Browseranmeldung",
     "ce service utilise une clé API dans Taltho ; ajoutez une clé au lieu d’une connexion par navigateur",
     "este servicio usa una clave API en Taltho; añade una clave en lugar de iniciar sesión en el navegador"
+  ],
+  "timeout": [
+    "Zeitüberschreitung",
+    "délai dépassé",
+    "tiempo de espera agotado"
   ],
   "tokens this year": [
     "Token dieses Jahr",

@@ -39,6 +39,19 @@ pub async fn save<B: AsRef<[u8]>>(
     save_owned(hub, name, pieces, None).await
 }
 
+pub fn scoped_id(owner: Option<(&str, &str)>, data: &[u8]) -> String {
+    let mut hash = Sha256::new();
+    if let Some((member, chat)) = owner {
+        hash.update(b"member:");
+        hash.update(member.as_bytes());
+        hash.update(b":");
+        hash.update(chat.as_bytes());
+        hash.update(b"\0");
+    }
+    hash.update(data);
+    hex(&hash.finalize())
+}
+
 pub async fn save_owned<B: AsRef<[u8]>>(
     hub: &Hub,
     name: &str,
@@ -56,6 +69,13 @@ pub async fn save_owned<B: AsRef<[u8]>>(
     let temp = Unfinished(hub.file_path(&format!("new-{}", random(8))));
     let mut file = tokio::fs::File::create(&temp.0).await.map_err(ours)?;
     let (mut hash, mut size, start) = (Sha256::new(), 0u64, Instant::now());
+    if let Some((member, chat)) = owner {
+        hash.update(b"member:");
+        hash.update(member.as_bytes());
+        hash.update(b":");
+        hash.update(chat.as_bytes());
+        hash.update(b"\0");
+    }
     loop {
         let piece = timeout(SILENT, pieces.next())
             .await
@@ -80,9 +100,6 @@ pub async fn save_owned<B: AsRef<[u8]>>(
     file.flush().await.map_err(ours)?;
     file.sync_all().await.map_err(ours)?;
     let id = hex(&hash.finalize());
-    tokio::fs::rename(&temp.0, hub.file_path(&id))
-        .await
-        .map_err(ours)?;
     let name: String = name.chars().filter(|c| !c.is_control()).take(200).collect();
     let mime = crate::web::mime_of(&name);
     if !db(hub
@@ -92,6 +109,13 @@ pub async fn save_owned<B: AsRef<[u8]>>(
         return Err(Fault::Other(
             "this file content already belongs to another owner or chat".into(),
         ));
+    }
+    if let Err(e) = tokio::fs::rename(&temp.0, hub.file_path(&id)).await {
+        // The same content can already be in use under this name.
+        if !hub.file_path(&id).exists() {
+            let _ = hub.store.delete_file(&id);
+        }
+        return Err(ours(e));
     }
     let _ = crate::settings::audit(
         hub,

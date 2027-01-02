@@ -243,7 +243,9 @@ fn news(w: Taltho, id: &str) -> String {
             .about
             .with(|s| count(s.people as usize, t("lid", "member"), t("leden", "members"))),
         "skills" => match w.proposals.with(Vec::len) {
-            0 => w.skills.with(|l| count(l.len(), "skill", "skills")),
+            0 => w
+                .skills
+                .with(|l| count(l.len(), t("skill", "skill"), t("skills", "skills"))),
             n => count(
                 n,
                 t("voorstel wacht op jou", "proposal waits for you"),
@@ -266,7 +268,9 @@ fn news(w: Taltho, id: &str) -> String {
             }
             text
         }),
-        "ssh" => w.ssh_servers.with(|l| count(l.len(), "server", "servers")),
+        "ssh" => w
+            .ssh_servers
+            .with(|l| count(l.len(), t("server", "server"), t("servers", "servers"))),
         "settings" => format!("{} {}", t("Versie", "Version"), env!("CARGO_PKG_VERSION")),
         "arrange" => w.menu.with(|m| {
             Some(

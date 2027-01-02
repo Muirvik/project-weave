@@ -687,7 +687,7 @@ pub fn AgentPage(id: String) -> impl IntoView {
                         </label>
                     </Show>
                     <label class="switch">
-                        <span>{t("Thuisnetwerk", "Local network")}<small>{t("Geeft ook toegang tot apparaten op je netwerk. Laat dit normaal uit.", "Also allow access to devices on your network. Usually best left off.")}</small></span>
+                        <span>{t("Thuisnetwerk", "Local network")}<small>{move || if a.with(|x| x.limits.as_ref().is_some_and(|l| l.offline)) { t("Schakel eerst Internet in.", "Turn on Internet first.") } else { t("Geeft ook toegang tot apparaten op je netwerk. Laat dit normaal uit.", "Also allow access to devices on your network. Usually best left off.") }}</small></span>
                         <input type="checkbox" role="switch" prop:disabled=move || a.with(|x|x.limits.as_ref().is_some_and(|l|l.offline)) prop:checked=move || a.with(|x|x.network) on:change=move |e| a.update(|x|x.network=event_target_checked(&e)) />
                     </label>
                 </Show>
@@ -1548,7 +1548,12 @@ pub fn SettingsPage() -> impl IntoView {
                 </Show>
                 <p class="hint">{t("De eigenaar kan dit altijd wijzigen. Agents, gasten en ingevoerde gegevens kunnen het nooit.", "The owner can always change this. Agents, guests and imported data can never change it.")}</p>
             </div>
-            <a class="button" href="/settings/preferences">{t("Taal en uiterlijk", "Language and appearance")}</a>
+            <a class="button" href="/settings/preferences" on:click=move |e| {
+                if !e.meta_key() && !e.ctrl_key() && !e.shift_key() && !e.alt_key() && e.button() == 0 {
+                    e.prevent_default();
+                    w.go_path("/settings/preferences");
+                }
+            }>{t("Taal en uiterlijk", "Language and appearance")}</a>
             {move || in_desktop().then(|| {
                 let notify_text = RwSignal::new(desktop_notify_text());
                 view! {

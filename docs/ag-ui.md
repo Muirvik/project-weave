@@ -59,7 +59,7 @@ Supported events:
 ## Example
 
 ```bash
-curl -N http://127.0.0.1:8791/ag-ui \
+curl -N http://127.0.0.1:8790/ag-ui \
   -H "Authorization: Bearer $TALTHO_DEVICE_KEY" \
   -H 'Content-Type: application/json' \
   -H 'Accept: text/event-stream' \

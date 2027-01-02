@@ -5,10 +5,10 @@
 name: ${TALTHO_PROJECT:-taltho-full}
 services:
   taltho:
-    image: taltho:${TALTHO_TAG:-0.10.1}
+    image: taltho:${TALTHO_TAG:-0.10.2}
     user: "1000:1000"
     ports:
-      - "127.0.0.1:${TALTHO_PORT:-8790}:8790"
+      - "${TALTHO_BIND:-127.0.0.1}:${TALTHO_PORT:-8790}:8790"
     volumes:
       - data:/data
     configs:
@@ -25,7 +25,7 @@ configs:
       data = "/data"
       web = "/srv/web"
       zone = "${TALTHO_ZONE:-Europe/Amsterdam}"
-      trusted_proxy = "127.0.0.1"
+      trusted_proxy = "${TALTHO_PROXY:-127.0.0.1}"
       max_upload_mb = 64
 
       [rights]

@@ -34,7 +34,9 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
 
         guard !isRecording, !processing else { return }
         // Dictation changes the shared audio session to record-only.
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .spokenAudio)
+        try? session.setActive(true)
         let utterance = AVSpeechUtterance(string: trimmed)
         let voices = Self.localVoices()
         if let voiceName, !voiceName.isEmpty,
@@ -54,14 +56,24 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
             synthesizer.stopSpeaking(at: .immediate)
         }
         isSpeaking = false
+        spoken()
+    }
+
+    /// The end of a text can be reported after the next one or a recording began,
+    /// and those need the audio session.
+    private func spoken() {
+        guard !synthesizer.isSpeaking else { return }
+        isSpeaking = false
+        guard !isRecording, !processing else { return }
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        Task { @MainActor in self.isSpeaking = false }
+        Task { @MainActor in self.spoken() }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-        Task { @MainActor in self.isSpeaking = false }
+        Task { @MainActor in self.spoken() }
     }
 
     func startDictation(language: AppLanguage, l: L10n) async {
@@ -104,26 +116,33 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
         }
     }
 
+    private var recognizeTask: Task<Void, Never>?
+
     func finishDictation(language: AppLanguage, l: L10n) {
         guard let buffer = capture, isRecording else { return }
         stopDictation()
         let ticket = generation
         processing = true
         statusMessage = l.t("Verwerken", "Processing")
-        Task {
-            defer { if ticket == generation { processing = false } }
+        recognizeTask = Task {
+            defer {
+                if ticket == generation {
+                    processing = false
+                    recognizeTask = nil
+                }
+            }
             do {
                 let samples = await Task.detached { buffer.mono16k() }.value
-                guard ticket == generation else { return }
+                guard !Task.isCancelled, ticket == generation else { return }
                 let text = try await LocalDictation.recognize(samples, language: language)
-                guard ticket == generation else { return }
+                guard !Task.isCancelled, ticket == generation else { return }
                 if text.isEmpty { statusMessage = l.t("Geen tekst herkend.", "No speech detected.") }
                 else {
                     transcript += (transcript.isEmpty ? "" : " ") + text
                     statusMessage = l.t("Controleer de tekst.", "Check the transcript.")
                 }
             } catch {
-                if ticket == generation { statusMessage = l.t("TinyASR kon de opname niet verwerken.", "TinyASR could not process the recording.") }
+                if !Task.isCancelled, ticket == generation { statusMessage = l.t("TinyASR kon de opname niet verwerken.", "TinyASR could not process the recording.") }
             }
         }
     }
@@ -132,6 +151,8 @@ final class VoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDele
         generation += 1
         limit?.cancel()
         limit = nil
+        recognizeTask?.cancel()
+        recognizeTask = nil
         capture = nil
         processing = false
         statusMessage = ""

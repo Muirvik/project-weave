@@ -21,6 +21,14 @@ pub struct LocalServer {
     boxes_stdin: Option<ChildStdin>,
 }
 
+/// A socket file can be left over from an earlier run, so only an answer counts.
+fn answers(socket: &Path) -> bool {
+    #[cfg(unix)]
+    return std::os::unix::net::UnixStream::connect(socket).is_ok();
+    #[cfg(not(unix))]
+    return socket.exists();
+}
+
 /// Reuses the saved port when it is free, otherwise picks a free one.
 pub fn choose_port(preferred: u16, network: bool) -> Result<u16, String> {
     if preferred > 0
@@ -411,11 +419,43 @@ pub fn start(
             "Taltho start: afgeschermde computer starten",
             "Starting Taltho: starting shielded service",
         ));
-        let (child, stdin) =
+        let (mut child, stdin) =
             spawn_logged(&bin, &["boxes", &config_path.display().to_string()], &log)?;
+        let sock = data.join("boxes.sock");
+        let mut ready = false;
+        for _ in 0..40 {
+            if answers(&sock) {
+                ready = true;
+                break;
+            }
+            if let Ok(Some(status)) = child.try_wait() {
+                return Err(format!(
+                    "{} ({status}). {} {}",
+                    t(
+                        "De afgeschermde dienst stopte meteen",
+                        "The shielded service stopped immediately"
+                    ),
+                    t("Zie het logboek:", "See the log:"),
+                    log.display()
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        if !ready {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!(
+                "{} {} {}",
+                t(
+                    "De afgeschermde dienst reageerde niet op tijd.",
+                    "The shielded service did not become ready in time."
+                ),
+                t("Zie het logboek:", "See the log:"),
+                log.display()
+            ));
+        }
         boxes = Some(child);
         boxes_stdin = stdin;
-        std::thread::sleep(Duration::from_millis(250));
     }
     progress(t(
         "Taltho start: server starten",

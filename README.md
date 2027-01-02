@@ -16,13 +16,13 @@ Taltho is written in Rust: one server program, a web app and a desktop app. Your
 
 ### Kies waar Taltho draait
 
-| | Linux-pc | Server | Windows 11 |
-|---|---|---|---|
-| Installeren | Eén opdracht | Eén opdracht | Installatieprogramma |
-| Op deze computer gebruiken | ✓ | ✓ | ✓ |
-| Thuis op je telefoon en andere computers | ✓ | ✓ | ✓ |
-| Buitenshuis, met een eigen webadres | ✓ | ✓ | nee |
-| Elke AI afgeschermd in een eigen Docker-computer | ✓ | ✓ | nee |
+| | Linux-pc | Server | Windows 11 | macOS |
+|---|---|---|---|---|
+| Installeren | Eén opdracht | Eén opdracht | Installatieprogramma | DMG-app |
+| Op deze computer gebruiken | ✓ | ✓ | ✓ | ✓ |
+| Thuis op je telefoon en andere computers | ✓ | ✓ | ✓ | ✓ |
+| Buitenshuis, met een eigen webadres | ✓ | ✓ | nee | nee |
+| Elke AI afgeschermd in een eigen Docker-computer | ✓ | ✓ | nee | ✓ (met Docker) |
 
 ### Linux-pc of server
 
@@ -36,6 +36,7 @@ Het script stelt een paar vragen (Enter kiest steeds het eerste antwoord):
 
 1. **Waar?** Je eigen pc of een server.
 2. **Rechten?** *Afgeschermd*: elke agent werkt in een eigen, afgesloten Docker-computer. *Volledig*: de agents werken rechtstreeks op je computer, met jouw bestanden en programma's.
+   Met volledige rechten kun je alsnog elke agent een eigen computer geven en volledige rechten per agent aanzetten (Instellingen, Apparaten en veiligheid). Hiervoor zijn Docker, de computer-image en `taltho boxes` nodig.
 3. **Bereik?** Een eigen webadres (https gaat vanzelf), je thuisnetwerk, of achter een webserver die je al hebt.
 
 Controleer je keuzes. Kies 1 om te stoppen of 2 om te installeren. Houd de startlink privé. Open die: je maakt de eigenaar aan, koppelt een AI en maakt je eerste agent.
@@ -60,16 +61,17 @@ De back-up bevat de servergegevens, inclusief de kluissleutel. Bewaar de kopie p
 
 **Had je deze app al onder de naam Kobot (tot versie 0.3.0)?** Gebruik dan het installatiecommando zonder `--fresh`: `curl -fsSL https://raw.githubusercontent.com/Muirvik/taltho/main/install.sh | bash`. Het vindt je installatie, vraagt of je wilt overzetten en neemt je agents, gesprekken, logins en adres mee. De oude gegevens blijven als kopie staan. De desktop-app zet je over door de nieuwe versie te installeren.
 
-### Windows 11
+### Windows 11 en macOS
 
-Zie [Taltho op Windows](docs/windows.md). Taltho werkt daar rechtstreeks op je computer, met volledige rechten.
+- **Windows 11:** zie [Taltho op Windows](docs/windows.md). Taltho werkt daar rechtstreeks op je computer, met volledige rechten.
+- **macOS:** zie [Taltho op macOS](docs/macos.md) voor de Apple Silicon-app (`Taltho-*-arm64.dmg`).
 
 ### Verbinden met je Taltho
 
 Ga in Taltho naar **Instellingen > Apparaat koppelen** en maak een koppelcode. Die werkt één keer, tien minuten lang.
 
 - **Telefoon:** scan de QR-code met de camera. Op een iPhone kun je de eigen Taltho-app uit `ios/` gebruiken, of in Safari *Deel > Zet op beginscherm* kiezen.
-- **Desktop-app (Linux, Windows en macOS):** kies *Verbind met een bestaande Taltho* en plak de koppellink.
+- **Desktop-app (Linux, Windows en macOS):** kies *Ik heb al een adres* en plak de koppellink.
 - **Andere browser:** open het adres, kies *Koppelcode gebruiken* en typ de code.
 
 Je kunt ook gewoon inloggen met je naam en wachtwoord. Gekoppelde apparaten zie je in Instellingen, en je kunt ze daar weer afmelden.
@@ -125,13 +127,13 @@ Elk lid heeft per afgeschermde agent een eigen werkruimte. Een afgeschermde agen
 
 ### Choose where Taltho runs
 
-| | Linux PC | Server | Windows 11 |
-|---|---|---|---|
-| Install | One command | One command | Installer |
-| Use it on this computer | ✓ | ✓ | ✓ |
-| At home, on your phone and other computers | ✓ | ✓ | ✓ |
-| Away from home, with your own web address | ✓ | ✓ | no |
-| Each AI shielded in its own Docker computer | ✓ | ✓ | no |
+| | Linux PC | Server | Windows 11 | macOS |
+|---|---|---|---|---|
+| Install | One command | One command | Installer | DMG app |
+| Use it on this computer | ✓ | ✓ | ✓ | ✓ |
+| At home, on your phone and other computers | ✓ | ✓ | ✓ | ✓ |
+| Away from home, with your own web address | ✓ | ✓ | no | no |
+| Each AI shielded in its own Docker computer | ✓ | ✓ | no | ✓ (with Docker) |
 
 ### Linux PC or server
 
@@ -170,16 +172,17 @@ The backup includes server data and the vault key. Keep it private. Shielded age
 
 **Did you already have this app under the name Kobot (until version 0.3.0)?** Run the install command without `--fresh`: `curl -fsSL https://raw.githubusercontent.com/Muirvik/taltho/main/install.sh | bash`. It finds your installation, asks if you want to move over and takes your agents, chats, logins and address along. The old data stays as a copy. For the desktop app, install the new version.
 
-### Windows 11
+### Windows 11 and macOS
 
-See [Taltho on Windows](docs/windows.md). There Taltho works directly on your computer, with full rights.
+- **Windows 11:** see [Taltho on Windows](docs/windows.md). There Taltho works directly on your computer, with full rights.
+- **macOS:** see [Taltho on macOS](docs/macos.md) for the Apple Silicon app (`Taltho-*-arm64.dmg`).
 
 ### Connect to your Taltho
 
 In Taltho, go to **Settings > Pair a device** and make a pairing code. It works once, for ten minutes.
 
 - **Phone:** scan the QR code with the camera. On an iPhone you can use the native Taltho app in `ios/`, or choose *Share > Add to Home Screen* in Safari.
-- **Desktop app (Linux, Windows and macOS):** choose *Connect to an existing Taltho* and paste the pairing link.
+- **Desktop app (Linux, Windows and macOS):** choose *I have an address* and paste the pairing link.
 - **Another browser:** open the address, choose *Use a pairing code* and type the code.
 
 You can also sign in with your name and password. Settings lists the paired devices, and you can sign them out there.
@@ -245,7 +248,7 @@ target/release/taltho check taltho.toml    # validate the container configuratio
 
 The supplied `taltho.toml` is for containers. It uses `/data` and `/srv/web` and listens on all interfaces. For a local installation, run `bash install.sh` and choose **Only on this computer**. Use `taltho link` to see the one-time setup link. A manually configured server stores the code in `setup-code` in its data directory.
 
-The desktop app is a separate crate in `desktop`. On Arch and CachyOS, name the source folder `taltho`, copy `packaging/PKGBUILD` to the folder that holds it and run `makepkg -s` there. For Windows use `packaging/windows/build.sh`.
+The desktop app is a separate crate in `desktop`. On Arch and CachyOS, name the source folder `taltho`, copy `packaging/PKGBUILD` to the folder that holds it and run `makepkg -s` there. For Windows use `packaging/windows/build.sh`, and for macOS use `packaging/macos/build.sh`.
 
 ## License
 

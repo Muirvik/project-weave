@@ -728,6 +728,14 @@ async fn turn(
     let mut bound = None;
     let mut end = Err(End::Failed("#no_brain".into()));
     for (at, attempt) in choices.iter().enumerate() {
+        let one = &attempt.agent;
+        let no_files = crate::members::for_chat(hub, &chat, one)
+            .map(|l| l.no_files)
+            .unwrap_or(true);
+        let file_owner = chat
+            .people
+            .first()
+            .map(|member| (member.clone(), chat.id.clone()));
         let mut pen = Pen {
             hub: hub.clone(),
             m: m.clone(),
@@ -739,8 +747,9 @@ async fn turn(
             pending: String::new(),
             pending_thought: false,
             pending_voice: String::new(),
+            no_files,
+            file_owner,
         };
-        let one = &attempt.agent;
         let account = one.account.as_deref().filter(|_| attempt.closed.is_none());
         let started = accounts::account_stamp(hub, one);
         // This is a local copy. Keep the saved per-chat options for the next primary turn:
@@ -1092,11 +1101,15 @@ async fn go(
     } else {
         String::new()
     };
+    let limits = crate::members::for_chat(hub, chat, agent)?;
     let mark = sha(format!(
-        "{}\n{}\n{}\n{}\n{}\n{system}",
+        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{system}",
         agent.brain,
         rights.as_str(),
         agent.network,
+        limits.no_files,
+        limits.offline,
+        limits.lan,
         image,
         accounts::mark_for(hub, agent)
     )
@@ -2276,6 +2289,8 @@ struct Pen {
     pending: String,
     pending_thought: bool,
     pending_voice: String,
+    no_files: bool,
+    file_owner: Option<(String, String)>,
 }
 
 impl Pen {
@@ -2418,6 +2433,7 @@ impl Pen {
         self.m.parts.clear();
         self.size = 0;
         self.changed = true;
+        let _ = self.hub.store.keep(&self.m);
         let mut live = self.hub.live();
         live.writing.insert(self.m.id.clone(), self.m.clone());
         live.publish(Event::Message(self.m.clone()));
@@ -2459,35 +2475,71 @@ impl Pen {
     }
 
     fn picture(&mut self, content: &Value) {
+        if self.no_files {
+            return;
+        }
+        let mime = content["mimeType"]
+            .as_str()
+            .unwrap_or("image/png")
+            .trim()
+            .to_ascii_lowercase();
+        let ext = match mime.as_str() {
+            "image/png" => "png",
+            "image/jpeg" => "jpg",
+            "image/webp" => "webp",
+            "image/gif" => "gif",
+            _ => return,
+        };
         let Ok(data) = base64::engine::general_purpose::STANDARD
             .decode(content["data"].as_str().unwrap_or(""))
         else {
             return;
         };
-        let mime = content["mimeType"]
-            .as_str()
-            .unwrap_or("image/png")
-            .to_string();
-        let id = sha(&data);
-        let path = self.hub.file_path(&id);
-        let name = format!("image.{}", mime.rsplit('/').next().unwrap_or("png"));
-        if std::fs::write(&path, &data).is_ok()
-            && self
-                .hub
-                .store
-                .add_file_named(&id, data.len() as u64, clock::now(), &name, &mime)
-                .is_ok()
-        {
-            self.set(
-                self.m.parts.len(),
-                Part::File(File {
-                    id,
-                    name,
-                    mime,
-                    size: data.len() as u64,
-                }),
-            );
+        // Pictures of one answer together may be as large as one upload. They do not
+        // count as text, or one photo would leave no room for the rest of the answer.
+        let most = self.hub.config.max_upload_mb << 20;
+        let before: u64 = self
+            .m
+            .parts
+            .iter()
+            .map(|p| if let Part::File(f) = p { f.size } else { 0 })
+            .sum();
+        if data.is_empty() || before.saturating_add(data.len() as u64) > most {
+            return;
         }
+        let owner = self
+            .file_owner
+            .as_ref()
+            .map(|(m, c)| (m.as_str(), c.as_str()));
+        let id = crate::files::scoped_id(owner, &data);
+        let path = self.hub.file_path(&id);
+        let name = format!("image.{ext}");
+        let Ok(true) = self.hub.store.add_file_named_owned(
+            &id,
+            data.len() as u64,
+            clock::now(),
+            &name,
+            &mime,
+            owner,
+        ) else {
+            return;
+        };
+        // The name is the hash of the content, so a file that is there is the same one.
+        if !path.exists() && std::fs::write(&path, &data).is_err() {
+            let _ = std::fs::remove_file(&path);
+            let _ = self.hub.store.delete_file(&id);
+            return;
+        }
+        self.size = self.size.saturating_add(1000);
+        self.set(
+            self.m.parts.len(),
+            Part::File(File {
+                id,
+                name,
+                mime,
+                size: data.len() as u64,
+            }),
+        );
     }
 
     fn find(&self, id: &str) -> Option<Tool> {
@@ -2609,10 +2661,11 @@ impl Pen {
     /// Now and then it goes to the store, so that a crash costs two seconds at most.
     fn keep(&mut self) {
         if self.changed && self.kept.is_none_or(|at| at.elapsed() > KEEP) {
-            if let Err(e) = self.hub.store.keep(&self.m) {
-                eprintln!("taltho: store: {e}");
+            self.kept = Some(Instant::now());
+            match self.hub.store.keep(&self.m) {
+                Ok(()) => self.changed = false,
+                Err(e) => eprintln!("taltho: store: {e}"),
             }
-            (self.kept, self.changed) = (Some(Instant::now()), false);
         }
     }
 }
@@ -2701,6 +2754,8 @@ mod tests {
             pending: String::new(),
             pending_thought: false,
             pending_voice: String::new(),
+            no_files: false,
+            file_owner: None,
         }
     }
 
@@ -2783,5 +2838,76 @@ mod tests {
             [("model", 2), ("effort", 1), ("fast", 0)]
         );
         assert_eq!(list[0].choices[1].group, "Best");
+    }
+
+    #[test]
+    fn picture_respects_no_files_mime_allowlist_and_member_owner() {
+        let dir = std::env::temp_dir().join(format!("taltho-pic-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("files")).unwrap();
+        let mut cfg = Config::parse(include_str!("../../taltho.toml")).unwrap();
+        cfg.data = dir.clone();
+        let hub = Arc::new(Hub::new(cfg, Store::empty()).unwrap());
+        let mut m = Message {
+            id: "m1".into(),
+            chat: "c1".into(),
+            state: MessageState::Working,
+            ..Default::default()
+        };
+        m.seq = hub.store.add(&m).unwrap().unwrap();
+        hub.live().writing.insert("m1".into(), m.clone());
+        let img = |mime: &str| {
+            json!({
+                "sessionUpdate": "agent_message_chunk",
+                "messageId": "1",
+                "content": { "type": "image", "mimeType": mime, "data": "iVBORw0KGgo=" }
+            })
+        };
+        // Blocked when no_files is true
+        let mut p = Pen {
+            hub: hub.clone(),
+            m: m.clone(),
+            sent: None,
+            kept: None,
+            changed: false,
+            voice: String::new(),
+            size: 0,
+            pending: String::new(),
+            pending_thought: false,
+            pending_voice: String::new(),
+            no_files: true,
+            file_owner: Some(("m_alice".into(), "c1".into())),
+        };
+        p.write(img("image/png"));
+        assert!(p.m.parts.is_empty());
+
+        // Allowed when no_files is false, rejects non-image MIME, and records member owner
+        p.no_files = false;
+        p.write(img("text/html"));
+        assert!(p.m.parts.is_empty());
+        p.write(img("image/png"));
+        assert_eq!(p.m.parts.len(), 1);
+        let Part::File(f) = &p.m.parts[0] else {
+            panic!("expected file part");
+        };
+        assert_eq!(f.name, "image.png");
+        assert_eq!(f.mime, "image/png");
+        assert_eq!(
+            hub.store.file_owner(&f.id).unwrap(),
+            Some(("m_alice".into(), "c1".into()))
+        );
+        // A big photo leaves room for the text after it, and a picture that comes
+        // twice stays the same stored file.
+        let big = base64::engine::general_purpose::STANDARD.encode(vec![7u8; 5 << 20]);
+        for _ in 0..2 {
+            p.picture(&json!({ "type": "image", "mimeType": "image/png", "data": big }));
+        }
+        assert_eq!(p.m.parts.len(), 3);
+        assert!(p.size < 10_000);
+        let Part::File(f) = &p.m.parts[2] else {
+            panic!("expected file part");
+        };
+        assert_eq!(std::fs::read(hub.file_path(&f.id)).unwrap().len(), 5 << 20);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

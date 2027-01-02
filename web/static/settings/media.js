@@ -45,7 +45,9 @@ function dictate(owner){
   if(!area)return;
   const {box,show,say}=modal(owner,t('Dicteren','Dictate'));
   if(!canDictate()){
-    show(note(t('Je browser ondersteunt geen spraakherkenning. Gebruik de microfoon van je toetsenbord.','Speech recognition is unavailable. Use the microphone on your keyboard.')));
+    show(note(!isSecureContext
+      ?t('Spraakherkenning heeft HTTPS of localhost nodig.','Speech recognition requires HTTPS or localhost.')
+      :t('Je browser ondersteunt geen spraakherkenning. Gebruik de microfoon van je toetsenbord.','Speech recognition is unavailable. Use the microphone on your keyboard.')));
     return;
   }
   const transcript=el('textarea',{rows:4,'aria-label':t('Gesproken tekst','Transcript'),autocomplete:'off'});
@@ -219,6 +221,11 @@ class ChatMedia extends HTMLElement {
         if(['admins','all'].includes(settings.external_desktop.access)&&navigator.mediaDevices?.getDisplayMedia){
           const label=t('Doorlopend delen','Share continuously');
           show(button(label,async()=>{
+            if(form.querySelector('input[type=file]')?.disabled){
+              const {say}=modal(open,label);
+              say(t('Bijlagen staan uit voor deze chat.','Attachments are disabled for this chat.'));
+              return;
+            }
             const menu=panel;
             try{
               const {connections}=await ask('connection_status');

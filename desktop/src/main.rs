@@ -695,10 +695,25 @@ fn set_progress(app: &AppHandle, text: impl Into<String>) {
     }
 }
 
-// Keep native error messages in sync with the local wizard.
+// Keep native error messages and tray menu in sync with the local wizard.
 #[tauri::command]
-fn wizard_language(language: String) {
+fn wizard_language(app: AppHandle, language: String) {
     config::set_language(&language);
+    let chosen = config::language().to_string();
+    if let Some(state) = app.try_state::<AppState>() {
+        let mut inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(cfg) = inner.config.as_mut()
+            && cfg.lang != chosen
+        {
+            cfg.lang = chosen;
+            let _ = config::save(cfg);
+        }
+    }
+    if let Some(tray) = app.tray_by_id("main")
+        && let Ok(menu) = tray_menu(&app)
+    {
+        let _ = tray.set_menu(Some(menu));
+    }
 }
 
 #[tauri::command]
@@ -1288,7 +1303,9 @@ fn fit_to_screen(window: &tauri::WebviewWindow) {
     let _ = window.set_position(tauri::LogicalPosition::new(x, y));
 }
 
-fn create_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+fn tray_menu<R: tauri::Runtime, M: tauri::Manager<R>>(
+    app: &M,
+) -> Result<Menu<R>, Box<dyn std::error::Error>> {
     let show = MenuItem::with_id(
         app,
         "show",
@@ -1305,7 +1322,11 @@ fn create_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let quit = MenuItem::with_id(app, "quit", t("Afsluiten", "Quit"), true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&show, &wizard, &sep, &quit])?;
+    Ok(Menu::with_items(app, &[&show, &wizard, &sep, &quit])?)
+}
+
+fn create_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let menu = tray_menu(app)?;
     let mut builder = TrayIconBuilder::with_id("main")
         .menu(&menu)
         .tooltip("Taltho")
@@ -1330,6 +1351,13 @@ fn create_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 fn main() {
     let moved = before::move_in();
     let saved = config::load();
+    if let Some(lang) = saved
+        .as_ref()
+        .map(|c| c.lang.as_str())
+        .filter(|s| !s.is_empty())
+    {
+        config::set_language(lang);
+    }
     let keep_tray = saved.as_ref().is_some_and(|c| c.keep_tray);
     let state = AppState {
         inner: Mutex::new(Inner {

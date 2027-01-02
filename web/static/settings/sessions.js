@@ -3,7 +3,7 @@ import {ask,t,el,div,actions,button,note,chord,privateDisplay} from './ui.js';
 
 // Session messages bypass the normal offline queue. A lost connection must not
 // cause a screen image or a transcript to be posted on a later reconnect.
-const busy=form=>!!(form.querySelector('button[aria-label="Stop"]')||form.closest('.chat')?.querySelector('.question'));
+const busy=form=>!!(form.querySelector('button[data-stop]')||form.closest('.chat')?.querySelector('.question'));
 const online=()=>!document.querySelector('.offline:not(.hidden)');
 const current=(form,chat)=>form.isConnected&&!document.hidden&&online()&&
   form.dataset.direct==='true'&&form.dataset.chat===chat;
@@ -30,7 +30,9 @@ export function conversation(form,view,settings){
   const {chat,agent}=form.dataset;
   const engine=localSpeech();
   if(!canDictate()||!window.speechSynthesis){
-    say(t('Je browser mist spraakherkenning of voorlezen.','Speech recognition or speech playback is unavailable.'));
+    say(!isSecureContext
+      ?t('Spraakherkenning heeft HTTPS of localhost nodig.','Speech recognition requires HTTPS or localhost.')
+      :t('Je browser mist spraakherkenning of voorlezen.','Speech recognition or speech playback is unavailable.'));
     return;
   }
   const mode=el('select',{'aria-label':t('Microfoonstand','Microphone mode')},
@@ -88,7 +90,7 @@ export function conversation(form,view,settings){
     listen();
     if(!mic)return;
     held=id;hold.setAttribute('aria-pressed','true');
-    watchdog=setTimeout(()=>{if(mic)pause()},30000);
+    watchdog=setTimeout(()=>{if(held===id&&mic)release(id)},30000);
   }
   function release(id){
     if(held!==id||!mic)return;
@@ -104,7 +106,7 @@ export function conversation(form,view,settings){
   hold.addEventListener('touchstart',e=>e.preventDefault(),{passive:false,signal:events.signal});
   hold.onpointerdown=e=>{
     if(!e.isPrimary||e.button!==0)return;
-    hold.setPointerCapture(e.pointerId);
+    try{hold.setPointerCapture(e.pointerId)}catch{}
     press(e.pointerId);
   };
   hold.onpointerup=e=>release(e.pointerId);
@@ -164,7 +166,11 @@ export function conversation(form,view,settings){
           badge.textContent=t('Microfoon aan','Microphone on');
           say(manual()?t('Laat los om te versturen. Onderbreken annuleert.','Release to send. Interrupt to cancel.'):t('Ik luister. Een stilte sluit je zin af.','Listening. A pause ends your sentence.'));
         },
-        processing:()=>{badge.textContent=t('Verwerken','Processing');say('')},
+        processing:()=>{
+          clearTimeout(watchdog);
+          if(manual()){held=null;hold.setAttribute('aria-pressed','false');phase='finishing';hold.disabled=true}
+          badge.textContent=t('Verwerken','Processing');say('');
+        },
         failed:model=>finish(model?t('TinyASR kon de opname niet verwerken.','TinyASR could not process the recording.'):
           t('Microfoon gestopt. Controleer je toestemming en verbinding.','Microphone stopped. Check permissions and connection.')),
         done:async text=>{
@@ -196,7 +202,10 @@ export function conversation(form,view,settings){
       const sent=list.find(m=>m.id===expected&&m.author==='owner');
       const next=sent&&list.filter(m=>m.seq>sent.seq);
       if(!next||next.length!==1||next[0].author.agent!==agent||next[0].state!=='done'){pause();return}
-      const text=next[0].parts.map(p=>p.text).filter(Boolean).join(' ').trim();
+      const rendered=document.getElementById('m-'+next[0].id);
+      const renderedText=rendered?[...rendered.querySelectorAll('.body > .md')].map(n=>n.innerText).join('\n').trim():'';
+      const rawText=next[0].parts.map(p=>p.text).filter(Boolean).join(' ').replace(/```[\s\S]*?```/g,' ').replace(/[`*_~#>]+/g,'').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/\s+/g,' ').trim();
+      const text=renderedText||rawText;
       const chosen=local().find(v=>v.voiceURI===pick.value);
       if(!text||!chosen){pause();return}
       answer.textContent=text;
@@ -243,6 +252,10 @@ export function conversation(form,view,settings){
 export function share(form,view){
   const {box,show,say}=view;
   const {chat,agent}=form.dataset;
+  if(form.querySelector('input[type=file]')?.disabled){
+    say(t('Bijlagen staan uit voor deze chat.','Attachments are disabled for this chat.'));
+    return ()=>{};
+  }
   const video=el('video',{autoplay:true,muted:true,playsInline:true,hidden:true});
   const canvas=document.createElement('canvas');
   const choose=el('button',{type:'button'},t('Venster kiezen','Choose window'));
@@ -252,7 +265,7 @@ export function share(form,view){
   const allow=div('set-list',agree.node,begin);allow.hidden=true;
   const {bar,badge,timer,end}=sessionBar(box,()=>stop(t('Delen gestopt.','Sharing stopped.')),t('Delen stoppen','Stop sharing'));
   let unlock,stream=null,interval=0,until=0,previous=null,upload=null,next=0,count=0,lock=false,epoch=0;
-  const valid=token=>token===epoch&&box.open&&current(form,chat)&&form.dataset.agent===agent;
+  const valid=token=>token===epoch&&box.open&&current(form,chat)&&form.dataset.agent===agent&&!form.querySelector('input[type=file]')?.disabled;
   const frames=token=>valid(token)&&stream?.getVideoTracks()[0]?.readyState==='live'&&Date.now()<until;
   function stop(reason){
     epoch++;clearInterval(interval);until=0;upload?.abort();upload=null;lock=false;

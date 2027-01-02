@@ -510,7 +510,7 @@ fn endpoint_model_fields(
     view! {
         <label class="field">
             <span>{t("Endpoint-URL", "Endpoint URL")}</span>
-            <div class="row">
+            <div class="row end">
                 <input
                     type="url"
                     placeholder=default_endpoint_placeholder(service)

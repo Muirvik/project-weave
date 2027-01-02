@@ -2,7 +2,10 @@
 
 use std::io::Read;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+
+static CHECKING: AtomicBool = AtomicBool::new(false);
 
 use taltho_shared::*;
 
@@ -44,7 +47,8 @@ fn safe_url(raw: &str) -> Result<String, String> {
     Ok(url.to_string())
 }
 
-/// Four numbers plus a release revision: `0.3.1-r2` and `0.3.1-linux.2` come after `0.3.1`.
+/// Four numbers, release stage (0 = prerelease, 1 = final/post-release), and revision.
+/// `0.3.1-r2` and `0.3.1-linux.2` come after `0.3.1`; `0.10.1-rc1` comes before `0.10.1`.
 fn version_parts(text: &str) -> Vec<u64> {
     let raw = text.trim().trim_start_matches('v');
     let raw = raw.split('+').next().unwrap_or("");
@@ -55,6 +59,12 @@ fn version_parts(text: &str) -> Vec<u64> {
         .map(|p| p.parse::<u64>().unwrap_or(0))
         .collect();
     parts.resize(4, 0);
+    let lower = extra.to_ascii_lowercase();
+    let prerelease = !lower.is_empty()
+        && ["alpha", "beta", "rc", "pre", "dev"]
+            .iter()
+            .any(|k| lower.starts_with(k) || lower.contains(&format!(".{k}")));
+    parts.push(if prerelease { 0 } else { 1 });
     parts.push(revision(extra));
     parts
 }
@@ -129,9 +139,10 @@ fn fetch(url: &str) -> Result<Checked, String> {
     let release_url = value["html_url"]
         .as_str()
         .map(str::trim)
-        .filter(|s| s.starts_with("https://") && !s.contains(char::is_control))
-        .unwrap_or("")
-        .to_string();
+        .and_then(|s| url::Url::parse(s).ok())
+        .filter(|u| u.scheme() == "https" && u.username().is_empty() && u.password().is_none())
+        .map(|u| u.to_string())
+        .unwrap_or_default();
     let current = env!("CARGO_PKG_VERSION");
     Ok(Checked {
         available: compare(&latest, current),
@@ -205,15 +216,25 @@ pub fn start_if_configured(hub: &Arc<Hub>) {
 
 /// Runs the check on a plain thread so a slow endpoint never holds up the event loop or shutdown.
 pub async fn check_async(hub: &Arc<Hub>) -> Result<(), Fault> {
+    if CHECKING
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Ok(());
+    }
     let (tx, rx) = tokio::sync::oneshot::channel();
     let hub = hub.clone();
-    std::thread::Builder::new()
+    let spawned = std::thread::Builder::new()
         .name("taltho-update-check".into())
         .spawn(move || {
             let result = check_blocking(&hub);
+            CHECKING.store(false, Ordering::SeqCst);
             let _ = tx.send(result);
-        })
-        .map_err(|_| Fault::Other("the update check could not start".into()))?;
+        });
+    if spawned.is_err() {
+        CHECKING.store(false, Ordering::SeqCst);
+        return Err(Fault::Other("the update check could not start".into()));
+    }
     rx.await
         .map_err(|_| Fault::Other("the update check stopped".into()))?
 }
@@ -264,6 +285,11 @@ mod tests {
         assert!(compare("v0.3.10", "0.3.9"));
         assert!(!compare("0.3.1", "0.3.1"));
         assert!(!compare("0.3.0", "0.3.1"));
+        assert!(compare("0.3.1-r2", "0.3.1"));
+        assert!(compare("0.3.1-linux.2", "0.3.1"));
+        assert!(!compare("0.10.1-rc1", "0.10.1"));
+        assert!(!compare("0.10.1-beta.1", "0.10.1"));
+        assert!(compare("0.10.1", "0.10.1-rc1"));
         assert!(!compare("", "0.3.1"));
         assert!(!compare("nonsense", "0.3.1"));
     }

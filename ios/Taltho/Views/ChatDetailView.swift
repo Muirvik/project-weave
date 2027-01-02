@@ -13,7 +13,7 @@ private struct PickedVideo: Transferable {
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(importedContentType: .movie) { file in
             let ext = file.file.pathExtension.lowercased()
-            let data = try Data(contentsOf: file.file, options: .mappedIfSafe)
+            let data = try Data(contentsOf: file.file)
             return PickedVideo(data: data, ext: ext.isEmpty ? "mov" : ext)
         }
     }
@@ -749,6 +749,7 @@ private struct ChatMediaSheet: View {
                                   systemImage: voice.isSpeaking ? "speaker.slash.fill" : "speaker.wave.2.fill")
                                 .foregroundStyle(TalthoPalette.accent)
                         }
+                        .disabled(voice.isRecording || voice.processing)
                     }
                 }
                 .listRowBackground(TalthoPalette.raised)

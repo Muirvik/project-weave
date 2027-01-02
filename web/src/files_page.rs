@@ -28,7 +28,7 @@ pub fn kind_of(file: &File) -> FileKind {
             .any(|e| lower.ends_with(e))
     {
         FileKind::Image
-    } else if mime == "application/pdf" || lower.ends_with(".pdf") {
+    } else if mime == "application/pdf" || (mime.is_empty() && lower.ends_with(".pdf")) {
         FileKind::Pdf
     } else if mime.starts_with("text/")
         || [".txt", ".md", ".csv", ".json", ".log"]
@@ -386,9 +386,11 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(kind_of(&f("a.png", "image/png")), FileKind::Image);
+        assert_eq!(kind_of(&f("doc.pdf", "application/pdf")), FileKind::Pdf);
+        assert_eq!(kind_of(&f("doc.pdf", "")), FileKind::Pdf);
         assert_eq!(
             kind_of(&f("doc.pdf", "application/octet-stream")),
-            FileKind::Pdf
+            FileKind::Other
         );
         assert_eq!(kind_of(&f("notes.md", "text/markdown")), FileKind::Text);
         assert_eq!(kind_of(&f("data.csv", "")), FileKind::Text);

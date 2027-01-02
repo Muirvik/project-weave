@@ -4,11 +4,11 @@
 
 ## Nederlands
 
-1. Download `TalthoSetup-0.10.1.exe` bij [Releases](https://github.com/Muirvik/taltho/releases). Staat daar nog niets, bouw hem dan zelf (zie onderaan).
+1. Download `TalthoSetup-0.10.2.exe` bij [Releases](https://github.com/Muirvik/taltho/releases). Staat daar nog niets, bouw hem dan zelf (zie onderaan).
 2. Open het bestand. Windows kan waarschuwen dat de maker onbekend is, want het programma is niet ondertekend. Controleer eerst of het SHA-256-getal klopt met `SHA256SUMS` van dezelfde release en kies dan **Meer informatie > Toch uitvoeren**. Je hebt geen beheerdersrechten nodig.
 3. Kies in het startscherm:
-   - **Draai Taltho op deze computer**: alles draait op je pc, met volledige rechten. Vink *Ook voor andere apparaten in mijn thuisnetwerk* aan als je ook je telefoon of laptop wilt koppelen. Vraagt Windows Firewall om toestemming, kies dan alleen privénetwerken.
-   - **Verbind met een bestaande Taltho**: plak de koppellink van je server of andere computer.
+   - **Op deze computer beginnen**: alles draait op je pc, met volledige rechten. Vink *Ook voor andere apparaten in mijn thuisnetwerk* aan als je ook je telefoon of laptop wilt koppelen. Vraagt Windows Firewall om toestemming, kies dan alleen privénetwerken.
+   - **Ik heb al een adres**: plak de koppellink van je server of andere computer.
 4. Maak de eigenaar aan, koppel een AI en maak je eerste agent. Het startscherm zegt welke AI-programma's nog ontbreken en hoe je ze installeert.
 
 Zet *In het systeemvak blijven* en *Starten bij aanmelden* aan als Taltho altijd bereikbaar moet zijn. De pc moet dan wel aan staan.
@@ -20,11 +20,11 @@ Zet *In het systeemvak blijven* en *Starten bij aanmelden* aan als Taltho altijd
 
 ## English
 
-1. Download `TalthoSetup-0.10.1.exe` from [Releases](https://github.com/Muirvik/taltho/releases). If nothing is there yet, build it yourself (see below).
+1. Download `TalthoSetup-0.10.2.exe` from [Releases](https://github.com/Muirvik/taltho/releases). If nothing is there yet, build it yourself (see below).
 2. Open the file. Windows may warn about an unknown publisher, because the program is not signed. First check that its SHA-256 matches `SHA256SUMS` of the same release, then choose **More info > Run anyway**. You need no administrator rights.
 3. On the start screen choose:
-   - **Run Taltho on this computer**: everything runs on your PC, with full rights. Tick *Also for other devices in my home network* to pair your phone or laptop too. If Windows Firewall asks for permission, choose private networks only.
-   - **Connect to an existing Taltho**: paste the pairing link of your server or other computer.
+   - **Start on this computer**: everything runs on your PC, with full rights. Tick *Also for other devices in my home network* to pair your phone or laptop too. If Windows Firewall asks for permission, choose private networks only.
+   - **I have an address**: paste the pairing link of your server or other computer.
 4. Create the owner, connect an AI and make your first agent. The start screen tells you which AI programs are missing and how to install them.
 
 Turn on *Stay in the system tray* and *Start when I sign in* if Taltho should always be reachable. The PC has to be on.

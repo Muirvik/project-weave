@@ -16,7 +16,7 @@ if [ ! -f "$root/web/dist/index.html" ]; then
   exit 1
 fi
 
-if find "$root/web/src" "$root/web/static" "$root/ios/Taltho/TinyASR" "$root/shared/src" -type f -newer "$root/web/dist/index.html" -print -quit | grep -q .; then
+if find "$root/locales/lookup.rs" "$root/locales/catalog.json" "$root/web/src" "$root/web/static" "$root/ios/Taltho/TinyASR" "$root/shared/src" -type f -newer "$root/web/dist/index.html" -print -quit | grep -q .; then
   echo "Stale web bundle. Run web/build.sh first." >&2
   exit 1
 fi
@@ -36,6 +36,7 @@ cp "$root/desktop/target/release/taltho-desktop" "$out/Taltho.app/Contents/MacOS
 cp "$root/target/release/taltho" "$out/Taltho.app/Contents/MacOS/taltho"
 chmod 755 "$out/Taltho.app/Contents/MacOS/taltho-desktop" "$out/Taltho.app/Contents/MacOS/taltho"
 cp -R "$root/web/dist" "$out/Taltho.app/Contents/Resources/web"
+chmod -R a+rX "$out/Taltho.app/Contents/Resources/web"
 
 # Build macOS .icns icon from desktop/icons/icon.png
 src_icon="$root/desktop/icons/icon.png"
@@ -103,5 +104,5 @@ hdiutil create -volname "Taltho" -srcfolder "$out/stage" -ov -format UDZO "$out/
 hdiutil verify "$out/Taltho-$version-$arch_label.dmg"
 rm -rf "$out/stage"
 
-shasum -a 256 "$out/Taltho-$version-$arch_label.dmg" > "$out/Taltho-$version-$arch_label.dmg.sha256"
+(cd "$out" && shasum -a 256 "Taltho-$version-$arch_label.dmg" > "Taltho-$version-$arch_label.dmg.sha256")
 ls -lh "$out/Taltho-$version-$arch_label.dmg"

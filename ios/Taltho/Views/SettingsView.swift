@@ -253,6 +253,9 @@ struct MemberDeviceView: View {
                     LabeledContent(l.t("Naam", "Name"), value: store.currentMember?.name ?? "")
                     LabeledContent(l.t("Rol", "Role"), value: store.isViewer ? l.t("Alleen lezen", "Read only") : l.t("Chatten", "Chat"))
                     LabeledContent(l.t("Server", "Server"), value: store.baseURL)
+                    if let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String, !appVersion.isEmpty {
+                        LabeledContent(l.t("App-versie", "App version"), value: appVersion)
+                    }
                 }
                 .listRowBackground(TalthoPalette.raised)
 

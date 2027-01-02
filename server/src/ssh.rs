@@ -548,14 +548,10 @@ pub async fn test_server(hub: &Arc<Hub>, id: &str, agent_id: &str) -> Result<Str
     }
     let boxed = hub.rights_of(&agent.id)? == taltho_shared::RightsMode::Shielded;
     if boxed {
-        boxes::prepare(
-            hub,
-            &agent.id,
-            agent.network,
-            agent.limits.as_ref().is_some_and(|l| l.offline),
-        )
-        .await
-        .map_err(|e| other(format!("#box {e}")))?;
+        let lim = crate::members::effective(&agent, None);
+        boxes::prepare(hub, &agent.id, lim.lan, lim.offline)
+            .await
+            .map_err(|e| other(format!("#box {e}")))?;
         prepare(hub, &agent, true).await?;
         let outcome = boxes::ssh_test(&hub.config, &agent.id, &server.id).await;
         match outcome {
@@ -568,8 +564,10 @@ pub async fn test_server(hub: &Arc<Hub>, id: &str, agent_id: &str) -> Result<Str
             }
             Err(why) => {
                 let mut text = hub.redact(&clean_ssh_error(&why));
-                if !agent.network && disconnected(&text) {
-                    text.push_str(". The agent's own network is closed; turn on 'Own network open' for this agent to reach servers on your local network.");
+                if lim.offline && disconnected(&text) {
+                    text.push_str(". The agent has no internet access; turn on 'Internet' and 'Local network' for this agent to reach servers on your local network.");
+                } else if !lim.lan && disconnected(&text) {
+                    text.push_str(". The agent's own network is closed; turn on 'Local network' for this agent to reach servers on your local network.");
                 }
                 return Err(other(text));
             }

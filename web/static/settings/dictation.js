@@ -3,25 +3,39 @@ export const canDictate=()=>!!(isSecureContext&&navigator.mediaDevices?.getUserM
   window.AudioContext&&window.AudioWorkletNode&&window.Worker&&window.WebAssembly&&window.DecompressionStream);
 
 export function localSpeech(){
-  let worker,language,active;
+  let worker,language,active,sharedContext,workletLoaded=false;
+  function getContext(){
+    if(!sharedContext||sharedContext.state==='closed'){
+      sharedContext=new AudioContext();
+      workletLoaded=false;
+    }
+    return sharedContext;
+  }
   function dispose(){
     active?.abort();
     worker?.terminate();
     worker=null;
+    if(sharedContext&&sharedContext.state!=='closed'){
+      sharedContext.close().catch(()=>{});
+    }
+    sharedContext=null;
+    workletLoaded=false;
   }
   function record({mode,started,processing,done,failed}){
     if(active)throw Error('busy');
-    const lang=document.documentElement.lang.split('-')[0];
-    const context=new AudioContext();
+    const rawLang=(document.documentElement.lang||'en').split('-')[0].toLowerCase();
+    const lang=['en','nl','de','fr','es'].includes(rawLang)?rawLang:'en';
+    const context=getContext();
     const rate=context.sampleRate;
     const seconds=mode==='dictate'?60:30;
-    let stream,node,timer,frames=[],count=0,voiced=0,silence=0,finishing=false;
+    let stream,source,node,sink,timer,frames=[],count=0,voiced=0,silence=0,finishing=false;
     function close(){
       clearTimeout(timer);
+      if(source){source.disconnect?.();source=null}
       if(node){node.port.onmessage=null;node.disconnect();node=null}
+      if(sink){sink.disconnect?.();sink=null}
       stream?.getTracks().forEach(track=>track.stop());
       stream=null;
-      if(context.state!=='closed')context.close().catch(()=>{});
     }
     function abort(){
       if(active!==recorder)return;
@@ -75,7 +89,7 @@ export function localSpeech(){
       if(active!==recorder||finishing)return;
       try{
         const open=context.resume();
-        const module=context.audioWorklet.addModule(new URL('./microphone.js',import.meta.url));
+        const module=workletLoaded?Promise.resolve():context.audioWorklet.addModule(new URL('./microphone.js',import.meta.url)).then(()=>{workletLoaded=true});
         const mic=navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true},video:false}).then(value=>{
           if(active!==recorder||finishing)value.getTracks().forEach(track=>track.stop());
           else{
@@ -91,7 +105,14 @@ export function localSpeech(){
         track.onended=()=>{if(!finishing)fail()};
         node=new AudioWorkletNode(context,'taltho-microphone');
         node.port.onmessage=collect;
-        context.createMediaStreamSource(stream).connect(node).connect(context.destination);
+        source=context.createMediaStreamSource(stream);
+        if(typeof context.createGain==='function'){
+          sink=context.createGain();
+          sink.gain.value=0;
+          source.connect(node).connect(sink).connect(context.destination);
+        }else{
+          source.connect(node).connect(context.destination);
+        }
         node.onprocessorerror=()=>{if(!finishing)fail()};
         started();
       }catch{fail()}

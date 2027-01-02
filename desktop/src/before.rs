@@ -16,7 +16,11 @@ const TITLE: &str = "Kobot";
 pub fn move_in() -> Result<(), String> {
     let (name, title) = (NAME, TITLE);
     let data = config::data_dir();
-    let old_data = data.with_file_name(if cfg!(windows) { title } else { name });
+    let old_data = data.with_file_name(if cfg!(any(windows, target_os = "macos")) {
+        title
+    } else {
+        name
+    });
     let settings = config::config_dir();
     let old_settings = settings.with_file_name(format!("{name}-desktop"));
     // The settings go last: once they have moved, the app starts with them.

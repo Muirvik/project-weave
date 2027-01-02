@@ -8,7 +8,7 @@ pub type Reply = Response<Body>;
 
 /// Only what comes from Taltho itself may run or load. `wasm-unsafe-eval` lets the app,
 /// which is WebAssembly, start. It does not allow `eval` in JavaScript.
-const CSP: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; connect-src 'self'; manifest-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+const CSP: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; connect-src 'self'; manifest-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
 pub fn reply(status: StatusCode, mime: &str, data: impl Into<Body>) -> Reply {
     let mut r = Response::new(data.into());
@@ -42,7 +42,8 @@ pub fn set(r: &mut Reply, name: HeaderName, value: &'static str) {
 pub fn guard(h: &mut HeaderMap) {
     h.entry(header::CONTENT_SECURITY_POLICY)
         .or_insert(HeaderValue::from_static(CSP));
-    h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    h.entry(header::X_FRAME_OPTIONS)
+        .or_insert(HeaderValue::from_static("DENY"));
     h.insert(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),

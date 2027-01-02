@@ -75,8 +75,10 @@ impl Web {
 
     // Stream from disk to avoid adding all models to every server's resident memory.
     pub async fn serve(&self, method: &Method, path: &str, headers: &HeaderMap) -> Reply {
+        let decoded_path = decoded(path);
+        let lookup = decoded_path.as_deref().unwrap_or(path);
         if (*method == Method::GET || *method == Method::HEAD)
-            && let Some(file) = self.speech.get(path)
+            && let Some(file) = self.speech.get(lookup)
         {
             let Ok(file) = tokio::fs::File::open(file).await else {
                 return reply(StatusCode::NOT_FOUND, "text/plain", "Not found.");
@@ -311,8 +313,8 @@ fn decoded(path: &str) -> Option<String> {
 
 pub fn mime_of(name: &str) -> &'static str {
     match name
-        .rsplit('.')
-        .next()
+        .rsplit_once('.')
+        .map(|(_, ext)| ext)
         .unwrap_or("")
         .to_ascii_lowercase()
         .as_str()
@@ -560,5 +562,14 @@ mod tests {
         assert_eq!(head("cache-control"), "no-cache");
         assert_eq!(head("service-worker-allowed"), "/");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn extensionless_names_are_octet_stream() {
+        assert_eq!(mime_of("pdf"), "application/octet-stream");
+        assert_eq!(mime_of("html"), "application/octet-stream");
+        assert_eq!(mime_of("gif"), "application/octet-stream");
+        assert_eq!(mime_of("report.pdf"), "application/pdf");
+        assert_eq!(mime_of("clip.MP4"), "video/mp4");
     }
 }

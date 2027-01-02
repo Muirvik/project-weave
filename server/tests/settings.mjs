@@ -348,12 +348,26 @@ try {
   is('member file stays out of owner file list and download', [ownerFiles.includes(memberFile.id), ownerFiles.includes(ownerFile.id), (await fetch(`${base}/files/${memberFile.id}/note.txt`, { headers: { cookie } })).status], [false, true, 404]);
   const memberGot = await fetch(`${base}/files/${memberFile.id}/note.txt`, { headers: { cookie: gastCookie } });
   is('member downloads own attachment but not owner attachment', [memberGot.status, await memberGot.text(), (await fetch(`${base}/files/${ownerFile.id}/owner-secret.txt`, { headers: { cookie: gastCookie } })).status], [200, 'member file content', 404]);
-  is('same file content cannot steal another owner', [(await fetch(`${base}/files?name=copy.txt`, { method: 'POST', headers: { cookie }, body: 'member file content' })).status, (await fetch(`${base}/files?name=copy.txt&chat=${gastChat.id}`, { method: 'POST', headers: { cookie: gastCookie }, body: 'OWNER FILE CONTENT' })).status], [400, 400]);
+  const ownerCopyRes = await fetch(`${base}/files?name=copy.txt`, { method: 'POST', headers: { cookie }, body: 'member file content' });
+  const ownerCopy = await ownerCopyRes.json();
+  const memberCopyRes = await fetch(`${base}/files?name=copy.txt&chat=${gastChat.id}`, { method: 'POST', headers: { cookie: gastCookie }, body: 'OWNER FILE CONTENT' });
+  const memberCopy = await memberCopyRes.json();
+  is('same file content gets isolated per-tenant ids without stealing or oracle', [
+    ownerCopyRes.status,
+    memberCopyRes.status,
+    ownerCopy.id !== memberFile.id,
+    memberCopy.id !== ownerFile.id,
+    (await fetch(`${base}/files/${memberCopy.id}/copy.txt`, { headers: { cookie } })).status,
+    (await fetch(`${base}/files/${ownerCopy.id}/copy.txt`, { headers: { cookie: gastCookie } })).status
+  ], [200, 200, true, true, 404, 404]);
+  is('owner cannot attach member file id in owner chat', !!(await ask({ send: { id: randomBytes(6).toString('hex'), chat: chat.id, text: 'steal', files: [memberFile] } })).refused, true);
+  is('member is refused ag-ui capabilities over http', (await fetch(`${base}/ag-ui/capabilities`, { headers: { cookie: gastCookie } })).status, 403);
   const fileSendRefused = await guest.ask({ send: { id: randomBytes(6).toString('hex'), chat: gastChat.id, text: 'ownerbestand', files: [ownerFile] } });
   is('member cannot send owner file id', !!fileSendRefused.refused, true);
   const fileFrom = guest.ev.length;
-  is('member sends own attachment in own chat', await guest.ask({ send: { id: randomBytes(6).toString('hex'), chat: gastChat.id, text: 'bijlage', files: [memberFile] } }), 'done');
+  is('member sends own attachment in own chat', await guest.ask({ send: { id: randomBytes(6).toString('hex'), chat: gastChat.id, text: 'bijlage memberonlysecret99', files: [memberFile] } }), 'done');
   await guest.until(() => guest.ev.slice(fileFrom).find((e) => e.message?.chat === gastChat.id && e.message.author?.agent && e.message.state !== 'working')?.message);
+  is('owner search does not leak private member chat messages', (await ask({ search: { text: 'memberonlysecret99' } })).found.length, 0);
   const inboxName = `${memberFile.id.slice(0, 8)}-note.txt`;
   const memberInbox = join(root, 'data', 'members', gm.id, 'agents', memberAgent.id, 'inbox', inboxName);
   const ownerInbox = join(root, 'data', 'agents', memberAgent.id, 'inbox', inboxName);

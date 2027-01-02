@@ -128,7 +128,32 @@ fn prepare_context() -> Result<PathBuf, String> {
     let taltho = resolve_taltho()?;
     copy_file(&taltho, &ctx.join("taltho"))?;
     copy_dir(&web, &ctx.join("web"))?;
+    #[cfg(unix)]
+    normalize_context_modes(&ctx)?;
     Ok(ctx)
+}
+
+#[cfg(unix)]
+fn normalize_context_modes(dir: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755))
+        .map_err(|e| format!("{}: {e}", dir.display()))?;
+    for entry in std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let path = entry.path();
+        if path.is_dir() {
+            normalize_context_modes(&path)?;
+        } else {
+            let mode = if path.file_name().and_then(|n| n.to_str()) == Some("taltho") {
+                0o755
+            } else {
+                0o644
+            };
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode))
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+    }
+    Ok(())
 }
 
 /// Builds taltho and taltho-box from the shipped build files.

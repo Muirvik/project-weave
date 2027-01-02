@@ -436,6 +436,7 @@ async fn call(
             let apart = db(hub.store.setting(&format!("report:{chat}"))).map_err(say)?;
             let mine: Vec<String> = chats
                 .iter()
+                .filter(|c| c.people.is_empty())
                 .filter(|c| c.members.iter().any(|m| m == me))
                 .filter(|c| apart.is_none() || c.id == chat)
                 .map(|c| c.id.clone())
@@ -515,7 +516,7 @@ async fn call(
             {
                 return Err("that agent has full rights, and an agent in its own computer cannot give it work".into());
             }
-            if who != me && hub.rights_of(me).map_err(say)? == RightsMode::Shielded {
+            if who != me {
                 let access = |id: &str| {
                     agents
                         .iter()
@@ -525,9 +526,9 @@ async fn call(
                 };
                 let from = access(me)?;
                 let to = access(&who)?;
-                if (from.offline && !to.offline)
-                    || (!from.lan && to.lan)
-                    || (from.no_files && !to.no_files)
+                let shielded = hub.rights_of(me).map_err(say)? == RightsMode::Shielded;
+                if (from.no_files && !to.no_files)
+                    || (shielded && ((from.offline && !to.offline) || (!from.lan && to.lan)))
                 {
                     return Err(
                         "cannot delegate to an agent with broader workspace permissions".into(),
@@ -883,16 +884,13 @@ async fn run_sudo_with(
         }
         text.push_str(&err);
     }
-    let mut text = if text.len() > 20_000 {
-        text.truncate(text.floor_char_boundary(20_000));
-        text.push_str("\n...");
-        text
-    } else {
-        text
-    };
     text = hub.redact(&text);
     if let Some(pw) = password {
         text = text.replace(pw, "***");
+    }
+    if text.len() > 20_000 {
+        text.truncate(text.floor_char_boundary(20_000));
+        text.push_str("\n...");
     }
     let status = out.status.code().unwrap_or(-1);
     Ok((status, text))

@@ -894,6 +894,9 @@ impl Hub {
             let keep_figure = fields.get("figure").is_none();
             let keep_hat = fields.get("hat").is_none();
             let keep_persona = fields.get("persona").is_none();
+            let keep_grow = fields
+                .get("persona")
+                .is_some_and(|p| p.get("grow").is_none());
             let keep_full = fields.get("full").is_none();
             if keep_parent
                 || keep_backups
@@ -902,6 +905,7 @@ impl Hub {
                 || keep_figure
                 || keep_hat
                 || keep_persona
+                || keep_grow
                 || keep_full
             {
                 let previous =
@@ -916,6 +920,8 @@ impl Hub {
                         }
                         if keep_persona {
                             agent.persona = old.persona.clone();
+                        } else if keep_grow {
+                            agent.persona.grow = old.persona.grow;
                         }
                         if keep_full {
                             agent.full = old.full;
@@ -1098,7 +1104,15 @@ impl Hub {
             return Ok(());
         }
         match ask {
-            Ask::Send { chat, .. } | Ask::Read { chat } => self.require_chat(None, chat)?,
+            Ask::Send { chat, files, .. } => {
+                self.require_chat(None, chat)?;
+                for f in files {
+                    if db(self.store.file_owner(&f.id))?.is_some() {
+                        return Err(Fault::Gone);
+                    }
+                }
+            }
+            Ask::Read { chat } => self.require_chat(None, chat)?,
             Ask::Stop { chat } => {
                 if db(self.store.chat(chat))?.is_some() {
                     self.require_chat(None, chat)?;
@@ -1341,7 +1355,16 @@ impl Hub {
                 ));
             }
             Ask::Search { text } => {
-                return Ok(Answer::Found(db(self.store.search(&text, None, 60))?));
+                let owner_chats: Vec<String> = db(self.store.chats())?
+                    .into_iter()
+                    .filter(|c| crate::members::chat_accessible(None, c))
+                    .map(|c| c.id)
+                    .collect();
+                return Ok(Answer::Found(db(self.store.search(
+                    &text,
+                    Some(&owner_chats),
+                    60,
+                ))?));
             }
             Ask::Devices => {
                 let mut list = db(self.store.devices())?;
@@ -2010,15 +2033,9 @@ impl Hub {
                 if self.rights_of(&agent)? != RightsMode::Shielded {
                     return Ok(Answer::Computer(boxes::computer(self, &agent).await));
                 }
+                let lim = crate::members::effective(&a, None);
                 run::reset_agent(self, &agent);
-                let c = match boxes::restart(
-                    &self.config,
-                    &agent,
-                    a.network,
-                    a.limits.as_ref().is_some_and(|l| l.offline),
-                )
-                .await
-                {
+                let c = match boxes::restart(&self.config, &agent, lim.lan, lim.offline).await {
                     Ok(_) => boxes::computer(self, &agent).await,
                     Err(e) => taltho_shared::Computer {
                         mode: RightsMode::Shielded,
@@ -2164,7 +2181,11 @@ impl Hub {
                 .filter(|(c, _)| chat_ids.contains(c))
                 .cloned()
                 .collect(),
-            member: member.cloned(),
+            member: member.map(|m| Member {
+                full_agents: Vec::new(),
+                limits: None,
+                ..m.clone()
+            }),
             menu: if member.is_none() {
                 crate::settings::menu(self)
             } else {
@@ -2220,14 +2241,23 @@ impl Hub {
             return Err(Fault::TooLong);
         }
         for f in &mut files {
-            f.size = db(self.store.file(&f.id))?.ok_or(Fault::Gone)?;
+            let (size, stored_name, stored_mime) =
+                db(self.store.file_meta(&f.id))?.ok_or(Fault::Gone)?;
+            f.size = size;
             f.name = f
                 .name
                 .chars()
                 .filter(|c| !c.is_control())
                 .take(200)
                 .collect();
-            f.mime.truncate(f.mime.floor_char_boundary(100));
+            if f.name.is_empty() {
+                f.name = stored_name;
+            }
+            f.mime = if !stored_mime.is_empty() {
+                stored_mime
+            } else {
+                crate::web::mime_of(&f.name).into()
+            };
         }
         let mut chat = db(self.store.chat(chat))?.ok_or(Fault::Gone)?;
         if !files.is_empty() {
@@ -2265,8 +2295,9 @@ impl Hub {
             parts,
             ..Default::default()
         };
+        let targets = self.called(&chat, &text)?;
         if self.post(m)? {
-            for agent in self.called(&chat, &text)? {
+            for agent in targets {
                 run::wake(self, &chat.id, &agent);
             }
         }
@@ -2323,9 +2354,12 @@ impl Hub {
     }
 
     fn ensure_direct_chat(&self, a: &Agent) -> Result<(), Fault> {
-        let exists = db(self.store.all::<Chat>())?
-            .iter()
-            .any(|c| c.kind == ChatKind::Direct && c.members.len() == 1 && c.members[0] == a.id);
+        let exists = db(self.store.all::<Chat>())?.iter().any(|c| {
+            c.people.is_empty()
+                && c.kind == ChatKind::Direct
+                && c.members.len() == 1
+                && c.members[0] == a.id
+        });
         if !exists {
             let chat = Chat {
                 id: random(8),
@@ -2438,6 +2472,11 @@ impl Hub {
                 fallback.local_login = false;
             }
         }
+        if a.local_login && self.rights()? != RightsMode::Full {
+            return Err(Fault::Other(
+                "local login is only available with full rights".into(),
+            ));
+        }
         if a.sudo_mode != SudoMode::Never && self.rights()? != RightsMode::Full {
             return Err(Fault::Other(
                 "sudo is only available with full rights".into(),
@@ -2505,6 +2544,7 @@ impl Hub {
             a.network = false;
         }
         db(self.store.put(&a))?;
+        let mut pause_error = None;
         if let Some(old) = &previous {
             let prev = crate::members::effective(old, None);
             let next = crate::members::effective(&a, None);
@@ -2532,9 +2572,7 @@ impl Hub {
                             failure = Some(e);
                         }
                     }
-                    if let Some(e) = failure {
-                        return Err(Fault::Other(e));
-                    }
+                    pause_error = failure.map(Fault::Other);
                 }
             }
         }
@@ -2606,6 +2644,9 @@ impl Hub {
             self.chat_cache_put(&chat);
             self.tell_chat(&chat.id)?;
         }
+        if let Some(e) = pause_error {
+            return Err(e);
+        }
         Ok(a)
     }
 
@@ -2631,6 +2672,16 @@ impl Hub {
             Err(e) => {
                 return Err(Fault::Other(format!(
                     "the agent login files could not be removed: {e}"
+                )));
+            }
+        }
+        let ssh_dir = self.folder(id).join("ssh");
+        match std::fs::remove_dir_all(&ssh_dir) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(Fault::Other(format!(
+                    "the agent ssh files could not be removed: {e}"
                 )));
             }
         }
@@ -2709,6 +2760,21 @@ impl Hub {
         }
         let mut live = self.live();
         live.hops.remove(id);
+        let dropped: Vec<String> = live
+            .questions
+            .iter()
+            .filter(|(_, w)| w.question.chat == id)
+            .map(|(k, _)| k.clone())
+            .collect();
+        for q in dropped {
+            if let Some(w) = live.questions.remove(&q) {
+                if let Some(say) = w.say {
+                    let _ = say.send(None);
+                }
+                live.publish(Event::QuestionGone { id: q });
+            }
+        }
+        live.question_chat.retain(|_, c| c != id);
         live.publish(Event::ChatGone { id: id.into() });
         Ok(())
     }
@@ -2753,6 +2819,13 @@ impl Hub {
             if chat.kind == ChatKind::Room {
                 if members.is_empty() {
                     return Err(Fault::LastMember);
+                }
+                for m in &members {
+                    if !chat.members.contains(m)
+                        && crate::settings::agent_access(self, m)? == RoleAccess::None
+                    {
+                        return Err(Fault::Other("no access for this agent".into()));
+                    }
                 }
                 for gone in chat.members.iter().filter(|m| !members.contains(m)) {
                     self.stop(&chat.id, Some(gone));

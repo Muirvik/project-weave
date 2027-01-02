@@ -822,10 +822,17 @@ pub async fn run(hub: Arc<Hub>, device: String, input: Value) -> Reply {
             );
         }
     };
+    if let Some(m) = &member
+        && m.role != "member"
+    {
+        return error_reply(StatusCode::FORBIDDEN, "This device may not use this chat.");
+    }
     if let Some(current) = &chat {
         let allowed = match &member {
             None => members::chat_accessible(None, current),
-            Some(m) => members::chat_accessible(Some(m), current),
+            Some(m) => {
+                hub.member_can_chat(m, current) && hub.member_chat_safe_for(&chat_id).is_ok()
+            }
         };
         if !allowed {
             return error_reply(StatusCode::FORBIDDEN, "This device may not use this chat.");
@@ -920,7 +927,7 @@ pub async fn run(hub: Arc<Hub>, device: String, input: Value) -> Reply {
         }
         let created = Chat {
             id: chat_id.clone(),
-            kind: ChatKind::Direct,
+            kind: ChatKind::Thread,
             title: first_line(&prompt),
             members: vec![agent.id.clone()],
             at: clock::now(),

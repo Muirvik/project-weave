@@ -470,11 +470,7 @@ pub fn save_legacy(
             fields,
         },
     );
-    let item = match item {
-        Ok(i) => i,
-        Err(_) if false => return Err(Fault::Empty),
-        Err(e) => return Err(e),
-    };
+    let item = item?;
     Ok(Secret {
         id: item.id,
         name,

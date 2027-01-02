@@ -271,11 +271,14 @@ async fn pair(
 async fn logout(State(app): Shared, ConnectInfo(peer): Peer, headers: HeaderMap) -> Reply {
     let _guard = app.hub.sessions.write().await;
     if let Some(id) = auth::device(&app.hub, &headers) {
+        let is_owner = matches!(crate::members::for_device(&app.hub, &id), Ok(None));
         if let Err(f) = db(app.hub.store.drop_device(&id)) {
             return no(StatusCode::INTERNAL_SERVER_ERROR, f);
         }
         let mut live = app.hub.live();
-        live.pairing = None;
+        if is_owner {
+            live.pairing = None;
+        }
         live.close(|d| d == id);
     }
     let mut r = json(StatusCode::OK, &());
@@ -351,7 +354,13 @@ async fn agui_run(
 }
 
 /// AG-UI capability discovery. The standard leaves retrieval to the implementation.
-async fn agui_capabilities(State(app): Shared) -> Reply {
+async fn agui_capabilities(
+    State(app): Shared,
+    axum::Extension(Device(device)): axum::Extension<Device>,
+) -> Reply {
+    if let Err(r) = owner_only(&app, &device) {
+        return r;
+    }
     crate::agui::capabilities(&app.hub)
 }
 
@@ -402,6 +411,12 @@ async fn upload(
         }
         Some((m.id.clone(), chat.id.clone()))
     } else {
+        if !with.chat.is_empty()
+            && let Some(chat) = db(app.hub.store.chat(&with.chat)).ok().flatten()
+            && let Err(f) = crate::members::check_files(&app.hub, &chat)
+        {
+            return no(StatusCode::FORBIDDEN, f);
+        }
         None
     };
     let pieces = body
@@ -470,7 +485,7 @@ async fn download(
     } else if file_owner.is_some() {
         return gone();
     }
-    let Ok(Some(size)) = app.hub.store.file(&id) else {
+    let Ok(Some((size, stored_name, stored_mime))) = app.hub.store.file_meta(&id) else {
         return gone();
     };
     let Ok(mut file) = tokio::fs::File::open(app.hub.file_path(&id)).await else {
@@ -483,7 +498,16 @@ async fn download(
     {
         return reply(StatusCode::NOT_MODIFIED, "text/plain", "");
     }
-    let mime = crate::web::mime_of(&name);
+    let fallback_mime = crate::web::mime_of(if stored_name.is_empty() {
+        &name
+    } else {
+        &stored_name
+    });
+    let mime = if stored_mime.is_empty() {
+        fallback_mime
+    } else {
+        stored_mime.as_str()
+    };
     let range = headers
         .get(header::RANGE)
         .and_then(|v| v.to_str().ok())
@@ -510,6 +534,7 @@ async fn download(
     set(&mut r, header::ACCEPT_RANGES, "bytes");
     // Even when a file gets opened by itself, it can do nothing.
     let policy = if mime == "application/pdf" {
+        set(&mut r, header::X_FRAME_OPTIONS, "SAMEORIGIN");
         "default-src 'none'; frame-ancestors 'self'"
     } else {
         "default-src 'none'; style-src 'unsafe-inline'; sandbox; frame-ancestors 'none'"

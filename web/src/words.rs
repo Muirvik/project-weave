@@ -528,10 +528,19 @@ pub fn plain_error(raw: &str) -> String {
             "The server's host key does not match.",
         )
         .into()
-    } else if lower.contains("own network is closed") || lower.contains("own network open") {
+    } else if lower.contains("has no internet access") {
         t(
-            "De server is niet bereikbaar omdat het eigen netwerk van deze agent dicht staat. Zet Eigen netwerk open aan.",
-            "The server cannot be reached because this agent's own network is closed. Turn on Own network open.",
+            "De server is niet bereikbaar omdat internet uitstaat voor deze agent. Zet Internet en Thuisnetwerk aan.",
+            "The server cannot be reached because internet is off for this agent. Turn on Internet and Local network.",
+        )
+        .into()
+    } else if lower.contains("own network is closed")
+        || lower.contains("own network open")
+        || lower.contains("local network")
+    {
+        t(
+            "De server is niet bereikbaar omdat thuisnetwerk uitstaat voor deze agent. Zet Thuisnetwerk aan.",
+            "The server cannot be reached because local network is off for this agent. Turn on Local network.",
         )
         .into()
     } else if lower.contains("ssh is not available")
