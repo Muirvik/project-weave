@@ -52,12 +52,23 @@ enum AnimatedImageDecoder {
         }
         let count = CGImageSourceGetCount(source)
         guard count > 0 else { return nil }
+        let size = pixelSize(of: data) ?? CGSize(width: maxPixelSize, height: maxPixelSize)
         if count == 1 {
-            guard let img = UIImage(data: data) else { return nil }
+            // Even a single-frame GIF can be enormous. Do not let UIImage decode the
+            // original at full size and bypass the same memory budget as animations.
+            let limit = budget(size: size, count: 1, maxFrames: 1, maxPixelSize: maxPixelSize, maxBytes: maxBytes)
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: limit.side,
+                kCGImageSourceShouldCacheImmediately: true
+            ]
+            guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+            let img = UIImage(cgImage: cg)
             return AnimatedImageResult(frames: [img], firstFrame: img, duration: 0)
         }
 
-        let limit = budget(size: pixelSize(of: data) ?? CGSize(width: maxPixelSize, height: maxPixelSize),
+        let limit = budget(size: size,
                            count: count, maxFrames: maxFrames, maxPixelSize: maxPixelSize, maxBytes: maxBytes)
         let boundedMax = limit.frames
         let step = max(1, (count + boundedMax - 1) / boundedMax)

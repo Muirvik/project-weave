@@ -431,6 +431,22 @@ impl Store {
         self.fresh_until(chat, seen, i64::MAX, most)
     }
 
+    /// Finished messages after `seen`, oldest first, for cursor-based paging.
+    pub fn fresh_forward(&self, chat: &str, seen: i64, most: usize) -> R<(Vec<Message>, i64)> {
+        let db = self.db();
+        let mut q = db.prepare_cached(
+            "SELECT seq, id, chat, author, at, state, parts, ready FROM message WHERE chat = ?1 AND ready > ?2 ORDER BY ready ASC LIMIT ?3",
+        )?;
+        let mut last = seen;
+        let list: Vec<Message> = q
+            .query_map(params![chat, seen, most as i64], |r| {
+                last = last.max(r.get(7)?);
+                message(r)
+            })?
+            .collect::<R<_>>()?;
+        Ok((list, last))
+    }
+
     /// The same, but without what came after `until`.
     pub fn fresh_until(
         &self,

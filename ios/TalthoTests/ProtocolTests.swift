@@ -249,7 +249,7 @@ final class ProtocolTests: XCTestCase {
 
     func testAnimatedImagesStayWithinTheirMemoryLimit() {
         let limit = 64 << 20
-        for (width, height, count) in [(4000.0, 3000.0, 1000), (1920, 1080, 240), (498, 498, 60), (100, 8000, 500), (1, 1, 2)] {
+        for (width, height, count) in [(12000.0, 8000.0, 1), (4000.0, 3000.0, 1000), (1920, 1080, 240), (498, 498, 60), (100, 8000, 500), (1, 1, 2)] {
             let b = AnimatedImageDecoder.budget(size: CGSize(width: width, height: height), count: count, maxFrames: 240, maxPixelSize: 1600, maxBytes: limit)
             let scale = Double(b.side) / max(width, height)
             let used = (width * scale).rounded(.up) * (height * scale).rounded(.up) * 4 * Double(b.frames)

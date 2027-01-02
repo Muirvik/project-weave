@@ -2425,7 +2425,23 @@ impl Hub {
 
         // Only what the busy agent did not read yet. A running turn keeps its own messages.
         let seen = db(self.store.session(chat_id, from))?.seen;
-        let (pending, last_ready) = db(self.store.fresh(chat_id, seen, 50))?;
+        // A busy turn can have more than one message waiting behind it. Read every
+        // ready message in pages instead of silently dropping everything after the
+        // first 50 when the handoff advances the old agent's cursor.
+        let mut pending = Vec::new();
+        let mut last_ready = seen;
+        loop {
+            let (page, next_ready) = db(self.store.fresh_forward(chat_id, last_ready, 50))?;
+            if page.is_empty() || next_ready <= last_ready {
+                break;
+            }
+            let page_is_short = page.len() < 50;
+            pending.extend(page);
+            last_ready = next_ready;
+            if page_is_short {
+                break;
+            }
+        }
 
         if chat.kind == ChatKind::Room {
             if member.is_some() && !chat.members.iter().any(|a| a == to) {
@@ -3645,6 +3661,36 @@ mod tests {
         assert!(kept.seen > read);
         assert_eq!((kept.id.as_str(), kept.brain.as_str()), ("s1", "plain"));
         hub.stop(&target.id, None);
+
+        // A handoff must also move more than one page of waiting messages.
+        let many = Chat {
+            id: "dir-many".into(),
+            kind: ChatKind::Direct,
+            members: vec!["a1".into()],
+            ..Default::default()
+        };
+        hub.store.put(&many).unwrap();
+        hub.chat_cache_put(&many);
+        for n in 0..51 {
+            let message = Message {
+                id: format!("b{n:07}"),
+                chat: "dir-many".into(),
+                author: Author::Owner,
+                at: 400,
+                parts: vec![Part::Text(format!("Bulk {n}"))],
+                ..Default::default()
+            };
+            assert!(hub.post(message).unwrap());
+        }
+        run::waiting(&hub, "dir-many", "a1", true);
+        let bulk_target = hub.reassign(None, "dir-many", "a1", "a2").unwrap();
+        let (bulk_messages, _) = hub.store.page(&bulk_target.id, None, 200).unwrap();
+        let moved = bulk_messages
+            .iter()
+            .filter(|m| m.text().starts_with("Bulk "))
+            .count();
+        assert_eq!(moved, 51);
+        hub.stop(&bulk_target.id, None);
 
         // 3. Viewer and member without access to target agent are rejected by check_ask.
         let viewer = Member {
