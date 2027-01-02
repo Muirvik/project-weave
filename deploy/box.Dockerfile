@@ -1,8 +1,8 @@
-# Image for shielded computers. Build after deploy/image.sh taltho:0.10.0:
-#   docker build -f deploy/box.Dockerfile -t taltho-box:0.10.0 deploy
+# Image for shielded computers. Build after deploy/image.sh taltho:0.10.1:
+#   docker build -f deploy/box.Dockerfile -t taltho-box:0.10.1 deploy
 # It has the same brains and taltho program, plus sudo for the user agent inside.
 # The box never gets the Taltho data folder or the Docker socket.
-ARG BASE=taltho:0.10.0
+ARG BASE=taltho:0.10.1
 FROM ${BASE}
 USER root
 RUN (userdel -r node || true) && (groupdel node || true) && \

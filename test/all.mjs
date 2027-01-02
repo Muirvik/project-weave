@@ -259,7 +259,7 @@ try {
   ], [true, true, true]);
 
   // Making it yours, and signing in
-  is('a new Taltho', await (await fetch(`${base}/api/hello`)).json(), { setup: true, signed_in: false, version: '0.10.0', rights: 'shielded', container: false });
+  is('a new Taltho', await (await fetch(`${base}/api/hello`)).json(), { setup: true, signed_in: false, version: '0.10.1', rights: 'shielded', container: false });
   is('no socket without a device', (await fetch(`${base}/ws`)).status, 401);
   is('no upload without a device', (await post('/files?name=a', 'x')).status, 401);
   const code = readFileSync(`${root}/data/setup-code`, 'utf8');
@@ -696,7 +696,12 @@ try {
 
   // A restart in the middle of an answer
   await app.send(kim.chat, 'slow');
-  await wait(2600);
+  for (let i = 0; i < 400; i++) {
+    const m = (await app.ask({ messages: { chat: kim.chat } })).messages.list.at(-1);
+    if (m.state === 'working' && text(m).includes('word2')) break;
+    await wait(25);
+  }
+  // The first words are stored at once, not only after the first two seconds
   await down('SIGKILL');
   writeFileSync(`${root}/data/files/new-half`, 'half');
   await up();

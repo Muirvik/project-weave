@@ -732,7 +732,7 @@ async fn turn(
             hub: hub.clone(),
             m: m.clone(),
             sent: None,
-            kept: Instant::now(),
+            kept: None,
             changed: false,
             voice: String::new(),
             size: 0,
@@ -2265,7 +2265,8 @@ struct Pen {
     m: Message,
     /// The part that grew since the last flush, and how much of it was sent.
     sent: Option<(usize, usize)>,
-    kept: Instant,
+    /// When it last went to the store. The first words go there at once.
+    kept: Option<Instant>,
     changed: bool,
     /// The id of the message the brain is in. Another one starts a new part.
     voice: String,
@@ -2607,11 +2608,11 @@ impl Pen {
 
     /// Now and then it goes to the store, so that a crash costs two seconds at most.
     fn keep(&mut self) {
-        if self.changed && self.kept.elapsed() > KEEP {
+        if self.changed && self.kept.is_none_or(|at| at.elapsed() > KEEP) {
             if let Err(e) = self.hub.store.keep(&self.m) {
                 eprintln!("taltho: store: {e}");
             }
-            (self.kept, self.changed) = (Instant::now(), false);
+            (self.kept, self.changed) = (Some(Instant::now()), false);
         }
     }
 }
@@ -2693,7 +2694,7 @@ mod tests {
             hub,
             m,
             sent: None,
-            kept: Instant::now(),
+            kept: None,
             changed: false,
             voice: String::new(),
             size: 0,
