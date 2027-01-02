@@ -259,7 +259,7 @@ try {
   ], [true, true, true]);
 
   // Making it yours, and signing in
-  is('a new Taltho', await (await fetch(`${base}/api/hello`)).json(), { setup: true, signed_in: false, version: '0.10.2', rights: 'shielded', container: false });
+  is('a new Taltho', await (await fetch(`${base}/api/hello`)).json(), { setup: true, signed_in: false, version: '0.10.3', rights: 'shielded', container: false });
   is('no socket without a device', (await fetch(`${base}/ws`)).status, 401);
   is('no upload without a device', (await post('/files?name=a', 'x')).status, 401);
   const code = readFileSync(`${root}/data/setup-code`, 'utf8');
@@ -1219,6 +1219,71 @@ try {
   const appR = await App.open();
   const resumeAgent = (await appR.ask({ save_agent: { name: 'Resume secret', brain: 'qwen_token_plan_probe_secret', account: qwenKey.id, trust: 'ask' } })).agent;
   const resumeChat = await appR.until('resume chat', () => appR.event('chat', (c) => c.members[0] === resumeAgent.id && c.kind === 'direct'));
+  // Waiting for an agent, and asking another one instead.
+  {
+    const own = [];
+    for (const name of ['Queue one', 'Queue two', 'Queue three', 'Queue four']) {
+      const a = (await appR.ask({ save_agent: { name, brain: 'plain' } })).agent;
+      const c = await appR.until('the chat of a queue agent', () => appR.event('chat', (x) => x.kind === 'direct' && x.members[0] === a.id));
+      own.push({ id: a.id, name, chat: c.id });
+    }
+    const [one, two, three, four] = own;
+    const start = appR.events.length;
+    const now = () => appR.events.slice(start);
+    const spoke = (c) => appR.until('an answer that is being written', () => now().find((e) => (e.more ?? e.part)?.chat === c));
+    const waits = async () => (await appR.ask('start')).start.waiting;
+    const replies = (c) => new Set(now().map((e) => e.message).filter((m) => m?.chat === c && m.author.agent).map((m) => m.id)).size;
+    await appR.send(one.chat, 'slow');
+    await spoke(one.chat);
+    is('a first message does not wait', await waits(), []);
+    await appR.send(one.chat, 'queued A');
+    await appR.send(one.chat, 'queued B');
+    await appR.until('the waiting state', () => now().find((e) => e.waiting?.chat === one.chat && e.waiting.on));
+    is('a next message waits', await waits(), [[one.chat, one.id]]);
+    is('not to itself', !!(await appR.ask({ reassign: { chat: one.chat, from: one.id, to: one.id } })).refused, true);
+    is('only an agent that waits', !!(await appR.ask({ reassign: { chat: two.chat, from: two.id, to: one.id } })).refused, true);
+    const given = (await appR.ask({ reassign: { chat: one.chat, from: one.id, to: two.id } })).chat;
+    is('the other agent gets it in its own chat', given?.id, two.chat);
+    await appR.until('the handed over answer', () => now().map((e) => e.message).find((m) => m?.chat === two.chat && m.author.agent && m.state === 'done' && text(m).includes('queued B')));
+    const moved = now().map((e) => e.message).filter((m) => m?.chat === two.chat && m.author === 'owner').map(text);
+    is('every waiting message goes along, once', moved, ['queued A', 'queued B']);
+    is('nobody waits any more', await waits(), []);
+    is('the running answer goes on', now().some((e) => e.message?.chat === one.chat && e.message.author.agent && e.message.state !== 'working'), false);
+    is('a second time is refused', !!(await appR.ask({ reassign: { chat: one.chat, from: one.id, to: two.id } })).refused, true);
+    await appR.ask({ stop: { chat: one.chat } });
+    await appR.until('the first answer to stop', () => now().find((e) => e.message?.chat === one.chat && e.message.author.agent && e.message.state === 'stopped'));
+    await wait(300);
+    is('the first agent does not answer it too', replies(one.chat), 1);
+    is('its next answer is about the next message only', text(await appR.talk(one.chat, 'plain next')), 'You said: plain next');
+
+    // In a room it stays in the room.
+    const team = (await appR.ask({ save_chat: { kind: 'room', title: 'Queue team', members: [one.id, two.id] } })).chat;
+    await appR.send(team.id, `@Queue one slow`);
+    await spoke(team.id);
+    await appR.send(team.id, `@Queue one queued in the room`);
+    await appR.until('waiting in the room', () => now().find((e) => e.waiting?.chat === team.id && e.waiting.on));
+    is('a handover in a room stays there', (await appR.ask({ reassign: { chat: team.id, from: one.id, to: two.id } })).chat?.id, team.id);
+    const roomAnswer = await appR.until('an answer in the room', () => now().map((e) => e.message).find((m) => m?.chat === team.id && m.author.agent === two.id && m.state === 'done'));
+    is('the chosen member answers', text(roomAnswer).includes('queued in the room'), true);
+    await appR.ask({ stop: { chat: team.id } });
+    await appR.until('the room to be quiet', async () => !(await appR.ask('start')).start.working.length);
+
+    // With every place taken, a first message waits too.
+    for (const a of [one, two, three]) await appR.send(a.chat, 'slow');
+    await appR.until('three busy agents', async () => (await appR.ask('start')).start.working.length === 3);
+    const from = appR.events.length;
+    await appR.until('three answers', () => [one, two, three].every((a) => appR.events.slice(from).some((e) => (e.more ?? e.part)?.chat === a.chat)));
+    await appR.send(four.chat, 'no place yet');
+    await appR.until('waiting for a place', async () => (await waits()).some(([c]) => c === four.chat));
+    is('handed over from the queue', (await appR.ask({ reassign: { chat: four.chat, from: four.id, to: three.id } })).chat?.id, three.chat);
+    const ended = await appR.until('the queued turn to end', () => now().map((e) => e.message).find((m) => m?.chat === four.chat && m.author.agent && m.state === 'stopped'));
+    is('it says who took over', notice(ended), '#reassigned Queue three');
+    is('the new agent now has it waiting', (await waits()).map(([c]) => c), [three.chat]);
+    await appR.ask({ stop: { chat: three.chat } });
+    for (const a of [one, two]) await appR.ask({ stop: { chat: a.chat } });
+    await appR.until('all to be quiet', async () => { const s = (await appR.ask('start')).start; return !s.working.length && !s.waiting.length; });
+    for (const a of own) await appR.ask({ delete_agent: { id: a.id } });
+  }
   await appR.talk(resumeChat.id, 'first');
   const pendingLogin = (await appR.ask({ start_account_login: { service: 'claude', name: 'Restart' } })).account;
   is('login is pending before restart', pendingLogin.status, 'pending');

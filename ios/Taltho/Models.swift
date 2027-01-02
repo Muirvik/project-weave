@@ -650,6 +650,9 @@ struct TalthoFile: Codable, Equatable, Identifiable, Sendable {
     }
 
     var isImage: Bool { TalthoHelpers.fileKind(of: self) == .image }
+    var isVideo: Bool { TalthoHelpers.fileKind(of: self) == .video }
+    var isGif: Bool { TalthoHelpers.isGif(self) }
+    var isNativeVideo: Bool { TalthoHelpers.isNativeVideo(self) }
     var isPdf: Bool { TalthoHelpers.fileKind(of: self) == .pdf }
     var isText: Bool { TalthoHelpers.fileKind(of: self) == .text }
 }
@@ -1987,6 +1990,7 @@ struct StartPayload: Codable, Equatable, Sendable {
     let skill_proposals: [SkillProposal]
     let questions: [Question]
     let working: [[String]]
+    let waiting: [[String]]
     let costs: [CostSlice]
     let menu: SidebarMenu
     let people: UInt32
@@ -2012,6 +2016,7 @@ struct StartPayload: Codable, Equatable, Sendable {
         skill_proposals = try c.decodeIfPresent([SkillProposal].self, forKey: .skill_proposals) ?? []
         questions = try c.decodeIfPresent([Question].self, forKey: .questions) ?? []
         working = try c.decodeIfPresent([[String]].self, forKey: .working) ?? []
+        waiting = try c.decodeIfPresent([[String]].self, forKey: .waiting) ?? []
         costs = try c.decodeIfPresent([CostSlice].self, forKey: .costs) ?? []
         menu = try c.decodeIfPresent(SidebarMenu.self, forKey: .menu) ?? SidebarMenu()
         people = try c.decodeIfPresent(UInt32.self, forKey: .people) ?? 0

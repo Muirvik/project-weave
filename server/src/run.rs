@@ -24,6 +24,13 @@ pub struct Worker {
     /// Since when it has nothing to do. Only such a worker gives up its place.
     idle: Option<Instant>,
     leave: bool,
+    /// True while this worker is blocked in `place()` waiting for a concurrency slot.
+    waiting_place: bool,
+    /// True once the turn has read its messages. What comes in before that is still part
+    /// of this turn, and does not wait.
+    taken: bool,
+    /// Set when a waiting turn is handed over to another agent via `Ask::Reassign`.
+    reassigned_to: Option<String>,
 }
 
 impl Worker {
@@ -70,9 +77,14 @@ const HISTORY_MOST: usize = 60_000;
 pub fn wake(hub: &Arc<Hub>, chat: &str, agent: &str) {
     let key = (chat.to_string(), agent.to_string());
     let mut live = hub.live();
+    let busy_now = live.working.iter().any(|(c, a)| c == chat && a == agent);
     if let Some(w) = live.workers.get_mut(&key) {
         w.awake = true;
         w.bell.notify_one();
+        let next_turn = w.taken && !w.waiting_place;
+        if busy_now && next_turn {
+            set_waiting_locked(&mut live, chat, agent, true);
+        }
         return;
     }
     let bell = Arc::new(Notify::new());
@@ -85,6 +97,9 @@ pub fn wake(hub: &Arc<Hub>, chat: &str, agent: &str) {
             stop,
             idle: None,
             leave: false,
+            waiting_place: false,
+            taken: false,
+            reassigned_to: None,
         },
     );
     let hub = hub.clone();
@@ -94,6 +109,7 @@ pub fn wake(hub: &Arc<Hub>, chat: &str, agent: &str) {
             // A mistake of ours. The chat has to go on.
             eprintln!("taltho: worker: {e}");
             hub.live().workers.remove(&key);
+            waiting(&hub, &key.0, &key.1, false);
             working(&hub, &key.0, &key.1, false);
             clean(&hub, Some(&key));
         }
@@ -113,6 +129,7 @@ async fn work(
     loop {
         match next(&hub, &key, brain.is_some()) {
             Next::Work => {
+                waiting(&hub, &chat, &agent, false);
                 stopped.borrow_and_update();
                 let used = turn(&hub, &chat, &agent, &mut brain, &mut stopped).await;
                 shrink = None;
@@ -124,7 +141,10 @@ async fn work(
                 }
             }
             Next::Leave => brain = None,
-            Next::End => return,
+            Next::End => {
+                waiting(&hub, &chat, &agent, false);
+                return;
+            }
             Next::Wait => {
                 let Some(running) = brain.as_mut() else {
                     continue;
@@ -415,6 +435,7 @@ fn next(hub: &Hub, key: &(String, String), running: bool) -> Next {
     };
     if std::mem::take(&mut w.awake) {
         (w.idle, w.leave) = (None, false);
+        w.taken = false;
         return Next::Work;
     }
     if !running {
@@ -429,9 +450,45 @@ fn next(hub: &Hub, key: &(String, String), running: bool) -> Next {
     }
 }
 
+struct PlaceWaitGuard {
+    hub: Arc<Hub>,
+    chat: String,
+    agent: String,
+}
+
+impl Drop for PlaceWaitGuard {
+    fn drop(&mut self) {
+        let mut live = self.hub.live();
+        if let Some(w) = live
+            .workers
+            .get_mut(&(self.chat.clone(), self.agent.clone()))
+        {
+            w.waiting_place = false;
+        }
+        set_waiting_locked(&mut live, &self.chat, &self.agent, false);
+    }
+}
+
 /// Waits for a place within the global and per-agent limits. While there is none,
 /// brains with nothing to do leave, the one that is idle the longest first.
-async fn place(hub: &Arc<Hub>, agent: &str) -> crate::limits::Pass {
+async fn place(hub: &Arc<Hub>, chat: &str, agent: &str) -> crate::limits::Pass {
+    if let Some(p) = hub.limits.try_take(hub, agent) {
+        return p;
+    }
+    let _guard = if chat.is_empty() {
+        None
+    } else {
+        let mut live = hub.live();
+        if let Some(w) = live.workers.get_mut(&(chat.to_string(), agent.to_string())) {
+            w.waiting_place = true;
+        }
+        set_waiting_locked(&mut live, chat, agent, true);
+        Some(PlaceWaitGuard {
+            hub: hub.clone(),
+            chat: chat.to_string(),
+            agent: agent.to_string(),
+        })
+    };
     loop {
         if let Some(p) = hub.limits.try_take(hub, agent) {
             return p;
@@ -451,6 +508,45 @@ async fn place(hub: &Arc<Hub>, agent: &str) -> crate::limits::Pass {
             _ = tokio::time::sleep(Duration::from_millis(200)) => {}
         }
     }
+}
+
+pub(crate) fn set_waiting_locked(live: &mut crate::hub::Live, chat: &str, agent: &str, on: bool) {
+    let had = live.waiting.iter().any(|(c, a)| c == chat && a == agent);
+    if had == on {
+        return;
+    }
+    live.waiting.retain(|(c, a)| !(c == chat && a == agent));
+    if on {
+        live.waiting.push((chat.into(), agent.into()));
+    }
+    live.publish(Event::Waiting {
+        chat: chat.into(),
+        agent: agent.into(),
+        on,
+    });
+}
+
+pub fn waiting(hub: &Hub, chat: &str, agent: &str, on: bool) {
+    let mut live = hub.live();
+    set_waiting_locked(&mut live, chat, agent, on);
+}
+
+/// Cancels a queued or slot-waiting turn for `from` in `chat` without stopping an already
+/// running turn in another chat (or an earlier active turn in this chat).
+pub fn cancel_waiting(hub: &Hub, chat: &str, from: &str, target_name: &str) -> bool {
+    let mut live = hub.live();
+    if !live.waiting.iter().any(|(c, a)| c == chat && a == from) {
+        return false;
+    }
+    set_waiting_locked(&mut live, chat, from, false);
+    if let Some(w) = live.workers.get_mut(&(chat.to_string(), from.to_string())) {
+        w.awake = false;
+        if w.waiting_place {
+            w.reassigned_to = Some(target_name.to_string());
+            w.stop();
+        }
+    }
+    true
 }
 
 fn working(hub: &Hub, chat: &str, agent: &str, on: bool) {
@@ -884,6 +980,11 @@ async fn turn(
             ),
         });
     }
+    let reassigned_to = hub
+        .live()
+        .workers
+        .get_mut(&(chat.id.clone(), primary.id.clone()))
+        .and_then(|w| w.reassigned_to.take());
     let note = match &end {
         Ok(reason) => match reason.as_str() {
             "refusal" => Some((Level::Warning, "#refused".to_string())),
@@ -892,7 +993,10 @@ async fn turn(
             _ if m.parts.is_empty() => Some((Level::Warning, "#empty".to_string())),
             _ => None,
         },
-        Err(End::Stopped) => Some((Level::Info, "#stopped".into())),
+        Err(End::Stopped) => match reassigned_to {
+            Some(target) => Some((Level::Info, format!("#reassigned {target}"))),
+            None => Some((Level::Info, "#stopped".into())),
+        },
         Err(End::Failed(why)) => Some((Level::Error, hub.redact(why))),
     };
     if let Some((level, text)) = note {
@@ -1137,6 +1241,13 @@ async fn go(
     let until = bound.unwrap_or(i64::MAX);
     let (mut list, last) = db(hub.store.fresh_until(&chat.id, session.seen, until, 200))?;
     *bound = Some(last);
+    if let Some(w) = hub
+        .live()
+        .workers
+        .get_mut(&(chat.id.clone(), agent.id.clone()))
+    {
+        w.taken = true;
+    }
     if session.seen > 0 {
         // It knows its own words already.
         list.retain(|m| m.author != Author::Agent(agent.id.clone()));
@@ -1245,7 +1356,7 @@ async fn start(
     let brain = hub
         .find_brain(&agent.brain)
         .ok_or(End::Failed(format!("#no_brain {}", agent.brain)))?;
-    let place = place(hub, &agent.id).await;
+    let place = place(hub, &chat.id, &agent.id).await;
     let token = Token(hub.clone(), random(32));
     hub.live()
         .tokens
@@ -1681,7 +1792,7 @@ async fn look(
         .and_then(|a| accounts::account_stamp(hub, a));
     let wanted_model = options.get("model").and_then(|v| v.as_str());
     let asked = async {
-        let _place = place(hub, &probe_agent).await;
+        let _place = place(hub, "", &probe_agent).await;
         let (home, folder) = if boxed {
             boxes::prepare(hub, &probe_agent, false, false)
                 .await

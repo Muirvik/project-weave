@@ -270,7 +270,11 @@ struct FileExport: Identifiable {
         let fm = FileManager.default
         let folder = fm.temporaryDirectory.appendingPathComponent("taltho-share-" + UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at: folder, withIntermediateDirectories: false)
-        let target = folder.appendingPathComponent(safeName(file.name))
+        var name = safeName(file.name)
+        if let ext = TalthoHelpers.preferredVideoExtension(file) {
+            name += "." + ext
+        }
+        let target = folder.appendingPathComponent(name)
         do {
             try write(target)
             let size = try target.resourceValues(forKeys: [.fileSizeKey]).fileSize

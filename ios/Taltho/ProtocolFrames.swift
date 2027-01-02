@@ -251,6 +251,7 @@ enum ServerEvent: Decodable, Equatable, Sendable {
     case part(chat: String, message: String, at: Int, part: Part)
     case more(chat: String, message: String, at: Int, from: Int, text: String)
     case working(chat: String, agent: String, on: Bool)
+    case waiting(chat: String, agent: String, on: Bool)
     case question(Question)
     case questionGone(id: String)
     case routine(Routine)
@@ -273,7 +274,7 @@ enum ServerEvent: Decodable, Equatable, Sendable {
     case unknown
 
     private enum CodingKeys: String, CodingKey {
-        case agent, chat, message, part, more, working, question, routine, brain, menu, rights, account, secret, skill
+        case agent, chat, message, part, more, working, waiting, question, routine, brain, menu, rights, account, secret, skill
         case agentGone = "agent_gone"
         case perAgent = "per_agent"
         case chatGone = "chat_gone"
@@ -306,6 +307,7 @@ enum ServerEvent: Decodable, Equatable, Sendable {
         else if let v = try c.decodeIfPresent(PartBody.self, forKey: .part) { self = .part(chat: v.chat, message: v.message, at: v.at, part: v.part) }
         else if let v = try c.decodeIfPresent(MoreBody.self, forKey: .more) { self = .more(chat: v.chat, message: v.message, at: v.at, from: v.from, text: v.text) }
         else if let v = try c.decodeIfPresent(WorkingBody.self, forKey: .working) { self = .working(chat: v.chat, agent: v.agent, on: v.on) }
+        else if let v = try c.decodeIfPresent(WorkingBody.self, forKey: .waiting) { self = .waiting(chat: v.chat, agent: v.agent, on: v.on) }
         else if let v = try c.decodeIfPresent(Question.self, forKey: .question) { self = .question(v) }
         else if let v = try c.decodeIfPresent(IdOnly.self, forKey: .questionGone) { self = .questionGone(id: v.id) }
         else if let v = try c.decodeIfPresent(Routine.self, forKey: .routine) { self = .routine(v) }
@@ -376,6 +378,7 @@ enum AskPayload: Encodable, Sendable {
     case messages(chat: String, before: Int64?)
     case send(id: String, chat: String, text: String, files: [TalthoFile])
     case stop(chat: String)
+    case reassign(chat: String, from: String, to: String)
     case read(chat: String)
     case decide(question: String, choice: String?, lang: String)
     case saveAgent(Agent)
@@ -492,7 +495,7 @@ enum AskPayload: Encodable, Sendable {
     case connectionStatus
 
     private enum CodingKeys: String, CodingKey {
-        case messages, send, stop, read, decide, brain, search, password, computer, skill, viewing, audit
+        case messages, send, stop, reassign, read, decide, brain, search, password, computer, skill, viewing, audit
         case saveAgent = "save_agent"
         case deleteAgent = "delete_agent"
         case saveChat = "save_chat"
@@ -588,6 +591,7 @@ enum AskPayload: Encodable, Sendable {
     }
     private struct SendBody: Encodable { let id: String; let chat: String; let text: String; let files: [TalthoFile] }
     private struct ChatBody: Encodable { let chat: String }
+    private struct ReassignBody: Encodable { let chat: String; let from: String; let to: String }
     private struct DecideBody: Encodable {
         let question: String; let choice: String?; let lang: String
         func encode(to encoder: Encoder) throws {
@@ -700,6 +704,8 @@ enum AskPayload: Encodable, Sendable {
             var c = encoder.container(keyedBy: CodingKeys.self); try c.encode(SendBody(id: id, chat: chat, text: text, files: files), forKey: .send)
         case .stop(let chat):
             var c = encoder.container(keyedBy: CodingKeys.self); try c.encode(ChatBody(chat: chat), forKey: .stop)
+        case .reassign(let chat, let from, let to):
+            var c = encoder.container(keyedBy: CodingKeys.self); try c.encode(ReassignBody(chat: chat, from: from, to: to), forKey: .reassign)
         case .read(let chat):
             var c = encoder.container(keyedBy: CodingKeys.self); try c.encode(ChatBody(chat: chat), forKey: .read)
         case .decide(let q, let ch, let lang):
@@ -952,12 +958,13 @@ enum StreamMerge {
 }
 
 enum FileKind: String, CaseIterable, Identifiable {
-    case all, image, pdf, text, other
+    case all, image, video, pdf, text, other
     var id: String { rawValue }
     func title(_ l: L10n) -> String {
         switch self {
         case .all: return l.t("Alle", "All")
         case .image: return l.t("Afbeeldingen", "Images")
+        case .video: return l.t("Video's", "Videos")
         case .pdf: return "PDF"
         case .text: return l.t("Tekst", "Text")
         case .other: return l.t("Overig", "Other")
@@ -1014,6 +1021,7 @@ enum TalthoHelpers {
         case "#pool_empty":
             plain = l.t("Deze agent gebruikt een pool, maar er is geen vrij account. Koppel er een onder AI-accounts.", "This agent uses a pool, but there is no free account. Connect one under AI accounts.")
         case "#stopped": plain = l.t("Gestopt", "Stopped")
+        case "#reassigned": plain = l.t("Overgedragen aan een andere agent", "Handed over to another agent")
         case "#restarted": plain = l.t("Taltho startte opnieuw tijdens dit antwoord. Vraag het gerust nog eens.", "Taltho restarted during this answer. Just ask again.")
         case "#empty": plain = l.t("Er kwam geen antwoord. Probeer het nog eens.", "There was no answer. Try again.")
         case "#refused": plain = l.t("Het AI-model wil dit niet beantwoorden.", "The AI does not want to answer this.")
@@ -1071,11 +1079,51 @@ enum TalthoHelpers {
         if mime.hasPrefix("image/") || [".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif"].contains(where: { lower.hasSuffix($0) }) {
             return .image
         }
+        if mime.hasPrefix("video/") || [".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi", ".ogv"].contains(where: { lower.hasSuffix($0) }) {
+            return .video
+        }
         if mime == "application/pdf" || lower.hasSuffix(".pdf") { return .pdf }
         if mime.hasPrefix("text/") || [".txt", ".md", ".csv", ".json", ".log", ".yml", ".yaml", ".rs", ".swift", ".js", ".ts", ".py"].contains(where: { lower.hasSuffix($0) }) {
             return .text
         }
         return .other
+    }
+
+    static func isGif(_ file: TalthoFile) -> Bool {
+        let mime = file.mime.lowercased()
+        let lower = file.name.lowercased()
+        return mime == "image/gif" || lower.hasSuffix(".gif")
+    }
+
+    /// Formats that AVPlayer decodes natively on iOS and iPadOS.
+    /// Containers such as WebM or MKV return false so the UI shows a clear fallback.
+    static func isNativeVideo(_ file: TalthoFile) -> Bool {
+        let mime = file.mime.lowercased()
+        let lower = file.name.lowercased()
+        if [".webm", ".mkv", ".avi", ".ogv"].contains(where: { lower.hasSuffix($0) }) {
+            return false
+        }
+        if ["video/webm", "video/x-matroska", "video/x-msvideo", "video/ogg"].contains(mime) {
+            return false
+        }
+        if ["video/mp4", "video/quicktime", "video/x-m4v"].contains(mime) {
+            return true
+        }
+        return [".mp4", ".mov", ".m4v"].contains(where: { lower.hasSuffix($0) })
+    }
+
+    /// Extension used when staging a native video whose filename lacks one, so AVURLAsset recognizes the container.
+    static func preferredVideoExtension(_ file: TalthoFile) -> String? {
+        guard isNativeVideo(file) else { return nil }
+        let lower = file.name.lowercased()
+        if [".mp4", ".mov", ".m4v"].contains(where: { lower.hasSuffix($0) }) {
+            return nil
+        }
+        switch file.mime.lowercased() {
+        case "video/quicktime": return "mov"
+        case "video/x-m4v": return "m4v"
+        default: return "mp4"
+        }
     }
 
     static func loginLink(in detail: String) -> URL? {
@@ -1232,6 +1280,8 @@ enum ServerWords {
         switch text {
         case "Attachments are disabled for this chat.": return l.t("Bijlagen staan uit voor deze chat.", "Attachments are disabled for this chat.")
         case "Could not stop the workspace.": return l.t("De werkruimte kon niet worden gestopt.", "Could not stop the workspace.")
+        case "this task is no longer waiting": return l.t("Deze taak wacht niet meer.", "This task is no longer waiting.")
+        case "choose another agent": return l.t("Kies een andere agent.", "Choose another agent.")
         case "the program stopped": return l.t("Het programma is gestopt.", text)
         case "the upload stopped halfway": return l.t("Het versturen van het bestand stopte halverwege.", text)
         case "the upload was too slow": return l.t("Het versturen van het bestand ging te langzaam.", text)

@@ -2748,7 +2748,7 @@ dependencies = [
 
 [[package]]
 name = "taltho"
-version = "0.10.2"
+version = "0.10.3"
 dependencies = [
  "aes-gcm",
  "argon2",
@@ -2787,7 +2787,7 @@ dependencies = [
 
 [[package]]
 name = "taltho-shared"
-version = "0.10.2"
+version = "0.10.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -2795,7 +2795,7 @@ dependencies = [
 
 [[package]]
 name = "taltho-web"
-version = "0.10.2"
+version = "0.10.3"
 dependencies = [
  "futures-channel",
  "gloo-net",

@@ -144,6 +144,7 @@ struct FilesView: View {
     private func icon(for file: TalthoFile) -> String {
         switch TalthoHelpers.fileKind(of: file) {
         case .image: return "photo"
+        case .video: return "film"
         case .pdf: return "doc.richtext"
         case .text: return "doc.text"
         default: return "doc.fill"

@@ -84,6 +84,7 @@ final class AppStore: ObservableObject {
     @Published var hasMoreByChat: [String: Bool] = [:]
     @Published var questions: [Question] = []
     @Published var workingByChat: [String: Set<String>] = [:]
+    @Published var waitingByChat: [String: Set<String>] = [:]
     @Published var devices: [DeviceInfo] = []
     @Published var pushState: PushState = PushState()
     @Published var settings: SettingsSnapshot = SettingsSnapshot()
@@ -195,6 +196,28 @@ final class AppStore: ObservableObject {
 
     func isAgentWorking(_ agentId: String) -> Bool {
         workingByChat.values.contains { $0.contains(agentId) }
+    }
+
+    func waitingAgents(for chatId: String) -> [Agent] {
+        let ids = waitingByChat[chatId] ?? []
+        return agents.filter { ids.contains($0.id) }
+    }
+
+    func reassignWaiting(chatId: String, from: String, to: String) async -> Chat? {
+        do {
+            let answer = try await askRaw(.reassign(chat: chatId, from: from, to: to))
+            if case .chat(let target) = answer {
+                upsertChat(target)
+                return target
+            }
+            return nil
+        } catch let err as TalthoError {
+            showToast(err.localized(l10n), isError: true)
+            return nil
+        } catch {
+            showToast(error.localizedDescription, isError: true)
+            return nil
+        }
     }
 
     func questions(for chatId: String) -> [Question] {
@@ -364,6 +387,7 @@ final class AppStore: ObservableObject {
         loadedChats.removeAll()
         questions = []
         workingByChat = [:]
+        waitingByChat = [:]
         devices = []
         pushState = PushState()
         settings = SettingsSnapshot()
@@ -511,6 +535,11 @@ final class AppStore: ObservableObject {
             working[pair[0], default: []].insert(pair[1])
         }
         workingByChat = working
+        var waiting: [String: Set<String>] = [:]
+        for pair in start.waiting where pair.count == 2 {
+            waiting[pair[0], default: []].insert(pair[1])
+        }
+        waitingByChat = waiting
     }
 
     var selectedLanguage: LanguageChoice {
@@ -984,6 +1013,10 @@ final class AppStore: ObservableObject {
             var set = workingByChat[chatId] ?? []
             if on { set.insert(agentId) } else { set.remove(agentId) }
             workingByChat[chatId] = set
+        case .waiting(let chatId, let agentId, let on):
+            var set = waitingByChat[chatId] ?? []
+            if on { set.insert(agentId) } else { set.remove(agentId) }
+            waitingByChat[chatId] = set
         case .question(let q):
             if let idx = questions.firstIndex(where: { $0.id == q.id }) { questions[idx] = q }
             else { questions.append(q) }

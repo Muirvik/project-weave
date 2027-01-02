@@ -7,7 +7,6 @@ mod before;
 mod buildbox;
 mod config;
 mod local;
-#[cfg(target_os = "linux")]
 mod microphone;
 mod programs;
 mod updater;
@@ -1124,7 +1123,10 @@ fn create_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let load_handle = handle.clone();
     let workspace = Arc::new(AtomicBool::new(false));
     let loading_workspace = workspace.clone();
-    let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+    let current_origin = Arc::new(Mutex::new(None::<String>));
+    let load_origin = current_origin.clone();
+    let nav_origin = current_origin.clone();
+    let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("Taltho")
         .background_color(tauri::webview::Color(19, 17, 22, 255))
         .inner_size(1280.0, 820.0)
@@ -1133,10 +1135,11 @@ fn create_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .initialization_script(LINK_SCRIPT)
         .initialization_script(desktop_init_script(notify_text))
         .on_page_load(move |webview, payload| {
+            let page_origin = origin_of(payload.url().as_str());
+            *load_origin.lock().unwrap_or_else(|e| e.into_inner()) = page_origin.clone();
             let here = load_handle.try_state::<AppState>().is_some_and(|state| {
                 let inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
-                inner.allowed_origin.as_deref()
-                    == Some(payload.url().origin().ascii_serialization().as_str())
+                inner.allowed_origin.is_some() && inner.allowed_origin == page_origin
             });
             loading_workspace.store(here, Ordering::SeqCst);
             if here && payload.event() == tauri::webview::PageLoadEvent::Finished {
@@ -1254,6 +1257,21 @@ fn create_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 return false;
             }
             if navigation_allowed(&handle, url) {
+                let next_origin = origin_of(url.as_str());
+                // The old page still runs until the new one loads. So only take
+                // rights away here; on_page_load gives them to the page that came.
+                let mut current = nav_origin.lock().unwrap_or_else(|e| e.into_inner());
+                if *current != next_origin {
+                    *current = None;
+                }
+                drop(current);
+                let still_workspace = handle.try_state::<AppState>().is_some_and(|state| {
+                    let inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    inner.allowed_origin.is_some() && inner.allowed_origin == next_origin
+                });
+                if !still_workspace {
+                    workspace.store(false, Ordering::SeqCst);
+                }
                 true
             } else {
                 if external_allowed(url) {
@@ -1264,8 +1282,27 @@ fn create_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 }
                 false
             }
+        });
+    #[cfg(not(target_os = "linux"))]
+    let builder = {
+        let perm_handle = app.handle().clone();
+        let perm_origin = current_origin.clone();
+        builder.on_permission_request(move |_webview, kind| {
+            let page_origin = perm_origin
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
+            let allowed = perm_handle.try_state::<AppState>().and_then(|state| {
+                state
+                    .inner
+                    .lock()
+                    .ok()
+                    .and_then(|inner| inner.allowed_origin.clone())
+            });
+            microphone::decision(kind, page_origin.as_deref(), allowed.as_deref())
         })
-        .build()?;
+    };
+    let window = builder.build()?;
     #[cfg(target_os = "linux")]
     {
         let app = app.handle().clone();

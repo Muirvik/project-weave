@@ -761,6 +761,8 @@ pub struct Start {
     pub questions: Vec<Question>,
     /// Who is at work: chat and agent.
     pub working: Vec<(String, String)>,
+    /// Who is queued to answer in a chat while finishing another task first.
+    pub waiting: Vec<(String, String)>,
     /// What the AIs reported as cost, for the menu of the owner.
     pub costs: Vec<CostSlice>,
     /// How many people can sign in.
@@ -903,7 +905,7 @@ impl Serialize for Start {
     where
         S: serde::Serializer,
     {
-        let mut st = serializer.serialize_struct("Start", 22)?;
+        let mut st = serializer.serialize_struct("Start", 23)?;
         st.serialize_field("owner", &self.owner)?;
         st.serialize_field("version", &self.version)?;
         st.serialize_field("zone", &self.zone)?;
@@ -931,6 +933,7 @@ impl Serialize for Start {
         st.serialize_field("skill_proposals", &self.skill_proposals)?;
         st.serialize_field("questions", &self.questions)?;
         st.serialize_field("working", &self.working)?;
+        st.serialize_field("waiting", &self.waiting)?;
         st.serialize_field("costs", &self.costs)?;
         st.serialize_field("people", &self.people)?;
         st.serialize_field("member", &self.member)?;
@@ -1349,6 +1352,12 @@ pub enum Ask {
     },
     Stop {
         chat: String,
+    },
+    /// Hands a waiting turn in a chat over from one busy agent to another agent.
+    Reassign {
+        chat: String,
+        from: String,
+        to: String,
     },
     Read {
         chat: String,
@@ -1857,6 +1866,12 @@ pub enum Event {
         text: String,
     },
     Working {
+        chat: String,
+        agent: String,
+        on: bool,
+    },
+    /// An agent is queued in a chat while finishing another task, or is no longer waiting.
+    Waiting {
         chat: String,
         agent: String,
         on: bool,

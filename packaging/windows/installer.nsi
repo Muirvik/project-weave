@@ -3,7 +3,7 @@ RequestExecutionLevel user
 SetCompressor /SOLID lzma
 !define APPNAME "Taltho"
 !ifndef VERSION
-  !define VERSION "0.10.2"
+  !define VERSION "0.10.3"
 !endif
 
 Name "Taltho"

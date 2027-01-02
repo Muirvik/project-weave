@@ -159,6 +159,16 @@ fn detail(text: &str) -> String {
             )
             .into();
         }
+        "this task is no longer waiting" => {
+            return t(
+                "Deze taak wacht niet meer.",
+                "This task is no longer waiting.",
+            )
+            .into();
+        }
+        "choose another agent" => {
+            return t("Kies een andere agent.", "Choose another agent.").into();
+        }
         "the program stopped" => "Het programma is gestopt.",
         "the upload stopped halfway" => "Het versturen van het bestand stopte halverwege.",
         "the upload was too slow" => "Het versturen van het bestand ging te langzaam.",
@@ -566,6 +576,16 @@ pub fn notice(text: &str) -> (String, String) {
     let (code, detail) = text.split_once(' ').unwrap_or((text, ""));
     let means = match code {
         "#stopped" => t("Gestopt", "Stopped"),
+        "#reassigned" => {
+            return (
+                t(
+                    "Overgedragen aan een andere agent",
+                    "Handed over to another agent",
+                )
+                .into(),
+                detail.into(),
+            );
+        }
         "#restarted" => t(
             "Taltho startte opnieuw tijdens dit antwoord. Vraag het gerust nog eens.",
             "Taltho restarted during this answer. Just ask again.",

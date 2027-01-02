@@ -46,6 +46,14 @@ pub fn ChatPage(id: String) -> impl IntoView {
                 .collect::<Vec<_>>()
         })
     });
+    let waiting = Memo::new(move |_| {
+        w.waiting.with(|l| {
+            l.iter()
+                .filter(|(c, _)| *c == key.get_value())
+                .map(|(_, a)| a.clone())
+                .collect::<Vec<_>>()
+        })
+    });
     let below = move || {
         chat.with(|c| match c.kind {
             ChatKind::Room => c
@@ -147,7 +155,7 @@ pub fn ChatPage(id: String) -> impl IntoView {
                 {move || { shape.track(); (!w.member()).then(|| untrack(tools)) }}
                 <Show when=move || w.push.with(|p| p.subscribed)><MuteButton chat=key.get_value() /></Show>
             </header>
-            <Talk chat busy />
+            <Talk chat busy waiting />
             {(!w.viewer()).then(|| view! { <Questions chat=key.get_value() /> })}
             {if w.viewer() { view! { <p class="hint member-view">{t("Alleen lezen", "Read only")}</p> }.into_any() } else { answers(members).into_any() }}
         </section>
@@ -198,7 +206,7 @@ fn MuteButton(chat: String) -> impl IntoView {
 const PAGES_BACK: usize = 60;
 
 #[component]
-fn Talk(chat: Memo<Chat>, busy: Memo<Vec<String>>) -> impl IntoView {
+fn Talk(chat: Memo<Chat>, busy: Memo<Vec<String>>, waiting: Memo<Vec<String>>) -> impl IntoView {
     let w = taltho();
     let (frame, inside) = (NodeRef::<html::Div>::new(), NodeRef::<html::Div>::new());
     // Whether the reader is at the end, and wants to stay there.
@@ -353,18 +361,27 @@ fn Talk(chat: Memo<Chat>, busy: Memo<Vec<String>>) -> impl IntoView {
                 .collect::<Vec<_>>()
         })
     };
-    // At work, but not a word on the screen yet.
+    // At work, but not a word on the screen yet (skip agents already shown as waiting).
     let quiet = move || {
         let rows = w.rows.get();
+        let queued = waiting.get();
         busy.get()
             .into_iter()
             .filter(|a| {
-                !rows.iter().rev().take(20).any(|r| {
-                    r.head.with(|h| {
-                        h.state == MessageState::Working && h.author == Author::Agent(a.clone())
+                !queued.contains(a)
+                    && !rows.iter().rev().take(20).any(|r| {
+                        r.head.with(|h| {
+                            h.state == MessageState::Working && h.author == Author::Agent(a.clone())
+                        })
                     })
-                })
             })
+            .filter_map(|a| w.agent(&a))
+            .collect::<Vec<_>>()
+    };
+    let waiting_agents = move || {
+        waiting
+            .get()
+            .into_iter()
             .filter_map(|a| w.agent(&a))
             .collect::<Vec<_>>()
     };
@@ -373,6 +390,7 @@ fn Talk(chat: Memo<Chat>, busy: Memo<Vec<String>>) -> impl IntoView {
             && w.rows.with(Vec::is_empty)
             && letters().is_empty()
             && busy.with(Vec::is_empty)
+            && waiting.with(Vec::is_empty)
     };
     view! {
         <div class="talk" node_ref=frame on:scroll=scrolled tabindex="-1">
@@ -384,6 +402,9 @@ fn Talk(chat: Memo<Chat>, busy: Memo<Vec<String>>) -> impl IntoView {
                 <For each=letters key=|l| l.id.clone() let:letter><LetterView letter /></For>
                 <For each=quiet key=|a| a.id.clone() let:a>
                     <article class="theirs"><Face agent=a.clone() busy=true /><b class="who">{a.name}</b><div class="body"><p class="thinks">{t("Denkt na", "Thinking")}</p></div></article>
+                </For>
+                <For each=waiting_agents key=|a| a.id.clone() let:a>
+                    <WaitingRow chat agent=a />
                 </For>
                 <Show when=empty>
                     <div class="empty">
@@ -406,6 +427,117 @@ struct Item {
     row: Row,
     day: bool,
     joined: bool,
+}
+
+#[component]
+fn WaitingRow(chat: Memo<Chat>, agent: Agent) -> impl IntoView {
+    let w = taltho();
+    let from = StoredValue::new(agent.id.clone());
+    let name = agent.name.clone();
+    let picker = RwSignal::new(false);
+    let sending = RwSignal::new(false);
+
+    let others = move || {
+        let current = chat.get();
+        let skip = from.get_value();
+        let member = w.member();
+        let mut list: Vec<Agent> = w
+            .agents
+            .get()
+            .into_iter()
+            .filter(|a| a.id != skip)
+            .filter(|a| {
+                !member || current.kind != ChatKind::Room || current.members.contains(&a.id)
+            })
+            .collect();
+        // In a room, show existing room members first so the handoff stays natural.
+        if current.kind == ChatKind::Room {
+            list.sort_by_key(|a| !current.members.contains(&a.id));
+        }
+        list
+    };
+
+    let pick = move |to: String| {
+        if sending.get_untracked() {
+            return;
+        }
+        let chat_id = chat.with_untracked(|c| c.id.clone());
+        let from_id = from.get_value();
+        picker.set(false);
+        w.once(sending, async move {
+            if let Some(Answer::Chat(target)) = w
+                .ask(Ask::Reassign {
+                    chat: chat_id.clone(),
+                    from: from_id,
+                    to,
+                })
+                .await
+                && target.id != chat_id
+            {
+                w.go(Place::Chat(target.id));
+            }
+        });
+    };
+
+    view! {
+        <div class="waiting-row" role="status" aria-live="polite">
+            <span class="waiting-note">
+                <Icon name="hourglass" />
+                <span>
+                    {format!(
+                        "{} {} {}",
+                        t("Wachten:", "Waiting:"),
+                        name,
+                        t(
+                            "maakt eerst een andere taak af",
+                            "is finishing another task first"
+                        )
+                    )}
+                </span>
+            </span>
+            <Show when=move || !w.viewer() && !others().is_empty()>
+                <div class="waiting-switch">
+                    <button
+                        type="button"
+                        class="waiting-ask"
+                        aria-expanded=move || picker.get().to_string()
+                        disabled=sending
+                        on:click=move |_| picker.update(|open| *open = !*open)
+                    >
+                        {t("Iemand anders vragen", "Ask someone else")}
+                    </button>
+                    <Show when=move || picker.get()>
+                        <div class="waiting-menu" role="menu" aria-label=t("Kies een andere agent", "Choose another agent")>
+                            <For each=others key=|a| a.id.clone() let:other>
+                                {
+                                    let target_id = other.id.clone();
+                                    let busy_now = move || {
+                                        let id = target_id.clone();
+                                        w.working.with(|l| l.iter().any(|(_, a)| *a == id))
+                                    };
+                                    let to_id = other.id.clone();
+                                    view! {
+                                        <button
+                                            type="button"
+                                            class="waiting-choice"
+                                            role="menuitem"
+                                            on:click=move |_| pick(to_id.clone())
+                                        >
+                                            <Face agent=other.clone() busy=false />
+                                            <span class="waiting-choice-name">{other.name.clone()}</span>
+                                            <Show when=busy_now>
+                                                <span class="waiting-busy-tag">{t("Bezig", "Busy")}</span>
+                                            </Show>
+                                        </button>
+                                    }
+                                }
+                            </For>
+                        </div>
+                    </Show>
+                </div>
+            </Show>
+        </div>
+    }
 }
 
 /// Shows a permission as a readable path or command; the rest of JSON stays folded away.

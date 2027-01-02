@@ -196,34 +196,21 @@ pub fn chat_accessible(member: Option<&Member>, chat: &Chat) -> bool {
     }
 }
 
-/// Checks a member password without telling whether the name exists.
-pub async fn check_password(
-    hub: &Hub,
-    name: &str,
-    password: String,
-) -> Result<Option<Member>, Fault> {
+/// Finds an active member record and its password hash by username.
+pub fn find_active_hash(hub: &Hub, name: &str) -> Result<Option<(Member, String)>, Fault> {
     let wanted = name.trim().to_lowercase();
-    if wanted.is_empty() || password.len() > 1000 {
+    if wanted.is_empty() {
         return Ok(None);
     }
-    let mut found: Option<MemberRecord> = None;
     for text in db(hub.store.item_all(MEMBER))? {
         let Ok(r) = serde_json::from_str::<MemberRecord>(&text) else {
             continue;
         };
         if r.public.active && r.public.name.to_lowercase() == wanted {
-            found = Some(r);
-            break;
+            return Ok(Some((r.public, r.hash)));
         }
     }
-    let Some(r) = found else {
-        return Ok(None);
-    };
-    if crate::auth::verify_hash(r.hash, password).await? {
-        Ok(Some(r.public))
-    } else {
-        Ok(None)
-    }
+    Ok(None)
 }
 
 fn duplicate_name(hub: &Hub, name: &str, except: Option<&str>) -> Result<bool, Fault> {

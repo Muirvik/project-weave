@@ -529,6 +529,17 @@ impl Store {
             .map(drop)
     }
 
+    /// Moves only the cursor on, so that a turn that runs meanwhile keeps its session.
+    pub fn skip_to(&self, chat: &str, agent: &str, seen: i64) -> R<()> {
+        self.db()
+            .execute(
+                "INSERT INTO session VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT (chat, agent) DO UPDATE SET seen = max(seen, ?5)",
+                params![chat, agent, "", "", seen, ""],
+            )
+            .map(drop)
+    }
+
     // Devices
 
     pub fn add_device(&self, hash: &str, id: &str, name: &str, now: Time) -> R<()> {

@@ -50,6 +50,7 @@ pub fn Icon(name: &'static str) -> impl IntoView {
         "copy" => "M9 9h11v11H9ZM5 15H4V4h11v1",
         "check" => "M5 12.5l4.5 4.5L19 7.5",
         "clock" => "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17ZM12 7.5V12l3 2",
+        "hourglass" => "M6 3h12M6 21h12M7.5 3v4.5L12 12l4.5-4.5V3M7.5 21v-4.5L12 12l4.5 4.5V21",
         "memory" => "M6 4h12v16l-6-4-6 4Z",
         "settings" => {
             "M4 7h9M19 7h1M4 17h1M11 17h9M16 4.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5ZM8 14.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z"

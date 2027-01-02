@@ -62,6 +62,51 @@ pub async fn verify_hash(kept: String, password: String) -> Result<bool, Fault> 
     Ok(right.await.unwrap_or(false))
 }
 
+/// A fixed Argon2id hash with the same cost parameters as `argon()` (64 MiB, t=3, p=1)
+/// and an all-zero digest that matches no password. Used when a login names an unknown
+/// account so the response time stays comparable to a real account check.
+const DUMMY_HASH: &str = "$argon2id$v=19$m=65536,t=3,p=1$MDEyMzQ1Njc4OWFiY2RlZg$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+
+/// Outcome of a constant-work login check across the owner and active member accounts.
+pub enum LoginCheck {
+    Owner,
+    Member(taltho_shared::Member),
+    Denied,
+}
+
+/// Runs one Argon2id verification against `DUMMY_HASH` so unknown usernames do the
+/// same memory-hard work as known accounts.
+pub async fn dummy_verify(password: String) {
+    let _ = verify_hash(DUMMY_HASH.to_string(), password).await;
+}
+
+/// Verifies credentials against the owner or an active member account, performing
+/// exactly one Argon2id verification whether or not the username exists.
+pub async fn verify_login(hub: &Hub, name: &str, password: String) -> Result<LoginCheck, Fault> {
+    let wanted = name.trim().to_lowercase();
+    if let (Some(owner), Some(kept)) = (
+        db(hub.store.setting("owner"))?,
+        db(hub.store.setting("password"))?,
+    ) && !wanted.is_empty()
+        && owner.to_lowercase() == wanted
+    {
+        return if verify_hash(kept, password).await? {
+            Ok(LoginCheck::Owner)
+        } else {
+            Ok(LoginCheck::Denied)
+        };
+    }
+    if let Some((member, kept)) = crate::members::find_active_hash(hub, name)? {
+        return if verify_hash(kept, password).await? {
+            Ok(LoginCheck::Member(member))
+        } else {
+            Ok(LoginCheck::Denied)
+        };
+    }
+    dummy_verify(password).await;
+    Ok(LoginCheck::Denied)
+}
+
 pub async fn check(hub: &Hub, name: Option<&str>, password: String) -> Result<bool, Fault> {
     let (Some(owner), Some(kept)) = (
         db(hub.store.setting("owner"))?,
@@ -301,5 +346,34 @@ mod tests {
             assert!(take(&mut w, "", 1).is_err());
         }
         assert_eq!(take(&mut w, &code, 1), Err(Fault::BadCode));
+    }
+
+    #[test]
+    fn dummy_hash_uses_same_argon_params_and_never_matches() {
+        let parsed = PasswordHash::new(DUMMY_HASH).expect("valid PHC hash");
+        assert_eq!(parsed.algorithm.as_str(), "argon2id");
+        assert_eq!(parsed.version, Some(19));
+        let params = Params::try_from(&parsed).expect("valid params");
+        assert_eq!(params.m_cost(), 65_536);
+        assert_eq!(params.t_cost(), 3);
+        assert_eq!(params.p_cost(), 1);
+        for candidate in ["", "password", "correct horse", "0000000000"] {
+            assert!(
+                argon()
+                    .verify_password(candidate.as_bytes(), &parsed)
+                    .is_err()
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn dummy_verify_runs_full_argon2_check() {
+        let started = std::time::Instant::now();
+        dummy_verify("not-a-real-password".into()).await;
+        assert!(
+            started.elapsed() >= std::time::Duration::from_millis(5),
+            "dummy_verify returned too fast ({:?}), Argon2id may have been skipped",
+            started.elapsed()
+        );
     }
 }

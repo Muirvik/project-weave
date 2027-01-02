@@ -229,6 +229,7 @@ pub struct Taltho {
     pub ssh_servers: RwSignal<Vec<SshServer>>,
     pub secrets: RwSignal<Vec<Secret>>,
     pub working: RwSignal<Vec<(String, String)>>,
+    pub waiting: RwSignal<Vec<(String, String)>>,
     /// The chat on the screen, and its messages.
     pub open: RwSignal<String>,
     pub rows: RwSignal<Vec<Row>>,
@@ -294,6 +295,7 @@ impl Taltho {
             ssh_servers: RwSignal::default(),
             secrets: RwSignal::default(),
             working: RwSignal::default(),
+            waiting: RwSignal::default(),
             open: RwSignal::default(),
             rows: RwSignal::default(),
             loaded: RwSignal::default(),
@@ -452,6 +454,7 @@ impl Taltho {
         self.proposals.set(std::mem::take(&mut s.skill_proposals));
         self.questions.set(std::mem::take(&mut s.questions));
         self.working.set(std::mem::take(&mut s.working));
+        self.waiting.set(std::mem::take(&mut s.waiting));
         self.rights.set(s.rights);
         self.per_agent.set(s.per_agent);
         self.take_menu(std::mem::take(&mut s.menu));
@@ -772,6 +775,12 @@ impl Taltho {
                 fits
             }),
             Event::Working { chat, agent, on } => self.working.update(|l| {
+                l.retain(|(c, a)| !(c == &chat && a == &agent));
+                if on {
+                    l.push((chat, agent));
+                }
+            }),
+            Event::Waiting { chat, agent, on } => self.waiting.update(|l| {
                 l.retain(|(c, a)| !(c == &chat && a == &agent));
                 if on {
                     l.push((chat, agent));

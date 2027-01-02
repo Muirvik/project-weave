@@ -8,8 +8,8 @@ services:
       context: .
       dockerfile: boxes.Dockerfile
       args:
-        BASE: taltho:${TALTHO_TAG:-0.10.2}
-    image: taltho-boxes:${TALTHO_TAG:-0.10.2}
+        BASE: taltho:${TALTHO_TAG:-0.10.3}
+    image: taltho-boxes:${TALTHO_TAG:-0.10.3}
     user: "1000:1000"
     group_add:
       - "${DOCKER_GID:?Set DOCKER_GID to the group of /var/run/docker.sock or run deploy/install.sh}"
@@ -25,7 +25,7 @@ services:
       disable: true
     restart: unless-stopped
   taltho:
-    image: taltho:${TALTHO_TAG:-0.10.2}
+    image: taltho:${TALTHO_TAG:-0.10.3}
     user: "1000:1000"
     depends_on:
       - boxes
@@ -64,7 +64,7 @@ configs:
       container = true
 
       [boxes]
-      image = "taltho-box:${TALTHO_TAG:-0.10.2}"
+      image = "taltho-box:${TALTHO_TAG:-0.10.3}"
       name_prefix = "${TALTHO_PROJECT:-taltho-shielded}-box"
       memory_mb = 1024
       cpus = 2.0
@@ -119,7 +119,7 @@ configs:
       trusted_proxy = "127.0.0.1"
 
       [boxes]
-      image = "taltho-box:${TALTHO_TAG:-0.10.2}"
+      image = "taltho-box:${TALTHO_TAG:-0.10.3}"
       name_prefix = "${TALTHO_PROJECT:-taltho-shielded}-box"
       memory_mb = 1024
       cpus = 2.0

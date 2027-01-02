@@ -2,7 +2,7 @@
 # Collects the files of one release in a folder, with their checksums.
 # First: cargo build --release -p taltho, web/build.sh and, for the desktop app,
 # packaging/windows/build.sh and makepkg.
-#   packaging/release.sh OUT [TalthoSetup-0.10.2.exe] [taltho-desktop-0.10.2-1-x86_64.pkg.tar.zst]
+#   packaging/release.sh OUT [TalthoSetup-0.10.3.exe] [taltho-desktop-0.10.3-1-x86_64.pkg.tar.zst]
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 [ $# -ge 1 ] || { sed -n 2,5p "$0"; exit 2; }

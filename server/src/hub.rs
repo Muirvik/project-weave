@@ -51,6 +51,7 @@ pub struct Live {
     /// Messages being written, further than the copy in the store.
     pub writing: HashMap<String, Message>,
     pub working: Vec<(String, String)>,
+    pub waiting: Vec<(String, String)>,
     pub questions: HashMap<String, WaitingQuestion>,
     /// The code that may sign in one more device now.
     pub pairing: Option<auth::Waiting>,
@@ -118,7 +119,10 @@ impl Live {
                 let members = self.chat_members.get(&m.chat).cloned().unwrap_or_default();
                 (people, members)
             }
-            Event::Part { chat, .. } | Event::More { chat, .. } | Event::Working { chat, .. } => {
+            Event::Part { chat, .. }
+            | Event::More { chat, .. }
+            | Event::Working { chat, .. }
+            | Event::Waiting { chat, .. } => {
                 let people = self.chat_people.get(chat).cloned().unwrap_or_default();
                 let members = self.chat_members.get(chat).cloned().unwrap_or_default();
                 (people, members)
@@ -1056,6 +1060,7 @@ impl Hub {
                 | Ask::Send { .. }
                 | Ask::Read { .. }
                 | Ask::Stop { .. }
+                | Ask::Reassign { .. }
                 | Ask::Decide { .. }
                 | Ask::Viewing { .. }
                 | Ask::PushState
@@ -1071,7 +1076,7 @@ impl Hub {
             if m.role == "viewer"
                 && matches!(
                     ask,
-                    Ask::Send { .. } | Ask::Stop { .. } | Ask::Decide { .. }
+                    Ask::Send { .. } | Ask::Stop { .. } | Ask::Reassign { .. } | Ask::Decide { .. }
                 )
             {
                 return Err(Fault::Other("not allowed for this member".into()));
@@ -1094,6 +1099,17 @@ impl Hub {
                     }
                 }
                 Ask::Read { chat } | Ask::Stop { chat } => self.require_chat(Some(m), chat)?,
+                Ask::Reassign { chat, to, .. } => {
+                    self.require_chat(Some(m), chat)?;
+                    if !m.allowed_agents.iter().any(|a| a == to) {
+                        return Err(Fault::Other("not allowed for this member".into()));
+                    }
+                    let target = db(self.store.get::<Agent>(to))?.ok_or(Fault::Gone)?;
+                    if crate::settings::agent_access(self, to)? == RoleAccess::None {
+                        return Err(Fault::Other("no access for this agent".into()));
+                    }
+                    self.member_chat_safe(&target, m.full_agents.iter().any(|a| a == to))?;
+                }
                 Ask::MuteChat { chat, .. } => self.require_chat(Some(m), chat)?,
                 Ask::Decide { question, .. } => {
                     let chat = self.question_chat(question).ok_or(Fault::Gone)?;
@@ -1116,6 +1132,12 @@ impl Hub {
             Ask::Stop { chat } => {
                 if db(self.store.chat(chat))?.is_some() {
                     self.require_chat(None, chat)?;
+                }
+            }
+            Ask::Reassign { chat, to, .. } => {
+                self.require_chat(None, chat)?;
+                if crate::settings::agent_access(self, to)? == RoleAccess::None {
+                    return Err(Fault::Other("no access for this agent".into()));
                 }
             }
             Ask::MuteChat { chat, .. } => self.require_chat(None, chat)?,
@@ -1148,6 +1170,14 @@ impl Hub {
                 files,
             } => self.send(id, &chat, text, files)?,
             Ask::Stop { chat } => self.stop(&chat, None),
+            Ask::Reassign { chat, from, to } => {
+                return Ok(Answer::Chat(self.reassign(
+                    member.as_ref(),
+                    &chat,
+                    &from,
+                    &to,
+                )?));
+            }
             Ask::Read { chat } => {
                 db(self.store.read(&chat))?;
                 self.tell_chat(&chat)?;
@@ -2181,6 +2211,12 @@ impl Hub {
                 .filter(|(c, _)| chat_ids.contains(c))
                 .cloned()
                 .collect(),
+            waiting: live
+                .waiting
+                .iter()
+                .filter(|(c, _)| chat_ids.contains(c))
+                .cloned()
+                .collect(),
             member: member.map(|m| Member {
                 full_agents: Vec::new(),
                 limits: None,
@@ -2346,11 +2382,132 @@ impl Hub {
 
     /// Stops the work in a chat, of one agent or of all.
     pub fn stop(&self, chat: &str, agent: Option<&str>) {
-        for ((c, a), w) in &mut self.live().workers {
+        let mut live = self.live();
+        for ((c, a), w) in &mut live.workers {
             if c == chat && agent.is_none_or(|x| x == a) {
                 w.stop();
             }
         }
+        let clear: Vec<String> = live
+            .waiting
+            .iter()
+            .filter(|(c, a)| c == chat && agent.is_none_or(|x| x == a))
+            .map(|(_, a)| a.clone())
+            .collect();
+        for a in clear {
+            run::set_waiting_locked(&mut live, chat, &a, false);
+        }
+    }
+
+    /// Hands a waiting turn in `chat_id` over from a busy agent (`from`) to another agent (`to`).
+    /// In a room the handoff stays in the same room; in a direct chat or thread the waiting
+    /// message is forwarded into `to`'s direct chat so the original chat keeps its identity.
+    fn reassign(
+        self: &Arc<Self>,
+        member: Option<&Member>,
+        chat_id: &str,
+        from: &str,
+        to: &str,
+    ) -> Result<Chat, Fault> {
+        if from == to {
+            return Err(Fault::Other("choose another agent".into()));
+        }
+        let mut chat = db(self.store.chat(chat_id))?.ok_or(Fault::Gone)?;
+        let target_agent = db(self.store.get::<Agent>(to))?.ok_or(Fault::Gone)?;
+        if !self
+            .live()
+            .waiting
+            .iter()
+            .any(|(c, a)| c == chat_id && a == from)
+        {
+            return Err(Fault::Other("this task is no longer waiting".into()));
+        }
+
+        // Only what the busy agent did not read yet. A running turn keeps its own messages.
+        let seen = db(self.store.session(chat_id, from))?.seen;
+        let (pending, last_ready) = db(self.store.fresh(chat_id, seen, 50))?;
+
+        if chat.kind == ChatKind::Room {
+            if member.is_some() && !chat.members.iter().any(|a| a == to) {
+                return Err(Fault::Other("not allowed for this member".into()));
+            }
+            if member.is_none() && !chat.members.iter().any(|a| a == to) {
+                chat.members.push(to.to_string());
+                db(self.store.put(&chat))?;
+                self.chat_cache_put(&chat);
+                self.tell_chat(&chat.id)?;
+            }
+            if !run::cancel_waiting(self, chat_id, from, &target_agent.name) {
+                return Err(Fault::Other("this task is no longer waiting".into()));
+            }
+            db(self.store.skip_to(chat_id, from, last_ready))?;
+            run::wake(self, &chat.id, to);
+            return Ok(chat);
+        }
+
+        // Direct chat or thread: hand every message that waits to `to`'s direct chat.
+        let asked: Vec<Message> = pending
+            .into_iter()
+            .filter(|m| m.author == Author::Owner)
+            .collect();
+        if asked.is_empty() {
+            return Err(Fault::Other("this task is no longer waiting".into()));
+        }
+        let has_files = asked
+            .iter()
+            .flat_map(|m| &m.parts)
+            .any(|p| matches!(p, Part::File(_)));
+        let target_chat = match member {
+            None => {
+                self.ensure_direct_chat(&target_agent)?;
+                db(self.store.all::<Chat>())?
+                    .into_iter()
+                    .find(|c| {
+                        c.people.is_empty()
+                            && c.kind == ChatKind::Direct
+                            && c.members.len() == 1
+                            && c.members[0] == target_agent.id
+                    })
+                    .ok_or(Fault::Gone)?
+            }
+            Some(m) => db(self.store.all::<Chat>())?
+                .into_iter()
+                .find(|c| {
+                    c.kind == ChatKind::Direct
+                        && c.members.len() == 1
+                        && c.members[0] == target_agent.id
+                        && c.people.len() == 1
+                        && c.people[0] == m.id
+                })
+                .ok_or(Fault::Gone)?,
+        };
+        if has_files {
+            crate::members::check_files(self, &target_chat)?;
+        }
+        if !run::cancel_waiting(self, chat_id, from, &target_agent.name) {
+            return Err(Fault::Other("this task is no longer waiting".into()));
+        }
+        db(self.store.skip_to(chat_id, from, last_ready))?;
+        let mut target_chat = target_chat;
+        if target_chat.archived || !target_chat.suggestion.is_empty() {
+            target_chat.archived = false;
+            target_chat.suggestion.clear();
+            db(self.store.put(&target_chat))?;
+        }
+        db(self.store.read(&target_chat.id))?;
+        self.live().hops.remove(&target_chat.id);
+        for m in asked {
+            self.post(Message {
+                id: random(8),
+                chat: target_chat.id.clone(),
+                author: Author::Owner,
+                at: clock::now(),
+                parts: m.parts,
+                ..Default::default()
+            })?;
+        }
+        run::wake(self, &target_chat.id, to);
+        Ok(target_chat)
     }
 
     fn ensure_direct_chat(&self, a: &Agent) -> Result<(), Fault> {
@@ -3362,6 +3519,168 @@ mod tests {
         assert!(hub.member_chat_safe(&plain, false).is_ok());
         assert_ne!(hub.member_box_key("m1", "a1"), "a1");
         assert!(hub.member_folder("m1", "a1") != hub.folder("a1"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn waiting_task_can_be_reassigned_in_room_and_direct_chat_with_member_checks() {
+        let dir = std::env::temp_dir().join(format!("taltho-hub-reassign-{}", random(6)));
+        std::fs::create_dir_all(dir.join("files")).unwrap();
+        let text = format!(
+            "listen='127.0.0.1:1'\ndata='{}'\nweb='/w'\nzone='Europe/Amsterdam'\ntrusted_proxy='127.0.0.1'\n[[brain]]\nid='plain'\nname='Plain'\ncommand='true'\nmember_safe=true\n",
+            dir.display()
+        );
+        let config = Config::parse(&text).unwrap();
+        let store = Store::open(&dir.join("taltho.db")).unwrap();
+        store.claim("Sam", "$argon2id$x").unwrap();
+        store.set("rights_mode", Some("full")).unwrap();
+        let hub = Arc::new(Hub::new(config, store).unwrap());
+        let a1 = Agent {
+            id: "a1".into(),
+            name: "Alpha".into(),
+            brain: "plain".into(),
+            ..Default::default()
+        };
+        let a2 = Agent {
+            id: "a2".into(),
+            name: "Beta".into(),
+            brain: "plain".into(),
+            ..Default::default()
+        };
+        hub.store.put(&a1).unwrap();
+        hub.store.put(&a2).unwrap();
+
+        // 1. Room handoff: waiting agent is cleared, target is added to room, and from's seen cursor advances.
+        let room = Chat {
+            id: "room1".into(),
+            kind: ChatKind::Room,
+            title: "Team".into(),
+            members: vec!["a1".into()],
+            ..Default::default()
+        };
+        hub.store.put(&room).unwrap();
+        hub.chat_cache_put(&room);
+        let msg = Message {
+            id: "m1234567".into(),
+            chat: "room1".into(),
+            author: Author::Owner,
+            at: 100,
+            parts: vec![Part::Text("Please help".into())],
+            ..Default::default()
+        };
+        assert!(hub.post(msg).unwrap());
+        // Not waiting yet -> refused cleanly.
+        assert!(hub.reassign(None, "room1", "a1", "a2").is_err());
+        run::waiting(&hub, "room1", "a1", true);
+        assert!(
+            hub.start_for(None)
+                .unwrap()
+                .waiting
+                .contains(&("room1".into(), "a1".into()))
+        );
+
+        let updated = hub.reassign(None, "room1", "a1", "a2").unwrap();
+        assert_eq!(updated.id, "room1");
+        assert!(updated.members.contains(&"a2".into()));
+        assert!(
+            !hub.live()
+                .waiting
+                .iter()
+                .any(|(c, a)| c == "room1" && a == "a1")
+        );
+        assert!(hub.store.session("room1", "a1").unwrap().seen > 0);
+        hub.stop("room1", None);
+
+        // 2. Direct chat handoff: waiting message is forwarded to target's direct chat.
+        let direct = Chat {
+            id: "dir1".into(),
+            kind: ChatKind::Direct,
+            members: vec!["a1".into()],
+            ..Default::default()
+        };
+        hub.store.put(&direct).unwrap();
+        hub.chat_cache_put(&direct);
+        let msg2 = Message {
+            id: "m2234567".into(),
+            chat: "dir1".into(),
+            author: Author::Owner,
+            at: 200,
+            parts: vec![Part::Text("Second question".into())],
+            ..Default::default()
+        };
+        // The running turn has read this one, so it stays where it is.
+        assert!(hub.post(msg2).unwrap());
+        let (_, read) = hub.store.fresh("dir1", 0, 50).unwrap();
+        let running = crate::store::Session {
+            brain: "plain".into(),
+            id: "s1".into(),
+            seen: read,
+            told: "t".into(),
+        };
+        hub.store.set_session("dir1", "a1", &running).unwrap();
+        run::waiting(&hub, "dir1", "a1", true);
+        assert!(hub.reassign(None, "dir1", "a1", "a2").is_err());
+        for (id, text) in [("m3234567", "Third question"), ("m4234567", "And a fourth")] {
+            let more = Message {
+                id: id.into(),
+                chat: "dir1".into(),
+                author: Author::Owner,
+                at: 300,
+                parts: vec![Part::Text(text.into())],
+                ..Default::default()
+            };
+            assert!(hub.post(more).unwrap());
+        }
+        let target = hub.reassign(None, "dir1", "a1", "a2").unwrap();
+        assert_ne!(target.id, "dir1");
+        assert_eq!(target.members, vec!["a2".to_string()]);
+        let (target_msgs, _) = hub.store.page(&target.id, None, 10).unwrap();
+        let said: Vec<String> = target_msgs
+            .iter()
+            .filter(|m| m.author == Author::Owner)
+            .map(|m| m.text())
+            .collect();
+        assert_eq!(said, ["Third question", "And a fourth"]);
+        let kept = hub.store.session("dir1", "a1").unwrap();
+        assert!(kept.seen > read);
+        assert_eq!((kept.id.as_str(), kept.brain.as_str()), ("s1", "plain"));
+        hub.stop(&target.id, None);
+
+        // 3. Viewer and member without access to target agent are rejected by check_ask.
+        let viewer = Member {
+            id: "v1".into(),
+            name: "Viewer".into(),
+            role: "viewer".into(),
+            active: true,
+            allowed_agents: vec!["a1".into(), "a2".into()],
+            ..Default::default()
+        };
+        let member = Member {
+            id: "m1".into(),
+            name: "Member".into(),
+            role: "member".into(),
+            active: true,
+            allowed_agents: vec!["a1".into()],
+            ..Default::default()
+        };
+        let mchat = Chat {
+            id: "mdir1".into(),
+            kind: ChatKind::Direct,
+            members: vec!["a1".into()],
+            people: vec!["m1".into()],
+            ..Default::default()
+        };
+        hub.store.put(&mchat).unwrap();
+        hub.chat_cache_put(&mchat);
+        let ask_reassign = Ask::Reassign {
+            chat: "mdir1".into(),
+            from: "a1".into(),
+            to: "a2".into(),
+        };
+        assert!(hub.check_ask(Some(&viewer), &ask_reassign).is_err());
+        assert!(hub.check_ask(Some(&member), &ask_reassign).is_err());
+
+        drop(hub);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

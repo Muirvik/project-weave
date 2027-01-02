@@ -216,7 +216,66 @@ final class ProtocolTests: XCTestCase {
 
         XCTAssertEqual(TalthoHelpers.fileKind(of: TalthoFile(id: "1", name: "doc.pdf", mime: "application/octet-stream", size: 10)), .pdf)
         XCTAssertEqual(TalthoHelpers.fileKind(of: TalthoFile(id: "2", name: "notes.md", mime: "text/markdown", size: 10)), .text)
+        XCTAssertEqual(TalthoHelpers.fileKind(of: TalthoFile(id: "3", name: "clip.mp4", mime: "video/mp4", size: 10)), .video)
+        XCTAssertEqual(TalthoHelpers.fileKind(of: TalthoFile(id: "4", name: "clip.webm", mime: "video/webm", size: 10)), .video)
+        XCTAssertTrue(TalthoHelpers.isGif(TalthoFile(id: "5", name: "anim.gif", mime: "image/gif", size: 10)))
+        XCTAssertFalse(TalthoHelpers.isGif(TalthoFile(id: "6", name: "pic.png", mime: "image/png", size: 10)))
+        XCTAssertTrue(TalthoHelpers.isNativeVideo(TalthoFile(id: "7", name: "clip.mp4", mime: "video/mp4", size: 10)))
+        XCTAssertTrue(TalthoHelpers.isNativeVideo(TalthoFile(id: "8", name: "clip.mov", mime: "video/quicktime", size: 10)))
+        XCTAssertFalse(TalthoHelpers.isNativeVideo(TalthoFile(id: "9", name: "clip.webm", mime: "video/webm", size: 10)))
+        XCTAssertEqual(TalthoHelpers.preferredVideoExtension(TalthoFile(id: "10", name: "clip", mime: "video/mp4", size: 10)), "mp4")
+        XCTAssertNil(TalthoHelpers.preferredVideoExtension(TalthoFile(id: "11", name: "clip.mp4", mime: "video/mp4", size: 10)))
         XCTAssertEqual(TalthoHelpers.whenDescription(.daily(hour: 9, minute: 5, days: [1, 2, 3, 4, 5]), zone: "UTC", l: l), "Weekdays at 09:05")
+    }
+
+    func testAnimatedImageDecoderDecodesMultiFrameGif() {
+        // Minimal valid 2-frame 1x1 GIF89a with 100ms delay per frame.
+        let bytes: [UInt8] = [
+            0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x80, 0x00, 0x00,
+            0xFF, 0x00, 0x00, 0x00, 0x00, 0xFF,
+            0x21, 0xF9, 0x04, 0x00, 0x0A, 0x00, 0x00, 0x00,
+            0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x02, 0x02, 0x44, 0x01, 0x00,
+            0x21, 0xF9, 0x04, 0x00, 0x0A, 0x00, 0x00, 0x00,
+            0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x02, 0x02, 0x4C, 0x01, 0x00,
+            0x3B
+        ]
+        let decoded = AnimatedImageDecoder.decode(data: Data(bytes))
+        XCTAssertNotNil(decoded)
+        XCTAssertEqual(decoded?.frames.count, 2)
+        XCTAssertEqual(decoded?.isAnimated, true)
+        XCTAssertGreaterThanOrEqual(decoded?.duration ?? 0, 0.15)
+        XCTAssertEqual(AnimatedImageDecoder.pixelSize(of: Data(bytes)), CGSize(width: 1, height: 1))
+    }
+
+    func testAnimatedImagesStayWithinTheirMemoryLimit() {
+        let limit = 64 << 20
+        for (width, height, count) in [(4000.0, 3000.0, 1000), (1920, 1080, 240), (498, 498, 60), (100, 8000, 500), (1, 1, 2)] {
+            let b = AnimatedImageDecoder.budget(size: CGSize(width: width, height: height), count: count, maxFrames: 240, maxPixelSize: 1600, maxBytes: limit)
+            let scale = Double(b.side) / max(width, height)
+            let used = (width * scale).rounded(.up) * (height * scale).rounded(.up) * 4 * Double(b.frames)
+            XCTAssertLessThanOrEqual(used, Double(limit))
+            XCTAssertGreaterThanOrEqual(b.frames, min(count, 100))
+            XCTAssertLessThanOrEqual(b.side, 1600)
+        }
+        // A usual GIF keeps every frame and its own size.
+        let usual = AnimatedImageDecoder.budget(size: CGSize(width: 320, height: 240), count: 40, maxFrames: 240, maxPixelSize: 900, maxBytes: limit)
+        XCTAssertEqual(usual.side, 320)
+        XCTAssertEqual(usual.frames, 40)
+    }
+
+    func testWaitingEventAndReassignAskRoundTrip() throws {
+        let json = #"{"event":{"waiting":{"chat":"c1","agent":"a1","on":true}}}"#
+        let frame = try JSONDecoder().decode(SaidFrame.self, from: Data(json.utf8))
+        XCTAssertEqual(frame, .event(.waiting(chat: "c1", agent: "a1", on: true)))
+
+        let call = CallFrame(id: 7, ask: .reassign(chat: "c1", from: "a1", to: "a2"))
+        let encoded = try JSONEncoder().encode(call)
+        let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        let ask = try XCTUnwrap(obj["ask"] as? [String: Any])
+        let reassign = try XCTUnwrap(ask["reassign"] as? [String: Any])
+        XCTAssertEqual(reassign["chat"] as? String, "c1")
+        XCTAssertEqual(reassign["from"] as? String, "a1")
+        XCTAssertEqual(reassign["to"] as? String, "a2")
     }
 
     func testPairingInputParsesLinksAndLocalAddresses() {

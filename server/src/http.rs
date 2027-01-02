@@ -175,19 +175,13 @@ async fn login(
         return no(StatusCode::TOO_MANY_REQUESTS, Fault::TooMany);
     }
     let _guard = app.hub.sessions.read().await;
-    match auth::check(&app.hub, Some(&with.name), with.password.clone()).await {
-        Ok(true) => {
+    match auth::verify_login(&app.hub, &with.name, with.password.clone()).await {
+        Ok(auth::LoginCheck::Owner) => {
             welcome(&app, &with, who).unwrap_or_else(|f| no(StatusCode::INTERNAL_SERVER_ERROR, f))
         }
-        Ok(false) => {
-            match crate::members::check_password(&app.hub, &with.name, with.password.clone()).await
-            {
-                Ok(Some(m)) => welcome_as(&app, &with, who, Some(&m.id))
-                    .unwrap_or_else(|f| no(StatusCode::INTERNAL_SERVER_ERROR, f)),
-                Ok(None) => no(StatusCode::UNAUTHORIZED, Fault::WrongPassword),
-                Err(f) => no(StatusCode::INTERNAL_SERVER_ERROR, f),
-            }
-        }
+        Ok(auth::LoginCheck::Member(m)) => welcome_as(&app, &with, who, Some(&m.id))
+            .unwrap_or_else(|f| no(StatusCode::INTERNAL_SERVER_ERROR, f)),
+        Ok(auth::LoginCheck::Denied) => no(StatusCode::UNAUTHORIZED, Fault::WrongPassword),
         Err(f) => no(StatusCode::INTERNAL_SERVER_ERROR, f),
     }
 }

@@ -1129,6 +1129,11 @@
     "Demander d’abord l’approbation à l’étape ",
     "Pedir aprobación antes en el paso "
   ],
+  "Ask someone else": [
+    "Jemand anderen fragen",
+    "Demander à quelqu’un d’autre",
+    "Preguntar a otro"
+  ],
   "Asks your approval first when an action exceeds this local credit threshold.": [
     "Bittet dich um Genehmigung, sobald eine Aktion diese lokale Guthabengrenze überschreitet.",
     "Demande d’abord votre accord quand une action dépasse ce seuil local de crédits.",
@@ -1869,6 +1874,16 @@
     "Choisissez un agent isolé. Avec les droits complets, le serveur n’accepte qu’un fournisseur explicitement marqué comme sûr pour les membres, sans connexion locale ni privilèges élevés. Ne marquez jamais comme sûr un programme qui peut accéder aux fichiers ou exécuter des commandes.",
     "Elige un agente aislado. Con permisos completos, el servidor solo acepta un proveedor marcado expresamente como seguro para miembros, sin inicio de sesión local ni privilegios elevados. Nunca marques como seguro un programa que pueda acceder a archivos o ejecutar comandos."
   ],
+  "Choose another agent": [
+    "Anderen Agenten wählen",
+    "Choisir un autre agent",
+    "Elegir otro agente"
+  ],
+  "Choose another agent.": [
+    "Wähle einen anderen Agenten.",
+    "Choisissez un autre agent.",
+    "Elige otro agente."
+  ],
   "Choose at least one model.": [
     "Wähle mindestens ein Modell.",
     "Choisissez au moins un modèle.",
@@ -2028,6 +2043,11 @@
     "Schließe den Code oder die Freigabe im anderen Tab.",
     "Fermez le code ou le partage dans l’autre onglet.",
     "Cierra el código o lo compartido en la otra pestaña."
+  ],
+  "Close video": [
+    "Video schließen",
+    "Fermer la vidéo",
+    "Cerrar vídeo"
   ],
   "Closed": [
     "Geschlossen",
@@ -2473,6 +2493,11 @@
     "Keine Verbindung zum Server. Prüfe, ob er läuft.",
     "Connexion au serveur impossible. Vérifiez qu’il fonctionne.",
     "No hay conexión con el servidor. Comprueba que está en marcha."
+  ],
+  "Could not play this video.": [
+    "Dieses Video konnte nicht abgespielt werden.",
+    "Impossible de lire cette vidéo.",
+    "No se pudo reproducir este vídeo."
   ],
   "Could not reach the server. Check if it is running.": [
     "Der Server ist nicht erreichbar. Prüfe, ob er läuft.",
@@ -3933,6 +3958,11 @@
     "Wächst mit dir",
     "Évolue avec vous",
     "Crece contigo"
+  ],
+  "Handed over to another agent": [
+    "An einen anderen Agenten übergeben",
+    "Transféré à un autre agent",
+    "Transferido a otro agente"
   ],
   "Hands free": [
     "Freihändig",
@@ -6653,6 +6683,11 @@
     "Planer",
     "Planificateur",
     "Planificador"
+  ],
+  "Play video": [
+    "Video abspielen",
+    "Lire la vidéo",
+    "Reproducir vídeo"
   ],
   "Please wait...": [
     "Bitte warten...",
@@ -9864,6 +9899,11 @@
     "Cette compétence n’a pas pu être récupérée sur GitHub.",
     "No se pudo obtener esta habilidad de GitHub."
   ],
+  "This task is no longer waiting.": [
+    "Diese Aufgabe wartet nicht mehr.",
+    "Cette tâche n’est plus en attente.",
+    "Esta tarea ya no está en espera."
+  ],
   "This text is too long.": [
     "Dieser Text ist zu lang.",
     "Ce texte est trop long.",
@@ -10549,6 +10589,11 @@
     "La version {0} est disponible. Mettez à jour le serveur sur son hôte avec « taltho update ». L’application de bureau se met à jour avec son propre bouton.",
     "La versión {0} está disponible. Actualiza el servidor en su host con \"taltho update\". La app de escritorio se actualiza con su propio botón."
   ],
+  "Videos": [
+    "Videos",
+    "Vidéos",
+    "Vídeos"
+  ],
   "View": [
     "Ansehen",
     "Voir",
@@ -10633,6 +10678,16 @@
     "Wartet auf dich",
     "Vous attend",
     "Te espera"
+  ],
+  "Waiting:": [
+    "Warten:",
+    "En attente :",
+    "Esperando:"
+  ],
+  "Waiting: {0} is finishing another task first": [
+    "Warten: {0} beendet zuerst eine andere Aufgabe",
+    "En attente : {0} termine d’abord une autre tâche",
+    "Esperando: {0} termina primero otra tarea"
   ],
   "Waits for approval": [
     "Wartet auf Genehmigung",
@@ -11314,6 +11369,11 @@
     "caractères.",
     "caracteres."
   ],
+  "choose another agent": [
+    "Wähle einen anderen Agenten.",
+    "Choisissez un autre agent.",
+    "Elige otro agente."
+  ],
   "choose at most 100 models": [
     "wähle höchstens 100 Modelle",
     "choisissez 100 modèles maximum",
@@ -11409,6 +11469,11 @@
     "heures",
     "horas"
   ],
+  "iOS cannot play this video format directly. Use Share / Save to open it.": [
+    "iOS kann dieses Videoformat nicht direkt abspielen. Nutze Teilen / Sichern zum Öffnen.",
+    "iOS ne peut pas lire ce format vidéo directement. Utilisez Partager / Enregistrer pour l’ouvrir.",
+    "iOS no puede reproducir este formato de vídeo directamente. Usa Compartir / Guardar para abrirlo."
+  ],
   "improvement of": [
     "Verbesserung von",
     "amélioration de",
@@ -11418,6 +11483,11 @@
     "Verbesserung von {0}",
     "amélioration de {0}",
     "mejora de {0}"
+  ],
+  "is finishing another task first": [
+    "beendet zuerst eine andere Aufgabe",
+    "termine d’abord une autre tâche",
+    "termina primero otra tarea"
   ],
   "it gave no session": [
     "es kam keine Sitzung zustande",
@@ -11898,6 +11968,11 @@
     "dieser Dienst verwendet in Taltho einen API-Schlüssel; füge einen Schlüssel hinzu statt einer Browseranmeldung",
     "ce service utilise une clé API dans Taltho ; ajoutez une clé au lieu d’une connexion par navigateur",
     "este servicio usa una clave API en Taltho; añade una clave en lugar de iniciar sesión en el navegador"
+  ],
+  "this task is no longer waiting": [
+    "Diese Aufgabe wartet nicht mehr.",
+    "Cette tâche n’est plus en attente.",
+    "Esta tarea ya no está en espera."
   ],
   "timeout": [
     "Zeitüberschreitung",

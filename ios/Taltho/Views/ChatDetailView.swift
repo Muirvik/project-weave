@@ -46,6 +46,7 @@ struct ChatDetailView: View {
     private var messages: [ChatMessage] { store.messagesByChat[chatId] ?? [] }
     private var chatQuestions: [Question] { store.questions(for: chatId) }
     private var isWorking: Bool { store.isWorking(chatId: chatId) }
+    private var waitingAgents: [Agent] { store.waitingAgents(for: chatId) }
     private var primaryAgent: Agent? { chat?.members.first.flatMap { store.agent(for: $0) } }
     private var filesOff: Bool {
         chat?.members.contains { store.agent(for: $0)?.limits?.no_files == true } ?? false
@@ -74,7 +75,7 @@ struct ChatDetailView: View {
                             }
                         }
 
-                        if messages.isEmpty && !isWorking, let chat {
+                        if messages.isEmpty && !isWorking && waitingAgents.isEmpty, let chat {
                             emptyChatHint(for: chat)
                         }
 
@@ -107,7 +108,11 @@ struct ChatDetailView: View {
                             }
                         }
 
-                        if isWorking && messages.last?.state != .working {
+                        ForEach(waitingAgents) { waitingAgent in
+                            waitingRow(for: waitingAgent)
+                        }
+
+                        if isWorking && waitingAgents.isEmpty && messages.last?.state != .working {
                             Text(l.t("Denkt na", "Thinking"))
                                 .foregroundStyle(TalthoPalette.faint)
                                 .padding(.horizontal, 16)
@@ -544,7 +549,7 @@ struct ChatDetailView: View {
                     HStack(spacing: 8) {
                         ForEach(pendingFiles) { file in
                             HStack(spacing: 8) {
-                                Image(systemName: file.isImage ? "photo" : "doc")
+                                Image(systemName: file.isImage ? "photo" : (file.isVideo ? "film" : "doc"))
                                     .font(.caption)
                                 Text(file.name)
                                     .font(.caption)
@@ -630,6 +635,81 @@ struct ChatDetailView: View {
         .padding(.vertical, 8)
         .background(chatBgColor)
         .animation(.easeOut(duration: 0.15), value: canSend)
+    }
+
+    @ViewBuilder
+    private func waitingRow(for agent: Agent) -> some View {
+        let candidates = reassignCandidates(excluding: agent.id)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                waitingLabel(for: agent)
+                if !store.isViewer && !candidates.isEmpty {
+                    askSomeoneElseMenu(from: agent, candidates: candidates)
+                }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                waitingLabel(for: agent)
+                if !store.isViewer && !candidates.isEmpty {
+                    askSomeoneElseMenu(from: agent, candidates: candidates)
+                }
+            }
+        }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 4)
+    }
+
+    private func waitingLabel(for agent: Agent) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "hourglass")
+                .font(.footnote)
+                .foregroundStyle(TalthoPalette.faint)
+            Text(l.t("Wachten: {0} maakt eerst een andere taak af", "Waiting: {0} is finishing another task first", agent.name))
+                .font(.footnote)
+                .foregroundStyle(TalthoPalette.soft)
+        }
+    }
+
+    private func reassignCandidates(excluding agentId: String) -> [Agent] {
+        var list = store.agents.filter { $0.id != agentId }
+        if let chat, chat.kind == .room {
+            if store.isMember {
+                list = list.filter { chat.members.contains($0.id) }
+            } else {
+                list.sort { lhs, rhs in
+                    let lIn = chat.members.contains(lhs.id)
+                    let rIn = chat.members.contains(rhs.id)
+                    if lIn != rIn { return lIn }
+                    return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+                }
+            }
+        }
+        return list
+    }
+
+    private func askSomeoneElseMenu(from agent: Agent, candidates: [Agent]) -> some View {
+        Menu {
+            ForEach(candidates) { other in
+                Button {
+                    Task {
+                        if let target = await store.reassignWaiting(chatId: chatId, from: agent.id, to: other.id),
+                           target.id != chatId {
+                            store.requestedChatId = target.id
+                        }
+                    }
+                } label: {
+                    let suffix = store.isAgentWorking(other.id) ? " (\(l.t("Bezig", "Busy")))" : ""
+                    Text(other.name + suffix)
+                }
+            }
+        } label: {
+            Text(l.t("Iemand anders vragen", "Ask someone else"))
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(TalthoPalette.ink)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(TalthoPalette.surface2, in: Capsule())
+                .overlay(Capsule().stroke(TalthoPalette.edge, lineWidth: 1))
+        }
     }
 
     private var canSend: Bool {
@@ -1211,22 +1291,87 @@ private struct AttachmentView: View {
     let file: TalthoFile
     let onTap: () -> Void
     @State private var imageData: Data?
+    @State private var playingInlineVideo: Bool = false
+
+    private var l: L10n { store.l10n }
+
+    private var fileIcon: String {
+        if file.isImage { return "photo" }
+        if file.isVideo { return "film" }
+        if file.isPdf { return "doc.richtext" }
+        return "doc.fill"
+    }
 
     var body: some View {
-        Button(action: onTap) {
-            VStack(alignment: .leading, spacing: 8) {
-                if file.isImage, let imageData, let uiImage = UIImage(data: imageData) {
-                    Image(uiImage: uiImage)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxHeight: 240)
-                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        VStack(alignment: .leading, spacing: 8) {
+            if file.isImage, let imageData {
+                Button(action: onTap) {
+                    if file.isGif {
+                        AnimatedImageView(data: imageData, maxPixelSize: 900)
+                            .frame(maxHeight: 240)
+                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .overlay(alignment: .bottomLeading) {
+                                Text(verbatim: "GIF")
+                                    .font(.caption2.weight(.bold))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(.black.opacity(0.65), in: Capsule())
+                                    .foregroundStyle(.white)
+                                    .padding(8)
+                            }
+                    } else if let uiImage = UIImage(data: imageData) {
+                        Image(uiImage: uiImage)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxHeight: 240)
+                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    }
                 }
+                .buttonStyle(.press)
+            } else if file.isVideo {
+                if playingInlineVideo {
+                    TalthoVideoPlayerView(
+                        file: file,
+                        compact: true,
+                        onCloseCompact: { playingInlineVideo = false }
+                    )
+                    .frame(maxWidth: 320)
+                } else {
+                    Button {
+                        if file.isNativeVideo {
+                            playingInlineVideo = true
+                        } else {
+                            onTap()
+                        }
+                    } label: {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(TalthoPalette.surface2)
+                                .frame(maxWidth: 320)
+                                .frame(height: 150)
+                            VStack(spacing: 6) {
+                                Image(systemName: file.isNativeVideo ? "play.circle.fill" : "film")
+                                    .font(.system(size: 40))
+                                    .foregroundStyle(TalthoPalette.accent)
+                                if file.isNativeVideo {
+                                    Text(l.t("Video afspelen", "Play video"))
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(TalthoPalette.ink)
+                                }
+                            }
+                        }
+                    }
+                    .buttonStyle(.press)
+                    .accessibilityLabel(file.isNativeVideo ? l.t("Video afspelen", "Play video") : file.name)
+                }
+            }
+
+            Button(action: onTap) {
                 HStack(spacing: 8) {
-                    Image(systemName: file.isImage ? "photo" : (file.isPdf ? "doc.richtext" : "doc.fill"))
+                    Image(systemName: fileIcon)
                         .foregroundStyle(TalthoPalette.accent)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(file.name.isEmpty ? store.l10n.t("Bestand", "File") : file.name)
+                        Text(file.name.isEmpty ? l.t("Bestand", "File") : file.name)
                             .font(.footnote.weight(.medium))
                             .foregroundStyle(TalthoPalette.ink)
                             .lineLimit(1)
@@ -1243,8 +1388,8 @@ private struct AttachmentView: View {
                 .background(TalthoPalette.surface2)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
+            .buttonStyle(.press)
         }
-        .buttonStyle(.press)
         .task {
             if file.isImage && imageData == nil {
                 imageData = try? await store.downloadAttachment(file)
